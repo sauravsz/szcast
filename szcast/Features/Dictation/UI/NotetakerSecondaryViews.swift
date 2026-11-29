@@ -1,8 +1,11 @@
 import SwiftUI
 
 struct NoAIProvidersBanner: View {
+    let onManageProviders: () -> Void
     let onOpenAISettings: () -> Void
     @Binding var useFallbacks: Bool
+    @Environment(AppSettings.self) private var settings
+    @State private var groqKeyDraft = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -12,21 +15,50 @@ struct NoAIProvidersBanner: View {
                 Text("No AI providers available")
                     .font(.headline)
                 Spacer()
-                Button("Set Up Providers in AI Settings") {
-                    onOpenAISettings()
+                Button("Configure Providers…") {
+                    onManageProviders()
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(DashboardPalette.rausch)
+                .controlSize(.small)
+
+                Button("AI Settings") {
+                    onOpenAISettings()
+                }
                 .controlSize(.small)
             }
             Text(
                 """
                 Notetaker uses Groq as primary and other configured szcast AI providers as fallbacks \
-                (S1-mini is not used). Add a Groq API key in Dictation or enable a provider in Settings → AI.
+                (S1-mini is not used). Enter a Groq API key below or configure providers directly.
                 """
             )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: Theme.Spacing.md) {
+                Text("Groq API Key")
+                    .font(.caption.weight(.semibold))
+                SecureField("gsk_...", text: $groqKeyDraft)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 240)
+                    .onSubmit { saveGroqKey() }
+                Button("Save Key") {
+                    saveGroqKey()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button {
+                    if let url = URL(string: "https://console.groq.com/keys") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Label("Get Key", systemImage: "arrow.up.right.square")
+                }
+                .controlSize(.small)
+            }
+
             Toggle("Allow fallback to szcast AI providers", isOn: $useFallbacks)
                 .toggleStyle(.switch)
                 .controlSize(.small)
@@ -36,6 +68,13 @@ struct NoAIProvidersBanner: View {
             background: DashboardPalette.surfaceCard,
             stroke: Color.orange.opacity(0.4)
         )
+    }
+
+    private func saveGroqKey() {
+        let trimmed = groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        settings.groqAPIKey = trimmed
+        groqKeyDraft = ""
     }
 }
 
@@ -62,6 +101,7 @@ struct FlowPromptChips: View {
 
 struct NotetakerAskAllView: View {
     @Bindable var coordinator: TranscriptStudioCoordinator
+    let onManageProviders: () -> Void
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
 
@@ -73,6 +113,7 @@ struct NotetakerAskAllView: View {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                     if !coordinator.hasAnyAIProvider {
                         NoAIProvidersBanner(
+                            onManageProviders: onManageProviders,
                             onOpenAISettings: { navigation.select(.ai) },
                             useFallbacks: Binding(
                                 get: { settings.notetakerUseFallbackProviders },
@@ -339,6 +380,7 @@ struct CustomTemplateEditorSheet: View {
 struct NotetakerPreferencesForm: View {
     @Bindable var coordinator: TranscriptStudioCoordinator
     @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
+    let onManageProviders: () -> Void
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
 
@@ -361,6 +403,7 @@ struct NotetakerPreferencesForm: View {
             Section {
                 if providers.isEmpty {
                     NoAIProvidersBanner(
+                        onManageProviders: onManageProviders,
                         onOpenAISettings: { navigation.select(.ai) },
                         useFallbacks: $bSettings.notetakerUseFallbackProviders
                     )
@@ -376,10 +419,28 @@ struct NotetakerPreferencesForm: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Button("Manage Providers…") {
+                            onManageProviders()
+                        }
+                        .controlSize(.small)
                         Button("AI Settings…") {
                             navigation.select(.ai)
                         }
                         .controlSize(.small)
+                    }
+
+                    HStack(spacing: Theme.Spacing.md) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Groq API key (Primary)")
+                                .font(.system(size: 13, weight: .medium))
+                            Text("Stored securely in macOS Keychain.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        SecureField("gsk_...", text: $bSettings.groqAPIKey)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(maxWidth: 220)
                     }
                 }
 

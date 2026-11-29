@@ -5,12 +5,14 @@ struct NotetakerSettingsView: View {
     @Environment(TranscriptStudioCoordinator.self) private var coordinator
     @Environment(MeetingNotetakerCoordinator.self) private var meetingNotetaker
     @Environment(AppSettings.self) private var settings
+    @Environment(AppCore.self) private var core
     @Environment(SettingsNavigationState.self) private var navigation
 
     @State private var urlInput = ""
     @State private var renamingSpeaker: String?
     @State private var speakerNewName = ""
     @State private var showingNewTemplateSheet = false
+    @State private var providersPresented = false
 
     var body: some View {
         @Bindable var coordinator = coordinator
@@ -52,10 +54,14 @@ struct NotetakerSettingsView: View {
                         coordinator: coordinator,
                         meetingNotetaker: meetingNotetaker,
                         renamingSpeaker: $renamingSpeaker,
-                        speakerNewName: $speakerNewName
+                        speakerNewName: $speakerNewName,
+                        onManageProviders: { providersPresented = true }
                     )
                 case .askAll:
-                    NotetakerAskAllView(coordinator: coordinator)
+                    NotetakerAskAllView(
+                        coordinator: coordinator,
+                        onManageProviders: { providersPresented = true }
+                    )
                 case .templates:
                     NotetakerTemplatesView(
                         templateStore: meetingNotetaker.templateStore,
@@ -64,14 +70,19 @@ struct NotetakerSettingsView: View {
                 case .settings:
                     NotetakerPreferencesForm(
                         coordinator: coordinator,
-                        meetingNotetaker: meetingNotetaker
+                        meetingNotetaker: meetingNotetaker,
+                        onManageProviders: { providersPresented = true }
                     )
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .settingsScrollTarget(.notetaker)
+        .settingsEditorPanel(isPresented: $providersPresented) {
+            AIProvidersPanel(onDone: { providersPresented = false })
+        }
         .onAppear {
+            core.applyInstalledAILifecycle()
             syncSectionForScrollRequest(navigation.scrollRequest)
             coordinator.playback.prepare(record: coordinator.selectedRecord, store: coordinator.transcriptStore)
         }

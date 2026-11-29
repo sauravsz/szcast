@@ -734,8 +734,13 @@ final class AppSettings {
         didSet { defaults.set(notetakerUseFallbackProviders, forKey: Key.notetakerUseFallbackProviders.rawValue) }
     }
 
+    private(set) var groqAPIKeyRevision: Int = 0
+
     var groqAPIKey: String {
-        get { (try? KeychainSecretStore.groqAPIKeys.secret(for: "groq")) ?? "" }
+        get {
+            _ = groqAPIKeyRevision
+            return (try? KeychainSecretStore.groqAPIKeys.secret(for: "groq")) ?? ""
+        }
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
@@ -743,6 +748,7 @@ final class AppSettings {
             } else {
                 try? KeychainSecretStore.groqAPIKeys.setSecret(trimmed, for: "groq")
             }
+            groqAPIKeyRevision += 1
         }
     }
 

@@ -303,6 +303,10 @@ enum SettingsSearchCatalog {
         .init(
             pane: .ai, keywords: ["chat", "quick ai", "llm", "mcp", "presets"]),
         .init(.aiAI, "Enable AI", keywords: ["chat", "llm"]),
+        .init(
+            .aiAI, "Providers",
+            keywords: ["api key", "openai", "anthropic", "gemini", "openrouter", "codex", "claude", "grok"]),
+        .init(.aiAI, "Default model", keywords: ["llm", "model", "provider"]),
         .init(.aiChat, "Web search", keywords: ["browse", "internet"]),
         .init(.aiChat, "Suggested replies", keywords: ["choices", "chips", "follow-up", "buttons"]),
         .init(.aiChat, "Expand thinking", keywords: ["reasoning", "thoughts", "collapse", "fold", "unfold"]),

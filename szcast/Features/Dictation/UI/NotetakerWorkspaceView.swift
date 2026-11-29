@@ -6,6 +6,7 @@ struct NotetakerWorkspaceView: View {
     @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
     @Binding var renamingSpeaker: String?
     @Binding var speakerNewName: String
+    let onManageProviders: () -> Void
 
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
@@ -511,6 +512,7 @@ struct NotetakerWorkspaceView: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if !coordinator.hasAnyAIProvider {
                     NoAIProvidersBanner(
+                        onManageProviders: onManageProviders,
                         onOpenAISettings: { navigation.select(.ai) },
                         useFallbacks: Binding(
                             get: { settings.notetakerUseFallbackProviders },
@@ -818,6 +820,7 @@ struct NotetakerWorkspaceView: View {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                     if !coordinator.hasAnyAIProvider {
                         NoAIProvidersBanner(
+                            onManageProviders: onManageProviders,
                             onOpenAISettings: { navigation.select(.ai) },
                             useFallbacks: Binding(
                                 get: { settings.notetakerUseFallbackProviders },

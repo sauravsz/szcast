@@ -5,6 +5,9 @@ struct AISettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AISettingsStore.self) private var settings
     @Environment(AppSettings.self) private var appSettings
+    @Environment(ChatGPTSubscriptionManager.self) private var subscription
+    @Environment(InstalledAIManager.self) private var installedAI
+    @State private var providersPresented = false
 
     var body: some View {
         @Bindable var appSettings = appSettings
@@ -16,6 +19,23 @@ struct AISettingsView: View {
                         anchor: .aiAI, title: "Enable AI",
                         subtitle: "Nothing is loaded or sent while it is off.")
                 }
+                SettingsRow(
+                    title: "Providers",
+                    subtitle: providerSummary,
+                    anchor: .aiAI
+                ) {
+                    Button("Manage…") { providersPresented = true }
+                }
+                AIModelSelectionRows(
+                    selection: settings.defaultModel,
+                    select: { $0.map(settings.select) },
+                    modelLabel: {
+                        SettingsRowTitle(.aiAI, "Default model")
+                    },
+                    effortLabel: {
+                        SettingsRowTitle(.aiAI, "Reasoning effort")
+                    }
+                )
             } header: {
                 SettingsSectionHeader(.aiAI)
             }
@@ -34,11 +54,29 @@ struct AISettingsView: View {
         }
         .formStyle(.grouped)
         .settingsScrollTarget(.ai)
+        .settingsEditorPanel(isPresented: $providersPresented) {
+            AIProvidersPanel(onDone: { providersPresented = false })
+        }
         .onAppear {
             core.applyInstalledAILifecycle()
         }
         // Switched on with the pane already open, provider status would otherwise stay empty.
         .onChange(of: appSettings.aiEnabled) { core.applyInstalledAILifecycle() }
+    }
+
+    private var providerSummary: String {
+        var providers: [String] = []
+        if subscription.isConnected { providers.append("Codex") }
+        for kind in InstalledAIKind.managedCLIKinds
+        where installedAI.status(for: kind).isReady {
+            providers.append(kind.title)
+        }
+        if !settings.connections.isEmpty {
+            let count = settings.connections.count
+            providers.append(String(localized: "\(count) API connections"))
+        }
+        return providers.isEmpty
+            ? String(localized: "No external providers ready") : providers.joined(separator: ", ")
     }
 
     private var chatSection: some View {
