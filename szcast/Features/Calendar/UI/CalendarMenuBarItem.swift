@@ -56,7 +56,7 @@ struct CalendarMenuBarMenu: View {
                             coordinator.join(meeting)
                         }
                     }
-                    if AppCore.shared.settings.dictationEnabled {
+                    if AppCore.shared.settings.notetakerEnabled {
                         Button(
                             AppCore.shared.meetingNotetaker.isRecording
                                 ? "Stop Meeting Recording"

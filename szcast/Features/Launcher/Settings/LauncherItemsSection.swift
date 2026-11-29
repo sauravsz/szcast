@@ -63,9 +63,11 @@ struct LauncherItemsList: View {
     let isEnabled: Bool
     var emptyMessage: LocalizedStringResource = "Nothing here yet."
 
+    @Environment(AppSettings.self) private var settings
     @Environment(VisibilityStore.self) private var visibility
     @Environment(AliasStore.self) private var aliases
     @Environment(HotKeyManager.self) private var hotKeys
+    @Environment(\.shortcutDeepLink) private var shortcutDeepLink
     @State private var recorderFrame: CGRect?
 
     var body: some View {
@@ -79,7 +81,8 @@ struct LauncherItemsList: View {
             // One row holding the table: a `Form` realizes every row it is handed.
             LauncherItemsTable(
                 entries: entries, isEnabled: isEnabled,
-                visibility: visibility, aliases: aliases, hotKeys: hotKeys,
+                settings: settings, visibility: visibility, aliases: aliases,
+                hotKeys: hotKeys, shortcutDeepLink: shortcutDeepLink,
                 recorderFrame: $recorderFrame
             )
             .overlay(alignment: .topLeading) { recorderStandIn }

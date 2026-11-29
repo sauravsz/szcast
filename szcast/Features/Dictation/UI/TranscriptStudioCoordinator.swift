@@ -5,9 +5,18 @@ import UniformTypeIdentifiers
 @MainActor
 @Observable
 final class TranscriptStudioCoordinator {
+    enum NotetakerSection: String, CaseIterable, Identifiable {
+        case workspace = "Notes"
+        case askAll = "Ask All"
+        case templates = "Templates"
+        case settings = "Settings"
+        var id: String { rawValue }
+    }
+
     enum StudioTab: String, CaseIterable, Identifiable {
+        case thoughts = "My Thoughts"
+        case summary = "Summary"
         case transcript = "Transcript"
-        case notes = "Notes"
         case askAI = "Ask AI"
         var id: String { rawValue }
     }
@@ -16,23 +25,30 @@ final class TranscriptStudioCoordinator {
         let id = UUID()
         let isUser: Bool
         let text: String
+        var providerLabel: String?
+        var citedRecordIDs: [UUID] = []
     }
 
     private let store: TranscriptStore
     private let models: DictationModelStore
     private let settings: AppSettings
+    private let aiSettings: AISettingsStore
+    private let chatGPTSubscription: ChatGPTSubscriptionManager
+    private let installedAI: InstalledAIManager
     private let dictionaryStore: DictationDictionaryStore
     private let meetingNotetaker: MeetingNotetakerCoordinator
+    private let openNotetakerSettings: () -> Void
     private let showMessage: (String, DialogTone) -> Void
 
     let ingest = MediaIngestService()
     let playback = TranscriptPlaybackCoordinator()
     let undoManager = UndoManager()
 
+    var activeSection: NotetakerSection = .workspace
     var selectedRecordID: UUID?
     var searchQuery = ""
-    var selectedKind: TranscriptRecordKind? = nil
-    var activeTab: StudioTab = .transcript
+    var selectedKind: TranscriptRecordKind?
+    var activeTab: StudioTab = .summary
     var isFindBarVisible = false
     var findQuery = ""
     var replaceQuery = ""
@@ -43,36 +59,42 @@ final class TranscriptStudioCoordinator {
     var podcastResults: [PodcastEpisodeResult] = []
     var isSearchingPodcasts = false
     var qaHistories: [UUID: [QAMessage]] = [:]
+    var crossMeetingHistory: [QAMessage] = []
     var isAnsweringQuestion = false
-
-    @ObservationIgnored private let windowController: AppWindowController
-    @ObservationIgnored private let polisher = DictationS1Polisher()
-    @ObservationIgnored private let groqPolish = GroqPolishService()
+    var isAnsweringCrossMeeting = false
+    var followUpDraft: String?
+    var followUpProviderLabel: String?
+    var isDraftingFollowUp = false
+    var aiErrorMessage: String?
 
     init(
         store: TranscriptStore,
         models: DictationModelStore,
         settings: AppSettings,
+        aiSettings: AISettingsStore,
+        chatGPTSubscription: ChatGPTSubscriptionManager,
+        installedAI: InstalledAIManager,
         dictionaryStore: DictationDictionaryStore,
         meetingNotetaker: MeetingNotetakerCoordinator,
-        activationPolicy: ActivationPolicy,
+        openNotetakerSettings: @escaping () -> Void,
         showMessage: @escaping (String, DialogTone) -> Void
     ) {
         self.store = store
         self.models = models
         self.settings = settings
+        self.aiSettings = aiSettings
+        self.chatGPTSubscription = chatGPTSubscription
+        self.installedAI = installedAI
         self.dictionaryStore = dictionaryStore
         self.meetingNotetaker = meetingNotetaker
+        self.openNotetakerSettings = openNotetakerSettings
         self.showMessage = showMessage
-        self.windowController = AppWindowController(
-            title: String(localized: "Transcript Studio"),
-            contentSize: CGSize(width: 1020, height: 680),
-            minimumSize: CGSize(width: 780, height: 500),
-            resizable: true,
-            autosaveName: "TranscriptStudioWindow",
-            activation: activationPolicy,
-            closesOnEscape: false
-        )
+        self.meetingNotetaker.onRecordingSaved = { [weak self] savedID in
+            self?.selectedRecordID = savedID
+            self?.activeSection = .workspace
+            self?.activeTab = .summary
+            self?.playback.prepare(record: self?.selectedRecord, store: store)
+        }
     }
 
     var filteredRecords: [TranscriptRecord] {
@@ -93,21 +115,64 @@ final class TranscriptStudioCoordinator {
     var modelStore: DictationModelStore { models }
     var appSettings: AppSettings { settings }
 
+    var hasAnyAIProvider: Bool {
+        NotetakerAIService.hasAnyProvider(
+            settings: settings,
+            aiSettings: aiSettings,
+            subscription: chatGPTSubscription,
+            installedAI: installedAI
+        )
+    }
+
+    var availableAIProviderLabels: [String] {
+        NotetakerAIService.availableProviderLabels(
+            settings: settings,
+            aiSettings: aiSettings,
+            subscription: chatGPTSubscription,
+            installedAI: installedAI
+        )
+    }
+
+    /// Routes all Notetaker & Studio entrypoints directly into Settings -> Notetaker (same window).
     func showWindow(selecting id: UUID? = nil, openURLSheet: Bool = false) {
+        prepareForDisplay(selecting: id, openURLSheet: openURLSheet)
+        openNotetakerSettings()
+    }
+
+    func prepareForDisplay(selecting id: UUID? = nil, openURLSheet: Bool = false) {
         store.reload()
-        if let id { selectedRecordID = id }
-        else if selectedRecordID == nil { selectedRecordID = store.records.first?.id }
-        if openURLSheet { isURLSheetPresented = true }
-        NSApp.activate(ignoringOtherApps: true)
-        windowController.show {
-            TranscriptStudioWindowView(coordinator: self)
+        activeSection = .workspace
+        if let id {
+            selectedRecordID = id
+        } else if selectedRecordID == nil {
+            selectedRecordID = store.records.first?.id
         }
+        if openURLSheet { isURLSheetPresented = true }
         playback.prepare(record: selectedRecord, store: store)
     }
 
     func selectRecord(_ id: UUID?) {
         selectedRecordID = id
+        followUpDraft = nil
+        aiErrorMessage = nil
         playback.prepare(record: selectedRecord, store: store)
+    }
+
+    func jumpToTimestamp(_ timestampString: String, in record: TranscriptRecord) {
+        let parts = timestampString.split(separator: ":").compactMap { Double($0) }
+        let seconds: TimeInterval
+        if parts.count == 2 {
+            seconds = parts[0] * 60 + parts[1]
+        } else if parts.count == 3 {
+            seconds = parts[0] * 3600 + parts[1] * 60 + parts[2]
+        } else {
+            return
+        }
+        selectedRecordID = record.id
+        activeSection = .workspace
+        activeTab = .transcript
+        playback.prepare(record: record, store: store)
+        playback.seek(to: seconds, autoPlay: playback.canPlay)
     }
 
     func updateTitle(_ newTitle: String, for record: TranscriptRecord) {
@@ -117,6 +182,15 @@ final class TranscriptStudioCoordinator {
         updated.title = trimmed
         updated.updatedAt = Date()
         store.upsert(updated)
+    }
+
+    func updateUserNotes(_ notes: String, for record: TranscriptRecord) {
+        guard notes != record.userNotes else { return }
+        meetingNotetaker.updateUserNotes(notes, for: record)
+    }
+
+    func toggleActionItem(at index: Int, in record: TranscriptRecord) {
+        meetingNotetaker.toggleActionItem(at: index, in: record)
     }
 
     func renameSpeaker(oldName: String, to newName: String, in record: TranscriptRecord) {
@@ -276,64 +350,150 @@ final class TranscriptStudioCoordinator {
         }
     }
 
-    func generateNotes(for record: TranscriptRecord) {
+    func generateNotes(
+        for record: TranscriptRecord,
+        templateID: String? = nil,
+        autonomy: MeetingAIAutonomy? = nil
+    ) {
+        aiErrorMessage = nil
+        guard hasAnyAIProvider else {
+            aiErrorMessage = NotetakerAIService.Failure.noProvidersAvailable.localizedDescription
+            activeTab = .summary
+            return
+        }
+        let resolvedTemplate = meetingNotetaker.templateStore.template(
+            id: templateID ?? record.templateID ?? settings.notetakerDefaultTemplateID
+        )
+        let resolvedAutonomy = autonomy ?? settings.notetakerAutonomy
         isBusyProcessing = true
+
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.isBusyProcessing = false }
-            let provider = DictationPolishProvider.resolved(
-                preferred: self.settings.dictationPolishProvider,
-                groqAPIKey: self.settings.groqAPIKey
-            )
-            guard let notes = await TranscriptAIService.generateStructuredNotes(
-                from: record,
-                provider: provider,
-                groqAPIKey: self.settings.groqAPIKey,
-                groqModel: self.settings.dictationGroqPolishModel,
-                polisher: self.polisher,
-                groq: self.groqPolish
-            ) else {
-                self.showMessage(String(localized: "Could not generate notes — check S1-mini or Groq settings"), .danger)
-                return
+            do {
+                let notes = try await NotetakerAIService.generateStructuredNotes(
+                    from: record,
+                    template: resolvedTemplate,
+                    autonomy: resolvedAutonomy,
+                    settings: self.settings,
+                    aiSettings: self.aiSettings,
+                    subscription: self.chatGPTSubscription,
+                    installedAI: self.installedAI
+                )
+                var updated = record
+                updated.summary = notes.summary
+                updated.actionItems = notes.actionItems
+                updated.completedActionIndices = []
+                updated.decisions = notes.decisions
+                updated.openQuestions = notes.openQuestions
+                updated.templateID = resolvedTemplate.id
+                if record.title.hasPrefix("Meeting") || record.title.count < 8 {
+                    updated.title = notes.title
+                }
+                updated.updatedAt = Date()
+                self.store.upsert(updated)
+                self.activeTab = .summary
+                self.showMessage(String(localized: "Notes updated via \(notes.providerLabel)"), .success)
+            } catch {
+                self.aiErrorMessage = error.localizedDescription
+                self.showMessage(error.localizedDescription, .danger)
             }
-            var updated = record
-            updated.summary = notes.summary
-            updated.actionItems = notes.actionItems
-            updated.decisions = notes.decisions
-            if record.title.hasPrefix("Meeting") || record.title.count < 8 {
-                updated.title = notes.title
+        }
+    }
+
+    func draftFollowUp(for record: TranscriptRecord, format: NotetakerAIService.FollowUpFormat) {
+        aiErrorMessage = nil
+        guard hasAnyAIProvider else {
+            aiErrorMessage = NotetakerAIService.Failure.noProvidersAvailable.localizedDescription
+            return
+        }
+        isDraftingFollowUp = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isDraftingFollowUp = false }
+            do {
+                let result = try await NotetakerAIService.draftFollowUp(
+                    for: record,
+                    format: format,
+                    settings: self.settings,
+                    aiSettings: self.aiSettings,
+                    subscription: self.chatGPTSubscription,
+                    installedAI: self.installedAI
+                )
+                self.followUpDraft = result.draft
+                self.followUpProviderLabel = result.providerLabel
+            } catch {
+                self.aiErrorMessage = error.localizedDescription
             }
-            updated.updatedAt = Date()
-            self.store.upsert(updated)
-            self.activeTab = .notes
         }
     }
 
     func askQuestion(_ question: String, for record: TranscriptRecord) {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        guard hasAnyAIProvider else {
+            aiErrorMessage = NotetakerAIService.Failure.noProvidersAvailable.localizedDescription
+            return
+        }
+        aiErrorMessage = nil
         qaHistories[record.id, default: []].append(QAMessage(isUser: true, text: trimmed))
         isAnsweringQuestion = true
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.isAnsweringQuestion = false }
-            let provider = DictationPolishProvider.resolved(
-                preferred: self.settings.dictationPolishProvider,
-                groqAPIKey: self.settings.groqAPIKey
-            )
             do {
-                let answer = try await TranscriptAIService.askQuestion(
+                let res = try await NotetakerAIService.askQuestion(
                     trimmed,
                     about: record,
-                    provider: provider,
-                    groqAPIKey: self.settings.groqAPIKey,
-                    groqModel: self.settings.dictationGroqPolishModel,
-                    polisher: self.polisher,
-                    groq: self.groqPolish
+                    settings: self.settings,
+                    aiSettings: self.aiSettings,
+                    subscription: self.chatGPTSubscription,
+                    installedAI: self.installedAI
                 )
-                self.qaHistories[record.id, default: []].append(QAMessage(isUser: false, text: answer))
+                self.qaHistories[record.id, default: []].append(
+                    QAMessage(isUser: false, text: res.answer, providerLabel: res.providerLabel)
+                )
             } catch {
                 self.qaHistories[record.id, default: []].append(
+                    QAMessage(isUser: false, text: "Error: \(error.localizedDescription)")
+                )
+            }
+        }
+    }
+
+    func askAcrossAllMeetings(_ question: String) {
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard hasAnyAIProvider else {
+            aiErrorMessage = NotetakerAIService.Failure.noProvidersAvailable.localizedDescription
+            return
+        }
+        aiErrorMessage = nil
+        crossMeetingHistory.append(QAMessage(isUser: true, text: trimmed))
+        isAnsweringCrossMeeting = true
+        let matches = store.searchAcrossMeetings(query: trimmed, limit: 10)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isAnsweringCrossMeeting = false }
+            do {
+                let res = try await NotetakerAIService.askAcrossMeetings(
+                    trimmed,
+                    records: matches,
+                    settings: self.settings,
+                    aiSettings: self.aiSettings,
+                    subscription: self.chatGPTSubscription,
+                    installedAI: self.installedAI
+                )
+                self.crossMeetingHistory.append(
+                    QAMessage(
+                        isUser: false,
+                        text: res.answer,
+                        providerLabel: res.providerLabel,
+                        citedRecordIDs: res.citedRecordIDs
+                    )
+                )
+            } catch {
+                self.crossMeetingHistory.append(
                     QAMessage(isUser: false, text: "Error: \(error.localizedDescription)")
                 )
             }

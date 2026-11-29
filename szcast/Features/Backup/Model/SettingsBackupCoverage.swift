@@ -320,6 +320,22 @@ enum SettingsBackupCoverage {
             "Silence auto-stop preference stays local to this Mac.",
         AppSettingsKey.calendarSuggestsMeetingRecording.rawValue:
             "Meeting recording reminders depend on local Calendar access.",
+        AppSettingsKey.notetakerEnabled.rawValue:
+            "Notetaker capability toggle stays local to this Mac.",
+        AppSettingsKey.notetakerDetectCalls.rawValue:
+            "Active call detection preference stays local to this Mac.",
+        AppSettingsKey.notetakerAutoStartOnCall.rawValue:
+            "Automatic call recording requires explicit consent on this Mac.",
+        AppSettingsKey.notetakerStopWhenCallEnds.rawValue:
+            "Call-end auto-stop preference stays local to this Mac.",
+        AppSettingsKey.notetakerMaxDurationMinutes.rawValue:
+            "Maximum recording length cap stays local to this Mac.",
+        AppSettingsKey.notetakerDefaultTemplateID.rawValue:
+            "Default meeting note template references local templates on this Mac.",
+        AppSettingsKey.notetakerAutonomy.rawValue:
+            "Meeting summary synthesis autonomy stays local to this Mac.",
+        AppSettingsKey.notetakerUseFallbackProviders.rawValue:
+            "Notetaker AI fallback provider routing stays local to this Mac.",
         AppSettingsKey.displayTweaksEnabled.rawValue:
             "Display LUT calibration is local to this Mac's attached screens.",
         AppSettingsKey.displayTweaksDisplayID.rawValue:

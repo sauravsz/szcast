@@ -1520,6 +1520,7 @@ struct ExtensionTests {
         await swiftHelperChecks()
         await processKillChecks()
         await stdioDescriptorChecks()
+        await spawnLocaleAndStdinChecks()
         zlibChecks()
     }
 
@@ -2185,6 +2186,64 @@ struct ExtensionTests {
             recorder.trees.last?.activeRoot?.string("markdown") == "0:,0:hello,hello",
             recorder.trees.last?.activeRoot?.string("markdown") ?? "no tree")
         await runtime.stop(session: "sStdio")
+    }
+
+    @MainActor
+    static func spawnLocaleAndStdinChecks() async {
+        let defaultEnv = ExtensionBootConfig.defaultEnvironment(from: ["PATH": "/usr/bin"])
+        check("defaultEnvironment supplies UTF-8 LANG when unset", defaultEnv["LANG"] == "en_US.UTF-8")
+        let cLocaleEnv = ExtensionBootConfig.defaultEnvironment(from: ["LANG": "C"])
+        check("defaultEnvironment upgrades C locale to UTF-8", cLocaleEnv["LANG"] == "en_US.UTF-8")
+        let explicitEnv = ExtensionBootConfig.defaultEnvironment(from: ["LC_ALL": "fr_FR.UTF-8"])
+        check("defaultEnvironment keeps explicit LC_ALL", explicitEnv["LC_ALL"] == "fr_FR.UTF-8" && explicitEnv["LANG"] == nil)
+
+        let (runtime, _, recorder) = makeRuntime()
+        try? await runtime.boot(
+            config: .current(supportDirectory: FileManager.default.temporaryDirectory))
+        let command = """
+            "use strict";
+            const { Detail } = require("@raycast/api");
+            const React = require("react");
+            const { spawn } = require("child_process");
+            module.exports.default = function Command() {
+              const [state, setState] = React.useState("pending");
+              React.useEffect(() => {
+                const child = spawn("/bin/sh", ["-c", "read -r pw; printf '%s|%s' \\"$pw\\" \\"$LANG\\""]);
+                const chunks = [];
+                child.stdin.write("p@ss\\n");
+                child.stdin.end();
+                child.stdout.on("data", (chunk) => chunks.push(chunk));
+                let out = "";
+                let ended = false;
+                let exited = false;
+                const finish = (code) => {
+                  if (ended && exited) setState(code + ":" + out);
+                };
+                child.stdout.on("end", () => {
+                  out = chunks.join("").toString();
+                  ended = true;
+                  finish(child.exitCode);
+                });
+                child.on("exit", (code) => {
+                  exited = true;
+                  finish(code);
+                });
+              }, []);
+              return React.createElement(Detail, { markdown: state });
+            };
+            """
+        await runtime.start(
+            session: "sSpawnLocale", code: command, file: URL(fileURLWithPath: "/tmp/spawn-locale.js"),
+            mode: .view, context: launchContext())
+        await settle(until: {
+            (recorder.trees.last?.activeRoot?.string("markdown") ?? "").hasPrefix("0:p@ss|")
+        })
+        let result = recorder.trees.last?.activeRoot?.string("markdown") ?? ""
+        check(
+            "spawn without env gets UTF-8 LANG and stdin line",
+            result.contains("0:p@ss|") && result.uppercased().contains("UTF-8"),
+            result)
+        await runtime.stop(session: "sSpawnLocale")
     }
 
     /// `zlib` is the one node shim with no JS-side implementation to lean on.

@@ -558,7 +558,7 @@ final class ExtensionNodeShims: @unchecked Sendable {
         if let overrides = spec["env"] as? [String: String] {
             task.environment = overrides
         } else {
-            task.environment = ProcessInfo.processInfo.environment
+            task.environment = ExtensionBootConfig.defaultEnvironment()
         }
 
         let redirects = stdioRedirects(spec["stdio"])
@@ -572,6 +572,8 @@ final class ExtensionNodeShims: @unchecked Sendable {
             task.standardInput = source
         } else if let stdin {
             task.standardInput = stdin
+        } else {
+            task.standardInput = FileHandle.nullDevice
         }
 
         let exit: ProcessExit

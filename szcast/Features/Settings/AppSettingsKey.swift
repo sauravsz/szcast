@@ -219,4 +219,12 @@ enum AppSettingsKey: String, CaseIterable {
     case statsMenuBarSpacing = "statsMenuBarSpacing"
     case statsRefreshInterval = "statsRefreshInterval"
     case extendedFeaturesV1Migrated = "extendedFeaturesV1Migrated"
+    case notetakerEnabled = "notetakerEnabled"
+    case notetakerDetectCalls = "notetakerDetectCalls"
+    case notetakerAutoStartOnCall = "notetakerAutoStartOnCall"
+    case notetakerStopWhenCallEnds = "notetakerStopWhenCallEnds"
+    case notetakerMaxDurationMinutes = "notetakerMaxDurationMinutes"
+    case notetakerDefaultTemplateID = "notetakerDefaultTemplateID"
+    case notetakerAutonomy = "notetakerAutonomy"
+    case notetakerUseFallbackProviders = "notetakerUseFallbackProviders"
 }

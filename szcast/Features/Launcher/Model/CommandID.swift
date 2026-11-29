@@ -185,7 +185,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .systemStats: return "System Stats"
         case .dictationInsights: return "Dictation Insights"
         case .switchTranscriptionModel: return "Switch Transcription Model"
-        case .transcriptStudio: return "Open Transcript Studio"
+        case .transcriptStudio: return "Open Notetaker"
         case .recordMeeting: return "Toggle Meeting Recording"
         case .transcribeMediaURL: return "Transcribe URL / Podcast"
         case .quit: return "Quit szcast"
@@ -345,7 +345,7 @@ enum CommandID: String, CaseIterable, Sendable {
             "switch model", "transcription model", "dictation model", "parakeet", "sravaani",
             "groq", "deepgram", "whisper", "model"
         ]
-        case .transcriptStudio: ["transcript", "transcript studio", "recordings", "diarization", "srt", "vtt", "dapt", "meeting notes"]
+        case .transcriptStudio: ["notetaker", "transcript", "transcript studio", "recordings", "diarization", "srt", "vtt", "dapt", "meeting notes"]
         case .recordMeeting: ["record meeting", "notetaker", "meeting", "system audio"]
         case .transcribeMediaURL: ["youtube", "podcast", "apple podcasts", "url", "yt-dlp", "transcribe url"]
         case .showNotes: ["scratchpad", "notes", "notepad", "sticky note", "floating note"]

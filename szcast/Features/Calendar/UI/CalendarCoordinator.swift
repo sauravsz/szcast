@@ -383,7 +383,7 @@ final class CalendarCoordinator {
         }
         if await MeetingLauncher.join(link, browserBundleID: settings.meetingBrowserBundleID) {
             if settings.calendarSuggestsMeetingRecording,
-                settings.dictationEnabled,
+                settings.notetakerEnabled,
                 !core.meetingNotetaker.isRecording,
                 promptedRecordingMeetings.insert(meeting.id).inserted
             {

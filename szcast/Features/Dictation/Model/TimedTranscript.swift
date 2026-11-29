@@ -133,8 +133,12 @@ struct TranscriptRecord: Codable, Equatable, Identifiable, Sendable {
     var text: String
     var rawText: String
     var summary: String
+    var userNotes: String
+    var templateID: String?
     var actionItems: [String]
+    var completedActionIndices: Set<Int>
     var decisions: [String]
+    var openQuestions: [String]
     var segments: [TranscriptSegment]
     var sourceURL: String?
     var audioFilename: String?
@@ -143,6 +147,39 @@ struct TranscriptRecord: Codable, Equatable, Identifiable, Sendable {
     var modelID: String?
     var wordCount: Int
     var updatedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id, kind, title, createdAt, duration, text, rawText, summary
+        case userNotes, templateID, actionItems, completedActionIndices, decisions, openQuestions
+        case segments, sourceURL, audioFilename, appName, appBundleID, modelID, wordCount, updatedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        kind = try c.decode(TranscriptRecordKind.self, forKey: .kind)
+        title = try c.decode(String.self, forKey: .title)
+        createdAt = try c.decode(Date.self, forKey: .createdAt)
+        duration = try c.decode(TimeInterval.self, forKey: .duration)
+        text = try c.decode(String.self, forKey: .text)
+        rawText = try c.decodeIfPresent(String.self, forKey: .rawText) ?? text
+        summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        userNotes = try c.decodeIfPresent(String.self, forKey: .userNotes) ?? ""
+        templateID = try c.decodeIfPresent(String.self, forKey: .templateID)
+        actionItems = try c.decodeIfPresent([String].self, forKey: .actionItems) ?? []
+        completedActionIndices = try c.decodeIfPresent(Set<Int>.self, forKey: .completedActionIndices) ?? []
+        decisions = try c.decodeIfPresent([String].self, forKey: .decisions) ?? []
+        openQuestions = try c.decodeIfPresent([String].self, forKey: .openQuestions) ?? []
+        segments = try c.decodeIfPresent([TranscriptSegment].self, forKey: .segments) ?? []
+        sourceURL = try c.decodeIfPresent(String.self, forKey: .sourceURL)
+        audioFilename = try c.decodeIfPresent(String.self, forKey: .audioFilename)
+        appName = try c.decodeIfPresent(String.self, forKey: .appName)
+        appBundleID = try c.decodeIfPresent(String.self, forKey: .appBundleID)
+        modelID = try c.decodeIfPresent(String.self, forKey: .modelID)
+        wordCount = try c.decodeIfPresent(Int.self, forKey: .wordCount)
+            ?? text.split(whereSeparator: \.isWhitespace).count
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
+    }
 
     init(
         id: UUID = UUID(),
@@ -153,8 +190,12 @@ struct TranscriptRecord: Codable, Equatable, Identifiable, Sendable {
         text: String,
         rawText: String = "",
         summary: String = "",
+        userNotes: String = "",
+        templateID: String? = nil,
         actionItems: [String] = [],
+        completedActionIndices: Set<Int> = [],
         decisions: [String] = [],
+        openQuestions: [String] = [],
         segments: [TranscriptSegment] = [],
         sourceURL: String? = nil,
         audioFilename: String? = nil,
@@ -173,8 +214,12 @@ struct TranscriptRecord: Codable, Equatable, Identifiable, Sendable {
         self.text = text
         self.rawText = rawText.isEmpty ? text : rawText
         self.summary = summary
+        self.userNotes = userNotes
+        self.templateID = templateID
         self.actionItems = actionItems
+        self.completedActionIndices = completedActionIndices
         self.decisions = decisions
+        self.openQuestions = openQuestions
         if !segments.isEmpty {
             self.segments = segments
         } else if !text.isEmpty {

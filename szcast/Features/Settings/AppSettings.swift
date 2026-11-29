@@ -702,6 +702,38 @@ final class AppSettings {
         didSet { defaults.set(calendarSuggestsMeetingRecording, forKey: Key.calendarSuggestsMeetingRecording.rawValue) }
     }
 
+    var notetakerEnabled: Bool {
+        didSet { defaults.set(notetakerEnabled, forKey: Key.notetakerEnabled.rawValue) }
+    }
+
+    var notetakerDetectCalls: Bool {
+        didSet { defaults.set(notetakerDetectCalls, forKey: Key.notetakerDetectCalls.rawValue) }
+    }
+
+    var notetakerAutoStartOnCall: Bool {
+        didSet { defaults.set(notetakerAutoStartOnCall, forKey: Key.notetakerAutoStartOnCall.rawValue) }
+    }
+
+    var notetakerStopWhenCallEnds: Bool {
+        didSet { defaults.set(notetakerStopWhenCallEnds, forKey: Key.notetakerStopWhenCallEnds.rawValue) }
+    }
+
+    var notetakerMaxDuration: NotetakerMaxDuration {
+        didSet { defaults.set(notetakerMaxDuration.rawValue, forKey: Key.notetakerMaxDurationMinutes.rawValue) }
+    }
+
+    var notetakerDefaultTemplateID: String {
+        didSet { defaults.set(notetakerDefaultTemplateID, forKey: Key.notetakerDefaultTemplateID.rawValue) }
+    }
+
+    var notetakerAutonomy: MeetingAIAutonomy {
+        didSet { defaults.set(notetakerAutonomy.rawValue, forKey: Key.notetakerAutonomy.rawValue) }
+    }
+
+    var notetakerUseFallbackProviders: Bool {
+        didSet { defaults.set(notetakerUseFallbackProviders, forKey: Key.notetakerUseFallbackProviders.rawValue) }
+    }
+
     var groqAPIKey: String {
         get { (try? KeychainSecretStore.groqAPIKeys.secret(for: "groq")) ?? "" }
         set {
@@ -1442,6 +1474,21 @@ final class AppSettings {
         dictationMeetingStartMuted = defaults.bool(forKey: Key.dictationMeetingStartMuted.rawValue)
         dictationAutoStopSilenceSeconds = defaults.double(forKey: Key.dictationAutoStopSilenceSeconds.rawValue)
         calendarSuggestsMeetingRecording = defaults.bool(forKey: Key.calendarSuggestsMeetingRecording.rawValue)
+        notetakerEnabled = defaults.object(forKey: Key.notetakerEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.notetakerEnabled.rawValue)
+        notetakerDetectCalls = defaults.object(forKey: Key.notetakerDetectCalls.rawValue) == nil
+            || defaults.bool(forKey: Key.notetakerDetectCalls.rawValue)
+        notetakerAutoStartOnCall = defaults.bool(forKey: Key.notetakerAutoStartOnCall.rawValue)
+        notetakerStopWhenCallEnds = defaults.object(forKey: Key.notetakerStopWhenCallEnds.rawValue) == nil
+            || defaults.bool(forKey: Key.notetakerStopWhenCallEnds.rawValue)
+        notetakerMaxDuration = defaults.object(forKey: Key.notetakerMaxDurationMinutes.rawValue)
+            .flatMap { $0 as? Int }
+            .flatMap(NotetakerMaxDuration.init(rawValue:)) ?? .twoHours
+        notetakerDefaultTemplateID = defaults.string(forKey: Key.notetakerDefaultTemplateID.rawValue) ?? "default"
+        notetakerAutonomy = defaults.string(forKey: Key.notetakerAutonomy.rawValue)
+            .flatMap(MeetingAIAutonomy.init(rawValue:)) ?? .balanced
+        notetakerUseFallbackProviders = defaults.object(forKey: Key.notetakerUseFallbackProviders.rawValue) == nil
+            || defaults.bool(forKey: Key.notetakerUseFallbackProviders.rawValue)
 
         let isTweaksEnabled = defaults.bool(forKey: Key.displayTweaksEnabled.rawValue)
         displayTweaksEnabled = isTweaksEnabled

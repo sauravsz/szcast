@@ -112,7 +112,11 @@ final class AppCore {
         },
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
     @ObservationIgnored private(set) lazy var meetingNotetaker = MeetingNotetakerCoordinator(
-        settings: settings, models: dictationModels,
+        settings: settings,
+        aiSettings: aiSettings,
+        chatGPTSubscription: chatGPTSubscription,
+        installedAI: installedAI,
+        models: dictationModels,
         store: dictationCoordinator.historyStore.store,
         dictionaryStore: dictationCoordinator.dictionaryStore,
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
@@ -120,9 +124,14 @@ final class AppCore {
         store: dictationCoordinator.historyStore.store,
         models: dictationModels,
         settings: settings,
+        aiSettings: aiSettings,
+        chatGPTSubscription: chatGPTSubscription,
+        installedAI: installedAI,
         dictionaryStore: dictationCoordinator.dictionaryStore,
         meetingNotetaker: meetingNotetaker,
-        activationPolicy: activationPolicy,
+        openNotetakerSettings: { [unowned self] in
+            self.settingsCoordinator.showSettings(tab: .notetaker)
+        },
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
     @ObservationIgnored private(set) lazy var quicklinkCoordinator = QuicklinkCoordinator(
         store: quicklinks, settings: settings,
@@ -388,6 +397,7 @@ final class AppCore {
             menuSearchCoordinator.applyEnabled()
             fileSearchCoordinator.applyPolicy()
             notesCoordinator.applyEnabled()
+            meetingNotetaker.syncCallDetection()
             installedAI.launchSettings = { [aiSettings] in aiSettings.launch(for: $0) }
             chatGPTSubscription.launchSettings = { [aiSettings] in aiSettings.launch(for: .codex) }
             aiChatCoordinator.applyEnabled()
@@ -928,6 +938,12 @@ final class AppCore {
                     Task { await models.release() }
                 }
             })
+        track(
+            {
+                _ = $0.notetakerEnabled
+                _ = $0.notetakerDetectCalls
+            },
+            reproject: { $0.meetingNotetaker.syncCallDetection() })
         track(
             {
                 _ = $0.aiEnabled

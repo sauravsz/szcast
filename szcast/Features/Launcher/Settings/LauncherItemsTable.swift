@@ -5,9 +5,11 @@ import SwiftUI
 struct LauncherItemsTable: NSViewRepresentable {
     let entries: [AppEntry]
     let isEnabled: Bool
+    let settings: AppSettings
     let visibility: VisibilityStore
     let aliases: AliasStore
     let hotKeys: HotKeyManager
+    let shortcutDeepLink: ShortcutDeepLink?
     /// The open recorder's bounds in this view's space; nil while nothing is recording.
     @Binding var recorderFrame: CGRect?
 
@@ -122,7 +124,8 @@ struct LauncherItemsTable: NSViewRepresentable {
         private func content(for row: Int, of list: LauncherItemsTable) -> LauncherItemCell {
             LauncherItemCell(
                 entry: list.entries[row], showsDivider: row > 0, isEnabled: list.isEnabled,
-                visibility: list.visibility, aliases: list.aliases, hotKeys: list.hotKeys)
+                settings: list.settings, visibility: list.visibility, aliases: list.aliases,
+                hotKeys: list.hotKeys, shortcutDeepLink: list.shortcutDeepLink)
         }
     }
 }
@@ -227,9 +230,11 @@ private struct LauncherItemCell: View {
     let entry: AppEntry
     let showsDivider: Bool
     let isEnabled: Bool
+    let settings: AppSettings
     let visibility: VisibilityStore
     let aliases: AliasStore
     let hotKeys: HotKeyManager
+    let shortcutDeepLink: ShortcutDeepLink?
     var onRecorderFrame: @MainActor (CGRect?) -> Void = { _ in }
     var onTab: @MainActor () -> Bool = { false }
 
@@ -252,9 +257,11 @@ private struct LauncherItemCell: View {
                 }
             }
         }
+        .environment(settings)
         .environment(visibility)
         .environment(aliases)
         .environment(hotKeys)
+        .environment(\.shortcutDeepLink, shortcutDeepLink)
         .motionScope()
     }
 }

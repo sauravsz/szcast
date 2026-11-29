@@ -506,17 +506,17 @@ struct DictationSettingsView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    SettingsRowTitle(.dictationCommands, "Transcript Studio & CLI")
+                    SettingsRowTitle(.dictationCommands, "Notetaker & CLI")
                     Text(
                         CLIToolInstaller.installedURL.map { "szcast-cli installed at \($0.path)" }
-                            ?? "Install szcast-cli into PATH for terminal transcription and 8-format export."
+                            ?? "Open Notetaker for meetings & transcripts, or install szcast-cli into PATH."
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Open Studio…") {
-                    AppCore.shared.transcriptStudio.showWindow()
+                Button("Open Notetaker…") {
+                    navigation.select(.notetaker)
                 }
                 .controlSize(.small)
                 if CLIToolInstaller.installedURL == nil {

@@ -143,12 +143,34 @@ final class TranscriptStore {
         return likeSearch(query: trimmed, kind: kind, limit: limit)
     }
 
+    func searchAcrossMeetings(query: String, limit: Int = 12) -> [TranscriptRecord] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return Array(all(kind: nil, limit: limit))
+        }
+        let matches = search(query: trimmed, kind: nil, limit: limit)
+        if !matches.isEmpty { return matches }
+        // Tokenize OR fallback so broad cross-meeting questions still retrieve relevant records.
+        let tokens = trimmed
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { $0.count >= 3 }
+        var seen = Set<UUID>()
+        var collected = [TranscriptRecord]()
+        for token in tokens.prefix(5) {
+            for hit in search(query: token, kind: nil, limit: limit) where seen.insert(hit.id).inserted {
+                collected.append(hit)
+                if collected.count >= limit { return collected }
+            }
+        }
+        return collected.isEmpty ? all(kind: nil, limit: min(limit, 8)) : collected
+    }
+
     @discardableResult
     func upsert(_ record: TranscriptRecord, refreshCache: Bool = true) -> Bool {
         guard let db else { return false }
         let sql = """
             INSERT INTO transcripts(\(Self.columns))
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET
               kind=excluded.kind,
               title=excluded.title,
@@ -166,7 +188,11 @@ final class TranscriptStore {
               app_bundle_id=excluded.app_bundle_id,
               model_id=excluded.model_id,
               word_count=excluded.word_count,
-              updated_at=excluded.updated_at;
+              updated_at=excluded.updated_at,
+              user_notes=excluded.user_notes,
+              template_id=excluded.template_id,
+              completed_actions_json=excluded.completed_actions_json,
+              open_questions_json=excluded.open_questions_json;
             """
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
@@ -176,6 +202,9 @@ final class TranscriptStore {
         let actionsJSON = (try? String(data: encoder.encode(record.actionItems), encoding: .utf8)) ?? "[]"
         let decisionsJSON = (try? String(data: encoder.encode(record.decisions), encoding: .utf8)) ?? "[]"
         let segmentsJSON = (try? String(data: encoder.encode(record.segments), encoding: .utf8)) ?? "[]"
+        let completedJSON = (try? String(
+            data: encoder.encode(Array(record.completedActionIndices).sorted()), encoding: .utf8)) ?? "[]"
+        let questionsJSON = (try? String(data: encoder.encode(record.openQuestions), encoding: .utf8)) ?? "[]"
 
         sqlite3_bind_text(stmt, 1, record.id.uuidString, -1, sqliteTransient)
         sqlite3_bind_text(stmt, 2, record.kind.rawValue, -1, sqliteTransient)
@@ -195,6 +224,10 @@ final class TranscriptStore {
         bindOptionalText(stmt, index: 16, value: record.modelID)
         sqlite3_bind_int(stmt, 17, Int32(record.wordCount))
         sqlite3_bind_double(stmt, 18, record.updatedAt.timeIntervalSince1970)
+        sqlite3_bind_text(stmt, 19, record.userNotes, -1, sqliteTransient)
+        bindOptionalText(stmt, index: 20, value: record.templateID)
+        sqlite3_bind_text(stmt, 21, completedJSON, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 22, questionsJSON, -1, sqliteTransient)
 
         guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
         syncFTS(for: record)
@@ -365,7 +398,11 @@ final class TranscriptStore {
               app_bundle_id TEXT,
               model_id TEXT,
               word_count INTEGER NOT NULL,
-              updated_at REAL NOT NULL
+              updated_at REAL NOT NULL,
+              user_notes TEXT NOT NULL DEFAULT '',
+              template_id TEXT,
+              completed_actions_json TEXT NOT NULL DEFAULT '[]',
+              open_questions_json TEXT NOT NULL DEFAULT '[]'
             );
             CREATE INDEX IF NOT EXISTS transcripts_created_idx ON transcripts(created_at DESC);
             CREATE INDEX IF NOT EXISTS transcripts_kind_idx ON transcripts(kind, created_at DESC);
@@ -383,6 +420,27 @@ final class TranscriptStore {
               value TEXT NOT NULL
             );
             """)
+        ensureColumn("user_notes", definition: "TEXT NOT NULL DEFAULT ''")
+        ensureColumn("template_id", definition: "TEXT")
+        ensureColumn("completed_actions_json", definition: "TEXT NOT NULL DEFAULT '[]'")
+        ensureColumn("open_questions_json", definition: "TEXT NOT NULL DEFAULT '[]'")
+    }
+
+    private func ensureColumn(_ name: String, definition: String) {
+        guard let db else { return }
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA table_info(transcripts);", -1, &stmt, nil) == SQLITE_OK,
+            let stmt
+        else { return }
+        var existing = Set<String>()
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let colName = Self.string(stmt, 1)
+            if !colName.isEmpty { existing.insert(colName) }
+        }
+        sqlite3_finalize(stmt)
+        if !existing.contains(name) {
+            exec("ALTER TABLE transcripts ADD COLUMN \(name) \(definition);")
+        }
     }
 
     private func syncFTS(for record: TranscriptRecord) {
@@ -397,10 +455,13 @@ final class TranscriptStore {
         defer { sqlite3_finalize(stmt) }
         let segmentText = record.segments.map(\.text).joined(separator: "\n")
         let fullSearchText = segmentText.isEmpty ? record.text : "\(record.text)\n\(segmentText)"
+        let notesSearchText = record.userNotes.isEmpty
+            ? record.summary
+            : "\(record.summary)\n\(record.userNotes)"
         sqlite3_bind_text(stmt, 1, record.id.uuidString, -1, sqliteTransient)
         sqlite3_bind_text(stmt, 2, record.title, -1, sqliteTransient)
         sqlite3_bind_text(stmt, 3, fullSearchText, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 4, record.summary, -1, sqliteTransient)
+        sqlite3_bind_text(stmt, 4, notesSearchText, -1, sqliteTransient)
         sqlite3_bind_text(stmt, 5, record.speakerNames.joined(separator: " "), -1, sqliteTransient)
         sqlite3_bind_text(stmt, 6, record.sourceURL ?? "", -1, sqliteTransient)
         sqlite3_step(stmt)
@@ -435,7 +496,7 @@ final class TranscriptStore {
         let sql = """
             SELECT \(Self.columns)
             FROM transcripts
-            WHERE (title LIKE ? OR text LIKE ? OR summary LIKE ? OR segments_json LIKE ?)\(kindClause)
+            WHERE (title LIKE ? OR text LIKE ? OR summary LIKE ? OR user_notes LIKE ? OR segments_json LIKE ?)\(kindClause)
             ORDER BY created_at DESC
             LIMIT ?;
             """
@@ -446,7 +507,8 @@ final class TranscriptStore {
         sqlite3_bind_text(stmt, 2, pattern, -1, sqliteTransient)
         sqlite3_bind_text(stmt, 3, pattern, -1, sqliteTransient)
         sqlite3_bind_text(stmt, 4, pattern, -1, sqliteTransient)
-        var bind: Int32 = 5
+        sqlite3_bind_text(stmt, 5, pattern, -1, sqliteTransient)
+        var bind: Int32 = 6
         if let kind {
             sqlite3_bind_text(stmt, bind, kind.rawValue, -1, sqliteTransient)
             bind += 1
@@ -499,13 +561,15 @@ final class TranscriptStore {
     private static let columns = """
         id, kind, title, created_at, duration, text, raw_text, summary,
         action_items_json, decisions_json, segments_json, source_url,
-        audio_filename, app_name, app_bundle_id, model_id, word_count, updated_at
+        audio_filename, app_name, app_bundle_id, model_id, word_count, updated_at,
+        user_notes, template_id, completed_actions_json, open_questions_json
         """
 
     private static let aliasedColumns = """
         t.id, t.kind, t.title, t.created_at, t.duration, t.text, t.raw_text, t.summary,
         t.action_items_json, t.decisions_json, t.segments_json, t.source_url,
-        t.audio_filename, t.app_name, t.app_bundle_id, t.model_id, t.word_count, t.updated_at
+        t.audio_filename, t.app_name, t.app_bundle_id, t.model_id, t.word_count, t.updated_at,
+        t.user_notes, t.template_id, t.completed_actions_json, t.open_questions_json
         """
 
     private static func readRows(_ stmt: OpaquePointer) -> [TranscriptRecord] {
@@ -529,6 +593,10 @@ final class TranscriptStore {
         let actions = (try? decoder.decode([String].self, from: Data(string(stmt, 8).utf8))) ?? []
         let decisions = (try? decoder.decode([String].self, from: Data(string(stmt, 9).utf8))) ?? []
         let segments = (try? decoder.decode([TranscriptSegment].self, from: Data(string(stmt, 10).utf8))) ?? []
+        let userNotes = string(stmt, 18)
+        let templateID = optionalString(stmt, 19)
+        let completedList = (try? decoder.decode([Int].self, from: Data(string(stmt, 20).utf8))) ?? []
+        let openQuestions = (try? decoder.decode([String].self, from: Data(string(stmt, 21).utf8))) ?? []
         return TranscriptRecord(
             id: id,
             kind: kind,
@@ -538,8 +606,12 @@ final class TranscriptStore {
             text: text,
             rawText: rawText,
             summary: summary,
+            userNotes: userNotes,
+            templateID: templateID,
             actionItems: actions,
+            completedActionIndices: Set(completedList),
             decisions: decisions,
+            openQuestions: openQuestions,
             segments: segments,
             sourceURL: optionalString(stmt, 11),
             audioFilename: optionalString(stmt, 12),

@@ -28,33 +28,50 @@ struct MenuBarMenu: View {
                 AppCore.shared.paletteCoordinator.showPalette(mode: .systemStats)
             }
         }
-        if AppCore.shared.settings.dictationEnabled {
-            Button("Transcript Studio…") {
-                AppCore.shared.transcriptStudio.showWindow()
+        if AppCore.shared.settings.notetakerEnabled {
+            let notetaker = AppCore.shared.meetingNotetaker
+            Divider()
+            if notetaker.isRecording {
+                let clock = TranscriptTimeFormat.formatClock(notetaker.recordingElapsed)
+                Button("Stop & Summarize Meeting (\(clock))") {
+                    notetaker.stopRecording()
+                }
+                Button(notetaker.isMuted ? "Unmute Meeting Mic" : "Mute Meeting Mic") {
+                    notetaker.toggleMute()
+                }
+                Button("Open Live Notes & Catch Me Up…") {
+                    AppCore.shared.transcriptStudio.showWindow()
+                }
+                Button("Cancel Meeting Recording") {
+                    notetaker.cancelRecording()
+                }
+            } else {
+                if let call = notetaker.callDetector.activeCall {
+                    Button("Record Detected \(call.appName)…") {
+                        notetaker.startRecording(title: call.appName)
+                    }
+                }
+                Button("Record Meeting (Notetaker)…") {
+                    notetaker.startRecording()
+                }
+                Button("Open Notetaker…") {
+                    AppCore.shared.transcriptStudio.showWindow()
+                }
             }
+            Button("Import Meeting Transcript (Otter/Granola)…") {
+                notetaker.promptImportTranscript()
+            }
+            Button("Transcribe URL / Podcast…") {
+                AppCore.shared.transcriptStudio.showWindow(openURLSheet: true)
+            }
+        }
+        if AppCore.shared.settings.dictationEnabled {
+            Divider()
             Button("Dictation Insights…") {
                 AppCore.shared.settingsCoordinator.showSettings(tab: .dictation)
             }
             Button("Transcribe Audio/Video File…") {
                 AppCore.shared.dictationCoordinator.transcribeFile()
-            }
-            Button("Transcribe URL / Podcast…") {
-                AppCore.shared.transcriptStudio.showWindow(openURLSheet: true)
-            }
-            Button(AppCore.shared.meetingNotetaker.isRecording ? "Stop Meeting Recording" : "Record Meeting (Notetaker)…") {
-                if AppCore.shared.meetingNotetaker.isRecording {
-                    AppCore.shared.meetingNotetaker.stopRecording()
-                } else {
-                    AppCore.shared.meetingNotetaker.startRecording()
-                }
-            }
-            if AppCore.shared.meetingNotetaker.isRecording {
-                Button(AppCore.shared.meetingNotetaker.isMuted ? "Unmute Meeting Mic" : "Mute Meeting Mic") {
-                    AppCore.shared.meetingNotetaker.toggleMute()
-                }
-            }
-            Button("Import Meeting Transcript (Otter/Granola)…") {
-                AppCore.shared.meetingNotetaker.promptImportTranscript()
             }
             Button("Copy Last Dictation") {
                 AppCore.shared.dictationCoordinator.copyLastDictation()

@@ -81,18 +81,30 @@ enum TranscriptExporter {
         }
         lines.append("")
 
+        let cleanThoughts = record.userNotes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanThoughts.isEmpty {
+            lines += ["## My Thoughts", "", cleanThoughts, ""]
+        }
         let cleanSummary = record.summary.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanSummary.isEmpty {
             lines += ["## Summary", "", cleanSummary, ""]
         }
         if !record.actionItems.isEmpty {
             lines += ["## Action Items", ""]
-            lines += record.actionItems.map { "- [ ] \($0)" }
+            for (idx, item) in record.actionItems.enumerated() {
+                let mark = record.completedActionIndices.contains(idx) ? "x" : " "
+                lines.append("- [\(mark)] \(item)")
+            }
             lines.append("")
         }
         if !record.decisions.isEmpty {
             lines += ["## Decisions", ""]
             lines += record.decisions.map { "- \($0)" }
+            lines.append("")
+        }
+        if !record.openQuestions.isEmpty {
+            lines += ["## Open Questions", ""]
+            lines += record.openQuestions.map { "- \($0)" }
             lines.append("")
         }
 

@@ -1,7 +1,7 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         fallbacks, clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, navigation, notes, calendar, emoji,
-        dictation, ai, quickActions, extensions, permissions, backup, changelog, about, enteAuth, duckDuckGoEmail, keepassxc, stats, extendedFeatures
+        dictation, notetaker, ai, quickActions, extensions, permissions, backup, changelog, about, enteAuth, duckDuckGoEmail, keepassxc, stats, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 
@@ -31,6 +31,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .calendar: "calendar"
         case .emoji: "emoji"
         case .dictation: "dictation"
+        case .notetaker: "notetaker"
         case .ai: "ai"
         case .quickActions: "quick-actions"
         case .extensions: "extensions"
@@ -60,6 +61,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .ai: return String(localized: "AI")
         case .quickActions: return String(localized: "Quick Actions")
         case .dictation: return String(localized: "Dictation")
+        case .notetaker: return String(localized: "Notetaker")
         case .fileSearch: return String(localized: "File Search")
         case .notes: return String(localized: "Notes")
         case .snippets: return String(localized: "Snippets")
@@ -96,6 +98,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .ai: return "sparkles"
         case .quickActions: return "wand.and.sparkles"
         case .dictation: return "waveform"
+        case .notetaker: return "captions.bubble"
         case .fileSearch: return "doc.text.magnifyingglass"
         case .notes: return "text.page"
         case .snippets: return "curlybraces"
@@ -146,6 +149,7 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .clipboard,
                 .commands,
                 .dictation,
+                .notetaker,
                 .emoji,
                 .fallbacks,
                 .fileSearch,

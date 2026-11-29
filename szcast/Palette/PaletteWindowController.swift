@@ -53,7 +53,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
-        guard isVisible, !core.isShowingDialog else { return }
+        guard isVisible, !core.isShowingDialog, !core.keepassXCService.isAuthenticatingTouchID else {
+            return
+        }
         if core.palette.menuOpen { return }
         core.paletteCoordinator.hidePalette(restoreFocus: false)
     }
@@ -140,14 +142,46 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// A local monitor sees the key before menu dispatch; returning nil swallows it.
+    /// A local monitor sees keys before menu dispatch (`Edit ▸ Copy`/`Paste`); returning nil swallows them.
     private func installPasteMonitor() {
         pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
             [weak self] event in
             guard let self, self.panel?.isKeyWindow == true,
-                Self.commandCharacter(from: event) == "v"
+                let character = Self.commandCharacter(from: event)
             else { return event }
-            return self.attachPastedFile() ? nil : event
+            if character == "v" {
+                return self.attachPastedFile() ? nil : event
+            }
+            if self.handleKeePassXCShortcut(character: character) {
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func handleKeePassXCShortcut(character: String) -> Bool {
+        guard core.palette.mode == .keepassxc, !core.palette.menuOpen else { return false }
+        let service = core.keepassXCService
+        guard service.isConfigured, service.isUnlocked else { return false }
+        guard let target = KeePassXCScreen.activeEntry(
+            service: service, query: core.palette.query, selection: core.palette.selection)
+        else { return false }
+
+        switch character.lowercased() {
+        case "c":
+            service.handleShortcutCopyPassword(entry: target)
+            return true
+        case "t":
+            service.handleShortcutCopyTOTP(entry: target)
+            return true
+        case "b":
+            service.handleShortcutCopyUsername(entry: target)
+            return true
+        case "u":
+            service.handleShortcutOpenURL(entry: target)
+            return true
+        default:
+            return false
         }
     }
 
@@ -485,23 +519,10 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                 return true
             }
             if self.core.palette.mode == .keepassxc,
-                let character = Self.commandCharacter(from: event)
+                let character = Self.commandCharacter(from: event),
+                self.handleKeePassXCShortcut(character: character)
             {
-                switch character.lowercased() {
-                case "c":
-                    self.core.keepassXCService.handleShortcutCopyPassword()
-                    return true
-                case "t":
-                    self.core.keepassXCService.handleShortcutCopyTOTP()
-                    return true
-                case "b":
-                    self.core.keepassXCService.handleShortcutCopyUsername()
-                    return true
-                case "u":
-                    self.core.keepassXCService.handleShortcutOpenURL()
-                    return true
-                default: break
-                }
+                return true
             }
             guard Self.commandCharacter(from: event) != nil else { return false }
             if let index = FavoriteSlots.index(forKeyCode: event.keyCode) {

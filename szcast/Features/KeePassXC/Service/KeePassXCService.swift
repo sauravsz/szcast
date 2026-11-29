@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import LocalAuthentication
 import OSLog
 
 @MainActor
@@ -18,20 +19,23 @@ final class KeePassXCService: Observable {
     var filteredEntries: [KeePassXCEntry] = []
     var isLoading: Bool = false
     var errorMessage: String?
+    var isAuthenticatingTouchID: Bool = false
+    var touchIDErrorMessage: String?
 
+    private var sessionPassword: String?
+    private var hasStoredPasswordCache: Bool
     private var entryDetailCache: [String: KeePassXCEntry] = [:]
 
     init(keychain: KeychainSecretStore = .keepassXCSecrets) {
         self.keychain = keychain
+        self.hasStoredPasswordCache = (try? keychain.hasSecret(for: Self.masterPasswordKey)) ?? false
     }
 
     var databasePath: String {
         get { UserDefaults.standard.string(forKey: "keepassxc.databasePath") ?? "" }
         set {
             UserDefaults.standard.set(newValue, forKey: "keepassxc.databasePath")
-            entryDetailCache.removeAll()
-            entries.removeAll()
-            filteredEntries.removeAll()
+            resetCachedState(lockSession: true)
         }
     }
 
@@ -39,24 +43,60 @@ final class KeePassXCService: Observable {
         get { UserDefaults.standard.string(forKey: "keepassxc.keyfilePath") ?? "" }
         set {
             UserDefaults.standard.set(newValue, forKey: "keepassxc.keyfilePath")
-            entryDetailCache.removeAll()
+            resetCachedState(lockSession: true)
         }
     }
 
     var customCliPath: String {
         get { UserDefaults.standard.string(forKey: "keepassxc.cliPath") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "keepassxc.cliPath") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "keepassxc.cliPath")
+            errorMessage = nil
+        }
+    }
+
+    var touchIDEnabled: Bool {
+        get {
+            if UserDefaults.standard.object(forKey: "keepassxc.touchIDEnabled") == nil {
+                return true
+            }
+            return UserDefaults.standard.bool(forKey: "keepassxc.touchIDEnabled")
+        }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "keepassxc.touchIDEnabled")
+            touchIDErrorMessage = nil
+        }
     }
 
     var masterPassword: String? {
-        get { try? keychain.secret(for: Self.masterPasswordKey) }
+        get {
+            if let sessionPassword { return sessionPassword }
+            return try? keychain.secret(for: Self.masterPasswordKey)
+        }
         set {
             if let newValue = newValue, !newValue.isEmpty {
                 try? keychain.setSecret(newValue, for: Self.masterPasswordKey)
+                hasStoredPasswordCache = true
+                resetCachedState(lockSession: false)
+                sessionPassword = newValue
             } else {
                 try? keychain.removeSecret(for: Self.masterPasswordKey)
+                hasStoredPasswordCache = false
+                resetCachedState(lockSession: true)
             }
-            entryDetailCache.removeAll()
+        }
+    }
+
+    private func resetCachedState(lockSession: Bool = false) {
+        entryDetailCache.removeAll()
+        entries.removeAll()
+        filteredEntries.removeAll()
+        resumedEntry = nil
+        selectedEntry = nil
+        errorMessage = nil
+        touchIDErrorMessage = nil
+        if lockSession {
+            sessionPassword = nil
         }
     }
 
@@ -64,20 +104,100 @@ final class KeePassXCService: Observable {
         !databasePath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    var hasStoredPassword: Bool {
+        hasStoredPasswordCache
+    }
+
     var hasKeyfile: Bool {
         let kf = keyfilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         return !kf.isEmpty && FileManager.default.fileExists(atPath: kf)
     }
 
+    var isTouchIDAvailable: Bool {
+        let context = LAContext()
+        var error: NSError?
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+    }
+
+    var isSessionUnlocked: Bool {
+        sessionPassword != nil || hasKeyfile
+    }
+
+    var requiresTouchIDUnlock: Bool {
+        hasStoredPasswordCache && sessionPassword == nil && !hasKeyfile && touchIDEnabled && isTouchIDAvailable
+    }
+
     var isUnlocked: Bool {
-        (masterPassword != nil && !masterPassword!.isEmpty) || hasKeyfile
+        if sessionPassword != nil || hasKeyfile { return true }
+        return hasStoredPasswordCache && !(touchIDEnabled && isTouchIDAvailable)
+    }
+
+    func unlockWithSessionPassword(_ password: String, saveToKeychain: Bool) {
+        guard !password.isEmpty else { return }
+        if saveToKeychain {
+            try? keychain.setSecret(password, for: Self.masterPasswordKey)
+            hasStoredPasswordCache = true
+        }
+        resetCachedState(lockSession: false)
+        sessionPassword = password
+    }
+
+    func lockVault() {
+        resetCachedState(lockSession: true)
+    }
+
+    @discardableResult
+    func authenticateWithTouchID() async -> Bool {
+        guard !isAuthenticatingTouchID, hasStoredPasswordCache, isTouchIDAvailable else { return false }
+        isAuthenticatingTouchID = true
+        touchIDErrorMessage = nil
+        defer { isAuthenticatingTouchID = false }
+
+        let context = LAContext()
+        context.localizedFallbackTitle = String(localized: "Use Password")
+        do {
+            let reason = String(localized: "Unlock KeePassXC Vault")
+            let verified = try await context.evaluatePolicy(
+                .deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
+            guard verified else { return false }
+            guard let secret = try? keychain.secret(for: Self.masterPasswordKey), !secret.isEmpty else {
+                touchIDErrorMessage = String(localized: "Stored password could not be read from Keychain.")
+                return false
+            }
+            sessionPassword = secret
+            await loadEntries()
+            return true
+        } catch let laError as LAError {
+            switch laError.code {
+            case .userCancel, .appCancel, .systemCancel, .userFallback:
+                break
+            default:
+                touchIDErrorMessage = laError.localizedDescription
+            }
+            return false
+        } catch {
+            touchIDErrorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    private func resolveActivePassword() -> String {
+        if let sessionPassword { return sessionPassword }
+        guard !requiresTouchIDUnlock else { return "" }
+        guard hasStoredPasswordCache, let secret = try? keychain.secret(for: Self.masterPasswordKey), !secret.isEmpty else {
+            return ""
+        }
+        sessionPassword = secret
+        return secret
     }
 
     func resolveCliPath() -> String? {
-        if !customCliPath.isEmpty && FileManager.default.isExecutableFile(atPath: customCliPath) {
-            return customCliPath
+        let custom = customCliPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !custom.isEmpty && FileManager.default.isExecutableFile(atPath: custom) {
+            return custom
         }
         let candidates = [
+            "/Applications/KeePassXC.app/Contents/MacOS/keepassxc-cli",
             "/opt/homebrew/bin/keepassxc-cli",
             "/usr/local/bin/keepassxc-cli",
             "/usr/bin/keepassxc-cli"
@@ -131,19 +251,31 @@ final class KeePassXCService: Observable {
                 process.executableURL = URL(fileURLWithPath: cli)
                 process.arguments = arguments
 
-                let stdinPipe = Pipe()
+                var env = ProcessInfo.processInfo.environment
+                let lang = env["LANG"] ?? ""
+                let lcAll = env["LC_ALL"] ?? ""
+                if lcAll.isEmpty && (lang.isEmpty || lang == "C" || lang == "POSIX") {
+                    env["LANG"] = "en_US.UTF-8"
+                }
+                process.environment = env
+
                 let stdoutPipe = Pipe()
                 let stderrPipe = Pipe()
-                process.standardInput = stdinPipe
                 process.standardOutput = stdoutPipe
                 process.standardError = stderrPipe
+                let stdinPipe = input != nil ? Pipe() : nil
+                process.standardInput = stdinPipe ?? FileHandle.nullDevice
 
                 do {
-                    try process.run()
-                    if let input = input, let data = (input + "\n").data(using: .utf8) {
-                        stdinPipe.fileHandleForWriting.write(data)
+                    let exit = try process.runObservingExit()
+                    if let input = input, let data = (input + "\n").data(using: .utf8), let stdinPipe {
+                        let writer = stdinPipe.fileHandleForWriting
+                        _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+                        try? writer.write(contentsOf: data)
+                        try? writer.close()
+                    } else {
+                        try? stdinPipe?.fileHandleForWriting.close()
                     }
-                    try? stdinPipe.fileHandleForWriting.close()
 
                     final class PipeBuffer: @unchecked Sendable {
                         var data = Data()
@@ -165,7 +297,7 @@ final class KeePassXCService: Observable {
                     }
 
                     pipeGroup.wait()
-                    process.waitUntilExit()
+                    exit.wait()
 
                     let outString = String(data: outBox.data, encoding: .utf8) ?? ""
                     let errString = String(data: errBox.data, encoding: .utf8) ?? ""
@@ -174,7 +306,10 @@ final class KeePassXCService: Observable {
                         continuation.resume(returning: outString)
                     } else {
                         let combined = (errString.isEmpty ? outString : errString).trimmingCharacters(in: .whitespacesAndNewlines)
-                        continuation.resume(throwing: KeePassXCError.executionFailed(process.terminationStatus, combined))
+                        let message = combined.isEmpty
+                            ? String(localized: "Unable to unlock database. Check your password, keyfile, and database path.")
+                            : combined
+                        continuation.resume(throwing: KeePassXCError.executionFailed(process.terminationStatus, message))
                     }
                 } catch {
                     continuation.resume(throwing: error)
@@ -190,15 +325,17 @@ final class KeePassXCService: Observable {
             errorMessage = String(localized: "Please configure your KeePassXC database path in Settings.")
             return
         }
-        let password = masterPassword ?? ""
+        let password = resolveActivePassword()
         guard !password.isEmpty || hasKeyfile else {
             errorMessage = String(localized: "Database is locked. Please enter your master password or select a keyfile.")
             return
         }
+        guard !isLoading else { return }
 
         isLoading = true
         errorMessage = nil
 
+        let db = databasePath.trimmingCharacters(in: .whitespacesAndNewlines)
         var args = ["ls", "-q", "-R", "-f"]
         let kf = keyfilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !kf.isEmpty && FileManager.default.fileExists(atPath: kf) {
@@ -207,7 +344,7 @@ final class KeePassXCService: Observable {
         if password.isEmpty && hasKeyfile {
             args.append("--no-password")
         }
-        args.append(databasePath)
+        args.append(db)
 
         do {
             let output = try await executeCli(arguments: args, input: password.isEmpty ? nil : password)
@@ -226,6 +363,7 @@ final class KeePassXCService: Observable {
 
             self.entries = loaded
             self.filteredEntries = loaded
+            self.selectedEntry = loaded.first
             self.isLoading = false
             Self.logger.info("Loaded \(loaded.count) KeePassXC entries")
         } catch {
@@ -237,16 +375,17 @@ final class KeePassXCService: Observable {
 
     func searchCli(term: String) async throws -> [KeePassXCEntry] {
         guard isConfigured, isUnlocked else { return [] }
+        let db = databasePath.trimmingCharacters(in: .whitespacesAndNewlines)
         var args = ["search", "-q"]
         let kf = keyfilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !kf.isEmpty && FileManager.default.fileExists(atPath: kf) {
             args.append(contentsOf: ["-k", kf])
         }
-        let password = masterPassword ?? ""
+        let password = resolveActivePassword()
         if password.isEmpty && hasKeyfile {
             args.append("--no-password")
         }
-        args.append(contentsOf: [databasePath, term])
+        args.append(contentsOf: [db, term])
         let output = try await executeCli(arguments: args, input: password.isEmpty ? nil : password)
         let lines = output.components(separatedBy: .newlines)
         var result: [KeePassXCEntry] = []
@@ -295,16 +434,21 @@ final class KeePassXCService: Observable {
 
     // MARK: - Entry Details & Attributes
 
+    func cachedEntry(for path: String) -> KeePassXCEntry? {
+        entryDetailCache[path]
+    }
+
     func fetchEntryDetails(entryPath: String) async throws -> KeePassXCEntry {
         if let cached = entryDetailCache[entryPath], !cached.password.isEmpty {
             return cached
         }
 
-        let password = masterPassword ?? ""
+        let password = resolveActivePassword()
         guard !password.isEmpty || hasKeyfile else {
             throw KeePassXCError.missingPassword
         }
 
+        let db = databasePath.trimmingCharacters(in: .whitespacesAndNewlines)
         var args = ["show", "-q", "-s", "--all"]
         let kf = keyfilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !kf.isEmpty && FileManager.default.fileExists(atPath: kf) {
@@ -313,7 +457,7 @@ final class KeePassXCService: Observable {
         if password.isEmpty && hasKeyfile {
             args.append("--no-password")
         }
-        args.append(contentsOf: [databasePath, entryPath])
+        args.append(contentsOf: [db, entryPath])
 
         let output = try await executeCli(arguments: args, input: password.isEmpty ? nil : password)
         var entry = KeePassXCEntry(path: entryPath)
@@ -345,11 +489,12 @@ final class KeePassXCService: Observable {
     }
 
     func fetchTOTP(entryPath: String) async throws -> String {
-        let password = masterPassword ?? ""
+        let password = resolveActivePassword()
         guard !password.isEmpty || hasKeyfile else {
             throw KeePassXCError.missingPassword
         }
 
+        let db = databasePath.trimmingCharacters(in: .whitespacesAndNewlines)
         var args = ["show", "-q", "-s", "-t"]
         let kf = keyfilePath.trimmingCharacters(in: .whitespacesAndNewlines)
         if !kf.isEmpty && FileManager.default.fileExists(atPath: kf) {
@@ -358,7 +503,7 @@ final class KeePassXCService: Observable {
         if password.isEmpty && hasKeyfile {
             args.append("--no-password")
         }
-        args.append(contentsOf: [databasePath, entryPath])
+        args.append(contentsOf: [db, entryPath])
 
         let output = try await executeCli(arguments: args, input: password.isEmpty ? nil : password)
         let trimmed = output.trimmingCharacters(in: .whitespacesAndNewlines)

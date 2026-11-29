@@ -74,6 +74,12 @@
 		C1C4E3A20010000000000002 /* DictationTransform.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10010000000000002 /* DictationTransform.swift */; };
 		C1C4E3A20010000000000003 /* MeetingNote.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10010000000000003 /* MeetingNote.swift */; };
 		C1C4E3A20010000000000004 /* MeetingNotetakerCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10010000000000004 /* MeetingNotetakerCoordinator.swift */; };
+		C1C4E3A20020000000000001 /* MeetingNoteTemplate.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10020000000000001 /* MeetingNoteTemplate.swift */; };
+		C1C4E3A20020000000000002 /* CallDetectionMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10020000000000002 /* CallDetectionMonitor.swift */; };
+		C1C4E3A20020000000000003 /* NotetakerAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10020000000000003 /* NotetakerAIService.swift */; };
+		C1C4E3A20020000000000004 /* NotetakerSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10020000000000004 /* NotetakerSettingsView.swift */; };
+		C1C4E3A20020000000000005 /* NotetakerWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10020000000000005 /* NotetakerWorkspaceView.swift */; };
+		C1C4E3A20020000000000006 /* NotetakerSecondaryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10020000000000006 /* NotetakerSecondaryViews.swift */; };
 		C1C4E3A20007000000000001 /* URLSanitizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10007000000000001 /* URLSanitizer.swift */; };
 		C1C4E3A20001000000000099 /* CalcDataTransformers.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10001000000000099 /* CalcDataTransformers.swift */; };
 		C1C4E3A20005000000000001 /* AudioDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10005000000000001 /* AudioDevice.swift */; };
@@ -1054,7 +1060,6 @@
 		3326AAFD3F37DD4283BEBE74 /* TranscriptPlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAF600C02899BB56EE9A893B /* TranscriptPlaybackCoordinator.swift */; };
 		1BF404897BBF8AED05A69C67 /* CLIToolInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD151317109ADD28466D03AD /* CLIToolInstaller.swift */; };
 		6F886A00E23EF8684B4426B8 /* TranscriptStudioCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3FE0195F5120E9E5261857BC /* TranscriptStudioCoordinator.swift */; };
-		6F92EAE72349BCE06395B267 /* TranscriptStudioWindowView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1CAB6330A4AF3DF78305F3F /* TranscriptStudioWindowView.swift */; };
 		76F433CF1353F7B532D51445 /* SileroVADProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBA3A3D1E3077C0147F253A7 /* SileroVADProcessor.swift */; };
 		7B2FB5911D0E3E964761477A /* SpeakerDiarizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5618FED05AA312B1E396EB49 /* SpeakerDiarizer.swift */; };
 		68960FE6D9C888DC514972DB /* NemotronRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7B2C9DD37D651DF4616BCF1 /* NemotronRecognizer.swift */; };
@@ -1214,6 +1219,12 @@
 		C1C4E3A10010000000000002 /* DictationTransform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationTransform.swift; sourceTree = "<group>"; };
 		C1C4E3A10010000000000003 /* MeetingNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingNote.swift; sourceTree = "<group>"; };
 		C1C4E3A10010000000000004 /* MeetingNotetakerCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingNotetakerCoordinator.swift; sourceTree = "<group>"; };
+		C1C4E3A10020000000000001 /* MeetingNoteTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingNoteTemplate.swift; sourceTree = "<group>"; };
+		C1C4E3A10020000000000002 /* CallDetectionMonitor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CallDetectionMonitor.swift; sourceTree = "<group>"; };
+		C1C4E3A10020000000000003 /* NotetakerAIService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotetakerAIService.swift; sourceTree = "<group>"; };
+		C1C4E3A10020000000000004 /* NotetakerSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotetakerSettingsView.swift; sourceTree = "<group>"; };
+		C1C4E3A10020000000000005 /* NotetakerWorkspaceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotetakerWorkspaceView.swift; sourceTree = "<group>"; };
+		C1C4E3A10020000000000006 /* NotetakerSecondaryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotetakerSecondaryViews.swift; sourceTree = "<group>"; };
 		C1C4E3A10007000000000001 /* URLSanitizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = URLSanitizer.swift; sourceTree = "<group>"; };
 		C1C4E3A10001000000000099 /* CalcDataTransformers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalcDataTransformers.swift; sourceTree = "<group>"; };
 		C1C4E3A10005000000000001 /* AudioDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioDevice.swift; sourceTree = "<group>"; };
@@ -2191,7 +2202,6 @@
 		006C96723467F15D1BBA3A47 /* IndicFlexRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndicFlexRecognizer.swift; sourceTree = "<group>"; };
 		1069F022F473E44BEDD674D9 /* DictationInferenceRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationInferenceRunner.swift; sourceTree = "<group>"; };
 		3FE0195F5120E9E5261857BC /* TranscriptStudioCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptStudioCoordinator.swift; sourceTree = "<group>"; };
-		D1CAB6330A4AF3DF78305F3F /* TranscriptStudioWindowView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptStudioWindowView.swift; sourceTree = "<group>"; };
 		E18F39FB44ADC7FF12E084C9 /* SzcastCLI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SzcastCLI.swift; sourceTree = "<group>"; };
 		91FE4045E7BF0DCAE87A71E2 /* szcast-cli */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = szcast-cli; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -2690,6 +2700,8 @@
 				BAF600C02899BB56EE9A893B /* TranscriptPlaybackCoordinator.swift */,
 				BD151317109ADD28466D03AD /* CLIToolInstaller.swift */,
 				C1C4E3A10010000000000004 /* MeetingNotetakerCoordinator.swift */,
+				C1C4E3A10020000000000002 /* CallDetectionMonitor.swift */,
+				C1C4E3A10020000000000003 /* NotetakerAIService.swift */,
 				C1C4E3A1000F000000000003 /* DictationFileTranscriber.swift */,
 				C1C4E3A10008000000000002 /* GroqAudioService.swift */,
 				C1C4E3A10008000000000004 /* DeepgramAudioService.swift */,
@@ -2853,7 +2865,8 @@
 			isa = PBXGroup;
 			children = (
 				3FE0195F5120E9E5261857BC /* TranscriptStudioCoordinator.swift */,
-				D1CAB6330A4AF3DF78305F3F /* TranscriptStudioWindowView.swift */,
+				C1C4E3A10020000000000005 /* NotetakerWorkspaceView.swift */,
+				C1C4E3A10020000000000006 /* NotetakerSecondaryViews.swift */,
 				BE7D64F656A9DD6EE1CCC93A /* DictationPanel.swift */,
 				B6A1B2C3D4E5F60718293A4B /* DictationInsightsDashboardView.swift */,
 				B6A1B2C3D4E5F60718293A4C /* DictationModelSwitcherScreen.swift */,
@@ -2936,6 +2949,7 @@
 				C1C4E3A10010000000000001 /* AppStyleRouter.swift */,
 				C1C4E3A10010000000000002 /* DictationTransform.swift */,
 				C1C4E3A10010000000000003 /* MeetingNote.swift */,
+				C1C4E3A10020000000000001 /* MeetingNoteTemplate.swift */,
 				C1C4E3A1000F000000000004 /* DictationHindiMode.swift */,
 				C1C4E3A1000F000000000005 /* HinglishPhoneticConverter.swift */,
 				C1C4E3A1000F000000000001 /* DictationBengaliMode.swift */,
@@ -4415,6 +4429,7 @@
 			isa = PBXGroup;
 			children = (
 				61C82CFE8F650EAD34CA1CB9 /* DictationSettingsView.swift */,
+				C1C4E3A10020000000000004 /* NotetakerSettingsView.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -5111,7 +5126,6 @@
 				3326AAFD3F37DD4283BEBE74 /* TranscriptPlaybackCoordinator.swift in Sources */,
 				1BF404897BBF8AED05A69C67 /* CLIToolInstaller.swift in Sources */,
 				6F886A00E23EF8684B4426B8 /* TranscriptStudioCoordinator.swift in Sources */,
-				6F92EAE72349BCE06395B267 /* TranscriptStudioWindowView.swift in Sources */,
 				B0FDE84036CE4A1716EFDAE2 /* CustomWord.swift in Sources */,
 				DDFE113C33B885AFD38D0079 /* DictationHistoryItem.swift in Sources */,
 				5EB8A9CB49EBF740CC59EF24 /* DictationOtherAudioMode.swift in Sources */,
@@ -5280,6 +5294,12 @@
 				C1C4E3A20010000000000002 /* DictationTransform.swift in Sources */,
 				C1C4E3A20010000000000003 /* MeetingNote.swift in Sources */,
 				C1C4E3A20010000000000004 /* MeetingNotetakerCoordinator.swift in Sources */,
+				C1C4E3A20020000000000001 /* MeetingNoteTemplate.swift in Sources */,
+				C1C4E3A20020000000000002 /* CallDetectionMonitor.swift in Sources */,
+				C1C4E3A20020000000000003 /* NotetakerAIService.swift in Sources */,
+				C1C4E3A20020000000000004 /* NotetakerSettingsView.swift in Sources */,
+				C1C4E3A20020000000000005 /* NotetakerWorkspaceView.swift in Sources */,
+				C1C4E3A20020000000000006 /* NotetakerSecondaryViews.swift in Sources */,
 				C1C4E3A20008000000000002 /* GroqAudioService.swift in Sources */,
 				C1C4E3A20008000000000004 /* DeepgramAudioService.swift in Sources */,
 				C1C4E3A20008000000000003 /* GroqPolishService.swift in Sources */,

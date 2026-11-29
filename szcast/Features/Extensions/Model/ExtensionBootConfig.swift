@@ -18,18 +18,30 @@ struct ExtensionBootConfig: Sendable {
     var groupIDs: [gid_t]
     var environmentVariables: [String: String]
 
+    static func defaultEnvironment(
+        from base: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
+        // A GUI app inherits a bare environment; extensions shelling out expect a login-ish PATH.
+        var variables = base
+        variables["PATH"] =
+            (variables["PATH"].map { $0 + ":" } ?? "")
+            + "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        variables["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path
+        let lang = variables["LANG"] ?? ""
+        let lcAll = variables["LC_ALL"] ?? ""
+        if lcAll.isEmpty && (lang.isEmpty || lang == "C" || lang == "POSIX") {
+            variables["LANG"] = "en_US.UTF-8"
+        }
+        return variables
+    }
+
     static func current(supportDirectory: URL) -> ExtensionBootConfig {
         let info = ProcessInfo.processInfo
         var arch = "arm64"
         #if arch(x86_64)
             arch = "x64"
         #endif
-        // A GUI app inherits a bare environment; extensions shelling out expect a login-ish PATH.
-        var variables = info.environment
-        variables["PATH"] =
-            (variables["PATH"].map { $0 + ":" } ?? "")
-            + "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-        variables["HOME"] = FileManager.default.homeDirectoryForCurrentUser.path
+        let variables = defaultEnvironment(from: info.environment)
 
         var groups = [gid_t](repeating: 0, count: Int(getgroups(0, nil)))
         let groupCount = getgroups(Int32(groups.count), &groups)

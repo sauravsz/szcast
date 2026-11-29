@@ -62,11 +62,30 @@ struct KeePassXCTests {
         expect(service.resumedEntry == nil, "Initial resumedEntry is nil")
 
         service.masterPassword = "vault_master_password_99"
+        expect(service.hasStoredPassword, "hasStoredPassword is true after setting password")
+        expect(service.isSessionUnlocked, "Session unlocked immediately after setting password")
         expect(service.isUnlocked, "Service is unlocked after setting master password")
         expect(service.masterPassword == "vault_master_password_99", "Retrieved master password matches")
 
+        service.lockVault()
+        expect(!service.isSessionUnlocked, "Session locked after lockVault()")
+        expect(service.hasStoredPassword, "Keychain secret retained across lockVault()")
+
+        service.touchIDEnabled = false
+        expect(!service.requiresTouchIDUnlock, "Touch ID prompt disabled when touchIDEnabled is false")
+        expect(service.isUnlocked, "Stored Keychain password unlocks without prompt when Touch ID disabled")
+        service.touchIDEnabled = true
+
         service.masterPassword = nil
+        expect(!service.hasStoredPassword, "hasStoredPassword is false after clearing password")
         expect(!service.isUnlocked, "Service locked after clearing master password")
+
+        service.unlockWithSessionPassword("session_only_pass", saveToKeychain: false)
+        expect(!service.hasStoredPassword, "Session-only unlock does not write Keychain")
+        expect(service.isSessionUnlocked, "Session unlocked via session-only password")
+        expect(service.isUnlocked, "Service unlocked via session-only password")
+        service.lockVault()
+        expect(!service.isUnlocked, "Service locked after clearing session-only password")
 
         service.databasePath = "/Users/test/vault.kdbx"
         expect(service.isConfigured, "Service configured after setting database path")
@@ -76,6 +95,12 @@ struct KeePassXCTests {
         service.resumedEntry = entry
         expect(service.resumedEntry?.id == entry.id, "resumedEntry is stored")
 
+        service.errorMessage = "boom"
+        service.keyfilePath = ""
+        expect(service.resumedEntry == nil, "Changing keyfilePath clears resumedEntry")
+        expect(service.errorMessage == nil, "Changing keyfilePath clears errorMessage")
+
+        service.resumedEntry = entry
         service.clearResumedEntry()
         expect(service.resumedEntry == nil, "resumedEntry cleared via clearResumedEntry()")
     }

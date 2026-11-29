@@ -112,7 +112,7 @@ enum SettingsSearchCatalog {
     static let entries: [SettingsSearchEntry] =
         general + applications + systemSettings + systemActions + commands + quicklinks
         + appleShortcuts + fallbacks + clipboard + snippets + fileSearch + windowManagement
-        + cleanKeyboard + navigation + notes + calendar + emoji + ai + quickActions + dictation + extensions + permissions
+        + cleanKeyboard + navigation + notes + calendar + emoji + ai + quickActions + dictation + notetaker + extensions + permissions
         + backup + displayTweaks + enteAuth + duckDuckGoEmail + keepassxc + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
@@ -377,7 +377,7 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Capture system audio in meetings", keywords: ["process tap", "others", "dual track"]),
         .init(.dictationOutput, "Start meetings muted", keywords: ["mute", "mic", "meeting"]),
         .init(.dictationOutput, "Auto-stop on prolonged silence", keywords: ["timeout", "idle", "stop"]),
-        .init(.dictationCommands, "Transcript Studio & CLI", keywords: ["szcast-cli", "terminal", "studio", "export"]),
+        .init(.dictationCommands, "Notetaker & CLI", keywords: ["szcast-cli", "terminal", "studio", "export", "notetaker"]),
         .init(.modelLibrarySpeech, "Transcription engine", keywords: ["local", "cloud", "parakeet", "groq", "deepgram", "engine", "asr"]),
         .init(.modelLibrarySpeech, "Cloud provider", keywords: ["cloud", "groq", "deepgram", "api"]),
         .init(.modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
@@ -397,6 +397,28 @@ enum SettingsSearchCatalog {
         .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ai"]),
         .init(.modelLibraryAIModels, "Reasoning effort", keywords: ["thinking", "effort", "deepseek"]),
         .init(.modelLibraryAIModels, "Quick Actions model", keywords: ["quick actions", "llm", "override"])
+    ]
+
+    private static let notetaker: [SettingsSearchEntry] = [
+        .init(
+            pane: .notetaker,
+            keywords: [
+                "meeting", "meetings", "notes", "notetaker", "transcript", "transcript studio",
+                "summary", "action items", "decisions", "my thoughts", "ask ai", "otter", "granola",
+                "zoom", "meet", "teams", "call detection", "wispr"
+            ]),
+        .init(.notetakerNotetaker, "Enable Notetaker", keywords: ["meeting", "notes", "recording"]),
+        .init(.notetakerDetection, "Automatically detect calls", keywords: ["zoom", "meet", "teams", "slack", "facetime"]),
+        .init(.notetakerDetection, "Start Notetaker automatically", keywords: ["auto start", "call"]),
+        .init(.notetakerDetection, "Stop Notetaker when call ends", keywords: ["auto stop", "call"]),
+        .init(.notetakerDetection, "Maximum recording length", keywords: ["timeout", "cap", "duration", "hours"]),
+        .init(.notetakerRecording, "Capture system audio", keywords: ["process tap", "others", "dual track"]),
+        .init(.notetakerRecording, "Start meetings muted", keywords: ["mute", "mic"]),
+        .init(.notetakerAI, "Use fallback AI providers", keywords: ["groq", "openai", "anthropic", "gemini", "fallback"]),
+        .init(.notetakerAI, "Default template", keywords: ["1-on-1", "standup", "discovery", "executive", "template"]),
+        .init(.notetakerAI, "Summary synthesis style", keywords: ["autonomy", "strict", "balanced", "comprehensive"]),
+        .init(.notetakerImport, "Import transcripts & media", keywords: ["otter", "granola", "youtube", "podcast", "audio", "cli"]),
+        .init(group: .notetakerCommands, "Commands", keywords: ["shortcut", "record", "notetaker"])
     ]
 
     private static let fileSearch: [SettingsSearchEntry] = [

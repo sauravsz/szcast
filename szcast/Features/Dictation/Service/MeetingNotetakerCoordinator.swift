@@ -3,6 +3,7 @@ import AppKit
 import Foundation
 import OSLog
 import UniformTypeIdentifiers
+import os
 
 @MainActor
 @Observable
@@ -17,54 +18,160 @@ final class MeetingNotetakerCoordinator {
         case failed(String)
     }
 
+    private final class LiveSampleBuffer: @unchecked Sendable {
+        private let lock = OSAllocatedUnfairLock(initialState: ([Float](), [Float]()))
+
+        func appendMic(_ samples: [Float]) {
+            guard !samples.isEmpty else { return }
+            lock.withLock { state in state.0.append(contentsOf: samples) }
+        }
+
+        func appendSystem(_ samples: [Float]) {
+            guard !samples.isEmpty else { return }
+            lock.withLock { state in state.1.append(contentsOf: samples) }
+        }
+
+        func drain() -> (mic: [Float], system: [Float]) {
+            lock.withLock { state in
+                let drained = (state.0, state.1)
+                state.0.removeAll(keepingCapacity: true)
+                state.1.removeAll(keepingCapacity: true)
+                return drained
+            }
+        }
+
+        func clear() {
+            lock.withLock { state in
+                state.0.removeAll(keepingCapacity: false)
+                state.1.removeAll(keepingCapacity: false)
+            }
+        }
+    }
+
     private(set) var phase: Phase = .idle
     private(set) var notes: [MeetingNote] = []
     private(set) var isMuted = false
     private(set) var activeTitle: String = "Meeting"
+    private(set) var recordingElapsed: TimeInterval = 0
+    var liveUserNotes: String = ""
+    private(set) var liveSegments: [TranscriptSegment] = []
+    private(set) var liveCatchUpText: String = ""
+    private(set) var liveCatchUpProvider: String = ""
+    private(set) var isCatchingUp = false
+    private(set) var lastAIError: String?
+    private(set) var lastAIProviderLabel: String?
+
+    let templateStore = MeetingTemplateStore()
+    let callDetector = CallDetectionMonitor()
+    var onRecordingSaved: ((UUID) -> Void)?
 
     private let capture = DictationCapture()
     private let systemAudioCapture = SystemAudioTapCapture()
+    private let liveBuffer = LiveSampleBuffer()
     private let models: DictationModelStore
-    private let s1Polisher = DictationS1Polisher()
     private let groqAudio = GroqAudioService()
     private let deepgramAudio = DeepgramAudioService()
-    private let groqPolish = GroqPolishService()
     private let settings: AppSettings
+    private let aiSettings: AISettingsStore
+    private let chatGPTSubscription: ChatGPTSubscriptionManager
+    private let installedAI: InstalledAIManager
     private let store: TranscriptStore
     private let dictionaryStore: DictationDictionaryStore
     private let showMessage: (String, DialogTone) -> Void
 
+    @ObservationIgnored private var liveLoopTask: Task<Void, Never>?
+    @ObservationIgnored private var timerTask: Task<Void, Never>?
+    @ObservationIgnored private var hadActiveCallDuringSession = false
+    @ObservationIgnored private var liveCursorSeconds: TimeInterval = 0
+
     init(
         settings: AppSettings,
+        aiSettings: AISettingsStore,
+        chatGPTSubscription: ChatGPTSubscriptionManager,
+        installedAI: InstalledAIManager,
         models: DictationModelStore,
         store: TranscriptStore? = nil,
         dictionaryStore: DictationDictionaryStore? = nil,
         showMessage: @escaping (String, DialogTone) -> Void
     ) {
         self.settings = settings
+        self.aiSettings = aiSettings
+        self.chatGPTSubscription = chatGPTSubscription
+        self.installedAI = installedAI
         self.models = models
         self.store = store ?? TranscriptStore()
         self.dictionaryStore = dictionaryStore ?? DictationDictionaryStore()
         self.showMessage = showMessage
         self.capture.onAutoStopSilence = { [weak self] in self?.stopRecording() }
+        wireCallDetector()
         loadNotes()
     }
 
-    public var isRecording: Bool {
+    var isRecording: Bool {
         if case .recording = phase { return true }
         return false
     }
 
-    public func toggleMute() {
+    var hasAnyAIProvider: Bool {
+        NotetakerAIService.hasAnyProvider(
+            settings: settings,
+            aiSettings: aiSettings,
+            subscription: chatGPTSubscription,
+            installedAI: installedAI
+        )
+    }
+
+    var availableAIProviderLabels: [String] {
+        NotetakerAIService.availableProviderLabels(
+            settings: settings,
+            aiSettings: aiSettings,
+            subscription: chatGPTSubscription,
+            installedAI: installedAI
+        )
+    }
+
+    var liveTranscriptText: String {
+        liveSegments.map { seg in
+            seg.speaker.isEmpty ? seg.text : "\(seg.speaker): \(seg.text)"
+        }.joined(separator: "\n")
+    }
+
+    func syncCallDetection() {
+        if settings.notetakerEnabled && settings.notetakerDetectCalls {
+            callDetector.startMonitoring()
+        } else {
+            callDetector.stopMonitoring()
+        }
+    }
+
+    func toggleMute() {
         isMuted.toggle()
         capture.setMuted(isMuted)
     }
 
-    public func startRecording(title: String? = nil, startMuted: Bool? = nil) {
+    func startRecording(title: String? = nil, startMuted: Bool? = nil) {
+        guard settings.notetakerEnabled else {
+            showMessage(String(localized: "Enable Notetaker in Settings first"), .neutral)
+            return
+        }
         guard !isRecording else { return }
         let mutedStart = startMuted ?? settings.dictationMeetingStartMuted
-        activeTitle = title?.isEmpty == false ? title! : "Meeting"
+        let detectedName = callDetector.activeCall?.appName
+        activeTitle = (title?.isEmpty == false ? title : nil) ?? detectedName ?? "Meeting"
         isMuted = mutedStart
+        liveUserNotes = ""
+        liveSegments = []
+        liveCatchUpText = ""
+        liveCatchUpProvider = ""
+        liveCursorSeconds = 0
+        lastAIError = nil
+        hadActiveCallDuringSession = callDetector.activeCall != nil
+        liveBuffer.clear()
+
+        let bufferRef = liveBuffer
+        capture.onSamples = { samples in bufferRef.appendMic(samples) }
+        systemAudioCapture.onSamples = { samples in bufferRef.appendSystem(samples) }
+
         Task {
             do {
                 if settings.dictationMeetingCapturesSystemAudio {
@@ -81,14 +188,19 @@ final class MeetingNotetakerCoordinator {
                     startMuted: mutedStart,
                     autoStopSilenceSeconds: settings.dictationAutoStopSilenceSeconds
                 )
-                phase = .recording(startedAt: Date())
+                let started = Date()
+                recordingElapsed = 0
+                phase = .recording(startedAt: started)
+                startLiveLoops(startedAt: started)
                 showMessage(
                     mutedStart
-                        ? String(localized: "Meeting recording started (muted)")
-                        : String(localized: "Meeting recording started"),
+                        ? String(localized: "Notetaker started (mic muted)")
+                        : String(localized: "Notetaker started"),
                     .neutral
                 )
             } catch {
+                capture.onSamples = nil
+                systemAudioCapture.onSamples = nil
                 _ = systemAudioCapture.stop()
                 phase = .failed(error.localizedDescription)
                 showMessage(error.localizedDescription, .danger)
@@ -96,14 +208,19 @@ final class MeetingNotetakerCoordinator {
         }
     }
 
-    public func stopRecording() {
+    func stopRecording() {
         guard case .recording(let startedAt) = phase else { return }
+        stopLiveLoops()
+        capture.onSamples = nil
+        systemAudioCapture.onSamples = nil
         let duration = Date().timeIntervalSince(startedAt)
+        let capturedUserNotes = liveUserNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         phase = .processing(progress: String(localized: "Processing meeting audio…"))
 
         Task {
             let micSamples = await capture.stop()
             let systemSamples = systemAudioCapture.stop()
+            liveBuffer.clear()
             isMuted = false
 
             guard !micSamples.isEmpty || !systemSamples.isEmpty else {
@@ -116,23 +233,64 @@ final class MeetingNotetakerCoordinator {
                 micSamples: micSamples,
                 systemSamples: systemSamples,
                 duration: max(duration, Double(max(micSamples.count, systemSamples.count)) / 16_000.0),
-                titlePrefix: activeTitle
+                titlePrefix: activeTitle,
+                userNotes: capturedUserNotes
             )
         }
     }
 
-    public func cancelRecording() {
+    func cancelRecording() {
         guard isRecording else { return }
+        stopLiveLoops()
+        capture.onSamples = nil
+        systemAudioCapture.onSamples = nil
         Task {
             _ = await capture.stop()
             _ = systemAudioCapture.stop()
+            liveBuffer.clear()
             isMuted = false
+            recordingElapsed = 0
             phase = .idle
             showMessage(String(localized: "Meeting recording cancelled"), .neutral)
         }
     }
 
-    public func processAudioFile(url: URL) {
+    func catchMeUp() {
+        guard isRecording || !liveTranscriptText.isEmpty else { return }
+        guard hasAnyAIProvider else {
+            lastAIError = NotetakerAIService.Failure.noProvidersAvailable.localizedDescription
+            showMessage(String(localized: "No AI providers available"), .neutral)
+            return
+        }
+        isCatchingUp = true
+        lastAIError = nil
+        let transcript = liveTranscriptText.isEmpty
+            ? String(localized: "(Recording in progress; awaiting first speech chunk)")
+            : liveTranscriptText
+        let notesSnapshot = liveUserNotes
+        let titleSnapshot = activeTitle
+
+        Task {
+            defer { isCatchingUp = false }
+            do {
+                let res = try await NotetakerAIService.catchMeUp(
+                    liveTranscript: transcript,
+                    userNotes: notesSnapshot,
+                    title: titleSnapshot,
+                    settings: settings,
+                    aiSettings: aiSettings,
+                    subscription: chatGPTSubscription,
+                    installedAI: installedAI
+                )
+                liveCatchUpText = res.summary
+                liveCatchUpProvider = res.providerLabel
+            } catch {
+                lastAIError = error.localizedDescription
+            }
+        }
+    }
+
+    func processAudioFile(url: URL) {
         phase = .processing(progress: String(localized: "Decoding audio file…"))
         Task {
             do {
@@ -142,7 +300,8 @@ final class MeetingNotetakerCoordinator {
                     samples: samples,
                     duration: duration,
                     titlePrefix: url.deletingPathExtension().lastPathComponent,
-                    sourceURL: url.path
+                    sourceURL: url.path,
+                    userNotes: ""
                 )
             } catch {
                 phase = .failed(error.localizedDescription)
@@ -151,11 +310,178 @@ final class MeetingNotetakerCoordinator {
         }
     }
 
+    func updateUserNotes(_ text: String, for record: TranscriptRecord) {
+        var updated = record
+        updated.userNotes = text
+        updated.updatedAt = Date()
+        store.upsert(updated)
+        loadNotes()
+    }
+
+    func toggleActionItem(at index: Int, in record: TranscriptRecord) {
+        guard index >= 0, index < record.actionItems.count else { return }
+        var updated = record
+        if updated.completedActionIndices.contains(index) {
+            updated.completedActionIndices.remove(index)
+        } else {
+            updated.completedActionIndices.insert(index)
+        }
+        updated.updatedAt = Date()
+        store.upsert(updated)
+        loadNotes()
+    }
+
+    func importTranscript(from url: URL) async {
+        do {
+            let content = try String(contentsOf: url, encoding: .utf8)
+            let name = url.deletingPathExtension().lastPathComponent
+            let parsedSegments = Self.parseImportedSegments(content)
+            let plainText = parsedSegments.isEmpty
+                ? content
+                : parsedSegments.map {
+                    $0.speaker.isEmpty ? $0.text : "\($0.speaker): \($0.text)"
+                }.joined(separator: "\n")
+            let wordCount = plainText.split(whereSeparator: \.isWhitespace).count
+            let estimatedDuration = Double(max(60, wordCount / 2))
+            await generateMemoAndNote(
+                from: plainText,
+                segments: parsedSegments,
+                samples: [],
+                duration: estimatedDuration,
+                titlePrefix: "Imported: \(name)",
+                sourceURL: url.path,
+                userNotes: ""
+            )
+        } catch {
+            phase = .failed(error.localizedDescription)
+            showMessage(String(localized: "Could not read transcript file: \(error.localizedDescription)"), .danger)
+        }
+    }
+
+    func promptImportTranscript() {
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Import Meeting Transcript (Otter, Granola, Text, Markdown)")
+        var types: [UTType] = [.plainText]
+        if let md = UTType(filenameExtension: "md") { types.append(md) }
+        if let srt = UTType(filenameExtension: "srt") { types.append(srt) }
+        if let vtt = UTType(filenameExtension: "vtt") { types.append(vtt) }
+        panel.allowedContentTypes = types
+        panel.allowsMultipleSelection = true
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            Task { @MainActor in
+                for url in panel.urls {
+                    await self?.importTranscript(from: url)
+                }
+            }
+        }
+    }
+
+    func addNote(_ note: MeetingNote) {
+        store.upsert(TranscriptRecord(from: note))
+        loadNotes()
+    }
+
+    func removeNote(id: UUID) {
+        store.delete(id: id)
+        loadNotes()
+    }
+
+    // MARK: - Live streaming loops
+
+    private func startLiveLoops(startedAt: Date) {
+        stopLiveLoops()
+        let maxDuration = settings.notetakerMaxDuration.seconds
+
+        timerTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.isRecording else { break }
+                let elapsed = Date().timeIntervalSince(startedAt)
+                self.recordingElapsed = elapsed
+                if let cap = maxDuration, elapsed >= cap {
+                    self.showMessage(
+                        String(localized: "Reached maximum recording length; saving note"),
+                        .neutral
+                    )
+                    self.stopRecording()
+                    break
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+
+        liveLoopTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(7))
+                guard let self, self.isRecording else { break }
+                await self.transcribeLiveSlice()
+            }
+        }
+    }
+
+    private func stopLiveLoops() {
+        timerTask?.cancel()
+        timerTask = nil
+        liveLoopTask?.cancel()
+        liveLoopTask = nil
+    }
+
+    private func transcribeLiveSlice() async {
+        let drained = liveBuffer.drain()
+        let chunkDuration = Double(max(drained.mic.count, drained.system.count)) / 16_000.0
+        guard chunkDuration >= 0.4 else { return }
+
+        let sliceStart = liveCursorSeconds
+        liveCursorSeconds += chunkDuration
+
+        let hasMic = hasSpeechEnergy(drained.mic)
+        let hasSystem = hasSpeechEnergy(drained.system)
+        guard hasMic || hasSystem else { return }
+
+        var newSegments = [TranscriptSegment]()
+        if hasMic, let micText = try? await transcribeQuickChunk(drained.mic), !micText.isEmpty {
+            newSegments.append(
+                TranscriptSegment(
+                    speaker: "Me",
+                    text: normalizeTranscript(micText),
+                    start: sliceStart,
+                    end: sliceStart + chunkDuration
+                )
+            )
+        }
+        if hasSystem, let sysText = try? await transcribeQuickChunk(drained.system), !sysText.isEmpty {
+            newSegments.append(
+                TranscriptSegment(
+                    speaker: "Others",
+                    text: normalizeTranscript(sysText),
+                    start: sliceStart,
+                    end: sliceStart + chunkDuration
+                )
+            )
+        }
+        if !newSegments.isEmpty {
+            liveSegments.append(contentsOf: newSegments)
+        }
+    }
+
+    private func hasSpeechEnergy(_ samples: [Float]) -> Bool {
+        guard samples.count > 800 else { return false }
+        return samples.contains { abs($0) > 0.008 }
+    }
+
+    private func transcribeQuickChunk(_ samples: [Float]) async throws -> String {
+        let timed = try await transcribeSamples(samples, diarizeSpeakers: nil)
+        return timed.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    // MARK: - Post-meeting dual-track pipeline
+
     private func processDualTrackMeeting(
         micSamples: [Float],
         systemSamples: [Float],
         duration: TimeInterval,
-        titlePrefix: String
+        titlePrefix: String,
+        userNotes: String
     ) async {
         phase = .processing(progress: String(localized: "Transcribing meeting audio…"))
 
@@ -163,7 +489,12 @@ final class MeetingNotetakerCoordinator {
         let hasSystemSignal = systemSamples.contains { abs($0) > 0.002 }
 
         if !hasSystemSignal {
-            await processMeetingAudio(samples: micSamples, duration: duration, titlePrefix: titlePrefix)
+            await processMeetingAudio(
+                samples: micSamples,
+                duration: duration,
+                titlePrefix: titlePrefix,
+                userNotes: userNotes
+            )
             return
         }
 
@@ -205,7 +536,8 @@ final class MeetingNotetakerCoordinator {
                 samples: mixed,
                 duration: duration,
                 titlePrefix: titlePrefix,
-                sourceURL: nil
+                sourceURL: nil,
+                userNotes: userNotes
             )
         } catch {
             phase = .failed(error.localizedDescription)
@@ -217,7 +549,8 @@ final class MeetingNotetakerCoordinator {
         samples: [Float],
         duration: TimeInterval,
         titlePrefix: String,
-        sourceURL: String? = nil
+        sourceURL: String? = nil,
+        userNotes: String = ""
     ) async {
         phase = .processing(progress: String(localized: "Transcribing meeting speech…"))
         do {
@@ -235,7 +568,8 @@ final class MeetingNotetakerCoordinator {
                 samples: samples,
                 duration: duration,
                 titlePrefix: titlePrefix,
-                sourceURL: sourceURL
+                sourceURL: sourceURL,
+                userNotes: userNotes
             )
         } catch {
             phase = .failed(error.localizedDescription)
@@ -260,11 +594,12 @@ final class MeetingNotetakerCoordinator {
 
     private func transcribeSamples(_ samples: [Float], diarizeSpeakers: Int?) async throws -> TimedTranscript {
         if settings.dictationTranscriptionProvider == .cloud,
-           DictationCloudSpeechService.hasAPIKey(
-               for: settings.dictationCloudSpeechProvider,
-               groqAPIKey: settings.groqAPIKey,
-               deepgramAPIKey: settings.deepgramAPIKey
-           ) {
+            DictationCloudSpeechService.hasAPIKey(
+                for: settings.dictationCloudSpeechProvider,
+                groqAPIKey: settings.groqAPIKey,
+                deepgramAPIKey: settings.deepgramAPIKey
+            )
+        {
             let result = try await DictationCloudSpeechService.transcribe(
                 provider: settings.dictationCloudSpeechProvider,
                 samples: samples,
@@ -338,9 +673,10 @@ final class MeetingNotetakerCoordinator {
         samples: [Float],
         duration: TimeInterval,
         titlePrefix: String,
-        sourceURL: String?
+        sourceURL: String?,
+        userNotes: String
     ) async {
-        phase = .processing(progress: String(localized: "Extracting summary, action items & decisions…"))
+        phase = .processing(progress: String(localized: "Generating summary & action items…"))
         let recordID = UUID()
         var wavName: String?
         if !samples.isEmpty {
@@ -354,8 +690,9 @@ final class MeetingNotetakerCoordinator {
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
         let fallbackTitle = "\(titlePrefix) — \(formatter.string(from: Date()))"
+        let template = templateStore.template(id: settings.notetakerDefaultTemplateID)
 
-        let draftRecord = TranscriptRecord(
+        var draftRecord = TranscriptRecord(
             id: recordID,
             kind: .meeting,
             title: fallbackTitle,
@@ -363,84 +700,65 @@ final class MeetingNotetakerCoordinator {
             duration: duration,
             text: transcript,
             rawText: transcript,
+            userNotes: userNotes,
+            templateID: template.id,
             segments: segments,
             sourceURL: sourceURL,
             audioFilename: wavName,
             modelID: settings.dictationModel.rawValue
         )
 
-        let polishProvider = DictationPolishProvider.resolved(
-            preferred: settings.dictationPolishProvider,
-            groqAPIKey: settings.groqAPIKey
-        )
-        let extracted = await TranscriptAIService.generateStructuredNotes(
-            from: draftRecord,
-            provider: polishProvider,
-            groqAPIKey: settings.groqAPIKey,
-            groqModel: settings.dictationGroqPolishModel,
-            polisher: s1Polisher,
-            groq: groqPolish
-        )
-
-        var finalRecord = draftRecord
-        if let extracted {
-            if !extracted.title.isEmpty { finalRecord.title = extracted.title }
-            finalRecord.summary = extracted.summary
-            finalRecord.actionItems = extracted.actionItems
-            finalRecord.decisions = extracted.decisions
-        } else {
-            finalRecord.summary = String(transcript.prefix(240))
+        lastAIError = nil
+        do {
+            let extracted = try await NotetakerAIService.generateStructuredNotes(
+                from: draftRecord,
+                template: template,
+                autonomy: settings.notetakerAutonomy,
+                settings: settings,
+                aiSettings: aiSettings,
+                subscription: chatGPTSubscription,
+                installedAI: installedAI
+            )
+            if !extracted.title.isEmpty { draftRecord.title = extracted.title }
+            draftRecord.summary = extracted.summary
+            draftRecord.actionItems = extracted.actionItems
+            draftRecord.decisions = extracted.decisions
+            draftRecord.openQuestions = extracted.openQuestions
+            lastAIProviderLabel = extracted.providerLabel
+        } catch {
+            lastAIError = error.localizedDescription
         }
 
-        store.upsert(finalRecord)
+        store.upsert(draftRecord)
         loadNotes()
-        let note = finalRecord.toMeetingNote()
+        onRecordingSaved?(draftRecord.id)
+        let note = draftRecord.toMeetingNote()
         phase = .completed(note)
         Paster.copyPlainText(note.markdownMemo)
-        showMessage(String(localized: "Meeting note & action items copied to clipboard"), .success)
-    }
-
-    public func importTranscript(from url: URL) async {
-        do {
-            let content = try String(contentsOf: url, encoding: .utf8)
-            let name = url.deletingPathExtension().lastPathComponent
-            let wordCount = content.split(separator: " ").count
-            let estimatedDuration = Double(max(60, wordCount / 2))
-            await generateMemoAndNote(
-                from: content,
-                segments: [],
-                samples: [],
-                duration: estimatedDuration,
-                titlePrefix: "Imported: \(name)",
-                sourceURL: url.path
-            )
-        } catch {
-            phase = .failed(error.localizedDescription)
-            showMessage(String(localized: "Could not read transcript file: \(error.localizedDescription)"), .danger)
+        if lastAIError != nil {
+            showMessage(String(localized: "Transcript saved (configure AI provider for summary)"), .neutral)
+        } else {
+            showMessage(String(localized: "Meeting note & action items copied to clipboard"), .success)
         }
     }
 
-    public func promptImportTranscript() {
-        let panel = NSOpenPanel()
-        panel.title = String(localized: "Import Meeting Transcript (Otter, Granola, Text, Markdown)")
-        panel.allowedContentTypes = [.plainText, UTType(filenameExtension: "md") ?? .plainText]
-        panel.allowsMultipleSelection = false
-        panel.begin { [weak self] response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in
-                await self?.importTranscript(from: url)
+    private func wireCallDetector() {
+        callDetector.onCallDetected = { [weak self] call in
+            guard let self else { return }
+            if self.isRecording {
+                self.hadActiveCallDuringSession = true
+                return
+            }
+            if self.settings.notetakerAutoStartOnCall, self.settings.notetakerEnabled {
+                self.startRecording(title: call.appName)
             }
         }
-    }
-
-    public func addNote(_ note: MeetingNote) {
-        store.upsert(TranscriptRecord(from: note))
-        loadNotes()
-    }
-
-    public func removeNote(id: UUID) {
-        store.delete(id: id)
-        loadNotes()
+        callDetector.onCallEnded = { [weak self] in
+            guard let self else { return }
+            if self.isRecording, self.hadActiveCallDuringSession, self.settings.notetakerStopWhenCallEnds {
+                self.stopRecording()
+            }
+        }
     }
 
     private func mixTracks(_ a: [Float], _ b: [Float]) -> [Float] {
@@ -457,5 +775,39 @@ final class MeetingNotetakerCoordinator {
 
     private func loadNotes() {
         notes = store.all(kind: .meeting, limit: 500).map { $0.toMeetingNote() }
+    }
+
+    /// Parses Otter/Granola/VTT/SRT or "Speaker: text" lines into timed or labeled segments.
+    private static func parseImportedSegments(_ content: String) -> [TranscriptSegment] {
+        let lines = content.components(separatedBy: .newlines)
+        var segments = [TranscriptSegment]()
+        var runningTime: TimeInterval = 0
+        for raw in lines {
+            let line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.isEmpty || line == "WEBVTT" || Int(line) != nil || line.contains("-->") {
+                continue
+            }
+            if let colonRange = line.range(of: ": "),
+                line.distance(from: line.startIndex, to: colonRange.lowerBound) <= 32
+            {
+                let speaker = String(line[..<colonRange.lowerBound])
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "*[] "))
+                let body = String(line[colonRange.upperBound...]).trimmingCharacters(in: .whitespaces)
+                if !body.isEmpty {
+                    let est = max(2.0, Double(body.split(separator: " ").count) / 2.5)
+                    segments.append(
+                        TranscriptSegment(speaker: speaker, text: body, start: runningTime, end: runningTime + est)
+                    )
+                    runningTime += est
+                    continue
+                }
+            }
+            let est = max(2.0, Double(line.split(separator: " ").count) / 2.5)
+            segments.append(
+                TranscriptSegment(speaker: "", text: line, start: runningTime, end: runningTime + est)
+            )
+            runningTime += est
+        }
+        return segments
     }
 }

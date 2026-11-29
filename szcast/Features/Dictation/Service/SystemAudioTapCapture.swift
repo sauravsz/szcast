@@ -8,6 +8,7 @@ final class SystemAudioTapCapture {
     private final class State: @unchecked Sendable {
         let queue = DispatchQueue(label: "com.sauravsz.szcast.system-audio-tap")
         var samples: [Float] = []
+        var onSamples: (@Sendable ([Float]) -> Void)?
         var isActive = false
         var tapID = AudioObjectID(kAudioObjectUnknown)
         var aggregateDeviceID = AudioObjectID(kAudioObjectUnknown)
@@ -59,25 +60,31 @@ final class SystemAudioTapCapture {
 
             let step = sourceSampleRate / Double(DictationWire.sampleRate)
             guard step > 0 else { return }
+            var chunk = [Float]()
             while Int(phase) < frameCount {
                 let idx = Int(phase)
                 let frac = Float(phase - Double(idx))
                 let s0 = idx == 0 ? lastSample : mono[idx - 1]
                 let s1 = mono[idx]
-                samples.append(s0 + (s1 - s0) * frac)
+                let sample = s0 + (s1 - s0) * frac
+                samples.append(sample)
+                chunk.append(sample)
                 phase += step
             }
             phase -= Double(frameCount)
             lastSample = mono[frameCount - 1]
+            if !chunk.isEmpty { onSamples?(chunk) }
         }
     }
 
+    var onSamples: (@Sendable ([Float]) -> Void)?
     private var state: State?
     private(set) var isCapturing = false
 
     func start() async throws {
         guard !isCapturing else { return }
         let s = State()
+        s.onSamples = onSamples
         let myPID = ProcessInfo.processInfo.processIdentifier
         let excludedObjects = Self.translatePIDsToProcessObjects([myPID])
         let description = CATapDescription(stereoGlobalTapButExcludeProcesses: excludedObjects)
