@@ -4,11 +4,11 @@
 </h1>
 
 <p align="center">
-  A native, keyboard-first macOS productivity launcher and offline dictation engine built in pure Swift.
+  A native, keyboard-first macOS productivity launcher, meeting notetaker, local AI hub, and offline dictation engine built in pure Swift.
 </p>
 
 <p align="center">
-  <a href="https://szcast.vercel.app"><strong>Website</strong></a> ·
+  <a href="https://szcast.vercel.app"><strong>Website (szcast.vercel.app)</strong></a> ·
   <a href="https://github.com/sauravsz/szcast/releases/latest"><strong>Download</strong></a> ·
   <a href="docs/"><strong>Docs</strong></a> ·
   <a href="https://github.com/sauravsz/szcast/issues"><strong>Issues</strong></a>
@@ -27,7 +27,9 @@
 
 ## Overview
 
-szcast is a lightweight, keyboard-driven launcher and local AI dictation system for macOS. It combines instant search, local speech-to-text, system telemetry, and Raycast extension compatibility into a single native binary. Built in pure Swift with zero Electron overhead and zero telemetry.
+szcast is a lightweight, keyboard-driven launcher, offline dictation engine, local AI workspace, and meeting notetaker for macOS. It combines instant search, Core ML speech-to-text, Ollama + local GGUF inference, hardware telemetry, and Raycast extension compatibility into a single pure-Swift binary — zero Electron overhead, zero telemetry.
+
+Live site and showcase: **[szcast.vercel.app](https://szcast.vercel.app)**
 
 ## Quick Install
 
@@ -45,40 +47,34 @@ open /Applications/szcast.app
 - **Scope Filters**: Switch contexts instantly with category chips (`All`, `Apps`, `Commands`, `Quicklinks`, `Snippets`, `Files`, `Actions`).
 - **File Previews**: Arrow through file search results with instant native Quick Look previews (`⌘Y`).
 - **Clipboard History**: SQLite FTS5-indexed history with code syntax highlighting, line numbers, and interactive color swatches.
-- **Quicklinks & Snippets**: Parameterized URLs with cached favicons, deep snippet content body search with live row excerpt previews, and instant dynamic text expansions.
-- **Window Management**: Half, quarter, and multi-display layout management without external window daemons.
+- **Quicklinks & 3-Level Snippet Folders**: Parameterized URLs with cached favicons, real disk-backed 3-level snippet folders with `.szcast-folder.json` keyword prefixes, full-body search, and instant text expansion.
+- **Window Management**: Half, quarter, rooms, and multi-display layout persistence without external window daemons.
 
-### Raycast Extension Runtime
-- **Native Extension Compatibility**: Run Raycast store extensions directly inside an embedded JavaScriptCore runtime.
-- **Zero-Config Import**: Import `.rayconfig` exports to migrate quicklinks, snippets, and preferences in one step.
-- **In-App Hotkeys & Aliases**: Assign dedicated shortcuts and custom keyword aliases to any extension command.
+### Offline Speech Dictation (Tuned for 8 GB Apple Silicon & M1 Air)
+- **Local & Cloud Speech Engines**: Transcribe locally via Core ML Parakeet (`v2`/`v3`/`ctc`), Nemotron `0.6B`, Qwen3-ASR (`0.6B`/`1.7B`), `SraVaani`, or Apple `SpeechAnalyzer`, with optional Deepgram WebSocket and Groq failover.
+- **vDSP Silence Trimming & Password Protection**: Pre-ASR 20 ms vDSP RMS silence trimming skips pure-silence takes before inference, while macOS password fields & Secure Input are automatically paused.
+- **Deterministic Self-Repairs**: Instant local resolution of spoken backtracks (*"no wait"*, *"scratch that"*, *"let me rephrase"*), onset stutters, phrase repetitions, and filler words before hitting any LLM.
+- **Low-Memory Apple Silicon Tuning**: Deferred `llama-server` startup until hotkey press, 5-minute default idle release, bounded KV context (`-c 1024`), half-core Metal threading, and `320`-word chunk limits on `<= 9 GB` Macs.
+- **Flexible Cleanup Engines**: Route speech cleanup through bundled local GGUF models (`s1-mini` or Model Library text models), **Ollama**, Apple Intelligence, or Groq, plus 5 domain vocabulary packs.
 
-### Offline Speech Dictation
-- **Local Speech Recognition**: Transcribe speech locally using Core ML-accelerated Parakeet v3 or Qwen3-ASR models.
-- **GPU Grammar Polish**: Pre-warmed local S1-mini model cleans up filler words, punctuation, and grammar before pasting.
-- **Floating Waveform Pill**: Minimal glass capsule showing real-time transcription status, dynamic horizontal command mode expansion, haptic cues, and single-shot insertion.
-- **Dictation Telemetry**: Track WPM, speech cadence tiers, streak calendar, and application usage locally.
+### Meeting Notetaker
+- **Flow-Style Workspace Strictly Separate from Dictation**: Dedicated `Past notes`, `Media & URLs`, `Templates`, and `Ask All` tabs powered by isolated SQLite queries (`allNonDictation`) so short dictations never clutter meeting notes.
+- **Dual-Track Capture & Live Call Detection**: Automatic CoreAudio mic-activity detection (`Zoom`, `Meet`, `Teams`, etc.), simultaneous mic + system audio capture, `My Thoughts` scratchpad, structured summaries (`Decisions`, checkable `Action Items`, `Open Questions`, Follow-Up drafts), clickable `[MM:SS]` seek links, and YouTube/podcast URL ingestion.
+- **Provider Routing**: Uses Groq as primary and configured szcast AI / Ollama / local GGUF text models as fallbacks (excluding `s1-mini`).
 
-### System Telemetry & Hardware Monitors
-- **Resource Dashboard**: Real-time tracking of CPU load, RAM memory pressure, Disk space, Battery health, and Network throughput.
-- **Rolling Sparklines**: Live 30-sample quadratic Bezier sparklines for immediate telemetry visualization.
-- **Modular Menu Bar Items**: Togglable menu bar indicators with customizable polling intervals (1s to 10s).
+### Local AI, Ollama & Unified Model Library
+- **Ollama + MacBook RAM Recommendations**: One-click `http://localhost:11434/v1` setup, `/api/tags` discovery, in-app `/api/pull`, and `OllamaHardwareCatalog` model suggestions ranked to your Mac's installed memory.
+- **Unified Model Library**: Dedicated Settings pane right below **Notetaker** managing **Dictation Models** (speech & diarization/VAD support) and shared **Text Models** (GGUF + Ollama + cloud engines for both Dictation cleanup and szcast AI).
+- **AI Chat & Quick Actions**: Local SQLite chat history, custom prompts, Tavily/Exa/Jina web search citations, MCP tool integration, and support for OpenAI, Anthropic, Gemini, OpenRouter, Codex, and Claude CLI.
 
-### Emoji & Symbols Picker
-- **Natural Language Search**: Find emojis and Unicode symbols by name, category, or semantic intent.
-- **Custom Keywords (`⌘E`)**: Attach custom search keywords to any symbol for immediate recall.
-- **Inline Autocomplete (`:`)**: Trigger instant inline emoji suggestions directly inside Notes, AI Chat, and Snippet editors.
-- **Tone & Grid Modifiers**: Configurable 6–10 column grid with zoom shortcuts (`⌘-`/`⌘+`/`⌘0`) and quick skin tone selectors (`⌥⌘V`/`⌥⌘C`).
+### Settings Architecture & Raycast Runtime
+- **4-Section Settings Sidebar**: Organized cleanly under **AI** (`AI`, `Dictation`, `Notetaker`, `Model Library`, `Quick Actions`), **Core Features**, **Extended Features**, and **Systems & About** (A–Z), with consistent Airbnb Rausch accent styling.
+- **Native Raycast Extension Runtime**: Run Raycast extensions via embedded JavaScriptCore, import `.rayconfig` exports, and bind custom hotkeys and aliases.
 
-### Modular Power Tools
-- **Ente Auth 2FA (`Hyper + T`)**: Instant TOTP generation with auto-discovery from `ente_auth.txt`.
-- **KeePassXC Integration**: Rapid password vault lookup via `keepassxc-cli` (`⌘C` password, `⌘T` TOTP, `⌘B` username).
-- **DuckDuckGo Email (`Hyper + D`)**: Generate and copy private `@duck.com` forwarding addresses on demand.
-- **Display Tweaks & Gamma Control**: Hardware LUT calibration (`CGSetDisplayTransferByTable`) with 3-point luminance sliders and one-click contrast presets.
-- **Clean Keyboard Mode**: Suppress keystrokes via `CGEventTap` for safe physical keyboard cleaning.
-- **In-App Changelog & Version Sync**: Native release notes, feature highlights, and version history dynamically tracking the running app build (`v1.1.6`).
-- **Custom Launcher & Settings Typography**: Configurable result title and subtitle font sizes for both the launcher search interface and Settings panes with live preview and keyboard search indexing.
-- **Design System & Layout Precision**: Exhaustive 4-phase spacing token normalization across 491 UI components, zero edge clipping, and Retina hairline dividers.
+### System Telemetry & Modular Power Tools
+- **System Telemetry**: Real-time tracking of CPU load, RAM pressure, Disk space, Battery health, and Network throughput with Bezier sparklines and menu bar monitors.
+- **Emoji & Symbols Picker**: Semantic search, custom keywords (`⌘E`), inline `:` autocomplete, and configurable 6–10 column grid zoom.
+- **Privacy & Hardware Utilities**: **Ente Auth** 2FA (`Hyper + T`), **KeePassXC** vault lookup with Touch ID unlock (`⌘C`/`⌘T`/`⌘B`), **DuckDuckGo Email** aliases (`Hyper + D`), **Display Tweaks** hardware gamma LUT control, **Clean Keyboard Mode**, and **Focus Timer**.
 
 ## Architecture
 

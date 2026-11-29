@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>szcast — a native macOS launcher that runs Raycast extensions</title>
-<meta name="description" content="szcast is a native, keyboard-first macOS launcher: file and menu search, clipboard history, quicklinks, snippets, window management, offline dictation and a full local AI chat — plus your Raycast extensions. Zero Electron, zero telemetry." />
+<title>szcast — native macOS launcher, meeting notetaker &amp; offline dictation</title>
+<meta name="description" content="szcast is a native, keyboard-first macOS launcher: file and menu search, clipboard history, 3-level snippet folders, window management, offline M1-tuned dictation, Ollama + local AI chat, and Meeting Notetaker — plus your Raycast extensions. Zero Electron, zero telemetry." />
 <meta name="theme-color" content="#08080b" />
-<meta property="og:title" content="szcast — native macOS launcher" />
-<meta property="og:description" content="Keyboard-first launcher for macOS. Runs Raycast extensions. No Electron, no telemetry." />
+<meta property="og:title" content="szcast — native macOS launcher, notetaker &amp; offline dictation" />
+<meta property="og:description" content="Keyboard-first launcher for macOS with M1-tuned offline dictation, Meeting Notetaker, Ollama RAM recommendations, and Raycast extensions. No Electron, no telemetry." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://szcast.vercel.app/" />
 <meta property="og:site_name" content="szcast" />
@@ -332,7 +332,7 @@
     <h1>The launcher that <em>stays native</em>.</h1>
     <p class="lede">
       A fast, keyboard-first macOS launcher and offline dictation system.
-      Universal search, Raycast extension runtime, live system telemetry, and local AI formatting — zero Electron, zero telemetry.
+      Universal search, Raycast extension runtime, M1-tuned offline dictation, Meeting Notetaker, Ollama RAM-matched AI, and system telemetry — zero Electron, zero telemetry.
     </p>
     <div class="cta">
       <a class="btn" href="https://github.com/sauravsz/szcast/releases/latest">Download for macOS</a>
@@ -443,14 +443,12 @@
 
     <div class="row flip">
       <div class="row-copy">
-        <h3>Local AI chat</h3>
-        <p>Chat against a model you own, with conversations stored on this Mac in SQLite. Point it
-           at a local runtime or your own API key — nothing is routed through us, because there is
-           no us.</p>
+        <h3>Local AI chat &amp; Ollama</h3>
+        <p>Chat against local GGUF models, Ollama on <code>localhost:11434</code> with MacBook RAM suggestions, or your own API keys — conversations stay on this Mac in SQLite.</p>
         <ul class="ticks">
-          <li>Conversations stay on disk, never uploaded</li>
+          <li>Shared Model Library engines for AI Chat, Quick Actions &amp; Dictation</li>
           <li>Web search grounding via Tavily, Exa or Jina</li>
-          <li>MCP servers expose their tools to the model</li>
+          <li>MCP servers expose their tools directly to the model</li>
         </ul>
       </div>
       <div class="row-shot">
@@ -510,16 +508,14 @@
 
     <div class="row flip">
       <div class="row-copy">
-        <h3>Dictation, entirely on this Mac</h3>
-        <p>A global shortcut records from your chosen microphone, transcribes locally and pastes
-           the cleaned text once. No model is bundled — the pane downloads a pinned Core ML
-           conversion when you ask it to.</p>
+        <h3>Dictation, tuned for Apple silicon</h3>
+        <p>A global shortcut records from your chosen microphone, trims silence with vDSP, resolves spoken self-repairs locally, and pastes once. Download Core ML speech and GGUF text models in Model Library or route cleanup through Ollama and Groq.</p>
         <ul class="ticks">
-          <li>Parakeet and Qwen3-ASR model families with persistent zero-lag daemons</li>
-          <li>Real-time Dictation Insights dashboard with WPM, cadence meter, and streak tracking</li>
-          <li>Live preview in a floating pill while you speak</li>
-          <li>Local cleanup fixes grammar and filler words before pasting</li>
-          <li><a href="#beyond">Vocabulary packs and a custom word list</a> — grown well past upstream</li>
+          <li><b>Parakeet, Nemotron, Qwen3-ASR &amp; SraVaani</b> with 20 ms vDSP silence trimming and zero-speech skip</li>
+          <li><b>8 GB M1 Air tuned</b>: deferred <code>llama-server</code> launch, 5-minute idle release, and password-field pause</li>
+          <li><b>Instant self-repairs</b> cancel mid-sentence backtracks (<em>"no wait"</em>, <em>"scratch that"</em>), stutters, and fillers locally</li>
+          <li><b>Live preview</b> in a floating glass capsule while you speak</li>
+          <li><a href="#beyond">5 bundled domain vocabulary packs</a> and custom phonetic word lists</li>
         </ul>
       </div>
       <div class="row-shot" style="--ratio: 2212 / 1620">
@@ -579,10 +575,24 @@
 
     <div class="grid">
       <div class="card">
+        <span class="badge plus">New</span>
+        <h4>Meeting Notetaker (separate from Dictation)</h4>
+        <p>Browse past notes, URL/podcast transcripts, reusable templates, and cross-meeting Ask All Q&amp;A with CoreAudio call detection, <code>My Thoughts</code> blending, and clickable <code>[MM:SS]</code> seeks.</p>
+        <div class="detail">Groq primary · szcast AI / Ollama fallbacks · Zero dictation clutter</div>
+      </div>
+
+      <div class="card">
+        <span class="badge plus">New</span>
+        <h4>Ollama &amp; MacBook RAM model catalog</h4>
+        <p>One-click <code>localhost:11434</code> setup, in-app <code>/api/pull</code>, and local model suggestions ranked to your Mac's installed memory, shared across AI Chat, Quick Actions, and Dictation cleanup.</p>
+        <div class="detail">Model Library · Shared Text Models · OpenAI / Anthropic / Gemini / CLIs</div>
+      </div>
+
+      <div class="card">
         <span class="badge plus">Extended</span>
-        <h4>Offline dictation with GPU grammar polish</h4>
-        <p>Local Parakeet and Qwen3-ASR models with pre-warmed launch daemons for 0ms latency. Pinned S1-mini model on Metal GPU removes filler words and structures punctuation before pasting.</p>
-        <div class="detail">Real-time WPM analytics · 16-week streak calendar · Domain vocab packs</div>
+        <h4>Offline dictation built for 8 GB M1 Macs</h4>
+        <p>20 ms vDSP silence trimming skips dead takes, deterministic backtrack rules fix <em>"no wait"</em> / <em>"scratch that"</em> without an LLM round-trip, and password fields automatically pause recording.</p>
+        <div class="detail">Deferred daemon wake · Bounded Metal KV cache · 5 domain vocab packs</div>
       </div>
 
       <div class="card">
@@ -594,23 +604,16 @@
 
       <div class="card">
         <span class="badge">New module</span>
-        <h4>Focus timer with ambient cues</h4>
-        <p>Pomodoro cycles with menu bar countdown, sensory audio cues, and confetti celebrations that never steal focus.</p>
-        <div class="detail">FocusTimerEngine · SensoryCoordinator · Menu bar HUD</div>
+        <h4>Focus timer &amp; 3-level snippet folders</h4>
+        <p>Pomodoro cycles with sensory audio cues alongside hierarchical <code>.szcast-folder.json</code> snippet collections, folder keyword prefixes, and full-body snippet search.</p>
+        <div class="detail">FocusTimerEngine · 3-level Snippet Folders · Non-blocking HUD</div>
       </div>
 
       <div class="card">
         <span class="badge plus">Extended</span>
-        <h4>Live web search in AI chat</h4>
-        <p>Ground any local or cloud AI model with live web citations via Tavily, Exa, or Jina. Conversations stay strictly local in SQLite.</p>
-        <div class="detail">WebSearchService · Numbered citations · Zero cloud proxying</div>
-      </div>
-
-      <div class="card">
-        <span class="badge plus">Extended</span>
-        <h4>Developer previews &amp; ergonomics</h4>
-        <p>Clipboard syntax highlighting with line numbers, interactive color conversion pills, launcher category chips, and split ⌘K action menu.</p>
-        <div class="detail">SyntaxLexer · ColorConverter · Contextual shortcut footer</div>
+        <h4>Live web search &amp; Settings polish</h4>
+        <p>Ground local, Ollama, or cloud models with Tavily, Exa, or Jina citations in local SQLite chat, inside a 4-section Settings sidebar (AI, Core Features, Extended Features, Systems &amp; About).</p>
+        <div class="detail">WebSearchService · Unified Rausch accent · KeePassXC Touch ID unlock</div>
       </div>
     </div>
   </div>
@@ -703,8 +706,8 @@
       </div>
       <div class="card">
         <div class="ico">✦</div>
-        <h4>Modular Architecture</h4>
-        <p>Cleanly decoupled settings taxonomy. Power-user features stay disabled by default on clean installs for zero footprint.</p>
+        <h4>4-Section Settings Architecture</h4>
+        <p>Organized cleanly into AI, Core Features, Extended Features, and Systems &amp; About (A–Z) with consistent Rausch accent tokens.</p>
       </div>
       <div class="card">
         <div class="ico">¶</div>
@@ -751,7 +754,7 @@
         <pre><span class="c"># requires Xcode 27 and the macOS 26 SDK</span>
 git clone https://github.com/sauravsz/szcast.git
 cd szcast
-open szcast.xcodeproj
+open Szcast.xcodeproj
 
 <span class="c"># scheme: Szcast, then ⌘R
 # debug builds install as "szcast Dev", side by side</span>

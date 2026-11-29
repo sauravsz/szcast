@@ -88,3 +88,5 @@ totp-secrets*
 # Vault / Workspace Index Files
 Index.md
 
+.vercel
+.env*
