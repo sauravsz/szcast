@@ -116,11 +116,7 @@ struct DictationInsightsDashboardView: View {
 
         let polishName: String
         if settings.dictationS1Enabled {
-            switch settings.dictationPolishProvider {
-            case .localS1: polishName = "S1-mini"
-            case .appleIntelligence: polishName = "Apple AI"
-            case .groq: polishName = "Groq"
-            }
+            polishName = settings.dictationPolishProvider.shortTitle
         } else {
             polishName = "Raw STT"
         }
@@ -651,7 +647,8 @@ private struct NeuralCraftCard: View {
     private var daemonLabel: String {
         guard s1Enabled else { return "Raw" }
         switch polishProvider {
-        case .localS1: return "S1-mini"
+        case .localS1: return "Local GGUF"
+        case .aiDefault: return "AI / Ollama"
         case .appleIntelligence: return "Apple AI"
         case .groq: return "Groq"
         }

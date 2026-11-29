@@ -318,9 +318,6 @@ final class LauncherCoordinator {
         case .changelog:
             dismissPalette()
             settingsCoordinator.showChangelog()
-        case .support:
-            dismissPalette()
-            core.supportCoordinator.showSupport()
         case .focusTimer:
             paletteCoordinator.togglePalette(mode: .focusTimer, seeding: searchQuery)
         case .enteAuth:

@@ -100,7 +100,6 @@ xcodebuild -project Szcast.xcodeproj -scheme Szcast -configuration Debug build
 
 ## Acknowledgements
 
-- **[Tinycast](https://github.com/abue-ammar/tinycast)** by Abue Ammar: The native macOS launcher foundation upon which szcast is built.
 - **[EnviousWispr](https://github.com/saurabhav88/EnviousWispr)** by saurabhav88: Dictation pipeline architecture, domain vocabulary packs, and audio ducking.
 - **[Raycast](https://raycast.com)**: Extension runtime model and API specifications.
 - **[Stats](https://github.com/exelban/stats)** by Serhiy Mytrovtsiy (exelban): macOS system monitor telemetry architecture.

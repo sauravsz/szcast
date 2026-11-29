@@ -6,10 +6,13 @@ import UniformTypeIdentifiers
 @Observable
 final class TranscriptStudioCoordinator {
     enum NotetakerSection: String, CaseIterable, Identifiable {
-        case workspace = "Notes"
-        case askAll = "Ask All"
+        case pastNotes = "Past notes"
+        case imports = "Media & URLs"
         case templates = "Templates"
+        case askAll = "Ask All"
         case settings = "Settings"
+
+        static let browserTabs: [NotetakerSection] = [.pastNotes, .imports, .templates, .askAll]
         var id: String { rawValue }
     }
 
@@ -44,8 +47,10 @@ final class TranscriptStudioCoordinator {
     let playback = TranscriptPlaybackCoordinator()
     let undoManager = UndoManager()
 
-    var activeSection: NotetakerSection = .workspace
+    var activeSection: NotetakerSection = .pastNotes
     var selectedRecordID: UUID?
+    var isShowingLiveWorkspace = false
+    var isSearchExpanded = false
     var searchQuery = ""
     var selectedKind: TranscriptRecordKind?
     var activeTab: StudioTab = .summary
@@ -91,23 +96,41 @@ final class TranscriptStudioCoordinator {
         self.showMessage = showMessage
         self.meetingNotetaker.onRecordingSaved = { [weak self] savedID in
             self?.selectedRecordID = savedID
-            self?.activeSection = .workspace
+            self?.isShowingLiveWorkspace = false
+            self?.activeSection = .pastNotes
             self?.activeTab = .summary
             self?.playback.prepare(record: self?.selectedRecord, store: store)
         }
     }
 
     var filteredRecords: [TranscriptRecord] {
+        let effectiveKind = (selectedKind == .dictation) ? nil : selectedKind
         let trimmed = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base: [TranscriptRecord]
         if trimmed.isEmpty {
-            return selectedKind == nil ? store.records : store.records.filter { $0.kind == selectedKind }
+            base = store.records.filter { record in
+                guard record.kind != .dictation else { return false }
+                if let effectiveKind { return record.kind == effectiveKind }
+                return true
+            }
+        } else {
+            base = store.search(query: trimmed, kind: effectiveKind, limit: 300)
+                .filter { $0.kind != .dictation }
         }
-        return store.search(query: trimmed, kind: selectedKind, limit: 300)
+        if activeSection == .imports {
+            return base.filter { $0.kind == .fileImport || $0.kind == .urlImport || $0.kind == .podcastImport }
+        }
+        return base
+    }
+
+    var mediaImportCount: Int {
+        store.records.count { $0.kind == .fileImport || $0.kind == .urlImport || $0.kind == .podcastImport }
     }
 
     var selectedRecord: TranscriptRecord? {
-        guard let id = selectedRecordID ?? filteredRecords.first?.id else { return nil }
-        return store.records.first(where: { $0.id == id }) ?? store.record(id: id)
+        guard let id = selectedRecordID else { return nil }
+        guard let rec = store.records.first(where: { $0.id == id }) ?? store.record(id: id) else { return nil }
+        return rec.kind == .dictation ? nil : rec
     }
 
     var meetingState: MeetingNotetakerCoordinator { meetingNotetaker }
@@ -141,21 +164,40 @@ final class TranscriptStudioCoordinator {
 
     func prepareForDisplay(selecting id: UUID? = nil, openURLSheet: Bool = false) {
         store.reload()
-        activeSection = .workspace
-        if let id {
+        activeSection = .pastNotes
+        isShowingLiveWorkspace = false
+        if let id, let target = store.record(id: id), target.kind != .dictation {
             selectedRecordID = id
-        } else if selectedRecordID == nil {
-            selectedRecordID = store.records.first?.id
+        } else if openURLSheet {
+            activeSection = .imports
+            selectedRecordID = nil
+        } else {
+            selectedRecordID = nil
         }
         if openURLSheet { isURLSheetPresented = true }
         playback.prepare(record: selectedRecord, store: store)
     }
 
     func selectRecord(_ id: UUID?) {
+        if let id, let rec = store.record(id: id), rec.kind == .dictation { return }
         selectedRecordID = id
+        isShowingLiveWorkspace = false
         followUpDraft = nil
         aiErrorMessage = nil
         playback.prepare(record: selectedRecord, store: store)
+    }
+
+    func openLiveWorkspace() {
+        selectedRecordID = nil
+        isShowingLiveWorkspace = true
+        activeSection = .pastNotes
+    }
+
+    func closeDetail() {
+        selectedRecordID = nil
+        isShowingLiveWorkspace = false
+        isFindBarVisible = false
+        playback.stop()
     }
 
     func jumpToTimestamp(_ timestampString: String, in record: TranscriptRecord) {
@@ -169,7 +211,8 @@ final class TranscriptStudioCoordinator {
             return
         }
         selectedRecordID = record.id
-        activeSection = .workspace
+        isShowingLiveWorkspace = false
+        activeSection = .pastNotes
         activeTab = .transcript
         playback.prepare(record: record, store: store)
         playback.seek(to: seconds, autoPlay: playback.canPlay)
@@ -229,7 +272,7 @@ final class TranscriptStudioCoordinator {
         if playback.loadedRecordID == record.id { playback.stop() }
         store.delete(id: record.id)
         if selectedRecordID == record.id {
-            selectedRecordID = filteredRecords.first?.id
+            selectedRecordID = nil
         }
         playback.prepare(record: selectedRecord, store: store)
     }
@@ -321,7 +364,7 @@ final class TranscriptStudioCoordinator {
         }
         let model = models.isInstalled(settings.dictationModel) ? settings.dictationModel : .redux
         guard models.isInstalled(model) else {
-            showMessage(String(localized: "Download a dictation model in Settings first"), .danger)
+            showMessage(String(localized: "Download a speech model in Settings first"), .danger)
             return
         }
         isBusyProcessing = true

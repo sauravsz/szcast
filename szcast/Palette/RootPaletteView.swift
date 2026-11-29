@@ -244,9 +244,6 @@ struct RootPaletteView: View {
                 PopoverMenuItem(title: String(localized: "About szcast"), systemImage: "info.circle") {
                     core.settingsCoordinator.showAbout()
                 },
-                PopoverMenuItem(title: String(localized: "Support szcast"), systemImage: "heart") {
-                    core.supportCoordinator.showSupport()
-                },
                 PopoverMenuItem(
                     title: String(localized: "Settings"), systemImage: "gearshape", shortcut: "⌘,"
                 ) {
@@ -389,6 +386,7 @@ struct RootPaletteView: View {
             selection: sel
         )
         .padding(renderingOutset)
+        .tint(Theme.Colors.settingsAccent)
     }
 
     /// The emoji grid's observers, split out so `stateObservers` stays within type-checker reach.

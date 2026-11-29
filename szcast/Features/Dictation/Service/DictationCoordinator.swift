@@ -44,6 +44,7 @@ final class DictationCoordinator {
     private let groqPolish = GroqPolishService()
     private let livePreviewCoordinator = DictationLivePreviewCoordinator()
     let transformStore = DictationTransformStore()
+    @ObservationIgnored var aiTextCompletion: TranscriptAIService.AICleanupHandler?
     private(set) var lastDictation: String?
     private(set) var lastStageTelemetry: StageTelemetry?
     private(set) var lastExecutedVoiceCommand: DictationTextFormatter.VoiceMetaCommand?
@@ -405,6 +406,10 @@ final class DictationCoordinator {
         )
     }
 
+    private static var isLowMemoryMac: Bool {
+        ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
+    }
+
     func prewarm() {
         guard settings.dictationEnabled else { return }
         if settings.dictationTranscriptionProvider == .local {
@@ -414,7 +419,9 @@ final class DictationCoordinator {
             livePreviewCoordinator.prewarm(
                 locale: DictationLanguage.previewLocale(for: settings.dictationLanguage))
         }
-        if settings.dictationS1Enabled,
+        // On 8 GB Macs, keep RAM free until hotkey-down (`begin`), avoiding premature swap pressure.
+        if !Self.isLowMemoryMac,
+           settings.dictationS1Enabled,
            DictationPolishProvider.resolved(
                preferred: settings.dictationPolishProvider,
                groqAPIKey: settings.groqAPIKey
@@ -431,6 +438,12 @@ final class DictationCoordinator {
         releaseGraceTask = nil
         autoLearnTask?.cancel()
         autoLearnTask = nil
+        if field == nil, settings.dictationDestination == .paste,
+           DictationInsertionContext.isFocusedFieldSecure(in: target)
+        {
+            showMessage(String(localized: "Dictation is paused inside password fields"), .neutral)
+            return
+        }
         if settings.dictationTranscriptionProvider == .local {
             guard models.isInstalled(settings.dictationModel) else {
                 field = nil
@@ -696,6 +709,13 @@ final class DictationCoordinator {
                 : []
             guard token == current else { return }
             let prepMs = (CFAbsoluteTimeGetCurrent() - prepStart) * 1000
+            if coveredOffset == 0 && conditionedTail.count < 1_600 {
+                reset(cancelTranscription: false)
+                if settings.dictationMode != .pushToTalk {
+                    showMessage(String(localized: "No speech detected"), .neutral)
+                }
+                return
+            }
 
             do {
                 let asrStart = CFAbsoluteTimeGetCurrent()
@@ -880,7 +900,8 @@ final class DictationCoordinator {
                         groqAPIKey: settings.groqAPIKey,
                         groqModel: settings.dictationGroqPolishModel,
                         polisher: s1Polisher,
-                        groq: groqPolish
+                        groq: groqPolish,
+                        aiCleanup: aiTextCompletion
                     ) {
                         processed = rewritten
                     } else {
@@ -897,7 +918,8 @@ final class DictationCoordinator {
                         groqAPIKey: settings.groqAPIKey,
                         groqModel: settings.dictationGroqPolishModel,
                         polisher: s1Polisher,
-                        groq: groqPolish
+                        groq: groqPolish,
+                        aiCleanup: aiTextCompletion
                     ), !answer.isEmpty {
                         processed = answer
                     }
@@ -912,7 +934,8 @@ final class DictationCoordinator {
                         groqAPIKey: settings.groqAPIKey,
                         groqModel: settings.dictationGroqPolishModel,
                         polisher: s1Polisher,
-                        groq: groqPolish
+                        groq: groqPolish,
+                        aiCleanup: aiTextCompletion
                     ) {
                         processed = transformed
                     } else {
@@ -928,7 +951,8 @@ final class DictationCoordinator {
                         groqAPIKey: settings.groqAPIKey,
                         groqModel: settings.dictationGroqPolishModel,
                         polisher: s1Polisher,
-                        groq: groqPolish
+                        groq: groqPolish,
+                        aiCleanup: aiTextCompletion
                     )
                     // Authoritative post-pass: ensure user custom words, vocabulary packs, snippets, and symbols survive normalization
                     processed = dictionaryStore.applyDictionaryAndPacks(processed)
@@ -1687,6 +1711,7 @@ final class DictationCoordinator {
 
             var processed = transcript
             processed = DictationTextFormatter.stripHallucinations(processed)
+            processed = DictationTextFormatter.resolveBacktracks(processed)
             processed = DictationTextFormatter.collapseRepetitions(processed)
             if settings.dictationConvertSpokenEmoji {
                 processed = DictationTextFormatter.convertSpokenEmoji(processed)
@@ -1710,8 +1735,10 @@ final class DictationCoordinator {
                     bengaliMode: settings.dictationBengaliMode,
                     hindiMode: settings.dictationHindiMode
                 )
-                let polishProvider: DictationPolishProvider =
-                    (settings.dictationPolishProvider == .groq && !settings.groqAPIKey.isEmpty) ? .groq : .localS1
+                let polishProvider = DictationPolishProvider.resolved(
+                    preferred: settings.dictationPolishProvider,
+                    groqAPIKey: settings.groqAPIKey
+                )
                 processed = await TranscriptAIService.polishLongTranscript(
                     processed,
                     provider: polishProvider,
@@ -1720,7 +1747,8 @@ final class DictationCoordinator {
                     groqAPIKey: settings.groqAPIKey,
                     groqModel: settings.dictationGroqPolishModel,
                     polisher: s1Polisher,
-                    groq: groqPolish
+                    groq: groqPolish,
+                    aiCleanup: aiTextCompletion
                 )
                 processed = dictionaryStore.applyDictionaryAndPacks(processed)
                 processed = dictionaryStore.applySnippets(processed)

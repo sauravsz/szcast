@@ -673,6 +673,7 @@ struct AIProviderTests {
             (.anthropic, "https://api.anthropic.com/v1/messages"),
             (.gemini, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
             (.openRouter, "https://openrouter.ai/api/v1/chat/completions"),
+            (.ollama, "http://localhost:11434/v1/chat/completions"),
             (.openAICompatible, "https://api.openai.com/v1/chat/completions")
         ]
         for (provider, endpoint) in expected {
@@ -699,6 +700,7 @@ struct AIProviderTests {
             (.anthropic, "https://api.anthropic.com/v1/models?limit=1000"),
             (.gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"),
             (.openRouter, "https://openrouter.ai/api/v1/models/user"),
+            (.ollama, "http://localhost:11434/v1/models"),
             (.openAICompatible, "https://api.openai.com/v1/models")
         ]
         for (provider, endpoint) in expected {

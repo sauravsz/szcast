@@ -168,7 +168,7 @@ struct NotetakerAskAllView: View {
                                             if let rec = coordinator.transcriptStore.record(id: recID) {
                                                 Button {
                                                     coordinator.selectRecord(rec.id)
-                                                    coordinator.activeSection = .workspace
+                                                    coordinator.activeSection = .pastNotes
                                                 } label: {
                                                     Label(rec.title, systemImage: rec.kind.symbol)
                                                         .font(.caption2)
@@ -542,5 +542,101 @@ struct NotetakerPreferencesForm: View {
         }
         .formStyle(.grouped)
         .releasesFocusOnOutsideClick()
+    }
+}
+
+// MARK: - Tutorial Sheet
+
+struct NotetakerTutorialSheet: View {
+    let hasAIProvider: Bool
+    let onStartRecording: () -> Void
+    let onImportTranscript: () -> Void
+    let onConfigureAI: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Welcome to Notetaker")
+                        .font(.title3.weight(.bold))
+                    Text("Bot-free local call recording, live thoughts, and AI meeting notes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            }
+
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                tutorialStep(
+                    icon: "waveform.badge.mic",
+                    title: "1. Capture calls locally — no meeting bots",
+                    subtitle: """
+                        Automatic detection watches Zoom, Meet, Teams, FaceTime & browsers \
+                        and captures audio privately.
+                        """
+                )
+                tutorialStep(
+                    icon: "square.and.pencil",
+                    title: "2. Jot rough bullets in My Thoughts",
+                    subtitle: """
+                        Take quick cues while listening; AI preserves your words and blends \
+                        them into structured summaries.
+                        """
+                )
+                tutorialStep(
+                    icon: "sparkles",
+                    title: "3. Groq-first AI summaries & cross-meeting Ask All",
+                    subtitle: """
+                        Search decisions and commitments across past meetings while keeping \
+                        dictation clips separated.
+                        """
+                )
+            }
+
+            HStack(spacing: Theme.Spacing.md) {
+                if !hasAIProvider {
+                    Button("Configure AI…", action: onConfigureAI)
+                }
+                Button("Import Meetings…", action: onImportTranscript)
+                Spacer()
+                Button("Start Notetaker", action: onStartRecording)
+                    .buttonStyle(.borderedProminent)
+                    .tint(DashboardPalette.rausch)
+            }
+        }
+        .padding(Theme.Spacing.dialogInset)
+        .frame(width: 480)
+    }
+
+    private func tutorialStep(icon: String, title: String, subtitle: String) -> some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(DashboardPalette.rausch)
+                .frame(width: 28, height: 28)
+                .background(DashboardPalette.rauschSoft, in: RoundedRectangle(cornerRadius: 7))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(Theme.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DashboardPalette.surfaceCard, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
+        )
     }
 }

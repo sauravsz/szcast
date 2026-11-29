@@ -56,7 +56,6 @@ final class AppCore {
     let calendarStore = CalendarStore()
     let meetingClock = MeetingClock()
     let updateChecker = UpdateCheckStore()
-    let supportReminders: SupportReminderStore
     let emojiIndex = EmojiIndex()
     let frequentEmoji = FrequentEmojiStore()
     let pinnedEmoji = PinnedEmojiStore()
@@ -96,21 +95,52 @@ final class AppCore {
         windowController: windowController, paletteCoordinator: paletteCoordinator,
         palette: palette,
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) }, core: self)
-    @ObservationIgnored private(set) lazy var dictationCoordinator = DictationCoordinator(
-        settings: settings, hotKeys: hotKeys, models: dictationModels, injector: textInjector,
-        audioDucker: dictationAudioDucker,
-        confirmEnable: { [unowned self] in
-            await self.confirm(
-                title: String(localized: "Enable Dictation?"),
-                message: String(
-                    localized: """
-                        szcast needs microphone access for dictation and Accessibility to paste into \
-                        other apps. Audio is processed on this Mac.
-                        """),
-                symbol: "waveform", confirmTitle: String(localized: "Continue"), tone: .neutral,
-                confirmRole: .standard)
-        },
-        showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
+    @ObservationIgnored private(set) lazy var dictationCoordinator: DictationCoordinator = {
+        let coordinator = DictationCoordinator(
+            settings: settings, hotKeys: hotKeys, models: dictationModels, injector: textInjector,
+            audioDucker: dictationAudioDucker,
+            confirmEnable: { [unowned self] in
+                await self.confirm(
+                    title: String(localized: "Enable Dictation?"),
+                    message: String(
+                        localized: """
+                            szcast needs microphone access for dictation and Accessibility to paste into \
+                            other apps. Audio is processed on this Mac.
+                            """),
+                    symbol: "waveform", confirmTitle: String(localized: "Continue"), tone: .neutral,
+                    confirmRole: .standard)
+            },
+            showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
+        coordinator.aiTextCompletion = { [weak self] systemPrompt, userPrompt in
+            guard let self else { throw AIProviderError.unavailable("Unavailable") }
+            return try await self.runDefaultAITextCompletion(
+                systemPrompt: systemPrompt, userPrompt: userPrompt)
+        }
+        return coordinator
+    }()
+
+    private func runDefaultAITextCompletion(systemPrompt: String, userPrompt: String) async throws -> String {
+        aiSettings.resolveDefaultModel()
+        guard let selection = aiSettings.defaultModel else {
+            throw AIProviderError.unavailable(String(localized: "No default text model configured."))
+        }
+        let provider = try AIProviderFactory.make(
+            selection: selection,
+            settings: aiSettings,
+            subscription: chatGPTSubscription,
+            installedAI: installedAI,
+            guardrails: .permissiveContentTransformations
+        )
+        let req = AIRequest(
+            instructions: systemPrompt,
+            messages: [AIMessage(role: .user, text: userPrompt)]
+        )
+        var text = ""
+        for try await event in provider.stream(req) {
+            if case .text(let chunk) = event { text += chunk }
+        }
+        return text
+    }
     @ObservationIgnored private(set) lazy var meetingNotetaker = MeetingNotetakerCoordinator(
         settings: settings,
         aiSettings: aiSettings,
@@ -249,8 +279,6 @@ final class AppCore {
         paletteCoordinator: paletteCoordinator)
     @ObservationIgnored private(set) lazy var updateCoordinator = UpdateCoordinator(
         store: updateChecker, core: self)
-    @ObservationIgnored private(set) lazy var supportCoordinator = SupportCoordinator(
-        store: supportReminders, core: self)
     @ObservationIgnored private(set) lazy var quickActionCoordinator = QuickActionCoordinator(
         settings: settings, store: quickActionSettings, customActions: customQuickActions,
         injector: textInjector, appIndex: appIndex, hotKeys: hotKeys, favorites: favorites,
@@ -321,7 +349,6 @@ final class AppCore {
         self.launcherRanking = launcherRanking
         self.settings = settings
         self.chatHistory = chatHistory
-        supportReminders = SupportReminderStore(settings: settings)
         aiChats = AIChatSurfacesState(history: chatHistory)
         appIndex = AppIndex(ranking: launcherRanking, aliases: aliases)
         let clipboardManager = ClipboardManager(store: clipboardStore, settings: settings)
@@ -452,8 +479,6 @@ final class AppCore {
             currencyRates.start()
             updateChecker.onUpdateAvailable = { [weak self] in self?.updateCoordinator.offer($0) }
             updateCoordinator.applyAutomaticChecking()
-            supportReminders.onDue = { [weak self] in self?.supportCoordinator.presentIfDue() }
-            supportReminders.start()
 
             hyperKey.healthTicker = healthTicker
             dictationKey.healthTicker = healthTicker
@@ -641,7 +666,6 @@ final class AppCore {
         if settingsCoordinator.focusExisting() { return }
         if aiChatCoordinator.focusExisting() { return }
         if onboardingCoordinator.focusExisting() { return }
-        if supportCoordinator.focusExisting() { return }
         if customCommandCoordinator.focusOutputWindow() { return }
         paletteCoordinator.showPalette(mode: .launcher, restoreAnyMode: true)
     }

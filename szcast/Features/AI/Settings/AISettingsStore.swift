@@ -198,6 +198,38 @@ final class AISettingsStore {
         defaultModel = selection
     }
 
+    @discardableResult
+    func connectOrSyncOllama(
+        baseURLString: String = OllamaHardwareCatalog.defaultBaseURL,
+        discoveredModels: [String],
+        autoSelectModel: String? = nil
+    ) -> AIConnection {
+        let cleanModels = Array(NSOrderedSet(array: discoveredModels)) as? [String] ?? discoveredModels
+        if var existing = connections.first(where: { $0.provider == .ollama }) {
+            let merged = Array(NSOrderedSet(array: cleanModels + existing.models)) as? [String] ?? cleanModels
+            existing.models = merged
+            existing.baseURL = baseURLString
+            save(existing)
+            setRoute(.api(existing.id), enabled: true)
+            if let pick = autoSelectModel, existing.models.contains(pick) {
+                select(.api(connection: existing.id, model: pick, effort: nil))
+            }
+            return existing
+        }
+        let created = AIConnection(
+            name: "Ollama (Local)",
+            provider: .ollama,
+            baseURL: baseURLString,
+            models: cleanModels
+        )
+        save(created)
+        setRoute(.api(created.id), enabled: true)
+        if let pick = autoSelectModel ?? created.models.first {
+            select(.api(connection: created.id, model: pick, effort: nil))
+        }
+        return created
+    }
+
     func save(_ connection: AIConnection) {
         let connection = normalized(connection)
         if let index = connections.firstIndex(where: { $0.id == connection.id }) {

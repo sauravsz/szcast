@@ -26,21 +26,21 @@ final class DisplayTweaksService {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.restoreGamma()
+            MainActor.assumeIsolated { self?.restoreGamma() }
         }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.reapplyIfActive()
+            MainActor.assumeIsolated { self?.reapplyIfActive() }
         }
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification,
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.reapplyIfActive()
+            MainActor.assumeIsolated { self?.reapplyIfActive() }
         }
     }
 

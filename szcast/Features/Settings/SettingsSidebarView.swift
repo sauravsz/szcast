@@ -50,6 +50,11 @@ struct SettingsSidebarView: View {
                         }
                         return hub + rest
                     }
+                    if section == .systemsAndAbout {
+                        return filtered.sorted {
+                            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+                        }
+                    }
                     return filtered
                 }()
                 if !visibleTabs.isEmpty {

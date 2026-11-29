@@ -147,7 +147,7 @@ struct DictationModelSwitcherScreen: PaletteScreen {
 
     private func openModelLibrary() {
         core.paletteCoordinator.hidePalette(restoreFocus: false)
-        core.settingsCoordinator.showSettings(tab: .dictation, revealing: .section(.modelLibrarySpeech))
+        core.settingsCoordinator.showSettings(tab: .modelLibrary, revealing: .section(.modelLibrarySpeech))
     }
 
     func body(selection: Int, scroll: ScrollIntent) -> AnyView {
@@ -162,7 +162,7 @@ struct DictationModelSwitcherScreen: PaletteScreen {
                         Text(String(localized: "No ready transcription models"))
                             .font(.headline)
                             .foregroundStyle(.secondary)
-                        Text(String(localized: "Download a Local model or add a Cloud API key in Dictation › Model Library."))
+                        Text(String(localized: "Download a Local model or add a Cloud API key in Settings › Model Library."))
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center)

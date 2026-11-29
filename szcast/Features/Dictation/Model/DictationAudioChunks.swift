@@ -187,7 +187,41 @@ enum DictationAudioChunks {
                 }
             }
         }
-        return filtered
+        return trimSilence(filtered)
+    }
+
+    /// Trims leading and trailing dead air using 20ms vDSP RMS windows so ASR skips idle frames.
+    static func trimSilence(
+        _ samples: [Float],
+        leadingPaddingSamples: Int = 2_400,
+        trailingPaddingSamples: Int = 2_400,
+        frameSize: Int = 320,
+        rmsThreshold: Float = 0.0022
+    ) -> [Float] {
+        guard samples.count > frameSize * 2 else { return samples }
+        let frameCount = samples.count / frameSize
+        var firstSpeechFrame: Int?
+        var lastSpeechFrame: Int?
+
+        samples.withUnsafeBufferPointer { ptr in
+            guard let base = ptr.baseAddress else { return }
+            for idx in 0..<frameCount {
+                var rms: Float = 0
+                vDSP_rmsqv(base.advanced(by: idx * frameSize), 1, &rms, vDSP_Length(frameSize))
+                if rms >= rmsThreshold {
+                    if firstSpeechFrame == nil { firstSpeechFrame = idx }
+                    lastSpeechFrame = idx
+                }
+            }
+        }
+        guard let startFrame = firstSpeechFrame, let endFrame = lastSpeechFrame else {
+            return []
+        }
+        let startSample = max(0, startFrame * frameSize - leadingPaddingSamples)
+        let endSample = min(samples.count, (endFrame + 1) * frameSize + trailingPaddingSamples)
+        guard endSample > startSample else { return [] }
+        if startSample == 0 && endSample == samples.count { return samples }
+        return Array(samples[startSample..<endSample])
     }
 
     private static func suppressEdgeClicks(_ samples: inout [Float]) {

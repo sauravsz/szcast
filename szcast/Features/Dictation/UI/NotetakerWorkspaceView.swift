@@ -1,150 +1,92 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct NotetakerWorkspaceView: View {
+// MARK: - Flow Browser List & Empty State
+
+struct NotetakerBrowserListView: View {
     @Bindable var coordinator: TranscriptStudioCoordinator
     @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
-    @Binding var renamingSpeaker: String?
-    @Binding var speakerNewName: String
-    let onManageProviders: () -> Void
+    let isImportsTab: Bool
+    let onStartNotetaker: () -> Void
 
-    @Environment(AppSettings.self) private var settings
-    @Environment(SettingsNavigationState.self) private var navigation
+    @State private var showImportPopover = false
+    @State private var isDropTargeted = false
 
-    @State private var showSidebar = true
-    @State private var editableTitle = ""
-    @State private var thoughtsDraft = ""
-    @State private var questionInput = ""
+    private var groupedSections: [(label: String, items: [TranscriptRecord])] {
+        let records = coordinator.filteredRecords
+        guard !records.isEmpty else { return [] }
+        let cal = Calendar.current
+        var today = [TranscriptRecord]()
+        var yesterday = [TranscriptRecord]()
+        var earlier = [TranscriptRecord]()
 
-    private static let timestampRegex = try? Regex(#"\[(\d{1,2}:\d{2}(?::\d{2})?)\]"#)
-
-    var body: some View {
-        HStack(spacing: 0) {
-            if showSidebar {
-                sidebarPane
-                    .frame(width: 230)
-                Divider()
-            }
-
-            if meetingNotetaker.isRecording && coordinator.selectedRecord == nil {
-                liveOnlyDetailView
-            } else if let record = coordinator.selectedRecord {
-                detailPane(record: record)
+        for rec in records {
+            if cal.isDateInToday(rec.createdAt) {
+                today.append(rec)
+            } else if cal.isDateInYesterday(rec.createdAt) {
+                yesterday.append(rec)
             } else {
-                emptyDetailView
+                earlier.append(rec)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        var result = [(String, [TranscriptRecord])]()
+        if !today.isEmpty { result.append(("Today", today)) }
+        if !yesterday.isEmpty { result.append(("Yesterday", yesterday)) }
+        if !earlier.isEmpty { result.append(("Earlier", earlier)) }
+        return result
     }
 
-    // MARK: - Sidebar
-
-    private var sidebarPane: some View {
+    var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: Theme.Spacing.md) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField("Search notes & transcripts…", text: $coordinator.searchQuery)
-                        .textFieldStyle(.plain)
-                    if !coordinator.searchQuery.isEmpty {
-                        Button { coordinator.searchQuery = "" } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, Theme.Spacing.md)
-                .padding(.vertical, Theme.Spacing.sm)
-                .background(DashboardPalette.surfaceSoft, in: RoundedRectangle(cornerRadius: Theme.Radius.barControl))
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        filterChip(title: "All", kind: nil)
-                        ForEach(TranscriptRecordKind.allCases) { kind in
-                            filterChip(title: kind.label, kind: kind)
-                        }
-                    }
-                }
-
-                HStack(spacing: Theme.Spacing.xs) {
-                    Button {
-                        coordinator.pickMediaFilesAndFolders()
-                    } label: {
-                        Label("Audio", systemImage: "folder.badge.plus")
-                    }
-                    .controlSize(.small)
-
-                    Button {
-                        meetingNotetaker.promptImportTranscript()
-                    } label: {
-                        Label("Transcript", systemImage: "doc.badge.plus")
-                    }
-                    .controlSize(.small)
-
-                    Button {
-                        coordinator.isURLSheetPresented = true
-                    } label: {
-                        Label("URL", systemImage: "link")
-                    }
-                    .controlSize(.small)
-                }
+            if isImportsTab {
+                importsToolbar
+                Divider()
             }
-            .padding(Theme.Spacing.lg)
-
-            Divider()
 
             if !coordinator.ingest.jobs.isEmpty {
                 batchQueueBar
                 Divider()
             }
 
-            List(
-                coordinator.filteredRecords,
-                selection: Binding(
-                    get: { coordinator.selectedRecordID },
-                    set: { coordinator.selectRecord($0) }
-                )
-            ) { item in
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Image(systemName: item.kind.symbol)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(item.title)
-                            .font(.system(size: 12, weight: .semibold))
-                            .lineLimit(1)
-                    }
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Text(item.createdAt.formatted(date: .abbreviated, time: .shortened))
-                        Text("·")
-                        Text(TranscriptTimeFormat.formatClock(item.duration))
-                        if !item.actionItems.isEmpty {
-                            Text("· \(item.actionItems.count) act")
+            if coordinator.filteredRecords.isEmpty {
+                emptyBrowserState
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                        ForEach(groupedSections, id: \.label) { group in
+                            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                                Text(group.label)
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(DashboardPalette.muted)
+                                    .padding(.horizontal, Theme.Spacing.xs)
+
+                                ForEach(group.items) { item in
+                                    FlowMeetingNoteRow(
+                                        item: item,
+                                        onOpen: { coordinator.selectRecord(item.id) },
+                                        onRegenerate: { coordinator.generateNotes(for: item) },
+                                        onExportMarkdown: { coordinator.export(item, format: .md) },
+                                        onDelete: { coordinator.deleteRecord(item) }
+                                    )
+                                }
+                            }
                         }
                     }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, Theme.Spacing.xxs)
-                .tag(item.id)
-                .contextMenu {
-                    Button("Regenerate Summary") {
-                        coordinator.generateNotes(for: item)
-                    }
-                    Button("Export Markdown…") {
-                        coordinator.export(item, format: .md)
-                    }
-                    Divider()
-                    Button("Delete", role: .destructive) {
-                        coordinator.deleteRecord(item)
-                    }
+                    .padding(.horizontal, Theme.Spacing.xxl)
+                    .padding(.vertical, Theme.Spacing.xl)
                 }
             }
-            .listStyle(.sidebar)
         }
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(DashboardPalette.rausch, style: StrokeStyle(lineWidth: 2, dash: [6]))
+                    .padding(Theme.Spacing.lg)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             for provider in providers {
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
@@ -155,20 +97,144 @@ struct NotetakerWorkspaceView: View {
         }
     }
 
-    private func filterChip(title: String, kind: TranscriptRecordKind?) -> some View {
-        let active = coordinator.selectedKind == kind
-        return Button(title) {
-            coordinator.selectedKind = kind
+    private var importsToolbar: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Button {
+                coordinator.pickMediaFilesAndFolders()
+            } label: {
+                Label("Audio / Video Files…", systemImage: "folder.badge.plus")
+            }
+            .controlSize(.small)
+
+            Button {
+                meetingNotetaker.promptImportTranscript()
+            } label: {
+                Label("Transcript File…", systemImage: "doc.badge.plus")
+            }
+            .controlSize(.small)
+
+            Button {
+                coordinator.isURLSheetPresented = true
+            } label: {
+                Label("YouTube / Podcast URL…", systemImage: "link")
+            }
+            .controlSize(.small)
+
+            Spacer()
+
+            Text("Drop files anywhere")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, Theme.Spacing.xxl)
+        .padding(.vertical, Theme.Spacing.md)
+    }
+
+    @ViewBuilder
+    private var emptyBrowserState: some View {
+        if !coordinator.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            VStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 28))
+                    .foregroundStyle(DashboardPalette.muted)
+                Text("No matching meeting notes")
+                    .font(.system(size: 15, weight: .semibold))
+                Button("Clear search") {
+                    coordinator.searchQuery = ""
+                    coordinator.isSearchExpanded = false
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: Theme.Spacing.lg) {
+                FlowEmptyCardArtwork()
+                    .padding(.bottom, Theme.Spacing.xs)
+
+                VStack(spacing: Theme.Spacing.xs) {
+                    Text(isImportsTab ? "No imported media yet" : "No meeting notes")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(
+                        isImportsTab
+                            ? "Drop audio, video, or transcripts here — or import a YouTube or podcast URL"
+                            : "Pick up where you left off - record a call or import from other tools"
+                    )
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(DashboardPalette.muted)
+                    .multilineTextAlignment(.center)
+                }
+
+                Button {
+                    showImportPopover.toggle()
+                } label: {
+                    Text("Import meetings")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(DashboardPalette.ink)
+                        .padding(.horizontal, Theme.Spacing.lg)
+                        .padding(.vertical, 7)
+                        .background(DashboardPalette.surfaceSoft, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8)
+                                .strokeBorder(DashboardPalette.hairlineHover, lineWidth: Theme.Size.hairline)
+                        )
+                }
+                .buttonStyle(.plain)
+                .padding(.top, Theme.Spacing.xs)
+                .popover(isPresented: $showImportPopover, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        importMenuButton(
+                            title: "Import Transcript (Otter, Granola, MD, SRT)",
+                            icon: "doc.badge.plus"
+                        ) {
+                            showImportPopover = false
+                            meetingNotetaker.promptImportTranscript()
+                        }
+                        importMenuButton(
+                            title: "Import Audio or Video Files…",
+                            icon: "waveform.badge.plus"
+                        ) {
+                            showImportPopover = false
+                            coordinator.pickMediaFilesAndFolders()
+                        }
+                        importMenuButton(
+                            title: "Transcribe YouTube or Podcast URL…",
+                            icon: "link"
+                        ) {
+                            showImportPopover = false
+                            coordinator.isURLSheetPresented = true
+                        }
+                        Divider().padding(.vertical, 2)
+                        importMenuButton(
+                            title: "Start New Meeting Recording",
+                            icon: "record.circle"
+                        ) {
+                            showImportPopover = false
+                            onStartNotetaker()
+                        }
+                    }
+                    .padding(Theme.Spacing.md)
+                    .frame(width: 280)
+                }
+            }
+            .padding(Theme.Spacing.xxl)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func importMenuButton(
+        title: String, icon: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 12.5))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .font(.system(size: 11, weight: active ? .semibold : .regular))
-        .padding(.horizontal, Theme.Spacing.md)
-        .padding(.vertical, Theme.Spacing.xs)
-        .background(
-            active ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft,
-            in: Capsule()
-        )
-        .foregroundStyle(active ? DashboardPalette.rausch : DashboardPalette.ink)
     }
 
     private var batchQueueBar: some View {
@@ -200,15 +266,315 @@ struct NotetakerWorkspaceView: View {
                 }
             }
         }
-        .padding(Theme.Spacing.md)
+        .padding(.horizontal, Theme.Spacing.xxl)
+        .padding(.vertical, Theme.Spacing.md)
         .background(DashboardPalette.rauschSoft)
     }
+}
 
-    // MARK: - Detail
+private struct FlowEmptyCardArtwork: View {
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("Product Meeting")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(Color.black.opacity(0.82))
 
-    private func detailPane(record: TranscriptRecord) -> some View {
+                HStack(spacing: 6) {
+                    Text("My thoughts")
+                        .foregroundStyle(Color.black.opacity(0.45))
+                    Label("Transcript", systemImage: "circle.fill")
+                        .foregroundStyle(Color.black.opacity(0.75))
+                    Label("Summary", systemImage: "sparkle")
+                        .foregroundStyle(Color.black.opacity(0.45))
+                }
+                .font(.system(size: 6.2, weight: .medium))
+
+                Divider().opacity(0.25)
+
+                miniLine(speaker: "Alex", text: "Can everyone see the roadmap updates?")
+                miniLine(speaker: "Maya", text: "Yes, syncing the release checklist right after.")
+            }
+            .padding(10)
+            .frame(width: 148, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [Color(white: 0.93), Color(white: 0.87)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+            .shadow(color: Color.black.opacity(0.28), radius: 10, y: 4)
+            .offset(x: -54)
+
+            HStack(spacing: 6) {
+                participantTile(
+                    name: "Maya",
+                    symbol: "person.crop.circle.fill",
+                    tint: Color(red: 0.56, green: 0.44, blue: 0.36)
+                )
+                participantTile(
+                    name: "Alex",
+                    symbol: "person.crop.circle.fill",
+                    tint: Color(red: 0.34, green: 0.43, blue: 0.54)
+                )
+            }
+            .offset(x: 42, y: 8)
+        }
+        .frame(width: 240, height: 84)
+    }
+
+    private func miniLine(speaker: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(speaker)
+                .font(.system(size: 5.5, weight: .medium))
+                .foregroundStyle(Color.black.opacity(0.45))
+            Text(text)
+                .font(.system(size: 5.8))
+                .foregroundStyle(Color.black.opacity(0.78))
+                .lineLimit(1)
+        }
+    }
+
+    private func participantTile(name: String, symbol: String, tint: Color) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(tint.gradient)
+                .frame(width: 44, height: 42)
+                .overlay(
+                    Image(systemName: symbol)
+                        .font(.system(size: 20))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.5)
+                )
+            Text(name)
+                .font(.system(size: 5.5, weight: .semibold))
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 1.5)
+                .background(Color.black.opacity(0.55), in: Capsule())
+                .padding(3)
+        }
+        .shadow(color: Color.black.opacity(0.25), radius: 6, y: 2)
+    }
+}
+
+private struct FlowMeetingNoteRow: View {
+    let item: TranscriptRecord
+    let onOpen: () -> Void
+    let onRegenerate: () -> Void
+    let onExportMarkdown: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onOpen) {
+            HStack(spacing: Theme.Spacing.lg) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8)
+                        .fill(DashboardPalette.surfaceSoft)
+                        .frame(width: 34, height: 34)
+                    Image(systemName: item.kind.symbol)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(DashboardPalette.body)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Text(item.title)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(DashboardPalette.ink)
+                            .lineLimit(1)
+                        if !item.actionItems.isEmpty {
+                            Text("\(item.actionItems.count) action\(item.actionItems.count == 1 ? "" : "s")")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(DashboardPalette.rauschSoft, in: Capsule())
+                                .foregroundStyle(DashboardPalette.rausch)
+                        }
+                    }
+
+                    let preview = (item.summary.isEmpty ? item.text : item.summary)
+                        .replacingOccurrences(of: "\n", with: " ")
+                    if !preview.isEmpty {
+                        Text(preview)
+                            .font(.system(size: 12))
+                            .foregroundStyle(DashboardPalette.muted)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: Theme.Spacing.md)
+
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(item.createdAt.formatted(date: .omitted, time: .shortened))
+                        .font(.caption)
+                        .foregroundStyle(DashboardPalette.muted)
+                    Text(TranscriptTimeFormat.formatClock(item.duration))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(DashboardPalette.muted)
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.vertical, Theme.Spacing.md)
+            .background(
+                isHovered ? DashboardPalette.surfaceSoft : DashboardPalette.surfaceCard,
+                in: RoundedRectangle(cornerRadius: 10)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(
+                        isHovered ? DashboardPalette.hairlineHover : DashboardPalette.hairline,
+                        lineWidth: Theme.Size.hairline
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in isHovered = hovering }
+        .contextMenu {
+            Button("Open Note", action: onOpen)
+            Button("Regenerate Summary", action: onRegenerate)
+            Button("Export Markdown…", action: onExportMarkdown)
+            Divider()
+            Button("Delete", role: .destructive, action: onDelete)
+        }
+    }
+}
+
+// MARK: - Live Meeting Workspace
+
+struct NotetakerLiveWorkspaceView: View {
+    @Bindable var coordinator: TranscriptStudioCoordinator
+    @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
+
+    var body: some View {
         VStack(spacing: 0) {
-            detailHeader(record: record)
+            HStack(spacing: Theme.Spacing.xl) {
+                liveTabButton("My Thoughts", tab: .thoughts)
+                liveTabButton("Live Transcript", tab: .transcript)
+                Spacer()
+            }
+            .padding(.horizontal, Theme.Spacing.xxl)
+            .padding(.top, Theme.Spacing.md)
+
+            Divider()
+
+            if coordinator.activeTab == .transcript {
+                liveTranscriptStreamView
+            } else {
+                liveThoughtsEditor
+            }
+        }
+    }
+
+    private func liveTabButton(_ title: String, tab: TranscriptStudioCoordinator.StudioTab) -> some View {
+        let active = coordinator.activeTab == tab || (coordinator.activeTab != .transcript && tab == .thoughts)
+        return Button {
+            coordinator.activeTab = tab
+        } label: {
+            VStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 13, weight: active ? .semibold : .medium))
+                    .foregroundStyle(active ? DashboardPalette.ink : DashboardPalette.muted)
+                Rectangle()
+                    .fill(active ? DashboardPalette.ink : Color.clear)
+                    .frame(height: 2)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var liveThoughtsEditor: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text("Live Meeting Scratchpad")
+                .font(.headline)
+            Text("Type rough cues while the call runs — they guide your AI summary when recording stops.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            TextEditor(text: $meetingNotetaker.liveUserNotes)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(Theme.Spacing.lg)
+                .background(
+                    DashboardPalette.surfaceCard,
+                    in: RoundedRectangle(cornerRadius: Theme.Radius.card)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Radius.card)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
+                )
+        }
+        .padding(Theme.Spacing.xxl)
+    }
+
+    private var liveTranscriptStreamView: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                if meetingNotetaker.liveSegments.isEmpty {
+                    Text("Listening… Live transcript turns appear here every few seconds.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(meetingNotetaker.liveSegments) { seg in
+                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                            HStack(spacing: Theme.Spacing.md) {
+                                Text(TranscriptTimeFormat.formatClock(seg.start))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                if !seg.speaker.isEmpty {
+                                    Text(seg.speaker)
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, Theme.Spacing.sm)
+                                        .padding(.vertical, Theme.Spacing.xxs)
+                                        .background(DashboardPalette.rauschSoft, in: Capsule())
+                                }
+                            }
+                            Text(seg.text)
+                                .textSelection(.enabled)
+                        }
+                        .dashboardSurfaceCard(padding: Theme.Spacing.lg)
+                    }
+                }
+            }
+            .padding(Theme.Spacing.xxl)
+        }
+    }
+}
+
+// MARK: - Full-Width Meeting Note Detail Workspace
+
+struct NotetakerDetailWorkspaceView: View {
+    @Bindable var coordinator: TranscriptStudioCoordinator
+    @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
+    let record: TranscriptRecord
+    @Binding var renamingSpeaker: String?
+    @Binding var speakerNewName: String
+    let onManageProviders: () -> Void
+
+    @Environment(AppSettings.self) private var settings
+    @Environment(SettingsNavigationState.self) private var navigation
+
+    @State private var editableTitle = ""
+    @State private var thoughtsDraft = ""
+    @State private var questionInput = ""
+
+    private static let timestampRegex = try? Regex(#"\[(\d{1,2}:\d{2}(?::\d{2})?)\]"#)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            detailHeader
             Divider()
 
             if coordinator.playback.canPlay {
@@ -217,19 +583,19 @@ struct NotetakerWorkspaceView: View {
             }
 
             if coordinator.isFindBarVisible {
-                findAndReplaceBar(record: record)
+                findAndReplaceBar
                 Divider()
             }
 
             switch coordinator.activeTab {
             case .thoughts:
-                thoughtsTab(record: record)
+                thoughtsTab
             case .summary:
-                summaryTab(record: record)
+                summaryTab
             case .transcript:
-                transcriptTab(record: record)
+                transcriptTab
             case .askAI:
-                askAITab(record: record)
+                askAITab
             }
         }
         .onAppear {
@@ -242,36 +608,9 @@ struct NotetakerWorkspaceView: View {
         }
     }
 
-    private var liveOnlyDetailView: some View {
-        VStack(spacing: 0) {
-            Picker("", selection: $coordinator.activeTab) {
-                Text("My Thoughts").tag(TranscriptStudioCoordinator.StudioTab.thoughts)
-                Text("Live Transcript").tag(TranscriptStudioCoordinator.StudioTab.transcript)
-            }
-            .pickerStyle(.segmented)
-            .padding(Theme.Spacing.xl)
-
-            Divider()
-
-            if coordinator.activeTab == .transcript {
-                liveTranscriptStreamView
-            } else {
-                liveThoughtsEditor
-            }
-        }
-    }
-
-    private func detailHeader(record: TranscriptRecord) -> some View {
+    private var detailHeader: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.md) {
-                Button {
-                    showSidebar.toggle()
-                } label: {
-                    Image(systemName: "sidebar.left")
-                }
-                .buttonStyle(.borderless)
-                .help("Toggle Notes List")
-
                 TextField("Title", text: $editableTitle, onCommit: {
                     coordinator.updateTitle(editableTitle, for: record)
                 })
@@ -323,40 +662,52 @@ struct NotetakerWorkspaceView: View {
                             coordinator.export(record, format: fmt)
                         }
                     }
+                    Divider()
+                    Button("Delete Note", role: .destructive) {
+                        coordinator.deleteRecord(record)
+                    }
                 } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
                 }
                 .controlSize(.small)
             }
 
-            HStack(spacing: Theme.Spacing.md) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Label(record.kind.label, systemImage: record.kind.symbol)
-                    Text("·")
-                    Text(record.createdAt.formatted(date: .abbreviated, time: .shortened))
-                    Text("·")
-                    Text("\(record.wordCount) words")
-                    Text("·")
-                    Text(TranscriptTimeFormat.formatClock(record.duration))
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-
-                Spacer()
-
-                Picker("", selection: $coordinator.activeTab) {
-                    ForEach(TranscriptStudioCoordinator.StudioTab.allCases) { tab in
-                        Text(tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 320)
+            HStack(spacing: Theme.Spacing.sm) {
+                Label(record.kind.label, systemImage: record.kind.symbol)
+                Text("·")
+                Text(record.createdAt.formatted(date: .abbreviated, time: .shortened))
+                Text("·")
+                Text("\(record.wordCount) words")
+                Text("·")
+                Text(TranscriptTimeFormat.formatClock(record.duration))
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+
+            HStack(spacing: Theme.Spacing.xl) {
+                ForEach(TranscriptStudioCoordinator.StudioTab.allCases) { tab in
+                    let active = coordinator.activeTab == tab
+                    Button {
+                        coordinator.activeTab = tab
+                    } label: {
+                        VStack(spacing: 6) {
+                            Text(tab.rawValue)
+                                .font(.system(size: 13, weight: active ? .semibold : .medium))
+                                .foregroundStyle(active ? DashboardPalette.ink : DashboardPalette.muted)
+                            Rectangle()
+                                .fill(active ? DashboardPalette.ink : Color.clear)
+                                .frame(height: 2)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .padding(.top, Theme.Spacing.xs)
         }
-        .padding(.horizontal, Theme.Spacing.xl)
-        .padding(.vertical, Theme.Spacing.lg)
+        .padding(.horizontal, Theme.Spacing.xxl)
+        .padding(.top, Theme.Spacing.lg)
     }
 
     private var audioScrubberBar: some View {
@@ -400,12 +751,12 @@ struct NotetakerWorkspaceView: View {
             .buttonStyle(.bordered)
             .controlSize(.mini)
         }
-        .padding(.horizontal, Theme.Spacing.xl)
+        .padding(.horizontal, Theme.Spacing.xxl)
         .padding(.vertical, Theme.Spacing.sm)
         .background(DashboardPalette.surfaceSoft)
     }
 
-    private func findAndReplaceBar(record: TranscriptRecord) -> some View {
+    private var findAndReplaceBar: some View {
         HStack(spacing: Theme.Spacing.md) {
             TextField("Find…", text: $coordinator.findQuery)
                 .textFieldStyle(.roundedBorder)
@@ -430,66 +781,35 @@ struct NotetakerWorkspaceView: View {
             }
             .buttonStyle(.borderless)
         }
-        .padding(.horizontal, Theme.Spacing.xl)
+        .padding(.horizontal, Theme.Spacing.xxl)
         .padding(.vertical, Theme.Spacing.sm)
         .background(DashboardPalette.surfaceSoft)
     }
 
     // MARK: - My Thoughts Tab
 
-    private func thoughtsTab(record: TranscriptRecord) -> some View {
+    private var thoughtsTab: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            if meetingNotetaker.isRecording {
-                liveThoughtsEditor
-            } else {
-                HStack {
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text("My Thoughts")
-                            .font(.headline)
-                        Text("Jot rough bullets or key takeaways. AI preserves your notes and blends them with the transcript.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button("Enhance Notes with AI") {
-                        coordinator.updateUserNotes(thoughtsDraft, for: record)
-                        coordinator.generateNotes(for: record)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(DashboardPalette.rausch)
-                    .controlSize(.small)
-                    .disabled(coordinator.isBusyProcessing)
+            HStack {
+                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                    Text("My Thoughts")
+                        .font(.headline)
+                    Text("Jot rough bullets or key takeaways. AI preserves your notes and blends them with the transcript.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-
-                TextEditor(text: $thoughtsDraft)
-                    .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .padding(Theme.Spacing.lg)
-                    .background(
-                        DashboardPalette.surfaceCard,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.card)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.card)
-                            .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
-                    )
-                    .onChange(of: thoughtsDraft) { _, updated in
-                        coordinator.updateUserNotes(updated, for: record)
-                    }
+                Spacer()
+                Button("Enhance Notes with AI") {
+                    coordinator.updateUserNotes(thoughtsDraft, for: record)
+                    coordinator.generateNotes(for: record)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(DashboardPalette.rausch)
+                .controlSize(.small)
+                .disabled(coordinator.isBusyProcessing)
             }
-        }
-        .padding(Theme.Spacing.xl)
-    }
 
-    private var liveThoughtsEditor: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-            Text("Live Meeting Scratchpad")
-                .font(.headline)
-            Text("Type rough cues while the call runs—they automatically guide your AI summary when recording stops.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            TextEditor(text: $meetingNotetaker.liveUserNotes)
+            TextEditor(text: $thoughtsDraft)
                 .font(.body)
                 .scrollContentBackground(.hidden)
                 .padding(Theme.Spacing.lg)
@@ -501,13 +821,16 @@ struct NotetakerWorkspaceView: View {
                     RoundedRectangle(cornerRadius: Theme.Radius.card)
                         .strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline)
                 )
+                .onChange(of: thoughtsDraft) { _, updated in
+                    coordinator.updateUserNotes(updated, for: record)
+                }
         }
-        .padding(Theme.Spacing.xl)
+        .padding(Theme.Spacing.xxl)
     }
 
     // MARK: - Summary Tab
 
-    private func summaryTab(record: TranscriptRecord) -> some View {
+    private var summaryTab: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 if !coordinator.hasAnyAIProvider {
@@ -526,13 +849,13 @@ struct NotetakerWorkspaceView: View {
                         Text(errorMsg)
                             .font(.caption)
                         Spacer()
-                        Button("AI Settings") { navigation.select(.ai) }
+                        Button("Configure Providers…", action: onManageProviders)
                             .controlSize(.small)
                     }
                     .dashboardSurfaceCard(padding: Theme.Spacing.lg)
                 }
 
-                summaryControlsBar(record: record)
+                summaryControlsBar
 
                 if !record.summary.isEmpty {
                     VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -643,11 +966,11 @@ struct NotetakerWorkspaceView: View {
                         .font(.subheadline)
                 }
             }
-            .padding(Theme.Spacing.xl)
+            .padding(Theme.Spacing.xxl)
         }
     }
 
-    private func summaryControlsBar(record: TranscriptRecord) -> some View {
+    private var summaryControlsBar: some View {
         @Bindable var settings = settings
         return HStack(spacing: Theme.Spacing.md) {
             Menu {
@@ -702,119 +1025,80 @@ struct NotetakerWorkspaceView: View {
 
     // MARK: - Transcript Tab
 
-    private func transcriptTab(record: TranscriptRecord) -> some View {
-        Group {
-            if meetingNotetaker.isRecording {
-                liveTranscriptStreamView
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                        ForEach(record.segments) { segment in
-                            let isActive = coordinator.playback.isPlaying
-                                && coordinator.playback.currentTime >= segment.start
-                                && coordinator.playback.currentTime <= max(segment.end, segment.start + 0.5)
-
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                                HStack(spacing: Theme.Spacing.md) {
-                                    Button(TranscriptTimeFormat.formatClock(segment.start)) {
-                                        coordinator.playback.seek(to: segment.start, autoPlay: true)
-                                    }
-                                    .font(.caption.monospacedDigit())
-                                    .buttonStyle(.borderless)
-                                    .foregroundStyle(isActive ? DashboardPalette.rausch : .secondary)
-
-                                    if !segment.speaker.isEmpty {
-                                        Button(segment.speaker) {
-                                            renamingSpeaker = segment.speaker
-                                            speakerNewName = segment.speaker
-                                        }
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, Theme.Spacing.md)
-                                        .padding(.vertical, Theme.Spacing.xxs)
-                                        .background(DashboardPalette.rauschSoft, in: Capsule())
-                                        .buttonStyle(.plain)
-                                        .help("Click to rename speaker across this transcript")
-                                    }
-
-                                    Spacer()
-                                    Button {
-                                        Paster.copyPlainText(segment.text)
-                                    } label: {
-                                        Image(systemName: "doc.on.doc")
-                                            .font(.caption)
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-
-                                if !segment.words.isEmpty && coordinator.playback.canPlay {
-                                    NotetakerFlowWordView(
-                                        words: segment.words,
-                                        currentTime: coordinator.playback.currentTime
-                                    ) { word in
-                                        coordinator.playback.seek(to: word.start, autoPlay: true)
-                                    }
-                                } else {
-                                    Text(segment.text)
-                                        .font(.body)
-                                        .textSelection(.enabled)
-                                }
-                            }
-                            .padding(Theme.Spacing.lg)
-                            .background(
-                                isActive ? DashboardPalette.rauschSoft : DashboardPalette.surfaceCard,
-                                in: RoundedRectangle(cornerRadius: Theme.Radius.card)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Theme.Radius.card)
-                                    .strokeBorder(
-                                        isActive ? DashboardPalette.rauschGlowStroke : DashboardPalette.hairline,
-                                        lineWidth: Theme.Size.hairline
-                                    )
-                            )
-                        }
-                    }
-                    .padding(Theme.Spacing.xl)
-                }
-            }
-        }
-    }
-
-    private var liveTranscriptStreamView: some View {
+    private var transcriptTab: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                if meetingNotetaker.liveSegments.isEmpty {
-                    Text("Listening… Live transcript turns appear here every few seconds.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(meetingNotetaker.liveSegments) { seg in
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                            HStack(spacing: Theme.Spacing.md) {
-                                Text(TranscriptTimeFormat.formatClock(seg.start))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                if !seg.speaker.isEmpty {
-                                    Text(seg.speaker)
-                                        .font(.caption.weight(.semibold))
-                                        .padding(.horizontal, Theme.Spacing.sm)
-                                        .padding(.vertical, Theme.Spacing.xxs)
-                                        .background(DashboardPalette.rauschSoft, in: Capsule())
-                                }
+            LazyVStack(alignment: .leading, spacing: Theme.Spacing.xl) {
+                ForEach(record.segments) { segment in
+                    let isActive = coordinator.playback.isPlaying
+                        && coordinator.playback.currentTime >= segment.start
+                        && coordinator.playback.currentTime <= max(segment.end, segment.start + 0.5)
+
+                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                        HStack(spacing: Theme.Spacing.md) {
+                            Button(TranscriptTimeFormat.formatClock(segment.start)) {
+                                coordinator.playback.seek(to: segment.start, autoPlay: true)
                             }
-                            Text(seg.text)
+                            .font(.caption.monospacedDigit())
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(isActive ? DashboardPalette.rausch : .secondary)
+
+                            if !segment.speaker.isEmpty {
+                                Button(segment.speaker) {
+                                    renamingSpeaker = segment.speaker
+                                    speakerNewName = segment.speaker
+                                }
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, Theme.Spacing.md)
+                                .padding(.vertical, Theme.Spacing.xxs)
+                                .background(DashboardPalette.rauschSoft, in: Capsule())
+                                .buttonStyle(.plain)
+                                .help("Click to rename speaker across this transcript")
+                            }
+
+                            Spacer()
+                            Button {
+                                Paster.copyPlainText(segment.text)
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                        }
+
+                        if !segment.words.isEmpty && coordinator.playback.canPlay {
+                            NotetakerFlowWordView(
+                                words: segment.words,
+                                currentTime: coordinator.playback.currentTime
+                            ) { word in
+                                coordinator.playback.seek(to: word.start, autoPlay: true)
+                            }
+                        } else {
+                            Text(segment.text)
+                                .font(.body)
                                 .textSelection(.enabled)
                         }
-                        .dashboardSurfaceCard(padding: Theme.Spacing.lg)
                     }
+                    .padding(Theme.Spacing.lg)
+                    .background(
+                        isActive ? DashboardPalette.rauschSoft : DashboardPalette.surfaceCard,
+                        in: RoundedRectangle(cornerRadius: Theme.Radius.card)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Radius.card)
+                            .strokeBorder(
+                                isActive ? DashboardPalette.rauschGlowStroke : DashboardPalette.hairline,
+                                lineWidth: Theme.Size.hairline
+                            )
+                    )
                 }
             }
-            .padding(Theme.Spacing.xl)
+            .padding(Theme.Spacing.xxl)
         }
     }
 
     // MARK: - Ask AI Tab
 
-    private func askAITab(record: TranscriptRecord) -> some View {
+    private var askAITab: some View {
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: Theme.Spacing.lg) {
@@ -890,7 +1174,7 @@ struct NotetakerWorkspaceView: View {
                         ProgressView().controlSize(.small)
                     }
                 }
-                .padding(Theme.Spacing.xl)
+                .padding(Theme.Spacing.xxl)
             }
             Divider()
             HStack(spacing: Theme.Spacing.md) {
@@ -914,36 +1198,8 @@ struct NotetakerWorkspaceView: View {
                         || !coordinator.hasAnyAIProvider
                 )
             }
-            .padding(Theme.Spacing.lg)
+            .padding(Theme.Spacing.xl)
         }
-    }
-
-    private var emptyDetailView: some View {
-        VStack(spacing: Theme.Spacing.xl) {
-            Image(systemName: "captions.bubble")
-                .font(.system(size: 38))
-                .foregroundStyle(.secondary)
-            Text("No Meeting Note Selected")
-                .font(.headline)
-            Text(
-                """
-                Record a meeting, drop audio/video files here, import Otter/Granola transcripts, \
-                or transcribe a YouTube / Apple Podcasts link.
-                """
-            )
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 360)
-            HStack(spacing: Theme.Spacing.lg) {
-                Button("Record Meeting") { meetingNotetaker.startRecording() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(DashboardPalette.rausch)
-                Button("Import Transcript") { meetingNotetaker.promptImportTranscript() }
-                Button("Import URL / Podcast") { coordinator.isURLSheetPresented = true }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private static func extractTimestamps(from text: String) -> [String] {

@@ -4,6 +4,23 @@ import Carbon.HIToolbox
 
 @MainActor
 enum DictationInsertionContext {
+    /// Returns true when macOS Secure Input is active or the focused AX element is a password field.
+    static func isFocusedFieldSecure(in target: InjectionTarget?) -> Bool {
+        if target?.ownEditor != nil { return false }
+        if IsSecureEventInputEnabled() { return true }
+        guard Permissions.isAccessibilityTrusted(),
+              let app = target?.externalApp,
+              let element = AccessibilityText.focusedElement(in: app)
+        else { return false }
+        var subroleVal: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleVal) == .success,
+           let subrole = subroleVal as? String, subrole == kAXSecureTextFieldSubrole
+        {
+            return true
+        }
+        return false
+    }
+
     static func read(in target: InjectionTarget?) -> DictationTextFormatter.Context? {
         if let editor = target?.ownEditor {
             return context(editor.string, range: editor.selectedRange())

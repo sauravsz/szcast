@@ -25,6 +25,22 @@ enum AIProviderFactory {
                 throw AIProviderError.unavailable(message)
             }
             baseProvider = AppleIntelligenceProvider(guardrails: guardrails)
+        case .localText(let modelID):
+            guard settings.isRouteEnabled(.localText) else {
+                throw AIProviderError.unavailable(
+                    String(localized: "Local Text Models are disabled in Model Library."))
+            }
+            guard let textModel = DictationTextModel(rawValue: modelID),
+                  DictationLlamaServerManager.resolveGGUFModel(for: textModel) != nil
+            else {
+                throw AIProviderError.unavailable(
+                    String(localized: "Download the selected text model in Model Library first."))
+            }
+            guard DictationLlamaServerManager.isBinaryAvailable else {
+                throw AIProviderError.unavailable(
+                    String(localized: "Bundled llama-server runtime is unavailable on this Mac."))
+            }
+            baseProvider = LocalGGUFTextAIProvider(model: textModel)
         case .codex(let model, let effort):
             guard settings.enabledInstalledProviders.contains(.codex) else {
                 throw AIProviderError.unavailable(String(localized: "Codex is disabled in AI Settings."))
@@ -101,5 +117,43 @@ enum AIProviderFactory {
                 base: baseProvider, provider: settings.webSearchProvider, apiKey: apiKey)
         }
         return baseProvider
+    }
+}
+
+/// Runs any downloaded GGUF `DictationTextModel` via `DictationLlamaServerManager` for szcast AI.
+private struct LocalGGUFTextAIProvider: AIProvider {
+    let model: DictationTextModel
+
+    func stream(_ request: AIRequest) -> AIProviderStream {
+        AIProviderStream { continuation in
+            let task = Task {
+                do {
+                    let serverURL = try await ensureLocalServerRunning()
+                    let v1URL = serverURL.appending(path: "v1")
+                    let config = AIHTTPConfiguration(
+                        provider: .openAICompatible,
+                        baseURL: v1URL,
+                        model: model.fileName,
+                        effort: nil,
+                        disablesThinking: false,
+                        maxOutputTokens: 2048,
+                        headers: [:]
+                    )
+                    let http = HTTPAIProvider(configuration: config, apiKey: "")
+                    for try await event in http.stream(request) {
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    @MainActor
+    private func ensureLocalServerRunning() async throws -> URL {
+        try await DictationLlamaServerManager.shared.ensureRunning(model: model)
     }
 }

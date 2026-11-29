@@ -7,19 +7,13 @@ enum DictationSettingsSection: String, CaseIterable, Identifiable {
     case insights = "Insights"
     case general = "General"
     case formatting = "Format & AI"
-    case modelLibrary = "Model Library"
     case dictionary = "Dictionary"
     case snippets = "Snippets"
     case history = "History"
 
     var id: Self { self }
 
-    var title: String {
-        switch self {
-        case .modelLibrary: return String(localized: "Model Library")
-        default: return rawValue
-        }
-    }
+    var title: String { rawValue }
 }
 
 struct DictationSettingsView: View {
@@ -85,12 +79,10 @@ struct DictationSettingsView: View {
             if selectedSection == .insights {
                 DictationInsightsDashboardView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            } else if selectedSection == .modelLibrary {
-                ModelLibrarySettingsView()
             } else {
                 Form {
                     switch selectedSection {
-                    case .insights, .modelLibrary:
+                    case .insights:
                         EmptyView()
                     case .general:
                         generalSection(settings: settings)
@@ -157,8 +149,6 @@ struct DictationSettingsView: View {
     private func syncSectionForScrollRequest(_ request: SettingsScrollRequest?) {
         guard let anchor = request?.target.anchor else { return }
         switch anchor {
-        case .modelLibrarySpeech, .modelLibraryPolish, .modelLibraryAudioTools, .modelLibraryAIModels:
-            selectedSection = .modelLibrary
         case .dictationDictation, .dictationCommands:
             selectedSection = .general
         case .dictationOutput:
@@ -673,9 +663,9 @@ struct DictationSettingsView: View {
                     ? "\(settings.dictationModel.title) ready"
                     : "Download selected speech model in Model Library",
                 isHealthy: activeModelInstalled,
-                actionTitle: activeModelInstalled ? nil : "Model Library"
+                actionTitle: "Model Library"
             ) {
-                selectedSection = .modelLibrary
+                navigation.select(.modelLibrary, revealing: .section(.modelLibrarySpeech))
             }
 
             DisclosureGroup("Last Take Telemetry & Diagnostics") {
@@ -883,6 +873,21 @@ struct DictationSettingsView: View {
                 }
                 .onChange(of: settings.dictationHindiMode) { _, newValue in
                     if newValue == .whisperApex { coordinator.activateLocalModel(.whisperApex) }
+                }
+
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Cleanup Engine & Text Models")
+                            .font(.system(size: 13, weight: .medium))
+                        Text("Current engine: \(settings.dictationPolishProvider.title)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open Model Library…") {
+                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryPolish))
+                    }
+                    .controlSize(.small)
                 }
             }
         } header: {

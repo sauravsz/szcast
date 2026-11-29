@@ -1105,11 +1105,6 @@ final class AppSettings {
         }
     }
 
-    /// Whether the support window may reopen itself; off means never ask again.
-    var supportRemindersEnabled: Bool {
-        didSet { defaults.set(supportRemindersEnabled, forKey: Key.supportReminders.rawValue) }
-    }
-
     /// Whether settings.json mirrors these settings; `AppCore` starts and stops the mirror.
     var settingsFileEnabled: Bool {
         didSet { defaults.set(settingsFileEnabled, forKey: Key.settingsFileEnabled.rawValue) }
@@ -1184,7 +1179,13 @@ final class AppSettings {
         defaults.set(hasDisplayTweaks, forKey: Key.displayTweaksEnabled.rawValue)
 
         // 5. Calendar: check if EventKit authorization was previously granted
-        let calendarAuthorized = (EKEventStore.authorizationStatus(for: .event) == .authorized)
+        let calStatus = EKEventStore.authorizationStatus(for: .event)
+        let calendarAuthorized: Bool
+        if #available(macOS 14.0, *) {
+            calendarAuthorized = (calStatus == .fullAccess || calStatus == .writeOnly)
+        } else {
+            calendarAuthorized = (calStatus == .authorized)
+        }
         defaults.set(calendarAuthorized, forKey: Key.calendarEnabled.rawValue)
 
         // 6. Clean Keyboard: check if customized duration was set
@@ -1410,10 +1411,12 @@ final class AppSettings {
         dictationS1Context =
             defaults.string(forKey: Key.dictationS1Context.rawValue)
             .flatMap(S1Context.init(rawValue:)) ?? .general
+        let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
         dictationS1IdleRelease =
             defaults.object(forKey: Key.dictationS1IdleRelease.rawValue)
             .flatMap { $0 as? Int }
-            .flatMap(DictationIdleRelease.init(rawValue:)) ?? .never
+            .flatMap(DictationIdleRelease.init(rawValue:))
+            ?? (lowMemoryMac ? .fiveMinutes : .never)
         dictationTranscriptionProvider = DictationTranscriptionProvider.fromStored(
             defaults.string(forKey: Key.dictationTranscriptionProvider.rawValue)
         )
@@ -1646,9 +1649,6 @@ final class AppSettings {
         quicklinkAutoFetchFavicons =
             defaults.object(forKey: Key.quicklinkAutoFetchFavicons.rawValue) == nil
             || defaults.bool(forKey: Key.quicklinkAutoFetchFavicons.rawValue)
-        supportRemindersEnabled =
-            defaults.object(forKey: Key.supportReminders.rawValue) == nil
-            || defaults.bool(forKey: Key.supportReminders.rawValue)
         settingsFileEnabled = defaults.object(forKey: Key.settingsFileEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.settingsFileEnabled.rawValue)
         allowedDeepLinks = defaults.stringArray(forKey: Key.allowedDeepLinks.rawValue) ?? []

@@ -1,7 +1,7 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         fallbacks, clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, navigation, notes, calendar, emoji,
-        dictation, notetaker, ai, quickActions, extensions, permissions, backup, changelog, about, enteAuth, duckDuckGoEmail, keepassxc, stats, extendedFeatures
+        dictation, notetaker, modelLibrary, ai, quickActions, extensions, permissions, backup, changelog, about, enteAuth, duckDuckGoEmail, keepassxc, stats, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 
@@ -32,6 +32,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .emoji: "emoji"
         case .dictation: "dictation"
         case .notetaker: "notetaker"
+        case .modelLibrary: "model-library"
         case .ai: "ai"
         case .quickActions: "quick-actions"
         case .extensions: "extensions"
@@ -62,6 +63,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .quickActions: return String(localized: "Quick Actions")
         case .dictation: return String(localized: "Dictation")
         case .notetaker: return String(localized: "Notetaker")
+        case .modelLibrary: return String(localized: "Model Library")
         case .fileSearch: return String(localized: "File Search")
         case .notes: return String(localized: "Notes")
         case .snippets: return String(localized: "Snippets")
@@ -99,6 +101,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .quickActions: return "wand.and.sparkles"
         case .dictation: return "waveform"
         case .notetaker: return "captions.bubble"
+        case .modelLibrary: return "square.stack.3d.down.right"
         case .fileSearch: return "doc.text.magnifyingglass"
         case .notes: return "text.page"
         case .snippets: return "curlybraces"
@@ -125,36 +128,35 @@ enum SettingsTab: CaseIterable, Identifiable {
 
 /// Declaration order is display order; not `.Section`, which would shadow SwiftUI's `Section`.
 enum SettingsSection: CaseIterable, Identifiable {
-    case general, coreFeatures, extendedFeatures, systemAndAbout
+    case ai, coreFeatures, extendedFeatures, systemsAndAbout
     /// See `SettingsTab.id`: distinct types keep the two namespaces from colliding.
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .general: return String(localized: "General")
+        case .ai: return String(localized: "AI")
         case .coreFeatures: return String(localized: "Core Features")
         case .extendedFeatures: return String(localized: "Extended Features")
-        case .systemAndAbout: return String(localized: "System & About")
+        case .systemsAndAbout: return String(localized: "Systems & About")
         }
     }
 
     var tabs: [SettingsTab] {
         switch self {
-        case .general:
-            return [.general, .permissions, .navigation, .systemSettings, .systemActions]
+        case .ai:
+            return [.ai, .dictation, .notetaker, .modelLibrary, .quickActions]
         case .coreFeatures:
             return [
-                .ai,
+                .general,
+                .extensions,
+                .navigation,
                 .applications,
-                .clipboard,
                 .commands,
-                .dictation,
-                .notetaker,
+                .clipboard,
                 .emoji,
                 .fallbacks,
                 .fileSearch,
                 .notes,
-                .quickActions,
                 .quicklinks,
                 .snippets,
                 .windowManagement
@@ -171,8 +173,8 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .keepassxc,
                 .stats
             ]
-        case .systemAndAbout:
-            return [.extensions, .backup, .changelog, .about]
+        case .systemsAndAbout:
+            return [.about, .backup, .changelog, .permissions, .systemActions, .systemSettings]
         }
     }
 }

@@ -518,21 +518,24 @@ enum Theme {
         }
         /// Airbnb Rausch (#FF385C light, coral-rose dark) used for Settings accents.
         static let settingsAccent = Color(nsColor: settingsAccentNS)
+        static let settingsAccentPressed = adaptive(
+            dark: NSColor(srgbRed: 0.90, green: 0.14, blue: 0.29, alpha: 1.0),
+            light: NSColor(srgbRed: 0.878, green: 0.043, blue: 0.255, alpha: 1.0))
         /// Monochrome ink for unselected Settings sidebar icons (#222222 light, soft white dark).
         static let settingsIconInk = adaptive(
             dark: NSColor(srgbRed: 0.96, green: 0.96, blue: 0.97, alpha: 1.0),
             light: NSColor(srgbRed: 0.133, green: 0.133, blue: 0.133, alpha: 1.0))
         static let searchFlash = settingsAccent.opacity(0.35)
-        static let accent = Color.accentColor
+        static let accent = settingsAccent
         static let checkerLight = Color(nsColor: .srgbInk(1, alpha: 0.22))
         static let checkerDark = Color(nsColor: .srgbInk(0, alpha: 0.22))
         /// The violet of the app mark, used only to tint the About support callout.
         static let brand = Color(red: 0.525, green: 0.231, blue: 1.0)
         /// The palette's drop guides while dragging, and once a release would snap it home.
         static let dropGuide = ramp(dark: 0.35, light: 0.35)
-        static let dropGuideArmed = Color.blue
-        /// A dialog's standard default action; destructive defaults keep their semantic red.
-        static let primaryAction = Color.blue
+        static let dropGuideArmed = settingsAccent
+        /// A dialog's standard default action; uses Airbnb Rausch consistently across dialogs & Settings.
+        static let primaryAction = settingsAccent
         static let destructive = Color.red
         static let success = Color.green
         static let warning = Color.orange
@@ -540,9 +543,9 @@ enum Theme {
         static let composerSendInk = adaptive(dark: .srgbInk(0, alpha: 0.85), light: .srgbInk(1, alpha: 1))
         /// The window's own page, for a card that must hide the transcript it floats over.
         static let windowSurface = Color(nsColor: .windowBackgroundColor)
-        static let dropTarget = Color.accentColor
+        static let dropTarget = settingsAccent
         /// Progress tint: the message pill's spinner while the work behind it is still running.
-        static let progress = Color.blue
+        static let progress = settingsAccent
         /// The command output window's page: a flat surface the log sits directly on.
         static let terminalSurface = adaptive(
             dark: .srgbInk(0.07, alpha: 1), light: .srgbInk(0.99, alpha: 1))

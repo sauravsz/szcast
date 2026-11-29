@@ -112,7 +112,7 @@ enum SettingsSearchCatalog {
     static let entries: [SettingsSearchEntry] =
         general + applications + systemSettings + systemActions + commands + quicklinks
         + appleShortcuts + fallbacks + clipboard + snippets + fileSearch + windowManagement
-        + cleanKeyboard + navigation + notes + calendar + emoji + ai + quickActions + dictation + notetaker + extensions + permissions
+        + cleanKeyboard + navigation + notes + calendar + emoji + ai + quickActions + dictation + notetaker + modelLibrary + extensions + permissions
         + backup + displayTweaks + enteAuth + duckDuckGoEmail + keepassxc + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
@@ -381,12 +381,21 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Capture system audio in meetings", keywords: ["process tap", "others", "dual track"]),
         .init(.dictationOutput, "Start meetings muted", keywords: ["mute", "mic", "meeting"]),
         .init(.dictationOutput, "Auto-stop on prolonged silence", keywords: ["timeout", "idle", "stop"]),
-        .init(.dictationCommands, "Notetaker & CLI", keywords: ["szcast-cli", "terminal", "studio", "export", "notetaker"]),
+        .init(.dictationCommands, "Notetaker & CLI", keywords: ["szcast-cli", "terminal", "studio", "export", "notetaker"])
+    ]
+
+    private static let modelLibrary: [SettingsSearchEntry] = [
+        .init(
+            pane: .modelLibrary,
+            keywords: [
+                "models", "model library", "download", "sravaani", "parakeet", "whisper",
+                "s1-mini", "qwen", "llama", "gemma", "gguf", "ollama", "ram", "text models"
+            ]),
         .init(.modelLibrarySpeech, "Transcription engine", keywords: ["local", "cloud", "parakeet", "groq", "deepgram", "engine", "asr"]),
         .init(.modelLibrarySpeech, "Cloud provider", keywords: ["cloud", "groq", "deepgram", "api"]),
         .init(.modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
         .init(.modelLibrarySpeech, "Speech model", keywords: ["parakeet", "sravaani", "whisper", "nemotron", "qwen", "download"]),
-        .init(.modelLibraryPolish, "Normalization engine", keywords: ["s1", "polish", "groq", "llama"]),
+        .init(.modelLibraryPolish, "Cleanup & AI engine", keywords: ["s1", "polish", "groq", "llama", "ollama"]),
         .init(
             .modelLibraryPolish, "Local text models",
             keywords: ["s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "download", "import"]),
@@ -396,9 +405,9 @@ enum SettingsSearchCatalog {
             .modelLibraryAIModels, "Providers",
             keywords: [
                 "sign in", "connect", "codex", "claude", "grok", "xai", "opencode", "cursor",
-                "api key", "connection", "base url", "openai", "anthropic", "ollama"
+                "api key", "connection", "base url", "openai", "anthropic", "ollama", "ram"
             ]),
-        .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ai"]),
+        .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ollama", "ai"]),
         .init(.modelLibraryAIModels, "Reasoning effort", keywords: ["thinking", "effort", "deepseek"]),
         .init(.modelLibraryAIModels, "Quick Actions model", keywords: ["quick actions", "llm", "override"])
     ]
@@ -850,9 +859,6 @@ enum SettingsSearchCatalog {
             keywords: ["version", "upgrade", "release"]),
         .init(
             group: .aboutLinks, "Links",
-            keywords: ["github", "source", "issues", "website"]),
-        .init(
-            .aboutLinks, "Support",
-            keywords: ["donate", "sponsor", "funding"])
+            keywords: ["github", "source", "issues", "website"])
     ]
 }

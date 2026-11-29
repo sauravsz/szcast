@@ -11,8 +11,8 @@ TARGET="all"
 usage() {
     cat <<'EOF'
 Usage:
-  ./Scripts/upstream-radar.sh [all|tinycast|enviouswispr|macparakeet]
-  ./Scripts/upstream-radar.sh --mark-reviewed [all|tinycast|enviouswispr|macparakeet]
+  ./Scripts/upstream-radar.sh [all|enviouswispr|macparakeet]
+  ./Scripts/upstream-radar.sh --mark-reviewed [all|enviouswispr|macparakeet]
 EOF
 }
 
@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
         --mark-reviewed|--mark)
             MODE="mark"
             ;;
-        all|tinycast|enviouswispr|macparakeet)
+        all|enviouswispr|macparakeet)
             TARGET="$1"
             ;;
         -h|--help)
@@ -39,16 +39,6 @@ done
 
 resolve_repo() {
     case "$1" in
-        tinycast)
-            REPO_LABEL="Tinycast (abue-ammar/tinycast)"
-            REPO_DIR="$SZCAST_ROOT"
-            REMOTE_NAME="upstream"
-            BRANCH_NAME="main"
-            REMOTE_URL="https://github.com/abue-ammar/tinycast.git"
-            TRACK_FILE="$SZCAST_ROOT/.upstream-synced"
-            DEFAULT_BASE="6fa8ba1225be0777ef769f1816bffc7da213f91d"
-            SHOW_PREFIX="git show"
-            ;;
         enviouswispr)
             REPO_LABEL="EnviousWispr (saurabhav88/EnviousWispr)"
             REPO_DIR="$REPOS_PARENT/EnviousWispr"
@@ -95,19 +85,6 @@ classify_file() {
     local repo_key="$1"
     local file_path="$2"
     case "$repo_key" in
-        tinycast)
-            if [[ "$file_path" =~ ^(Tinycast|szcast|Szcast)/ ]]; then
-                echo "app"
-            elif [[ "$file_path" =~ ^Tests/ ]]; then
-                echo "test"
-            elif [[ "$file_path" =~ ^(docs/|README\.md$) ]]; then
-                echo "doc"
-            elif [[ "$file_path" =~ ^(website|\.github)/ ]]; then
-                echo "noise"
-            else
-                echo "other"
-            fi
-            ;;
         enviouswispr)
             if [[ "$file_path" =~ ^(Sources|workers|Vendor)/ ]]; then
                 echo "app"
@@ -226,7 +203,7 @@ audit_repo() {
 
 targets=()
 if [[ "$TARGET" == "all" ]]; then
-    targets=("tinycast" "enviouswispr" "macparakeet")
+    targets=("enviouswispr" "macparakeet")
 else
     targets=("$TARGET")
 fi

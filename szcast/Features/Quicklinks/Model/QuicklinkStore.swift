@@ -95,7 +95,7 @@ final class QuicklinkStore {
         guard !defaults.bool(forKey: Self.seededDefaultsKey) else { return }
         for quicklink in DefaultQuicklinks.all {
             if self.quicklink(id: quicklink.id) == nil && !quicklinks.contains(where: { $0.name == quicklink.name }) {
-                try? add(quicklink)
+                _ = try? add(quicklink)
             }
         }
         defaults.set(true, forKey: Self.seededDefaultsKey)

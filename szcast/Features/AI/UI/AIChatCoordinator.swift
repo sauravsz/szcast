@@ -484,6 +484,7 @@ final class AIChatCoordinator {
         let base: AIModelCapabilities
         switch model(for: chat) {
         case .appleIntelligence?: base = .appleIntelligence
+        case .localText?: base = .none
         case .codex?: base = .codex
         case .claude?: base = .claudeCommand
         case .openCode(let model, _)?:
@@ -674,6 +675,9 @@ final class AIChatCoordinator {
         switch selection {
         case .appleIntelligence:
             return true
+        case .localText(let model):
+            return DictationTextModel(rawValue: model)
+                .map { DictationLlamaServerManager.resolveGGUFModel(for: $0) != nil } ?? false
         case .api(let connection, let model, _):
             return core.aiSettings.connection(id: connection)?.models.contains(model) == true
         case .codex, .claude, .grok, .openCode, .cursor:
@@ -724,6 +728,7 @@ final class AIChatCoordinator {
     func modelIcon(of selected: AIModelSelection?) -> PopoverMenuIcon {
         switch selected {
         case .appleIntelligence?: return AIModelOption.appleIntelligenceIcon
+        case .localText(let model)?: return AIModelOption.icon(AIBrand.resolve(model: model))
         case .codex?: return .asset(AIBrand.openAI.assetName)
         case .claude?: return .asset(AIBrand.claude.assetName)
         case .grok?: return .asset(AIBrand.grok.assetName)

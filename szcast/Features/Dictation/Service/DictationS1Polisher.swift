@@ -6,6 +6,10 @@ actor DictationS1Polisher {
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = 2
         config.timeoutIntervalForRequest = 60.0
         config.timeoutIntervalForResource = 120.0
         return URLSession(configuration: config)
@@ -145,10 +149,11 @@ actor DictationS1Polisher {
             return text
         }
 
+        let activeModel = DictationLlamaServerManager.activeTextModel().rawValue
         if let llamaServerURL = try? await DictationLlamaServerManager.shared.ensureRunning(idleRelease: settings.idleRelease) {
             let chatEndpoint = llamaServerURL.appendingPathComponent("v1/chat/completions")
             if let output = try? await sendChatRequest(
-                model: "s1-mini",
+                model: activeModel,
                 systemPrompt: systemPrompt,
                 userMessage: userMessage,
                 transcriptWordCount: wordCount,
@@ -191,7 +196,7 @@ actor DictationS1Polisher {
             let choices: [Choice]
         }
 
-        let cap = max(24, min(4096, transcriptWordCount * 2 + 32))
+        let cap = max(24, min(1024, transcriptWordCount * 2 + 24))
         let body = RequestBody(
             model: model,
             messages: [

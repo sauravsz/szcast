@@ -73,8 +73,8 @@ enum ExecutableLocator {
             process.executableURL = executable
             process.arguments = arguments
             process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-            process.environment = ProcessInfo.processInfo.environment.merging(["SZCAST": "1"]) {
-                _, new in new
+            process.environment = ProcessInfo.processInfo.environment.merging(["SZCAST": "1"]) { _, new in
+                new
             }
             process.standardInput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
@@ -91,7 +91,7 @@ enum ExecutableLocator {
             guard process.terminationStatus == 0 else { return nil }
             // Startup and logout files can print on either side of the lookup's answer.
             let path =
-                String(decoding: data, as: UTF8.self)
+                (String(bytes: data, encoding: .utf8) ?? "")
                 .split(whereSeparator: \.isNewline)
                 .last { $0.hasPrefix(answerMarker) }?
                 .dropFirst(answerMarker.count)

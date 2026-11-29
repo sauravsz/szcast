@@ -1,6 +1,6 @@
 # szcast — MEMORY
 
-Standalone root repository (detached from `abue-ammar/tinycast`). GitHub: `sauravsz/szcast`. Clone: `Github Repos/szcast` (`upstream` remote tracked for weekly audit via `skills/szcast-upstream-radar`).
+Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 
 ## Layout
 - Source root `szcast/`, Xcode package `szcast.xcodeproj`, scheme `szcast`, entry `szcast/App/szcastApp.swift`, icon `szcast/Assets.xcassets/AppIcon.appiconset` (`szcast/Resources/szcast.icns`).
@@ -10,8 +10,8 @@ Standalone root repository (detached from `abue-ammar/tinycast`). GitHub: `saura
 - Bundle IDs: `com.sauravsz.szcast` (stable), `.beta`, dev config `.dev`. Helpers `com.sauravsz.szcast.*`.
 - URL schemes: `szcast` / `szcast-dev` (plist key `SzcastURLScheme`, build vars `SZCAST_BUNDLE_IDENTIFIER` / `SZCAST_URL_SCHEME`).
 - Updater: `ReleaseFeed.repository = sauravsz/szcast`; stable/beta channels are wired, but `SzcastUpdatePublicKey` now carries a real Ed25519 key (`IwtZDpOb…vac=`, private half out of the repo); no update feed is published, so nothing installs over itself yet. Releases are built and signed locally — CI needs a Developer ID, which this fork does not buy.
-- Currency rates fetch directly from open CC0 exchange-api CDN (`latest.currency-api.pages.dev/v1/currencies/usd.min.json` with `cdn.jsdelivr.net` fallback) in a single unified GET covering fiat and crypto. Zero tinycast.dev or middleman dependency.
-- Support/About/changelog links point at the fork repo; upstream Discord, funding URL and release team secrets removed.
+- Currency rates fetch directly from open CC0 exchange-api CDN (`latest.currency-api.pages.dev/v1/currencies/usd.min.json` with `cdn.jsdelivr.net` fallback) in a single unified GET covering fiat and crypto with no middleman dependency.
+- About and changelog links point at `sauravsz/szcast`.
 - **KeePassXC & Ente Auth Strict Isolation**: Neither agents nor GitHub shall ever access, inspect, query, read, or export KeePassXC databases (`.kdbx`), keyfiles, master passwords, CLI queries, or entries, nor Ente Auth TOTP secrets, tokens, or `accounts.json`. `.gitignore` enforces exclusion of all database, key, and secret files.
 
 ## Web / deploy
@@ -38,8 +38,8 @@ Standalone root repository (detached from `abue-ammar/tinycast`). GitHub: `saura
   - Phase 5: Phonetic `acousticFold(_:)` + single-token/multi-word hotword matching in `DictationDictionaryStore`, incremental 60-item pagination (`loadMore()`) + FTS5 search + `dictationAudioRetentionDays` (`0/7/14/30`, default `14`), `StageTelemetry.rtf` & `redactedDiagnosticBundleJSON()` + `"Last Take Telemetry & Diagnostics"` disclosure, `--ci` RTF benchmark mode.
   - Verified clean: 139/139 test harnesses pass (`run-tests.sh`), zero warnings in modified dictation/insertion files, `codesign --verify --deep --strict "/Applications/szcast.app"` passes, live app running.
 
-- **Weekly Upstream Tinycast Radar (Synced to 876b61dc)**:
-  - Reviewed 22 upstream commits since baseline `6fa8ba12`.
+- **Upstream Launcher Radar (Synced to 876b61dc)**:
+  - Reviewed 22 launcher upstream commits since baseline `6fa8ba12`.
   - **Calculator Satoshi Conversions (`08dda28d`)**: Added `satoshi` definition, `satoshisPerBitcoin = 100_000_000.0`, and rate conversion in `CalcCurrency.swift`.
   - **Suppressed HotKeys of Disabled Features (`6f479455`)**: Added `suppressedActions`, `applyAllowance()`, and registration guards in `HotKeyManager.swift` and `AppCore.swift` dynamically unregistering shortcuts when features or extensions are toggled off.
   - **Keyboard-Driven Snippet Argument Prompts (`c1eeb12f`)**: Added `SnippetArgumentsState.swift`, curly quotes delimiter parsing in `SnippetTemplateEngine.swift`, arrow/tab navigation across option lists and text fields, and removed deprecated `DialogChip.swift`.
@@ -198,7 +198,7 @@ Standalone root repository (detached from `abue-ammar/tinycast`). GitHub: `saura
   - Brand Icon Full-Bleed Scaling: Scaled and cleanly masked the dark squircle artwork with smooth continuous rounded curvature, eliminating the artificial checkerboard background. Switched `ASSETCATALOG_COMPILER_APPICON_NAME` from `szcast` (`.icon` with automatic white plate) to `AppIcon` (`.appiconset`), ensuring macOS renders only the dark squircle with violet SZ without any white container or border.
   - Transcribing & Polish Acceleration: Enabled `configuration.allowLowPrecisionAccumulationOnGPU = true` on CoreML `DictationTensor.load`; set `.all` compute units for Parakeet encoder, decoder, and joint models for unified Apple Neural Engine and Metal GPU execution. Added `-ngl 99` GPU offload flag to `llama-server` in `DictationLlamaServerManager`, used template-level thinking bypass `--jinja --chat-template-kwargs '{"enable_thinking":false}'`, and capped S1-mini `max_tokens` to transcript length to eliminate token generation lag.
   - Dictation Floating Pill UI Fix: Fixed waveform overflow in `DictationPanel.swift` by unifying processing wave to 10 matching capsules within a 55px container with traveling accent wave animation. Added `.fixedSize` to prevent status text truncation and widened pill NSPanel to 210px with zero overlap.
-  - macOS Version Cleanup: Removed deprecated `/Applications/Tinycast.app` and old DerivedData debug builds; cleanly installed and registered the latest signed `szcast.app` at `/Applications/szcast.app`.
+  - macOS Version Cleanup: Removed deprecated `/Applications` build remnants and old DerivedData debug builds; cleanly installed and registered the latest signed `szcast.app` at `/Applications/szcast.app`.
 
 - **Release 1.0.6**:
   - Sequential Releases Normalization: Re-sequenced GitHub releases into clean chronological semantic versions: `v1.0.0`, `v1.0.1`, `v1.0.2`, `v1.0.3` (defaults on & chords), `v1.0.4` (store-only extensions & background prompt), `v1.0.5` (font scaling, rich note images, alias space, snippets tags), and `v1.0.6` (latest). Scrapped all binaries from older releases so only `v1.0.6` holds `.dmg` and `.zip` distribution bundles.
@@ -382,10 +382,10 @@ Standalone root repository (detached from `abue-ammar/tinycast`). GitHub: `saura
   - Added full release catalog for `v1.1.6` (4-phase UI padding & margin audit remediation across 491 files, dynamic dictation panel frame expansion, and unified Retina hairline dividers).
   - Made the `CURRENT` release badge in `ChangelogSettingsView` dynamic based on the active running build version.
 
-- **Selective Upstream Radar Ports (2026-11-25, Tinycast + EnviousWispr)**:
-  - **Tinycast**: Ported `75f00462` (pasted/partial file path search `#1988`), `90a35d39` + `ce14fd3d` (`Switch to Previous Room` / `Tidy Current Room` commands, `Room.previous(to:in:)`, shared `pillPresenter` + `RoomHUDController`/`RoomHUDView`, dropping `Add Window to Current Room`), and clean `970bf4e4` fixes (`AppleShortcutRunner` cancellation check, `EmojiScreen` horizontal arrow guard at `count <= 1`, `NoteRevealPolicy.restingCaret` + `fitsWindowToNote` / `Fit Window to Note` titlebar action). Skipped `#1989` AI plan usage menu bar, iCloud sync, and `IconTile`/`Backup v2`.
+- **Selective Radar Ports (2026-11-25, Launcher + EnviousWispr)**:
+  - **Launcher**: Ported `75f00462` (pasted/partial file path search `#1988`), `90a35d39` + `ce14fd3d` (`Switch to Previous Room` / `Tidy Current Room` commands, `Room.previous(to:in:)`, shared `pillPresenter` + `RoomHUDController`/`RoomHUDView`, dropping `Add Window to Current Room`), and clean `970bf4e4` fixes (`AppleShortcutRunner` cancellation check, `EmojiScreen` horizontal arrow guard at `count <= 1`, `NoteRevealPolicy.restingCaret` + `fitsWindowToNote` / `Fit Window to Note` titlebar action). Skipped `#1989` AI plan usage menu bar, iCloud sync, and `IconTile`/`Backup v2`.
   - **EnviousWispr** (excluding EQ-1): Ported `722fb06` (AX setter read-back verification in `TextInjector.replaceUsingAccessibility` + `TextReplacementPolicy.accessibilityWriteDisposition` to stop Telegram/TickTick double-pasting), `421578e` + `f515a84`/`5091a32` (mid-take dead-air warning & recovery in `DictationCapture`, serialized session start/stop transitions with 4s start timeout, panel silence state reset), `eeddfab` (`DictationDictionaryStore` + `collapseRepetitions` normalization on meeting transcripts), `4adb364` (compiled regex caching in `DictationTextFormatter` & `DictationDictionaryStore`), `854135d` + `09fbe74` (`DictationLanguage.previewLocale(for:)` BCP-47 resolution, Mandarin vs Cantonese `isCantonese` fallback separation, `SpeechAnalyzer` cache reset on error), `10387be` (post-download model prewarm), and `eea574c` (`SettingsSearchCatalog.prewarm()` off-main on Settings open).
-  - Marked `.upstream-synced` (`ed7c2917`) and `.enviouswispr-synced` (`d44f45c`) reviewed; verified Debug/Release `xcodebuild`, `sync-strings.sh`, `check-localizations.js`, `check-settings-search.js`, `check-migrations.sh`, and 139/139 test harnesses; rebuilt and installed signed Release `/Applications/szcast.app` via `Scripts/build-dmg.sh`.
+  - Marked `.enviouswispr-synced` (`d44f45c`) reviewed; verified Debug/Release `xcodebuild`, `sync-strings.sh`, `check-localizations.js`, `check-settings-search.js`, `check-migrations.sh`, and 139/139 test harnesses; rebuilt and installed signed Release `/Applications/szcast.app` via `Scripts/build-dmg.sh`.
 
 - **3-Level Alfred-Style Snippet Folders (2026-11-26)**:
   - Replaced tag-pill snippet grouping with real 3-level disk subdirectories under `Snippets/`, optional `.szcast-folder.json` collection metadata (`isEnabled`, `keywordPrefix`, `icon`), recursive subfolder directory watchers, and `.snippet(id:)` hotkey migration on file moves and folder renames (`SnippetFolder.swift`, `SnippetRepository.swift`, `SnippetsStore.swift`, `HotKeyManager.swift`).
@@ -420,11 +420,18 @@ Standalone root repository (detached from `abue-ammar/tinycast`). GitHub: `saura
   - **Live Streaming & CoreAudio Call Detection**: Added periodic dual-track live chunk transcription, live elapsed timer, max recording length cap, mid-call `"What did I miss?"` catch-up briefing, and `CallDetectionMonitor.swift` (`kAudioHardwarePropertyProcessObjectList` / `kAudioProcessPropertyIsRunningInput`) wired to Menu Bar and Notetaker Settings without floating popovers.
   - **Verification**: Debug + signed Release (`Scripts/build-dmg.sh`) builds succeeded, `./Scripts/lint.sh` (`✓ lint-clean`), `notetaker-test`, `settings-history-test`, and `settings-backup-test` passed, `codesign --verify --deep --strict "/Applications/szcast.app"` passed, `/Applications/szcast.app` updated and running, and pushed to `origin/main`.
 
-## Active State & Next Steps
-- **Active State**: Signed Release `szcast.app` (`v1.1.6`) with full Notetaker embedded below Dictation built, installed live to `/Applications/szcast.app`, and pushed to `origin/main`.
-- **Immediate Next Steps**:
-  1. Run `./Scripts/sync-strings.sh` and translate newly added Notetaker UI strings across all 8 languages in `Localizable.xcstrings`.
-  2. Test long continuous dictation (5+ minutes) and live Notetaker call detection in real-world Zoom/Meet calls.
-  3. Perform weekly upstream radar audit (`./Scripts/upstream-radar.sh`).
+- **Flow Notetaker Redesign, Airbnb Rausch Accent, Ollama/RAM Catalog, M1 Dictation Tuning & Brand Cleanup (2026-11-30)**:
+  - **Flow Notetaker UI & Dictation Exclusion**: Rebuilt Notetaker into Flow browser/detail layout (`Notetaker` header, `UPCOMING` card, `Past notes | Media & URLs | Templates | Ask All` underline tabs, layered `Product Meeting` empty state) and excluded `TranscriptRecordKind.dictation` across queries (`allNonDictation`, `searchAcrossMeetings`), `NotetakerSecondaryViews`, and `TranscriptStudioCoordinator`.
+  - **Ollama + RAM Recommendations & Model Library Below Notetaker**: Added `AIProviderKind.ollama` (`localhost:11434/v1` + `/api/tags` + `/api/pull`), `OllamaHardwareCatalog` RAM-matched suggestions, shared `AIModelSource.localText` + `DictationPolishProvider.aiDefault`, and relocated `Model Library` below `Notetaker` with sequential Dictation Models & Text Models headers.
+  - **Airbnb Rausch Unification & Sidebar Reorg**: Unified Settings/accent palette on Airbnb Rausch (`AccentColor.colorset` `#FF385C` / `#FF4D6D`) and reordered `SettingsSection` into `AI` (`AI`, `Dictation`, `Notetaker`, `Model Library`, `Quick Actions`), `Core Features` (13 items), `Extended Features`, and `Systems & About` (A–Z). Fixed Swift concurrency, deprecation, and UI audit issues across the repo.
+  - **8 GB M1 Dictation Speed & Repairs**: Added pre-ASR 20 ms vDSP `trimSilence(_:)` + empty-speech bailout, up-front secure/password field guard (`isFocusedFieldSecure`), deferred `llama-server` prewarm + `.fiveMinutes` default idle release + `-c 1024` / `-t 2...6` / `320`-word chunk limit + cacheless `URLSession` + decimal-safe `resolveBacktracks` / `applySelfRepairs`, and registered `Tests/dictation-bench-test.swift`.
+  - **Brand & Menu Bar Cleanup**: Removed `Tinycast` mentions across repo (`AboutView`, `README.md`, `site/index.html`, `DictationDictionaryStore`, `Scripts/upstream-radar.sh`, `Tests/ext-test.swift`), removed the `Support szcast` feature/window/menu items, and trimmed `MenuBarItem.swift` to drop `System Stats` and `Dictation Insights…` while renaming `Record Meeting (Notetaker)…` to `Record Meeting…`.
+  - **Verification**: Full 141-harness suite passed prior to Support/MenuBar cleanup; Debug build, `./Scripts/lint.sh`, `node Scripts/check-settings-search.js`, 11 affected harnesses (`ext-test`, `settings-backup-test`, `settings-file-test`, `settings-history-test`, `deeplink-test`, `dictation-bench-test`, `dictation-test`, `dictation-capture-test`, `notetaker-test`, `ai-provider-test`, `ai-responses-test`), signed Release `./Scripts/build-dmg.sh`, `codesign --verify --deep --strict "/Applications/szcast.app"`, and live `/Applications/szcast.app` relaunch all passed.
 
-Attribution: AGPL-3.0. Copyright © 2026 Abue Ammar in LICENSE; NOTICE.md keeps third-party material. Fork of Tinycast; no affiliation implied.
+## Active State & Next Steps
+- **Active State**: Signed Release `szcast.app` (`v1.1.6`) with Flow Notetaker, Airbnb Rausch Settings, Ollama + RAM catalog, Model Library relocation, M1 dictation optimizations, cleaned menu bar, and zero Tinycast/Support references installed live to `/Applications/szcast.app`.
+- **Immediate Next Steps**:
+  1. Run `./Scripts/sync-strings.sh` and translate newly added Notetaker/AI/Model Library strings across all 8 languages in `Localizable.xcstrings`.
+  2. Test long continuous dictation (5+ minutes) and live Notetaker call detection on real calls.
+
+Attribution: AGPL-3.0. Copyright © 2026 Abue Ammar in LICENSE; NOTICE.md keeps third-party material.

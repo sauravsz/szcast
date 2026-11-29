@@ -23,11 +23,6 @@ struct MenuBarMenu: View {
                 AppCore.shared.paletteCoordinator.showPalette(mode: .clipboard)
             }
         }
-        if AppCore.shared.settings.statsEnabled {
-            Button("System Stats") {
-                AppCore.shared.paletteCoordinator.showPalette(mode: .systemStats)
-            }
-        }
         if AppCore.shared.settings.notetakerEnabled {
             let notetaker = AppCore.shared.meetingNotetaker
             Divider()
@@ -51,7 +46,7 @@ struct MenuBarMenu: View {
                         notetaker.startRecording(title: call.appName)
                     }
                 }
-                Button("Record Meeting (Notetaker)…") {
+                Button("Record Meeting…") {
                     notetaker.startRecording()
                 }
                 Button("Open Notetaker…") {
@@ -67,9 +62,6 @@ struct MenuBarMenu: View {
         }
         if AppCore.shared.settings.dictationEnabled {
             Divider()
-            Button("Dictation Insights…") {
-                AppCore.shared.settingsCoordinator.showSettings(tab: .dictation)
-            }
             Button("Transcribe Audio/Video File…") {
                 AppCore.shared.dictationCoordinator.transcribeFile()
             }
@@ -80,7 +72,6 @@ struct MenuBarMenu: View {
         }
         Divider()
         Button("Check for Updates…") { AppCore.shared.updateCoordinator.checkForUpdates() }
-        Button("Support \(appName)…") { AppCore.shared.supportCoordinator.showSupport() }
         Button("Settings…") { AppCore.shared.settingsCoordinator.showSettings() }
             .keyboardShortcut(",")
         Divider()

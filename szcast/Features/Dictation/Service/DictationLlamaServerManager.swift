@@ -180,14 +180,18 @@ final class DictationLlamaServerManager {
         return nil
     }
 
-    func ensureRunning(idleRelease: DictationIdleRelease? = nil, forceRestart: Bool = false) async throws -> URL {
+    func ensureRunning(
+        model: DictationTextModel? = nil,
+        idleRelease: DictationIdleRelease? = nil,
+        forceRestart: Bool = false
+    ) async throws -> URL {
         if let idleRelease {
             currentIdleRelease = idleRelease
         }
         idleTask?.cancel()
         idleTask = nil
 
-        let targetModel = Self.activeTextModel()
+        let targetModel = model ?? Self.activeTextModel()
         let port = runningPort ?? Self.defaultPort
         let baseURL = URL(string: "http://127.0.0.1:\(port)")!
 
@@ -219,6 +223,9 @@ final class DictationLlamaServerManager {
             throw NSError(domain: "DictationLlamaServer", code: 2, userInfo: [NSLocalizedDescriptionKey: "llama-server binary not found"])
         }
 
+        let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
+        let contextSize = lowMemoryMac ? "1024" : "2048"
+        let threadCount = String(max(2, min(6, ProcessInfo.processInfo.activeProcessorCount / 2)))
         let p = Process()
         p.executableURL = binaryURL
         p.arguments = [
@@ -226,8 +233,9 @@ final class DictationLlamaServerManager {
             "--host", "127.0.0.1",
             "--port", String(port),
             "-ngl", "99",
+            "-t", threadCount,
             "-np", "1",
-            "-c", "1024",
+            "-c", contextSize,
             "-b", "512",
             "-ub", "512",
             "-fa", "on",

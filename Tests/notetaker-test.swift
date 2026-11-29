@@ -78,6 +78,26 @@ struct NotetakerTest {
             fatalError("Cross-meeting search missed userNotes content")
         }
 
+        // Dictation clips must NEVER appear in Notetaker queries or kinds.
+        let dictationRecord = TranscriptRecord(
+            kind: .dictation,
+            title: "Quick Dictation Snippet",
+            duration: 12,
+            text: "This is a casual dictation message with rebate keyword",
+            userNotes: "rebate dictation note"
+        )
+        guard reopenedStore.upsert(dictationRecord) else {
+            fatalError("Failed to insert dictation record for exclusion check")
+        }
+        let nonDictation = reopenedStore.allNonDictation()
+        let filteredAcross = reopenedStore.searchAcrossMeetings(query: "rebate")
+        guard !nonDictation.contains(where: { $0.id == dictationRecord.id }),
+              !filteredAcross.contains(where: { $0.id == dictationRecord.id }),
+              !TranscriptRecordKind.notetakerCases.contains(.dictation)
+        else {
+            fatalError("Dictation records leaked into Notetaker query or kinds")
+        }
+
         // 3. Markdown export preserves My Thoughts, checked action items, and Open Questions.
         let markdown = TranscriptExporter.renderMarkdown(fetched)
         guard markdown.contains("## My Thoughts"),

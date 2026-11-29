@@ -50,6 +50,7 @@ enum DictationCloudSpeechProvider: String, CaseIterable, Identifiable, Sendable 
 
 enum DictationPolishProvider: String, CaseIterable, Identifiable, Sendable {
     case localS1 = "localS1"
+    case aiDefault = "aiDefault"
     case appleIntelligence = "appleIntelligence"
     case groq = "groq"
 
@@ -58,7 +59,9 @@ enum DictationPolishProvider: String, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .localS1:
-            return String(localized: "S1-mini (Local)")
+            return String(localized: "Local GGUF Model (S1-mini / llama-server)")
+        case .aiDefault:
+            return String(localized: "szcast AI / Ollama Default Model")
         case .appleIntelligence:
             return String(localized: "Apple Intelligence")
         case .groq:
@@ -68,7 +71,8 @@ enum DictationPolishProvider: String, CaseIterable, Identifiable, Sendable {
 
     var shortTitle: String {
         switch self {
-        case .localS1: return "Local S1"
+        case .localS1: return "Local GGUF"
+        case .aiDefault: return "AI / Ollama"
         case .appleIntelligence: return "Apple AI"
         case .groq: return "Groq Llama"
         }

@@ -78,31 +78,48 @@ struct AIConnectionEditorPanel: View {
                         )
                         .settingsEditorTextField()
                     }
-                    editorField("API Key") {
-                        RevealableSecureField(
-                            title: String(localized: "API Key"), text: $key,
-                            prompt: Text(apiKeyPlaceholder)
-                        )
-                        .settingsEditorTextField()
-                    }
-                    if storedKeyMatchesTarget {
-                        Label("A key is already stored in Keychain", systemImage: "lock.fill")
+                    if connection.provider != .ollama {
+                        editorField("API Key") {
+                            RevealableSecureField(
+                                title: String(localized: "API Key"), text: $key,
+                                prompt: Text(apiKeyPlaceholder)
+                            )
+                            .settingsEditorTextField()
+                        }
+                        if storedKeyMatchesTarget {
+                            Label("A key is already stored in Keychain", systemImage: "lock.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else if target.hasStoredKey {
+                            Label(
+                                """
+                                The saved key stays with the endpoint it was saved for. Enter a key for \
+                                this one.
+                                """,
+                                systemImage: "exclamationmark.triangle"
+                            )
                             .font(.caption)
-                            .foregroundStyle(.secondary)
-                    } else if target.hasStoredKey {
+                            .foregroundStyle(.orange)
+                        }
+                    } else {
                         Label(
-                            """
-                            The saved key stays with the endpoint it was saved for. Enter a key for \
-                            this one.
-                            """,
-                            systemImage: "exclamationmark.triangle"
+                            "Runs locally via Ollama — no API key required.",
+                            systemImage: "desktopcomputer"
                         )
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.secondary)
                     }
                     if let error {
                         Text(error).foregroundStyle(.orange)
                     }
+                }
+
+                if connection.provider == .ollama {
+                    OllamaRAMRecommendationsGroup(
+                        baseURLString: connection.baseURL,
+                        selectedModels: connection.models,
+                        onAddOrActivate: { modelID in addModel(modelID) }
+                    )
                 }
 
                 headersSection
@@ -369,6 +386,7 @@ struct AIConnectionEditorPanel: View {
         case .anthropic: example = "claude-sonnet-4-6"
         case .gemini: example = "gemini-3.7-flash"
         case .openRouter: example = "openai/gpt-5.4-mini"
+        case .ollama: example = "qwen3:8b"
         }
         return String(localized: "Model ID (e.g. \(example))")
     }
@@ -531,4 +549,194 @@ private enum ModelDiscoveryState: Equatable {
     case loading
     case loaded([AIModelDiscovery.Model])
     case failed(String, allowsManualEntry: Bool)
+}
+
+// MARK: - Ollama MacBook RAM Recommendations
+
+struct OllamaRAMRecommendationsGroup: View {
+    let baseURLString: String
+    let selectedModels: [String]
+    let onAddOrActivate: (String) -> Void
+
+    @State private var installedTags: [AIModelDiscoveryService.OllamaTag] = []
+    @State private var isChecking = false
+    @State private var isOnline = false
+    @State private var pullingModelID: String?
+    @State private var statusMessage: String?
+
+    private let discovery = AIModelDiscoveryService()
+    private let systemRAM = OllamaHardwareCatalog.installedRAMGigabytes
+
+    var body: some View {
+        Section {
+            HStack(spacing: Theme.Spacing.md) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Theme.Spacing.xs) {
+                        Text("Your Mac: \(systemRAM) GB RAM")
+                            .font(.system(size: 13, weight: .semibold))
+                        Circle()
+                            .fill(isOnline ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
+                            .frame(width: 6, height: 6)
+                        Text(
+                            isOnline
+                                ? "Ollama online · \(installedTags.count) installed"
+                                : "Ollama not running"
+                        )
+                        .font(.caption)
+                        .foregroundStyle(
+                            isOnline ? DashboardPalette.liveGreen : DashboardPalette.rawAmber
+                        )
+                    }
+                    Text(OllamaHardwareCatalog.recommendedTierSummary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if isChecking {
+                    ProgressView().controlSize(.small)
+                }
+                Button("Refresh") {
+                    Task { await refreshTags() }
+                }
+                .controlSize(.small)
+                if !isOnline {
+                    Button("Download Ollama") {
+                        if let url = URL(string: "https://ollama.com/download") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            if let statusMessage {
+                Text(statusMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            ForEach(OllamaHardwareCatalog.sortedSuggestions(forSystemRAMGB: systemRAM)) { rec in
+                suggestionRow(rec)
+            }
+        } header: {
+            Text("Suggested Ollama Models for \(systemRAM) GB RAM")
+        } footer: {
+            Text(
+                "Suggestions are ranked by your Mac's installed memory. Pulling downloads via local Ollama."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .task(id: baseURLString) {
+            await refreshTags()
+        }
+    }
+
+    @ViewBuilder
+    private func suggestionRow(_ rec: OllamaHardwareCatalog.Recommendation) -> some View {
+        let isInstalled = installedTags.contains { $0.name.lowercased() == rec.id.lowercased() }
+        let isAdded = selectedModels.contains { $0.lowercased() == rec.id.lowercased() }
+        let isSweetSpot = rec.isSweetSpot(forSystemRAMGB: systemRAM)
+        let fits = rec.fits(systemRAMGB: systemRAM)
+
+        HStack(spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Text(rec.title)
+                        .font(.system(size: 13, weight: isSweetSpot ? .semibold : .medium))
+                        .foregroundStyle(fits ? .primary : .secondary)
+                    badge(rec.tierLabel, highlight: false)
+                    if isSweetSpot {
+                        badge("Recommended for \(systemRAM) GB", highlight: true)
+                    } else if !fits {
+                        badge("Needs \(rec.minRAMGB) GB+", highlight: false)
+                    }
+                    if isInstalled {
+                        badge("Installed", highlight: false)
+                    }
+                }
+                Text("\(rec.id) · ~\(String(format: "%.1f", rec.approxDownloadGB)) GB — \(rec.summary)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
+            Spacer(minLength: Theme.Spacing.sm)
+
+            if pullingModelID == rec.id {
+                HStack(spacing: 4) {
+                    ProgressView().controlSize(.small)
+                    Text("Pulling…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else if isAdded {
+                Label("Added", systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(DashboardPalette.liveGreen)
+            } else if isInstalled {
+                Button("Add Model") {
+                    onAddOrActivate(rec.id)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            } else if isOnline {
+                Button("Pull & Add") {
+                    pull(rec.id)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(pullingModelID != nil)
+            } else {
+                Button("Copy Command") {
+                    Paster.copyPlainText("ollama pull \(rec.id)")
+                    statusMessage = "Copied: ollama pull \(rec.id)"
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func badge(_ text: String, highlight: Bool) -> some View {
+        Text(text)
+            .font(.caption2.weight(highlight ? .semibold : .regular))
+            .foregroundStyle(highlight ? DashboardPalette.rausch : DashboardPalette.muted)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(
+                highlight ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft,
+                in: Capsule()
+            )
+    }
+
+    private func refreshTags() async {
+        isChecking = true
+        defer { isChecking = false }
+        do {
+            let tags = try await discovery.fetchOllamaModels(baseURLString: baseURLString)
+            installedTags = tags
+            isOnline = true
+        } catch {
+            installedTags = []
+            isOnline = false
+        }
+    }
+
+    private func pull(_ modelID: String) {
+        pullingModelID = modelID
+        statusMessage = "Pulling \(modelID) via Ollama…"
+        Task {
+            defer { pullingModelID = nil }
+            do {
+                try await discovery.pullOllamaModel(modelID, baseURLString: baseURLString)
+                await refreshTags()
+                onAddOrActivate(modelID)
+                statusMessage = "Pulled and enabled \(modelID)."
+            } catch {
+                statusMessage = "Could not pull \(modelID): \(error.localizedDescription)"
+            }
+        }
+    }
 }

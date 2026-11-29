@@ -103,6 +103,9 @@ enum TranscriptRecordKind: String, Codable, CaseIterable, Identifiable, Sendable
 
     var id: String { rawValue }
 
+    /// Source kinds surfaced inside Notetaker (excludes quick voice dictation clips).
+    static let notetakerCases: [TranscriptRecordKind] = [.meeting, .fileImport, .urlImport, .podcastImport]
+
     var label: String {
         switch self {
         case .dictation: "Dictation"

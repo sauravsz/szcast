@@ -29,6 +29,12 @@ struct AIModelOption: Identifiable {
         return groupedCatalog(
             appleIntelligence: settings.isAppleIntelligenceAvailable()
                 && settings.isRouteEnabled(.appleIntelligence),
+            localTextModels: settings.isRouteEnabled(.localText)
+                ? DictationTextModel.allCases.filter {
+                    DictationLlamaServerManager.resolveGGUFModel(for: $0) != nil
+                        && shown($0.rawValue, .localText)
+                }
+                : [],
             codex: enabled.contains(.codex) && subscription.isConnected
                 ? subscription.models.filter { shown($0.id, .codex) } : [],
             claude: enabled.contains(.claude) && claude.isReady ? shown(claude.models, .claude) : [],
@@ -54,6 +60,7 @@ struct AIModelOption: Identifiable {
     /// Every route the Mac can reach, on-device first: it is the one an unconfigured Mac has.
     private static func catalog(
         appleIntelligence: Bool,
+        localTextModels: [DictationTextModel],
         codex: [ChatGPTSubscription.Model],
         claude: [InstalledAIModel],
         grok: [InstalledAIModel],
@@ -68,6 +75,14 @@ struct AIModelOption: Identifiable {
                     selection: .appleIntelligence, title: AppleIntelligence.title,
                     sourceTitle: String(localized: "On device"), menuIcon: appleIntelligenceIcon)
             ] : []
+        let localGGUF = localTextModels.map { textModel in
+            AIModelOption(
+                selection: .localText(model: textModel.rawValue),
+                title: textModel.title,
+                sourceTitle: String(localized: "Local Text Models"),
+                menuIcon: icon(AIBrand.resolve(model: textModel.rawValue))
+            )
+        }
         let codex = codex.map { model in
             AIModelOption(
                 selection: .codex(model: model.id, effort: nil),
@@ -104,11 +119,12 @@ struct AIModelOption: Identifiable {
                     menuIcon: icon(AIBrand.resolve(provider: connection.provider, model: model)))
             }
         }
-        return onDevice + codex + claude + grok + openCode + cursor + api
+        return onDevice + localGGUF + codex + claude + grok + openCode + cursor + api
     }
 
     private static func groupedCatalog(
         appleIntelligence: Bool,
+        localTextModels: [DictationTextModel],
         codex: [ChatGPTSubscription.Model],
         claude: [InstalledAIModel],
         grok: [InstalledAIModel],
@@ -118,7 +134,8 @@ struct AIModelOption: Identifiable {
     ) -> [AIModelOptionGroup] {
         var groups: [AIModelOptionGroup] = []
         for option in catalog(
-            appleIntelligence: appleIntelligence, codex: codex, claude: claude, grok: grok,
+            appleIntelligence: appleIntelligence, localTextModels: localTextModels,
+            codex: codex, claude: claude, grok: grok,
             openCode: openCode, cursor: cursor, connections: connections)
         {
             if groups.last?.id == option.selection.source {
@@ -142,7 +159,7 @@ struct AIModelOption: Identifiable {
         let model = selection.model
         let effort: String?
         switch selection.source {
-        case .appleIntelligence:
+        case .appleIntelligence, .localText:
             return selection
         case .codex:
             effort = subscription.models.first { $0.id == model }?.resolvedEffort(nil)
@@ -164,7 +181,7 @@ struct AIModelOption: Identifiable {
         guard let selection else { return [] }
         let model = selection.model
         switch selection.source {
-        case .appleIntelligence:
+        case .appleIntelligence, .localText:
             return []
         case .codex:
             return subscription.models.first { $0.id == model }?.efforts ?? []

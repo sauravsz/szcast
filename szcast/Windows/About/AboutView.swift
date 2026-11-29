@@ -27,7 +27,6 @@ struct AboutView: View {
     }()
 
     private static let iconSize: CGFloat = 88
-    private static let supportTile: CGFloat = 30
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +39,6 @@ struct AboutView: View {
                 .settingsAnchor(.aboutAbout)
                 changelogSection
                 links
-                support
             }
             .formStyle(.grouped)
             .settingsScrollTarget(.about)
@@ -137,37 +135,8 @@ struct AboutView: View {
         }
     }
 
-    private var support: some View {
-        Section {
-            HStack(spacing: Theme.Spacing.xl) {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(DashboardPalette.rauschSoft)
-                    .frame(width: Self.supportTile, height: Self.supportTile)
-                    .overlay(
-                        Image(systemName: "heart.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(DashboardPalette.rausch)
-                    )
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    SettingsRowTitle(.aboutLinks, "Support")
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(DashboardPalette.ink)
-                    Text("Free and open source, funded out of pocket.")
-                        .font(.caption)
-                        .foregroundStyle(DashboardPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: Theme.Spacing.lg)
-                Button("Support…") { core.supportCoordinator.showSupport() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(DashboardPalette.rausch)
-            }
-            .padding(.vertical, Theme.Spacing.xs)
-        }
-    }
-
     private var footer: some View {
-        Text("© 2026 Abue Ammar · szcast is a fork of Tinycast · Released under AGPL-3.0")
+        Text("© 2026 szcast · Released under AGPL-3.0")
             .font(.caption2)
             .foregroundStyle(DashboardPalette.muted)
     }

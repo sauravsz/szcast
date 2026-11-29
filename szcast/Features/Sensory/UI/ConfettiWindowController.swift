@@ -51,7 +51,7 @@ final class ConfettiWindowController {
 
         hostingView.startEmission()
 
-        dismissTask = Task { @MainActor in
+        dismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled else { return }
             hostingView.stopEmission()
@@ -63,7 +63,9 @@ final class ConfettiWindowController {
                 context.duration = 0.35
                 overlayWindow.animator().alphaValue = 0.0
             } completionHandler: { [weak self] in
-                self?.close()
+                Task { @MainActor [weak self] in
+                    self?.close()
+                }
             }
         }
     }

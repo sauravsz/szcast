@@ -5,6 +5,7 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case anthropic
     case gemini
     case openRouter
+    case ollama
     case openAICompatible
 
     var id: String { rawValue }
@@ -15,6 +16,7 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .anthropic: return "Anthropic Claude"
         case .gemini: return "Google Gemini"
         case .openRouter: return "OpenRouter"
+        case .ollama: return "Ollama (Local)"
         case .openAICompatible: return String(localized: "OpenAI Compatible")
         }
     }
@@ -25,6 +27,7 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .anthropic: return "https://api.anthropic.com"
         case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
         case .openRouter: return "https://openrouter.ai/api/v1"
+        case .ollama: return "http://localhost:11434/v1"
         case .openAICompatible: return "https://api.openai.com/v1"
         }
     }
@@ -98,7 +101,7 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         case _ where takesThinkingField: return ReasoningOptions.ladder
         case .anthropic: return ["low", "medium", "high", "xhigh", "max"]
         case .gemini: return ["minimal", "low", "medium", "high", none]
-        case .openAI, .openAICompatible: return ReasoningOptions.ladder + [none]
+        case .openAI, .ollama, .openAICompatible: return ReasoningOptions.ladder + [none]
         }
     }
 
@@ -177,6 +180,7 @@ struct AIModelCapabilities: Equatable, Sendable {
 
 enum AIModelSource: Codable, Equatable, Hashable, Sendable {
     case appleIntelligence
+    case localText
     case codex
     case claude
     case grok
@@ -190,6 +194,7 @@ extension AIModelSource {
     var storageKey: String {
         switch self {
         case .appleIntelligence: return "appleIntelligence"
+        case .localText: return "localText"
         case .codex: return "codex"
         case .claude: return "claude"
         case .grok: return "grok"
@@ -202,6 +207,7 @@ extension AIModelSource {
 
 enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
     case appleIntelligence
+    case localText(model: String)
     case codex(model: String, effort: String?)
     case claude(model: String, effort: String?)
     case grok(model: String, effort: String?)
@@ -213,13 +219,14 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
     var runsItsOwnTools: Bool {
         switch self {
         case .codex, .claude: return true
-        case .appleIntelligence, .grok, .openCode, .cursor, .api: return false
+        case .appleIntelligence, .localText, .grok, .openCode, .cursor, .api: return false
         }
     }
 
     var source: AIModelSource {
         switch self {
         case .appleIntelligence: return .appleIntelligence
+        case .localText: return .localText
         case .codex: return .codex
         case .claude: return .claude
         case .grok: return .grok
@@ -232,8 +239,9 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
     var model: String {
         switch self {
         case .appleIntelligence: return AppleIntelligence.modelID
-        case .codex(let model, _), .claude(let model, _), .grok(let model, _),
-            .openCode(let model, _), .cursor(let model, _), .api(_, let model, _):
+        case .localText(let model), .codex(let model, _), .claude(let model, _),
+            .grok(let model, _), .openCode(let model, _), .cursor(let model, _),
+            .api(_, let model, _):
             return model
         }
     }
@@ -243,7 +251,7 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         case .codex(_, let effort), .claude(_, let effort), .grok(_, let effort),
             .openCode(_, let effort), .cursor(_, let effort), .api(_, _, let effort):
             return effort
-        case .appleIntelligence:
+        case .appleIntelligence, .localText:
             return nil
         }
     }
@@ -257,7 +265,7 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         case .cursor(let model, _): return .cursor(model: model, effort: effort)
         case .api(let connection, let model, _):
             return .api(connection: connection, model: model, effort: effort)
-        case .appleIntelligence: return self
+        case .appleIntelligence, .localText: return self
         }
     }
 
@@ -266,6 +274,7 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case appleIntelligence
+        case localText
         case codex
         case chatGPT
         case claude
@@ -285,6 +294,11 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         if container.contains(.appleIntelligence) {
             self = .appleIntelligence
+            return
+        }
+        if container.contains(.localText) {
+            let value = try container.nestedContainer(keyedBy: ValueKeys.self, forKey: .localText)
+            self = .localText(model: try value.decode(String.self, forKey: .model))
             return
         }
         if container.contains(.codex) || container.contains(.chatGPT) {
@@ -335,6 +349,9 @@ enum AIModelSelection: Codable, Equatable, Hashable, Sendable {
         switch self {
         case .appleIntelligence:
             _ = container.nestedContainer(keyedBy: ValueKeys.self, forKey: .appleIntelligence)
+        case .localText(let model):
+            var value = container.nestedContainer(keyedBy: ValueKeys.self, forKey: .localText)
+            try value.encode(model, forKey: .model)
         case .codex(let model, let effort):
             var value = container.nestedContainer(keyedBy: ValueKeys.self, forKey: .codex)
             try value.encode(model, forKey: .model)

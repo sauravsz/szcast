@@ -12,25 +12,28 @@ struct NotetakerSettingsView: View {
     @State private var renamingSpeaker: String?
     @State private var speakerNewName = ""
     @State private var showingNewTemplateSheet = false
+    @State private var showingTutorialSheet = false
     @State private var providersPresented = false
+
+    private var isInSubView: Bool {
+        coordinator.activeSection == .settings
+            || coordinator.selectedRecord != nil
+            || coordinator.isShowingLiveWorkspace
+    }
 
     var body: some View {
         @Bindable var coordinator = coordinator
 
         VStack(spacing: 0) {
-            topNavigationBar
-            Divider()
-
-            if meetingNotetaker.isRecording {
-                LiveMeetingStatusBar(meetingNotetaker: meetingNotetaker)
+            if isInSubView {
+                subViewNavigationBar
                 Divider()
-            } else if let detectedCall = meetingNotetaker.callDetector.activeCall,
-                settings.notetakerEnabled
-            {
-                DetectedCallBanner(
-                    call: detectedCall,
-                    onStart: { meetingNotetaker.startRecording(title: detectedCall.appName) }
-                )
+            } else {
+                browserTopShell
+            }
+
+            if meetingNotetaker.isRecording && isInSubView {
+                LiveMeetingStatusBar(meetingNotetaker: meetingNotetaker)
                 Divider()
             }
 
@@ -41,42 +44,16 @@ struct NotetakerSettingsView: View {
                         .font(.caption.weight(.medium))
                     Spacer()
                 }
-                .padding(.horizontal, Theme.Spacing.xl)
+                .padding(.horizontal, Theme.Spacing.xxl)
                 .padding(.vertical, Theme.Spacing.md)
                 .background(DashboardPalette.rauschSoft)
                 Divider()
             }
 
-            Group {
-                switch coordinator.activeSection {
-                case .workspace:
-                    NotetakerWorkspaceView(
-                        coordinator: coordinator,
-                        meetingNotetaker: meetingNotetaker,
-                        renamingSpeaker: $renamingSpeaker,
-                        speakerNewName: $speakerNewName,
-                        onManageProviders: { providersPresented = true }
-                    )
-                case .askAll:
-                    NotetakerAskAllView(
-                        coordinator: coordinator,
-                        onManageProviders: { providersPresented = true }
-                    )
-                case .templates:
-                    NotetakerTemplatesView(
-                        templateStore: meetingNotetaker.templateStore,
-                        showingNewSheet: $showingNewTemplateSheet
-                    )
-                case .settings:
-                    NotetakerPreferencesForm(
-                        coordinator: coordinator,
-                        meetingNotetaker: meetingNotetaker,
-                        onManageProviders: { providersPresented = true }
-                    )
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            contentArea
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(DashboardPalette.surfaceCard.opacity(0.25))
         .settingsScrollTarget(.notetaker)
         .settingsEditorPanel(isPresented: $providersPresented) {
             AIProvidersPanel(onDone: { providersPresented = false })
@@ -92,6 +69,23 @@ struct NotetakerSettingsView: View {
         .sheet(isPresented: $coordinator.isURLSheetPresented) {
             urlAndPodcastSheet
         }
+        .sheet(isPresented: $showingTutorialSheet) {
+            NotetakerTutorialSheet(
+                hasAIProvider: coordinator.hasAnyAIProvider,
+                onStartRecording: {
+                    showingTutorialSheet = false
+                    startMeetingRecording()
+                },
+                onImportTranscript: {
+                    showingTutorialSheet = false
+                    meetingNotetaker.promptImportTranscript()
+                },
+                onConfigureAI: {
+                    showingTutorialSheet = false
+                    providersPresented = true
+                }
+            )
+        }
         .sheet(isPresented: Binding(
             get: { renamingSpeaker != nil },
             set: { if !$0 { renamingSpeaker = nil } }
@@ -105,28 +99,163 @@ struct NotetakerSettingsView: View {
         }
     }
 
-    private var topNavigationBar: some View {
+    // MARK: - Flow Browser Shell
+
+    private var browserTopShell: some View {
         @Bindable var coordinator = coordinator
-        return HStack(spacing: Theme.Spacing.md) {
-            Picker("", selection: $coordinator.activeSection) {
-                ForEach(TranscriptStudioCoordinator.NotetakerSection.allCases) { section in
-                    Text(section.rawValue).tag(section)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+
+        return VStack(alignment: .leading, spacing: 0) {
+            flowHeaderBar
+                .padding(.horizontal, Theme.Spacing.xxl)
+                .padding(.top, Theme.Spacing.xl)
+                .padding(.bottom, Theme.Spacing.lg)
+
+            FlowUpcomingCard(
+                meetingNotetaker: meetingNotetaker,
+                hasAIProvider: coordinator.hasAnyAIProvider,
+                detectCallsEnabled: settings.notetakerDetectCalls,
+                onStartNotetaker: { startMeetingRecording() },
+                onOpenLiveNotes: { coordinator.openLiveWorkspace() },
+                onEnableCallDetection: { settings.notetakerDetectCalls = true },
+                onConfigureAI: { providersPresented = true }
+            )
+            .padding(.horizontal, Theme.Spacing.xxl)
+            .padding(.bottom, Theme.Spacing.lg)
+
+            FlowUnderlineTabBar(
+                coordinator: coordinator,
+                activeSection: $coordinator.activeSection,
+                searchQuery: $coordinator.searchQuery,
+                isSearchExpanded: $coordinator.isSearchExpanded
+            )
+            .padding(.horizontal, Theme.Spacing.xxl)
+
+            Divider()
+        }
+    }
+
+    private var flowHeaderBar: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Text("Notetaker")
+                .font(.system(size: 22, weight: .bold))
 
             Spacer(minLength: Theme.Spacing.sm)
+
+            Button {
+                coordinator.closeDetail()
+                coordinator.activeSection = .settings
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(DashboardPalette.body)
+            .background(DashboardPalette.surfaceSoft, in: Circle())
+            .overlay(Circle().strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline))
+            .help("Notetaker Settings")
+
+            Button {
+                showingTutorialSheet = true
+            } label: {
+                Label("Start tutorial", systemImage: "play.circle")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, Theme.Spacing.md)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(DashboardPalette.body)
+            .background(DashboardPalette.surfaceSoft, in: Capsule())
+            .overlay(Capsule().strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline))
 
             Button {
                 if meetingNotetaker.isRecording {
                     meetingNotetaker.stopRecording()
                 } else {
-                    meetingNotetaker.startRecording()
+                    startMeetingRecording()
+                }
+            } label: {
+                let rec = meetingNotetaker.isRecording
+                HStack(spacing: 6) {
+                    Image(systemName: rec ? "stop.fill" : "record.circle")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(rec ? Color.white : DashboardPalette.body)
+                    Text(
+                        rec
+                            ? "Stop · \(TranscriptTimeFormat.formatClock(meetingNotetaker.recordingElapsed))"
+                            : "Start Notetaker"
+                    )
+                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                }
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, 6)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(meetingNotetaker.isRecording ? Color.white : DashboardPalette.ink)
+            .background(
+                meetingNotetaker.isRecording ? Color.red : DashboardPalette.surfaceStrong,
+                in: Capsule()
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    meetingNotetaker.isRecording ? Color.red.opacity(0.6) : DashboardPalette.hairlineHover,
+                    lineWidth: Theme.Size.hairline
+                )
+            )
+        }
+    }
+
+    // MARK: - Sub-view Header (Detail / Live / Settings)
+
+    private var subViewNavigationBar: some View {
+        HStack(spacing: Theme.Spacing.md) {
+            Button {
+                if coordinator.activeSection == .settings {
+                    coordinator.activeSection = .pastNotes
+                } else {
+                    coordinator.closeDetail()
                 }
             } label: {
                 Label(
-                    meetingNotetaker.isRecording ? "Stop" : "Record",
+                    coordinator.activeSection == .settings ? "Notetaker" : "Past notes",
+                    systemImage: "chevron.left"
+                )
+                .font(.system(size: 12.5, weight: .medium))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            if coordinator.activeSection == .settings {
+                Text("Notetaker Settings")
+                    .font(.system(size: 14, weight: .semibold))
+            } else if coordinator.isShowingLiveWorkspace {
+                Text("Live Meeting")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+
+            Spacer()
+
+            if coordinator.activeSection != .settings {
+                Button {
+                    coordinator.closeDetail()
+                    coordinator.activeSection = .settings
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Notetaker Settings")
+            }
+
+            Button {
+                if meetingNotetaker.isRecording {
+                    meetingNotetaker.stopRecording()
+                } else {
+                    startMeetingRecording()
+                }
+            } label: {
+                Label(
+                    meetingNotetaker.isRecording ? "Stop & Summarize" : "Start Notetaker",
                     systemImage: meetingNotetaker.isRecording ? "stop.fill" : "record.circle"
                 )
             }
@@ -138,8 +267,65 @@ struct NotetakerSettingsView: View {
         .padding(.vertical, Theme.Spacing.md)
     }
 
+    // MARK: - Content Router
+
+    @ViewBuilder
+    private var contentArea: some View {
+        if coordinator.activeSection == .settings {
+            NotetakerPreferencesForm(
+                coordinator: coordinator,
+                meetingNotetaker: meetingNotetaker,
+                onManageProviders: { providersPresented = true }
+            )
+        } else if coordinator.isShowingLiveWorkspace && meetingNotetaker.isRecording {
+            NotetakerLiveWorkspaceView(
+                coordinator: coordinator,
+                meetingNotetaker: meetingNotetaker
+            )
+        } else if let record = coordinator.selectedRecord {
+            NotetakerDetailWorkspaceView(
+                coordinator: coordinator,
+                meetingNotetaker: meetingNotetaker,
+                record: record,
+                renamingSpeaker: $renamingSpeaker,
+                speakerNewName: $speakerNewName,
+                onManageProviders: { providersPresented = true }
+            )
+        } else {
+            switch coordinator.activeSection {
+            case .pastNotes, .imports:
+                NotetakerBrowserListView(
+                    coordinator: coordinator,
+                    meetingNotetaker: meetingNotetaker,
+                    isImportsTab: coordinator.activeSection == .imports,
+                    onStartNotetaker: { startMeetingRecording() }
+                )
+            case .askAll:
+                NotetakerAskAllView(
+                    coordinator: coordinator,
+                    onManageProviders: { providersPresented = true }
+                )
+            case .templates:
+                NotetakerTemplatesView(
+                    templateStore: meetingNotetaker.templateStore,
+                    showingNewSheet: $showingNewTemplateSheet
+                )
+            case .settings:
+                EmptyView()
+            }
+        }
+    }
+
+    private func startMeetingRecording() {
+        meetingNotetaker.startRecording()
+        if meetingNotetaker.isRecording {
+            coordinator.openLiveWorkspace()
+        }
+    }
+
     private func syncSectionForScrollRequest(_ request: SettingsScrollRequest?) {
         guard let anchor = request?.target.anchor, anchor.tab == .notetaker else { return }
+        coordinator.closeDetail()
         coordinator.activeSection = .settings
     }
 
@@ -227,27 +413,234 @@ struct NotetakerSettingsView: View {
     }
 }
 
-private struct DetectedCallBanner: View {
-    let call: DetectedCall
-    let onStart: () -> Void
+// MARK: - Flow UPCOMING Banner Card
+
+private struct FlowUpcomingCard: View {
+    @Bindable var meetingNotetaker: MeetingNotetakerCoordinator
+    let hasAIProvider: Bool
+    let detectCallsEnabled: Bool
+    let onStartNotetaker: () -> Void
+    let onOpenLiveNotes: () -> Void
+    let onEnableCallDetection: () -> Void
+    let onConfigureAI: () -> Void
 
     var body: some View {
-        HStack(spacing: Theme.Spacing.md) {
-            Image(systemName: "phone.badge.waveform.fill")
-                .foregroundStyle(DashboardPalette.liveGreen)
-            Text("Active call detected in \(call.appName)")
-                .font(.caption.weight(.semibold))
-            Spacer()
-            Button("Start Notetaker", action: onStart)
-                .buttonStyle(.borderedProminent)
-                .tint(DashboardPalette.rausch)
-                .controlSize(.small)
+        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+            Text(meetingNotetaker.isRecording ? "IN PROGRESS" : "UPCOMING")
+                .font(.system(size: 10.5, weight: .semibold))
+                .tracking(0.8)
+                .foregroundStyle(DashboardPalette.muted)
+
+            HStack(spacing: Theme.Spacing.lg) {
+                badgeIcon
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cardTitle)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(cardSubtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: Theme.Spacing.md)
+
+                ctaButton
+            }
         }
-        .padding(.horizontal, Theme.Spacing.xxl)
-        .padding(.vertical, Theme.Spacing.md)
-        .background(DashboardPalette.liveGreen.opacity(0.10))
+        .padding(.horizontal, Theme.Spacing.xl)
+        .padding(.vertical, Theme.Spacing.lg)
+        .background(DashboardPalette.surfaceCard, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(
+                    meetingNotetaker.isRecording
+                        ? Color.red.opacity(0.35)
+                        : DashboardPalette.hairline,
+                    lineWidth: Theme.Size.hairline
+                )
+        )
+    }
+
+    @ViewBuilder
+    private var badgeIcon: some View {
+        let iconName: String = {
+            if meetingNotetaker.isRecording { return "waveform" }
+            if meetingNotetaker.callDetector.activeCall != nil { return "phone.badge.waveform.fill" }
+            if !hasAIProvider { return "sparkles" }
+            return "calendar.badge.clock"
+        }()
+
+        let accentColor: Color = {
+            if meetingNotetaker.isRecording { return .red }
+            if meetingNotetaker.callDetector.activeCall != nil { return DashboardPalette.liveGreen }
+            if !hasAIProvider { return .orange }
+            return DashboardPalette.rausch
+        }()
+
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(accentColor.opacity(0.14))
+                .frame(width: 34, height: 34)
+            Image(systemName: iconName)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(accentColor)
+        }
+    }
+
+    private var cardTitle: String {
+        if meetingNotetaker.isRecording {
+            let clock = TranscriptTimeFormat.formatClock(meetingNotetaker.recordingElapsed)
+            return "Recording \(meetingNotetaker.activeTitle) · \(clock)"
+        }
+        if let call = meetingNotetaker.callDetector.activeCall {
+            return "Active call detected in \(call.appName)"
+        }
+        if !detectCallsEnabled {
+            return "Enable automatic call detection"
+        }
+        if !hasAIProvider {
+            return "Connect an AI provider for summaries"
+        }
+        return "Ready for your next meeting"
+    }
+
+    private var cardSubtitle: String {
+        if meetingNotetaker.isRecording {
+            return "Capturing mic and system audio locally — jot live notes or catch up anytime"
+        }
+        if meetingNotetaker.callDetector.activeCall != nil {
+            return "Capture both you and remote speakers locally without bots"
+        }
+        if !detectCallsEnabled {
+            return "Get instant meeting alerts when Zoom, Meet, Teams, or FaceTime starts"
+        }
+        if !hasAIProvider {
+            return "Add a Groq API key or configure an AI provider for instant summaries and Q&A"
+        }
+        return "Monitoring Zoom, Meet, Teams, FaceTime & browsers for automatic reminders"
+    }
+
+    @ViewBuilder
+    private var ctaButton: some View {
+        if meetingNotetaker.isRecording {
+            HStack(spacing: Theme.Spacing.sm) {
+                Button("Live Notes", action: onOpenLiveNotes)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                Button("Stop") {
+                    meetingNotetaker.stopRecording()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .controlSize(.small)
+            }
+        } else if meetingNotetaker.callDetector.activeCall != nil {
+            whitePillButton("Start Notetaker", action: onStartNotetaker)
+        } else if !detectCallsEnabled {
+            whitePillButton("Enable", action: onEnableCallDetection)
+        } else if !hasAIProvider {
+            whitePillButton("Connect", action: onConfigureAI)
+        } else {
+            whitePillButton("Start Notetaker", action: onStartNotetaker)
+        }
+    }
+
+    private func whitePillButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(DashboardPalette.selectedSegmentInk)
+                .padding(.horizontal, Theme.Spacing.lg)
+                .padding(.vertical, 6)
+                .background(DashboardPalette.selectedSegmentBg, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
     }
 }
+
+// MARK: - Flow Underline Tab Bar + Inline Search
+
+private struct FlowUnderlineTabBar: View {
+    @Bindable var coordinator: TranscriptStudioCoordinator
+    @Binding var activeSection: TranscriptStudioCoordinator.NotetakerSection
+    @Binding var searchQuery: String
+    @Binding var isSearchExpanded: Bool
+    @FocusState private var searchFocused: Bool
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.xl) {
+            ForEach(TranscriptStudioCoordinator.NotetakerSection.browserTabs) { tab in
+                let isSelected = activeSection == tab
+                Button {
+                    activeSection = tab
+                } label: {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 5) {
+                            Text(tab.rawValue)
+                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                .foregroundStyle(isSelected ? DashboardPalette.ink : DashboardPalette.muted)
+                            if tab == .imports && coordinator.mediaImportCount > 0 {
+                                Text("\(coordinator.mediaImportCount)")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(DashboardPalette.muted)
+                            }
+                        }
+                        Rectangle()
+                            .fill(isSelected ? DashboardPalette.ink : Color.clear)
+                            .frame(height: 2)
+                    }
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer(minLength: Theme.Spacing.md)
+
+            if isSearchExpanded || !searchQuery.isEmpty {
+                HStack(spacing: Theme.Spacing.xs) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Search notes…", text: $searchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12.5))
+                        .frame(width: 170)
+                        .focused($searchFocused)
+                    Button {
+                        searchQuery = ""
+                        isSearchExpanded = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, Theme.Spacing.md)
+                .padding(.vertical, 4)
+                .background(DashboardPalette.surfaceSoft, in: Capsule())
+                .overlay(Capsule().strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline))
+                .padding(.bottom, 6)
+            } else {
+                Button {
+                    isSearchExpanded = true
+                    searchFocused = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(DashboardPalette.muted)
+                        .padding(.bottom, 6)
+                }
+                .buttonStyle(.plain)
+                .help("Search meeting notes")
+            }
+        }
+    }
+}
+
+// MARK: - Live Meeting Status Bar (Sub-View)
 
 private struct LiveMeetingStatusBar: View {
     @Bindable var meetingNotetaker: MeetingNotetakerCoordinator

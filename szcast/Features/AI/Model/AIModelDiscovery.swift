@@ -324,3 +324,125 @@ extension AIConnection {
         }
     }
 }
+
+/// MacBook RAM detection + recommended local Ollama models tailored to installed memory.
+enum OllamaHardwareCatalog {
+    struct Recommendation: Identifiable, Equatable, Sendable {
+        let id: String
+        let title: String
+        let parameterLabel: String
+        let approxDownloadGB: Double
+        let minRAMGB: Int
+        let maxRecommendedRAMGB: Int?
+        let summary: String
+
+        var tierLabel: String {
+            if let maxRecommendedRAMGB {
+                return "\(minRAMGB)–\(maxRecommendedRAMGB) GB RAM"
+            }
+            return "\(minRAMGB)+ GB RAM"
+        }
+
+        func fits(systemRAMGB: Int) -> Bool {
+            systemRAMGB >= minRAMGB
+        }
+
+        func isSweetSpot(forSystemRAMGB ramGB: Int) -> Bool {
+            guard fits(systemRAMGB: ramGB) else { return false }
+            if let maxRecommendedRAMGB {
+                return ramGB <= maxRecommendedRAMGB
+            }
+            return true
+        }
+    }
+
+    static let defaultBaseURL = "http://localhost:11434/v1"
+
+    static var installedRAMGigabytes: Int {
+        max(1, Int((ProcessInfo.processInfo.physicalMemory / 1_073_741_824)))
+    }
+
+    static var recommendedTierSummary: String {
+        let ram = installedRAMGigabytes
+        if ram < 14 {
+            return String(localized: "1B–4B quantized models run fast in \(ram) GB memory")
+        }
+        if ram < 24 {
+            return String(localized: "7B–12B models give the best quality/speed balance on \(ram) GB")
+        }
+        if ram < 44 {
+            return String(localized: "14B–27B reasoning models run comfortably on \(ram) GB")
+        }
+        return String(localized: "32B+ flagship local models fit cleanly in \(ram) GB memory")
+    }
+
+    static let allRecommendations: [Recommendation] = [
+        Recommendation(
+            id: "llama3.2:1b", title: "Llama 3.2 1B", parameterLabel: "1B",
+            approxDownloadGB: 1.3, minRAMGB: 4, maxRecommendedRAMGB: 12,
+            summary: "Ultra-fast local cleanup, short answers & minimal memory footprint."
+        ),
+        Recommendation(
+            id: "llama3.2:3b", title: "Llama 3.2 3B", parameterLabel: "3B",
+            approxDownloadGB: 2.0, minRAMGB: 8, maxRecommendedRAMGB: 14,
+            summary: "Balanced everyday assistant for 8 GB Macs with strong formatting."
+        ),
+        Recommendation(
+            id: "gemma3:4b", title: "Gemma 3 4B", parameterLabel: "4B",
+            approxDownloadGB: 3.3, minRAMGB: 8, maxRecommendedRAMGB: 15,
+            summary: "Crisp meeting summaries and rewriting inside 8–12 GB memory."
+        ),
+        Recommendation(
+            id: "qwen3:8b", title: "Qwen 3 8B", parameterLabel: "8B",
+            approxDownloadGB: 5.2, minRAMGB: 16, maxRecommendedRAMGB: 24,
+            summary: "Best all-round 16 GB model for Chat, Quick Actions & Meeting Notes."
+        ),
+        Recommendation(
+            id: "llama3.1:8b", title: "Llama 3.1 8B", parameterLabel: "8B",
+            approxDownloadGB: 4.9, minRAMGB: 16, maxRecommendedRAMGB: 24,
+            summary: "Reliable instruction following and clean dictation rewriting."
+        ),
+        Recommendation(
+            id: "qwen2.5-coder:7b", title: "Qwen 2.5 Coder 7B", parameterLabel: "7B",
+            approxDownloadGB: 4.7, minRAMGB: 16, maxRecommendedRAMGB: 24,
+            summary: "Fast offline coding, SQL, regex, and terminal command generation."
+        ),
+        Recommendation(
+            id: "gemma3:12b", title: "Gemma 3 12B", parameterLabel: "12B",
+            approxDownloadGB: 8.1, minRAMGB: 16, maxRecommendedRAMGB: 32,
+            summary: "High-clarity writing & synthesis on 16–24 GB Apple Silicon Macs."
+        ),
+        Recommendation(
+            id: "qwen3:14b", title: "Qwen 3 14B", parameterLabel: "14B",
+            approxDownloadGB: 9.3, minRAMGB: 24, maxRecommendedRAMGB: 44,
+            summary: "Strong multi-step reasoning and meeting extraction on 24–36 GB Macs."
+        ),
+        Recommendation(
+            id: "deepseek-r1:14b", title: "DeepSeek R1 14B", parameterLabel: "14B",
+            approxDownloadGB: 9.0, minRAMGB: 24, maxRecommendedRAMGB: 44,
+            summary: "Deep chain-of-thought reasoning distilled for 24–36 GB machines."
+        ),
+        Recommendation(
+            id: "qwen3:32b", title: "Qwen 3 32B", parameterLabel: "32B",
+            approxDownloadGB: 20.0, minRAMGB: 48, maxRecommendedRAMGB: nil,
+            summary: "Workstation-class local reasoning, analysis, and long meeting notes."
+        ),
+        Recommendation(
+            id: "qwen2.5-coder:32b", title: "Qwen 2.5 Coder 32B", parameterLabel: "32B",
+            approxDownloadGB: 20.0, minRAMGB: 48, maxRecommendedRAMGB: nil,
+            summary: "Flagship local code review and architecture assistant on 48+ GB Macs."
+        )
+    ]
+
+    static func sortedSuggestions(forSystemRAMGB ramGB: Int = installedRAMGigabytes) -> [Recommendation] {
+        allRecommendations.sorted { lhs, rhs in
+            let lSweet = lhs.isSweetSpot(forSystemRAMGB: ramGB)
+            let rSweet = rhs.isSweetSpot(forSystemRAMGB: ramGB)
+            if lSweet != rSweet { return lSweet }
+            let lFits = lhs.fits(systemRAMGB: ramGB)
+            let rFits = rhs.fits(systemRAMGB: ramGB)
+            if lFits != rFits { return lFits }
+            return lhs.minRAMGB > rhs.minRAMGB
+        }
+    }
+}

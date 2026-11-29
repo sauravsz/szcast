@@ -100,6 +100,23 @@ final class TranscriptStore {
         fetchAll(kind: kind, limit: limit, offset: offset)
     }
 
+    func allNonDictation(limit: Int = 500, offset: Int = 0) -> [TranscriptRecord] {
+        guard let db else { return [] }
+        let sql = """
+            SELECT \(Self.columns)
+            FROM transcripts
+            WHERE kind != 'dictation'
+            ORDER BY created_at DESC
+            LIMIT ? OFFSET ?;
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int(stmt, 1, Int32(max(1, limit)))
+        sqlite3_bind_int(stmt, 2, Int32(max(0, offset)))
+        return Self.readRows(stmt)
+    }
+
     func record(id: UUID) -> TranscriptRecord? {
         guard let db else { return nil }
         let sql = "SELECT \(Self.columns) FROM transcripts WHERE id = ? LIMIT 1;"
@@ -146,10 +163,11 @@ final class TranscriptStore {
     func searchAcrossMeetings(query: String, limit: Int = 12) -> [TranscriptRecord] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return Array(all(kind: nil, limit: limit))
+            return Array(allNonDictation(limit: limit))
         }
-        let matches = search(query: trimmed, kind: nil, limit: limit)
-        if !matches.isEmpty { return matches }
+        let fetchLimit = max(limit * 3, 60)
+        let matches = search(query: trimmed, kind: nil, limit: fetchLimit).filter { $0.kind != .dictation }
+        if !matches.isEmpty { return Array(matches.prefix(limit)) }
         // Tokenize OR fallback so broad cross-meeting questions still retrieve relevant records.
         let tokens = trimmed
             .components(separatedBy: CharacterSet.alphanumerics.inverted)
@@ -157,12 +175,13 @@ final class TranscriptStore {
         var seen = Set<UUID>()
         var collected = [TranscriptRecord]()
         for token in tokens.prefix(5) {
-            for hit in search(query: token, kind: nil, limit: limit) where seen.insert(hit.id).inserted {
+            for hit in search(query: token, kind: nil, limit: fetchLimit)
+            where hit.kind != .dictation && seen.insert(hit.id).inserted {
                 collected.append(hit)
                 if collected.count >= limit { return collected }
             }
         }
-        return collected.isEmpty ? all(kind: nil, limit: min(limit, 8)) : collected
+        return collected.isEmpty ? allNonDictation(limit: min(limit, 8)) : collected
     }
 
     @discardableResult

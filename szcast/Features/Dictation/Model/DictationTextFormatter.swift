@@ -658,12 +658,18 @@ enum DictationTextFormatter {
 
     // MARK: - Backtracking & Speech Repair (Clause / Sentence Scoped)
 
+    private static let backtrackClausePrefix = #"^(?:[^\n.!?]|\.(?!\s|$))+?[,\s]+"#
     private static let backtrackPatterns: [String] = [
-        #"(?i)^[^\n.!?]+?[,\s]+(?:actually\s+make\s+that|actually\s+wait|actually\s+no|actually)[,\s]+(.+)$"#,
-        #"(?i)^[^\n.!?]+?[,\s]+(?:no\s+wait|wait\s+no|wait\s+sorry|sorry\s+no)[,\s]+(.+)$"#,
-        #"(?i)^[^\n.!?]+?[,\s]+(?:scratch\s+that)[,\s]+(.+)$"#,
-        #"(?i)^[^\n.!?]+?[,\s]+(?:sorry\s+I\s+mean|I\s+mean)[,\s]+(.+)$"#,
-        #"(?i)^[^\n.!?]+?[,\s]+(?:or\s+rather)[,\s]+(.+)$"#
+        "(?i)" + backtrackClausePrefix
+            + #"(?:actually\s+make\s+that|actually\s+wait|actually\s+no|actually\s+never\s+mind|actually)[,\s]+(.+)$"#,
+        "(?i)" + backtrackClausePrefix
+            + #"(?:no\s+wait|wait\s+no|wait\s+actually|wait\s+sorry|sorry\s+no|sorry\s+wait)[,\s]+(.+)$"#,
+        "(?i)" + backtrackClausePrefix
+            + #"(?:scratch\s+that|strike\s+that|never\s+mind|let\s+me\s+rephrase|correction)[,\s]+(.+)$"#,
+        "(?i)" + backtrackClausePrefix
+            + #"(?:sorry\s+I\s+mean|I\s+meant\s+to\s+say|I\s+meant|I\s+mean)[,\s]+(.+)$"#,
+        "(?i)" + backtrackClausePrefix
+            + #"(?:or\s+rather|or\s+instead)[,\s]+(.+)$"#
     ]
 
     private static let compiledBacktrackRegexes: [NSRegularExpression] = {
@@ -674,7 +680,8 @@ enum DictationTextFormatter {
     /// so earlier completed sentences remain completely intact.
     static func resolveBacktracks(_ text: String) -> String {
         guard !text.isEmpty else { return text }
-        let segmentRegex = try? NSRegularExpression(pattern: #"[^\n.!?]+(?:[.!?]+|$)|\n+"#, options: [])
+        let segmentPattern = #"(?:[^\n.!?]|\.(?!\s|$))+(?:(?:\.(?=\s|$)|[!?])+|$)|\n+"#
+        let segmentRegex = try? NSRegularExpression(pattern: segmentPattern, options: [])
         guard let segmentRegex else { return text }
         let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
         let segments = segmentRegex.matches(in: text, options: [], range: nsRange)
@@ -723,6 +730,12 @@ enum DictationTextFormatter {
             options: [.caseInsensitive]
         )
     }()
+    private static let phraseRepeatRegex: NSRegularExpression? = {
+        try? NSRegularExpression(
+            pattern: #"\b([a-zA-Z0-9']+(?:\s+[a-zA-Z0-9']+){1,2})(?:[,\s]+)\1\b"#,
+            options: [.caseInsensitive]
+        )
+    }()
     private static let stutterPrefixRegex: NSRegularExpression? = {
         try? NSRegularExpression(
             pattern: #"\b([a-zA-Z]{1,2})-(?=\1[a-zA-Z])"#,
@@ -740,6 +753,13 @@ enum DictationTextFormatter {
                 result = stutterPrefixRegex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
             }
         }
+        if let phraseRepeatRegex {
+            for _ in 0..<2 {
+                let range = NSRange(result.startIndex..<result.endIndex, in: result)
+                guard phraseRepeatRegex.firstMatch(in: result, options: [], range: range) != nil else { break }
+                result = phraseRepeatRegex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "$1")
+            }
+        }
         guard let regex = repetitionRegex else { return result }
         var iterations = 0
         while iterations < 3 {
@@ -750,6 +770,34 @@ enum DictationTextFormatter {
             iterations += 1
         }
         return result
+    }
+
+    struct SelfRepairStats: Equatable, Sendable {
+        var hallucinationsStripped = 0
+        var backtracksResolved = 0
+        var repetitionsCollapsed = 0
+        var fillersRemoved = 0
+    }
+
+    static func applySelfRepairs(
+        _ rawText: String,
+        removeFillers: Bool = true
+    ) -> (text: String, stats: SelfRepairStats) {
+        var stats = SelfRepairStats()
+        var current = stripHallucinations(rawText)
+        if current != rawText { stats.hallucinationsStripped += 1 }
+        let afterBacktrack = resolveBacktracks(current)
+        if afterBacktrack != current { stats.backtracksResolved += 1 }
+        current = afterBacktrack
+        let afterRepetition = collapseRepetitions(current)
+        if afterRepetition != current { stats.repetitionsCollapsed += 1 }
+        current = afterRepetition
+        if removeFillers {
+            let afterFiller = removeFillerWords(current)
+            if afterFiller != current { stats.fillersRemoved += 1 }
+            current = afterFiller
+        }
+        return (current, stats)
     }
 
     // MARK: - ASR Hallucination & Loop Suppression

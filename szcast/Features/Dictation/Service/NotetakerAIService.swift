@@ -106,6 +106,7 @@ enum NotetakerAIService {
 
         var seenSelectionKeys = Set<String>()
         func appendSelection(_ selection: AIModelSelection, label: String) {
+            guard !DictationS1Polisher.isS1Mini(selection.model) else { return }
             let dedupeKey = "\(selection.source.storageKey)::\(selection.model)"
             guard seenSelectionKeys.insert(dedupeKey).inserted else { return }
             guard canBuildProvider(selection, aiSettings: aiSettings, subscription: subscription, installedAI: installedAI) else {
@@ -149,6 +150,17 @@ enum NotetakerAIService {
 
         if aiSettings.isRouteEnabled(.appleIntelligence), AppleIntelligenceProvider.status().isAvailable {
             appendSelection(.appleIntelligence, label: "Apple Intelligence")
+        }
+
+        if aiSettings.isRouteEnabled(.localText), DictationLlamaServerManager.isBinaryAvailable {
+            for textModel in DictationTextModel.allCases where textModel != .s1Mini {
+                if DictationLlamaServerManager.resolveGGUFModel(for: textModel) != nil {
+                    appendSelection(
+                        .localText(model: textModel.rawValue),
+                        label: "Local · \(textModel.title)"
+                    )
+                }
+            }
         }
 
         return candidates
@@ -617,6 +629,7 @@ enum NotetakerAIService {
     private static func label(for selection: AIModelSelection, aiSettings: AISettingsStore) -> String {
         switch selection {
         case .appleIntelligence: return "Apple Intelligence"
+        case .localText(let model): return "Local · \(DictationTextModel(rawValue: model)?.title ?? model)"
         case .codex(let model, _): return "Codex · \(model)"
         case .claude(let model, _): return "Claude · \(model)"
         case .grok(let model, _): return "Grok · \(model)"

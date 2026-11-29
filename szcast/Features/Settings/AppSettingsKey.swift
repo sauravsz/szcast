@@ -182,7 +182,6 @@ enum AppSettingsKey: String, CaseIterable {
     case displayTweaksBrightness = "displayTweaksBrightness"
     case displayTweaksPreset = "displayTweaksPreset"
     case displayTweaksGammaSetData = "displayTweaksGammaSetData"
-    case supportReminders = "supportReminders"
     case settingsFileEnabled = "settingsFileEnabled"
     case allowedDeepLinks = "allowedDeepLinks"
     case soundEffectsEnabled = "soundEffectsEnabled"

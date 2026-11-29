@@ -34,6 +34,7 @@ struct SettingsRootView: View {
                 }
         }
         .navigationSplitViewStyle(.balanced)
+        .tint(Theme.Colors.settingsAccent)
         .frame(minWidth: 840, minHeight: 600)
         .background(Color(nsColor: .windowBackgroundColor))
         .background(

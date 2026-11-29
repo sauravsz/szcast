@@ -3,12 +3,16 @@ import SwiftUI
 
 enum AIProviderRoute: Hashable {
     case appleIntelligence
+    case ollama
+    case localText
     case installed(InstalledAIKind)
     case api(UUID)
 
     var source: AIModelSource {
         switch self {
         case .appleIntelligence: return .appleIntelligence
+        case .ollama: return .api(UUID(uuidString: "00000000-0000-0000-0000-000000000000")!)
+        case .localText: return .localText
         case .installed(let kind): return kind.source
         case .api(let id): return .api(id)
         }
@@ -33,7 +37,8 @@ enum AIProviderTab: String, CaseIterable, Identifiable {
 
     static func tabs(for route: AIProviderRoute) -> [AIProviderTab] {
         switch route {
-        case .appleIntelligence: return [.overview]
+        case .appleIntelligence, .ollama: return [.overview]
+        case .localText: return [.overview, .models]
         case .installed: return [.overview, .models, .advanced]
         case .api: return [.overview, .models]
         }
@@ -132,6 +137,8 @@ struct AIProvidersPanel: View {
             List(selection: $selection) {
                 Section("On This Mac") {
                     listRow(.appleIntelligence)
+                    listRow(.ollama)
+                    listRow(.localText)
                 }
                 Section(String(localized: "ai-installed-tools", defaultValue: "Installed")) {
                     ForEach(InstalledAIKind.allCases) { listRow(.installed($0)) }
@@ -214,6 +221,10 @@ struct AIProvidersPanel: View {
         switch selection {
         case .appleIntelligence?:
             detailForm(.appleIntelligence) { _ in appleIntelligenceSections }
+        case .ollama?:
+            detailForm(.ollama) { _ in ollamaQuickSetupSections }
+        case .localText?:
+            detailForm(.localText) { localTextSections(tab: $0) }
         case .installed(let kind)?:
             detailForm(.installed(kind)) { installedSections(kind, tab: $0) }
         case .api(let id)?:
@@ -277,11 +288,114 @@ struct AIProvidersPanel: View {
                 if let connection = settings.connection(id: id) {
                     Button("Edit…") { edit(connection) }
                 }
-            case .appleIntelligence:
+            case .ollama:
+                if let existing = ollamaConnection {
+                    Button("Edit…") { edit(existing) }
+                }
+            case .appleIntelligence, .localText:
                 EmptyView()
             }
-            routeToggle(route)
+            if route != .ollama {
+                routeToggle(route)
+            } else if let existing = ollamaConnection {
+                routeToggle(.api(existing.id))
+            }
         }
+    }
+
+    private var ollamaConnection: AIConnection? {
+        settings.connections.first { $0.provider == .ollama }
+    }
+
+    @ViewBuilder
+    private var ollamaQuickSetupSections: some View {
+        let existing = ollamaConnection
+        if let existing {
+            if !settings.isRouteEnabled(.api(existing.id)) { turnedOffSection() }
+            Section {
+                LabeledContent("Endpoint") {
+                    Text(existing.baseURL)
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent("Active models") {
+                    Text(existing.models.isEmpty ? "None added yet" : existing.models.joined(separator: ", "))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                HStack {
+                    Button("Open in Connection Editor…") { edit(existing) }
+                    Spacer()
+                }
+            } header: {
+                Text("Ollama Connection")
+            }
+        } else {
+            Section {
+                LabeledContent {
+                    Button("Connect Ollama") {
+                        let created = settings.connectOrSyncOllama(discoveredModels: [])
+                        selection = .api(created.id)
+                    }
+                    .buttonStyle(.borderedProminent)
+                } label: {
+                    Text("Local Ollama Server")
+                    Text("Connect localhost:11434 to run open-weight LLMs privately with zero API keys.")
+                }
+            } header: {
+                Text("Setup")
+            }
+        }
+
+        OllamaRAMRecommendationsGroup(
+            baseURLString: existing?.baseURL ?? OllamaHardwareCatalog.defaultBaseURL,
+            selectedModels: existing?.models ?? [],
+            onAddOrActivate: { modelID in
+                settings.connectOrSyncOllama(
+                    baseURLString: existing?.baseURL ?? OllamaHardwareCatalog.defaultBaseURL,
+                    discoveredModels: [modelID],
+                    autoSelectModel: modelID
+                )
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func localTextSections(tab: AIProviderTab) -> some View {
+        if !settings.isRouteEnabled(.localText) { turnedOffSection() }
+        let installed = installedLocalTextModels
+        if tab == .models {
+            modelsSection(
+                route: .localText,
+                models: installed.map { ProviderModel(id: $0.rawValue, name: $0.title) }
+            )
+        } else {
+            Section {
+                LabeledContent("Engine") {
+                    Text(DictationLlamaServerManager.isBinaryAvailable ? "llama-server ready" : "Binary missing")
+                        .foregroundStyle(.secondary)
+                }
+                LabeledContent("Downloaded models") {
+                    Text("\(installed.count) installed")
+                        .foregroundStyle(.secondary)
+                }
+            } header: {
+                Text("Local Text Models (GGUF)")
+            } footer: {
+                Text(
+                    """
+                    Models downloaded under Model Library → Text Models serve both Dictation \
+                    cleanup and szcast AI (Chat, Quick Actions, Notetaker).
+                    """
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var installedLocalTextModels: [DictationTextModel] {
+        DictationTextModel.allCases.filter { DictationLlamaServerManager.resolveGGUFModel(for: $0) != nil }
     }
 
     // MARK: On this Mac
@@ -564,6 +678,19 @@ struct AIProvidersPanel: View {
                 models: connection.models.map { ProviderModel(id: $0, name: $0) })
         } else {
             connectionSection(connection)
+            if connection.provider == .ollama {
+                OllamaRAMRecommendationsGroup(
+                    baseURLString: connection.baseURL,
+                    selectedModels: connection.models,
+                    onAddOrActivate: { modelID in
+                        settings.connectOrSyncOllama(
+                            baseURLString: connection.baseURL,
+                            discoveredModels: [modelID],
+                            autoSelectModel: modelID
+                        )
+                    }
+                )
+            }
         }
     }
 
@@ -681,6 +808,8 @@ struct AIProvidersPanel: View {
     private func title(for route: AIProviderRoute) -> String {
         switch route {
         case .appleIntelligence: return AppleIntelligence.title
+        case .ollama: return "Ollama (Local)"
+        case .localText: return "Local Text Models"
         case .installed(let kind): return kind.title
         case .api(let id):
             return settings.connection(id: id)?.title ?? String(localized: "API Connection")
@@ -690,6 +819,9 @@ struct AIProvidersPanel: View {
     private func kindCaption(for route: AIProviderRoute) -> String {
         switch route {
         case .appleIntelligence: return String(localized: "On this Mac · No account needed")
+        case .ollama:
+            return "Local Ollama · \(OllamaHardwareCatalog.installedRAMGigabytes) GB Mac RAM"
+        case .localText: return String(localized: "On-device GGUF · Shared with Model Library")
         case .installed(let kind): return String(localized: "Installed command · \(kind.command)")
         case .api(let id):
             let provider = settings.connection(id: id)?.provider.title ?? ""
@@ -704,6 +836,16 @@ struct AIProvidersPanel: View {
             guard settings.isRouteEnabled(.appleIntelligence) else { return String(localized: "Off") }
             return settings.isAppleIntelligenceAvailable()
                 ? String(localized: "Ready · Runs on this Mac") : String(localized: "Unavailable")
+        case .ollama:
+            if let existing = ollamaConnection {
+                guard settings.isRouteEnabled(.api(existing.id)) else { return String(localized: "Off") }
+                return modelCount(existing.models.count)
+            }
+            return "Local · \(OllamaHardwareCatalog.installedRAMGigabytes) GB RAM"
+        case .localText:
+            guard settings.isRouteEnabled(.localText) else { return String(localized: "Off") }
+            let count = installedLocalTextModels.count
+            return count == 0 ? String(localized: "No GGUF downloaded") : modelCount(count)
         case .installed(let kind):
             guard settings.enabledInstalledProviders.contains(kind) else {
                 return String(localized: "Off")
@@ -746,6 +888,8 @@ struct AIProvidersPanel: View {
     private func icon(for route: AIProviderRoute) -> PopoverMenuIcon {
         switch route {
         case .appleIntelligence: return AIModelOption.appleIntelligenceIcon
+        case .ollama: return .symbol("desktopcomputer")
+        case .localText: return .symbol("cpu")
         case .installed(.codex): return .asset(AIBrand.openAI.assetName)
         case .installed(.claude): return .asset(AIBrand.claude.assetName)
         case .installed(.grok): return .asset(AIBrand.grok.assetName)
@@ -770,6 +914,7 @@ struct AIProvidersPanel: View {
     private var initialSelection: AIProviderRoute {
         switch settings.defaultModel?.source {
         case .appleIntelligence?: return .appleIntelligence
+        case .localText?: return .localText
         case .api(let id)?: return .api(id)
         case let source?:
             return source.installedKind.map(AIProviderRoute.installed) ?? .installed(.codex)

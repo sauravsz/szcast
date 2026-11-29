@@ -166,7 +166,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .oledBlack: return Color.white
         case .nordicSlate: return Color(red: 0.22, green: 0.74, blue: 0.97)
         case .warmEspresso: return Color(red: 0.96, green: 0.62, blue: 0.04)
-        case .studioLight: return Color.blue
+        case .studioLight: return Theme.Colors.settingsAccent
         }
     }
 }

@@ -174,7 +174,6 @@ struct EnteAuthScreen: PaletteScreen {
 
     func body(selection: Int, scroll: ScrollIntent) -> AnyView {
         let items = rows
-        let isSelectionValid = items.indices.contains(selection)
 
         return AnyView(
             VStack(spacing: 0) {

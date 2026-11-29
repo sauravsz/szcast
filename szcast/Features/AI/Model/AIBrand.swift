@@ -50,7 +50,7 @@ enum AIBrand: String, CaseIterable, Sendable {
         case .openAI: return .openAI
         case .anthropic: return .claude
         case .gemini: return .gemini
-        case .openRouter, .openAICompatible: return resolve(model: model)
+        case .openRouter, .ollama, .openAICompatible: return resolve(model: model)
         }
     }
 

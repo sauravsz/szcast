@@ -983,7 +983,7 @@ final class DictationDictionaryStore {
                 "Aetna": ["ayatna", "eatner", "oatna"],
                 "ASUS": ["asus", "eissus", "ay-soos"],
                 "Raycast": ["ray cast", "recast"],
-                "szcast": ["sz cast", "s z cast", "tinycast"]
+                "szcast": ["sz cast", "s z cast"]
             ]
         case .names:
             return [

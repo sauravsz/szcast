@@ -2,24 +2,15 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum ModelLibraryCategory: String, CaseIterable, Identifiable {
-    case dictation = "Dictation Models"
-    case text = "Text Models"
-
-    var id: Self { self }
-}
-
 struct ModelLibrarySettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
-    @Environment(SettingsNavigationState.self) private var navigation
     @Environment(AISettingsStore.self) private var aiSettings
     @Environment(ChatGPTSubscriptionManager.self) private var subscription
     @Environment(InstalledAIManager.self) private var installedAI
     @Environment(QuickActionSettingsStore.self) private var quickActionSettings
     @Environment(DictationCoordinator.self) private var coordinator
 
-    @State private var selectedCategory: ModelLibraryCategory = .dictation
     @State private var selectedFamilyFilter: DictationModel.Family?
     @State private var modelSizes: [DictationModel: Int64] = [:]
     @State private var textModelSizes: [DictationTextModel: Int64] = [:]
@@ -35,56 +26,37 @@ struct ModelLibrarySettingsView: View {
     var body: some View {
         @Bindable var bSettings = settings
 
-        VStack(spacing: 0) {
-            Picker("", selection: $selectedCategory) {
-                ForEach(ModelLibraryCategory.allCases) { category in
-                    Text(category.rawValue).tag(category)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 20)
-            .padding(.vertical, Theme.Spacing.md)
-
-            Divider()
-
-            Form {
-                if let downloadErrorMessage {
-                    Section {
-                        HStack(spacing: Theme.Spacing.sm) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(DashboardPalette.rausch)
-                            Text(downloadErrorMessage)
-                                .font(.caption)
-                                .foregroundStyle(DashboardPalette.body)
-                            Spacer()
-                            Button("Dismiss") { self.downloadErrorMessage = nil }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                        }
+        Form {
+            if let downloadErrorMessage {
+                Section {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(DashboardPalette.rausch)
+                        Text(downloadErrorMessage)
+                            .font(.caption)
+                            .foregroundStyle(DashboardPalette.body)
+                        Spacer()
+                        Button("Dismiss") { self.downloadErrorMessage = nil }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                     }
                 }
-
-                if selectedCategory == .dictation {
-                    speechRecognitionSection(bSettings: $bSettings)
-                    audioToolsSection
-                } else {
-                    voicePolishSection(bSettings: $bSettings)
-                    aiAndQuickActionsSection
-                }
             }
-            .formStyle(.grouped)
+
+            speechRecognitionSection(bSettings: $bSettings)
+            audioToolsSection
+            voicePolishSection(bSettings: $bSettings)
+            aiAndQuickActionsSection
+            ollamaLocalModelsSection
         }
+        .formStyle(.grouped)
+        .settingsScrollTarget(.modelLibrary)
         .settingsEditorPanel(isPresented: $providersPresented) {
             AIProvidersPanel(onDone: { providersPresented = false })
         }
         .task {
-            syncCategoryForScrollRequest(navigation.scrollRequest)
             core.applyInstalledAILifecycle()
             await refreshLibraryStatus()
-        }
-        .onChange(of: navigation.scrollRequest) { _, request in
-            syncCategoryForScrollRequest(request)
         }
         .onChange(of: settings.aiEnabled) {
             core.applyInstalledAILifecycle()
@@ -358,33 +330,37 @@ struct ModelLibrarySettingsView: View {
                     Text(provider.title).tag(provider)
                 }
             } label: {
-                SettingsRowTitle(.modelLibraryPolish, "Normalization engine")
-                Text("Select an on-device lightweight GGUF text model, Apple Intelligence, or Groq cloud cleanup.")
+                SettingsRowTitle(.modelLibraryPolish, "Cleanup & AI engine")
+                Text(
+                    """
+                    Text models below power both Dictation cleanup/formatting and szcast AI \
+                    (Chat, Quick Actions & Notetaker).
+                    """
+                )
             }
 
-            if settings.dictationPolishProvider == .localS1 {
+            if settings.dictationPolishProvider == .aiDefault {
+                let modelLabel = aiSettings.defaultModel?.model ?? String(localized: "None selected")
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        SettingsRowTitle(.modelLibraryPolish, "Local text models")
-                        Text("Download lightweight GGUF models for local llama-server polish, then choose which model is active.")
-                            .font(.system(size: settings.settingsRowSubtitleFontSize))
-                            .foregroundStyle(DashboardPalette.muted)
+                        Text("Using Default AI / Ollama Model: \(modelLabel)")
+                            .font(.system(size: settings.settingsRowTitleFontSize, weight: .medium))
+                        Text("Dictation cleanup routes directly through the active Text Model below.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                }
-
-                ForEach(DictationTextModel.allCases) { textModel in
-                    localTextModelRow(textModel)
+                    Spacer()
+                    Button("Manage Providers…") { providersPresented = true }
+                        .controlSize(.small)
                 }
             } else if settings.dictationPolishProvider == .appleIntelligence {
                 let status = AppleIntelligenceProvider.status()
                 let fallbackText = status.message
-                    ?? "Apple Intelligence unavailable — falls back to S1-mini automatically."
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(status.isAvailable ? "Apple Intelligence is ready on this Mac." : fallbackText)
-                        .font(.system(size: settings.settingsRowSubtitleFontSize))
-                        .foregroundStyle(status.isAvailable ? DashboardPalette.muted : DashboardPalette.rawAmber)
-                }
-            } else {
+                    ?? "Apple Intelligence unavailable — falls back to local GGUF automatically."
+                Text(status.isAvailable ? "Apple Intelligence is ready on this Mac." : fallbackText)
+                    .font(.system(size: settings.settingsRowSubtitleFontSize))
+                    .foregroundStyle(status.isAvailable ? DashboardPalette.muted : DashboardPalette.rawAmber)
+            } else if settings.dictationPolishProvider == .groq {
                 Picker(selection: bSettings.dictationGroqPolishModel) {
                     Text("openai/gpt-oss-120b (Free · Large)").tag("openai/gpt-oss-120b")
                     Text("openai/gpt-oss-20b (Free · Fast)").tag("openai/gpt-oss-20b")
@@ -396,8 +372,33 @@ struct ModelLibrarySettingsView: View {
 
                 groqKeyRow(bSettings: bSettings)
             }
+
+            VStack(alignment: .leading, spacing: 2) {
+                SettingsRowTitle(.modelLibraryPolish, "Local text models")
+                Text(
+                    """
+                    Download GGUF models for local Dictation cleanup — also selectable in szcast AI \
+                    & Quick Actions.
+                    """
+                )
+                .font(.system(size: settings.settingsRowSubtitleFontSize))
+                .foregroundStyle(DashboardPalette.muted)
+            }
+
+            ForEach(DictationTextModel.allCases) { textModel in
+                localTextModelRow(textModel)
+            }
         } header: {
             SettingsSectionHeader(.modelLibraryPolish)
+        } footer: {
+            Text(
+                """
+                Downloaded Local GGUF models serve Dictation cleanup and appear under Local Text \
+                Models in szcast AI & Quick Actions.
+                """
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
         }
     }
 
@@ -456,6 +457,22 @@ struct ModelLibrarySettingsView: View {
                         }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                    }
+                    if case .localText(let current) = aiSettings.defaultModel, current == model.rawValue {
+                        modelPillBadge(
+                            "AI Default",
+                            foreground: DashboardPalette.rausch,
+                            background: DashboardPalette.rauschSoft,
+                            weight: .medium
+                        )
+                    } else {
+                        Button("Use for AI") {
+                            aiSettings.setRoute(.localText, enabled: true)
+                            aiSettings.select(.localText(model: model.rawValue))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Use \(model.title) as default szcast AI model")
                     }
                     Button {
                         removeTextModel(model)
@@ -561,6 +578,22 @@ struct ModelLibrarySettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    @ViewBuilder
+    private var ollamaLocalModelsSection: some View {
+        let existing = aiSettings.connections.first { $0.provider == .ollama }
+        OllamaRAMRecommendationsGroup(
+            baseURLString: existing?.baseURL ?? OllamaHardwareCatalog.defaultBaseURL,
+            selectedModels: existing?.models ?? [],
+            onAddOrActivate: { modelID in
+                aiSettings.connectOrSyncOllama(
+                    baseURLString: existing?.baseURL ?? OllamaHardwareCatalog.defaultBaseURL,
+                    discoveredModels: [modelID],
+                    autoSelectModel: modelID
+                )
+            }
+        )
     }
 
     // MARK: - Helpers & Actions
@@ -703,15 +736,6 @@ struct ModelLibrarySettingsView: View {
 
     private func syncAISelection() {
         aiSettings.reconcile(subscription: subscription, installedAI: installedAI)
-    }
-
-    private func syncCategoryForScrollRequest(_ request: SettingsScrollRequest?) {
-        guard let anchor = request?.target.anchor else { return }
-        if anchor == .modelLibraryPolish || anchor == .modelLibraryAIModels {
-            selectedCategory = .text
-        } else if anchor == .modelLibrarySpeech || anchor == .modelLibraryAudioTools {
-            selectedCategory = .dictation
-        }
     }
 
     private func activateSpeechModel(_ model: DictationModel) {
