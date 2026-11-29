@@ -27,17 +27,19 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 3650 \
 openssl pkcs12 -export -inkey /tmp/tc-key.pem -in /tmp/tc-cert.pem \
   -name "szcast Self-Signed" -out /tmp/tc.p12 -passout pass:szcast
 
-# Import into the login keychain so codesign can use it without prompting.
+# Import into the login keychain and trust for Code Signing so macOS honors Keychain
+# "Always Allow" ACLs and TCC grants across rebuilds (`CSSMERR_TP_NOT_TRUSTED` otherwise).
 security import /tmp/tc.p12 -k ~/Library/Keychains/login.keychain-db \
   -P szcast -A -T /usr/bin/codesign
+security add-trusted-cert -p codeSign -k ~/Library/Keychains/login.keychain-db /tmp/tc-cert.pem
 
 rm -f /tmp/tc-key.pem /tmp/tc-cert.pem /tmp/tc.p12
 ```
 
-Verify it's there:
+Verify it is listed **without** `CSSMERR_TP_NOT_TRUSTED`:
 
 ```sh
-security find-identity -p codesigning | grep "szcast Self-Signed"
+security find-identity -v -p codesigning | grep "Szcast Self-Signed"
 ```
 
 Now local builds (Xcode, VS Code F5, `xcodebuild`) sign with it, and you grant Accessibility once.

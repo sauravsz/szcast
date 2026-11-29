@@ -744,8 +744,10 @@ final class AppSettings {
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
+                guard (try? KeychainSecretStore.groqAPIKeys.hasSecret(for: "groq")) == true else { return }
                 try? KeychainSecretStore.groqAPIKeys.removeSecret(for: "groq")
             } else {
+                if trimmed == groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines) { return }
                 try? KeychainSecretStore.groqAPIKeys.setSecret(trimmed, for: "groq")
             }
             groqAPIKeyRevision += 1
@@ -757,8 +759,10 @@ final class AppSettings {
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
+                guard (try? KeychainSecretStore.deepgramAPIKeys.hasSecret(for: "deepgram")) == true else { return }
                 try? KeychainSecretStore.deepgramAPIKeys.removeSecret(for: "deepgram")
             } else {
+                if trimmed == deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines) { return }
                 try? KeychainSecretStore.deepgramAPIKeys.setSecret(trimmed, for: "deepgram")
             }
         }

@@ -41,10 +41,11 @@ fi
 
 if [ -f "$APP/Contents/Resources/llama-server" ]; then
     echo "▸ Signing bundled llama-server…"
-    codesign -f -s "$IDENTITY" --timestamp=none "$APP/Contents/Resources/llama-server"
+    codesign -f -s "$IDENTITY" --options runtime --timestamp=none "$APP/Contents/Resources/llama-server"
 fi
 
-codesign -f -s "$IDENTITY" --timestamp=none "$APP"
+# Preserve Xcode's hardened runtime and entitlements when re-sealing after resource injection.
+codesign -f -s "$IDENTITY" --options runtime --entitlements "szcast/Szcast.entitlements" --timestamp=none "$APP"
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
 DMG="build/szcast-${VERSION}.dmg"
