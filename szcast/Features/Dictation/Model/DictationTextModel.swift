@@ -80,33 +80,33 @@ enum DictationTextModel: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    var downloadURLs: [URL] {
+    private var huggingFaceSource: (repo: String, pinnedRevision: String, remoteFile: String) {
         switch self {
         case .s1Mini:
-            return [
-                URL(string: "https://github.com/sauravsz/szcast/releases/download/v1.1.2/s1-mini-1.0.gguf")!,
-                URL(string: "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/s1-mini-q4_k_m.gguf")!
-            ]
+            ("superwhisper/s1-mini-GGUF", "34add00a48a2e5d24e5a4ee5405a99620a3a240c", "s1-mini-q4_k_m.gguf")
         case .smolLM2:
-            return [
-                URL(string: "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/593b5a2e04c817629873d720312d426166341fb2/smollm2-360m-instruct-q8_0.gguf")!
-            ]
+            ("HuggingFaceTB/SmolLM2-360M-Instruct-GGUF", "593b5a2e04c8f3e4ee880263f93e0bd2901ad47f", fileName)
         case .qwen25Small:
-            return [
-                URL(string: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a26e29c3a764c977c090e388390f51/qwen2.5-0.5b-instruct-q4_k_m.gguf")!
-            ]
+            ("Qwen/Qwen2.5-0.5B-Instruct-GGUF", "9217f5db79a29953eb74d5343926648285ec7e67", fileName)
         case .qwen3Small:
-            return [
-                URL(string: "https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/resolve/23749fefcc7285fd17c5192f6c19e10cb2b16e89/Qwen3-0.6B-Q8_0.gguf")!
-            ]
+            ("Qwen/Qwen3-0.6B-GGUF", "23749fefcc72300e3a2ad315e1317431b06b590a", fileName)
         case .llama32OneB:
-            return [
-                URL(string: "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/067b946cf014fc8e75f9f31d99735f8a22f3c882/Llama-3.2-1B-Instruct-Q4_0.gguf")!
-            ]
+            ("bartowski/Llama-3.2-1B-Instruct-GGUF", "067b946cf014b7c697f3654f621d577a3e3afd1c", fileName)
         case .gemma3OneB:
-            return [
-                URL(string: "https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/f9c28bcd8573b91ef8e7db4f3622111270ed6765/gemma-3-1b-it-Q4_K_M.gguf")!
-            ]
+            ("ggml-org/gemma-3-1b-it-GGUF", "f9c28bcd85737ffc5aef028638d3341d49869c27", fileName)
         }
+    }
+
+    var downloadURLs: [URL] {
+        let source = huggingFaceSource
+        let hfBase = "https://huggingface.co/\(source.repo)/resolve"
+        let hfMirrors = [
+            URL(string: "\(hfBase)/\(source.pinnedRevision)/\(source.remoteFile)")!,
+            URL(string: "\(hfBase)/main/\(source.remoteFile)")!
+        ]
+        if self == .s1Mini {
+            return [URL(string: "https://github.com/sauravsz/szcast/releases/download/v1.1.2/s1-mini-1.0.gguf")!] + hfMirrors
+        }
+        return hfMirrors
     }
 }

@@ -245,6 +245,24 @@ struct DictationTest {
         else {
             fatalError("Lightweight local text model catalog incomplete")
         }
+        for textModel in DictationTextModel.allCases {
+            let urls = textModel.downloadURLs
+            guard urls.count >= 2 else {
+                fatalError("Expected fallback mirrors for \(textModel.rawValue)")
+            }
+            guard urls.allSatisfy({ $0.scheme == "https" && $0.pathExtension.lowercased() == "gguf" }) else {
+                fatalError("Invalid GGUF mirror URL for \(textModel.rawValue)")
+            }
+            let hfURLs = urls.filter { $0.host == "huggingface.co" }
+            guard hfURLs.contains(where: { $0.path.contains("/resolve/main/") }),
+                  hfURLs.contains(where: {
+                      let components = $0.pathComponents
+                      return components.count >= 6 && components[4].count == 40
+                  })
+            else {
+                fatalError("Missing pinned + main HuggingFace mirror pair for \(textModel.rawValue)")
+            }
+        }
         // S1-mini raw framing and model identification
         guard DictationS1Polisher.isS1Mini("hf.co/superwhisper/s1-mini-gguf:Q4_K_M") else {
             fatalError("Failed to identify S1-mini Ollama registry tag")

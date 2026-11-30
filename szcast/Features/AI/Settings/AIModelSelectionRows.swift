@@ -10,6 +10,8 @@ struct AIModelSelectionRows<ModelLabel: View, EffortLabel: View>: View {
     var inheritedTitle: String?
     /// For a caller whose instructions the on-device model would never receive.
     var excludesOnDevice = false
+    /// Aligns label left and picker control right inside non-`Form` dashboard cards.
+    var usesSplitRows = false
     let select: (AIModelSelection?) -> Void
     @ViewBuilder let modelLabel: () -> ModelLabel
     @ViewBuilder let effortLabel: () -> EffortLabel
@@ -18,31 +20,65 @@ struct AIModelSelectionRows<ModelLabel: View, EffortLabel: View>: View {
         if modelGroups.isEmpty {
             Label("No AI provider configured", systemImage: "sparkles")
                 .foregroundStyle(.secondary)
-        } else {
-            Picker(selection: modelBinding) {
-                if let inheritedTitle {
-                    Text(inheritedTitle).tag(AIModelSelection?.none)
+        } else if usesSplitRows {
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                HStack(alignment: .center, spacing: Theme.Spacing.md) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        modelLabel()
+                    }
+                    Spacer(minLength: Theme.Spacing.md)
+                    modelPicker
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .frame(maxWidth: 260, alignment: .trailing)
+                }
+                if !efforts.isEmpty {
                     Divider()
-                }
-                ForEach(modelGroups) { group in
-                    Section(group.title) {
-                        ForEach(group.options) { option in
-                            Text(option.title).tag(Optional(option.selection))
+                    HStack(alignment: .center, spacing: Theme.Spacing.md) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            effortLabel()
                         }
+                        Spacer(minLength: Theme.Spacing.md)
+                        effortPicker
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(maxWidth: 180, alignment: .trailing)
                     }
                 }
-            } label: {
-                modelLabel()
             }
+        } else {
+            modelPicker
             if !efforts.isEmpty {
-                Picker(selection: effortBinding) {
-                    ForEach(efforts) { effort in
-                        Text(effort.title).tag(effort.id)
+                effortPicker
+            }
+        }
+    }
+
+    private var modelPicker: some View {
+        Picker(selection: modelBinding) {
+            if let inheritedTitle {
+                Text(inheritedTitle).tag(AIModelSelection?.none)
+                Divider()
+            }
+            ForEach(modelGroups) { group in
+                Section(group.title) {
+                    ForEach(group.options) { option in
+                        Text(option.title).tag(Optional(option.selection))
                     }
-                } label: {
-                    effortLabel()
                 }
             }
+        } label: {
+            modelLabel()
+        }
+    }
+
+    private var effortPicker: some View {
+        Picker(selection: effortBinding) {
+            ForEach(efforts) { effort in
+                Text(effort.title).tag(effort.id)
+            }
+        } label: {
+            effortLabel()
         }
     }
 

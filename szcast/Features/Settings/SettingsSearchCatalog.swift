@@ -392,7 +392,7 @@ enum SettingsSearchCatalog {
             pane: .modelLibrary,
             keywords: [
                 "models", "model library", "superwhisper", "download", "sravaani", "parakeet",
-                "whisper", "s1-mini", "qwen", "llama", "gemma", "gguf", "ollama", "ram",
+                "whisper", "s1-mini", "qwen", "llama", "gemma", "gguf", "ollama",
                 "text models", "byok", "api key", "cloud", "offline"
             ]),
         .init(.modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),

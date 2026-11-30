@@ -17,6 +17,8 @@ final class DictationS1Downloader {
     private(set) var installedModelName: String?
     private(set) var installedModels: Set<DictationTextModel> = []
     private(set) var activeDownloadModel: DictationTextModel?
+    private(set) var failedDownloadModel: DictationTextModel?
+    @ObservationIgnored private var activeDownloadID: UUID?
     @ObservationIgnored private var downloadCoordinator: DirectDownloadCoordinator?
 
     static let defaultModelID = "hf.co/superwhisper/s1-mini-gguf:Q4_K_M"
@@ -58,7 +60,11 @@ final class DictationS1Downloader {
         refreshInstalledModels()
         if case .downloading = status { return }
         status = .checking
+        syncInstalledStatus()
+    }
 
+    private func syncInstalledStatus() {
+        failedDownloadModel = nil
         if let ggufURL = DictationLlamaServerManager.resolveGGUFModel() {
             installedModelName = ggufURL.path
             status = .installedDirect(path: ggufURL.path)
@@ -70,9 +76,14 @@ final class DictationS1Downloader {
     }
 
     func cancelDownload() {
+        activeDownloadID = nil
         downloadCoordinator?.cancel()
         downloadCoordinator = nil
         activeDownloadModel = nil
+        if case .downloading = status {
+            refreshInstalledModels()
+            syncInstalledStatus()
+        }
     }
 
     func download() {
@@ -85,6 +96,9 @@ final class DictationS1Downloader {
 
     func download(_ model: DictationTextModel) {
         cancelDownload()
+        let downloadID = UUID()
+        activeDownloadID = downloadID
+        failedDownloadModel = nil
         activeDownloadModel = model
         status = .downloading(progress: 0.0, statusText: "Connecting to model mirror...")
 
@@ -94,10 +108,12 @@ final class DictationS1Downloader {
         let coordinator = DirectDownloadCoordinator(
             expectedBytes: model.expectedBytes,
             onProgress: { [weak self] progress, statusText in
-                self?.status = .downloading(progress: progress, statusText: statusText)
+                guard let self, self.activeDownloadID == downloadID else { return }
+                self.status = .downloading(progress: progress, statusText: statusText)
             },
             onCompletion: { [weak self] result in
-                guard let self else { return }
+                guard let self, self.activeDownloadID == downloadID else { return }
+                self.activeDownloadID = nil
                 self.downloadCoordinator = nil
                 self.activeDownloadModel = nil
                 switch result {
@@ -109,12 +125,14 @@ final class DictationS1Downloader {
                         try FileManager.default.moveItem(at: tempURL, to: destination)
                         Task { await self.checkStatus() }
                     } catch {
+                        self.failedDownloadModel = model
                         self.status = .error("Failed to install model: \(error.localizedDescription)")
                     }
                 case .failure(let error):
                     if (error as NSError).code == NSURLErrorCancelled {
                         Task { await self.checkStatus() }
                     } else {
+                        self.failedDownloadModel = model
                         self.status = .error(error.localizedDescription)
                     }
                 }
