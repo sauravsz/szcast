@@ -19,7 +19,6 @@ enum DictationSettingsSection: String, CaseIterable, Identifiable {
 struct DictationSettingsView: View {
     @Environment(DictationCoordinator.self) private var coordinator
     @Environment(AppSettings.self) private var settings
-    @Environment(AISettingsStore.self) private var aiSettings
     @Environment(HotKeyManager.self) private var hotKeys
     @Environment(SettingsNavigationState.self) private var navigation
     @State private var selectedSection: DictationSettingsSection = .insights
@@ -617,10 +616,15 @@ struct DictationSettingsView: View {
                     coordinator.models.transcribing || isRemoving
                         || coordinator.models.removingSupport != nil)
             } else {
-                Button("Download") {
+                Button {
                     downloadSupportModel(support)
+                } label: {
+                    Image(systemName: "icloud.and.arrow.down")
+                        .font(.system(size: 13, weight: .medium))
                 }
-                .controlSize(.small)
+                .buttonStyle(.borderless)
+                .help("Download \(support.title)")
+                .accessibilityLabel("Download \(support.title)")
                 .disabled(coordinator.models.downloadingSupport != nil || isRemoving)
             }
         }
@@ -975,41 +979,27 @@ struct DictationSettingsView: View {
                     if newValue == .whisperApex { coordinator.activateLocalModel(.whisperApex) }
                 }
 
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Cleanup Engine & Text Models")
-                            .font(.system(size: 13, weight: .medium))
-                        Text("Current engine: \(cleanupEngineLabel)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                DictationCleanupModelRows(
+                    usesSplitRows: false,
+                    modelLabel: {
+                        SettingsRowTitle(.dictationOutput, "Cleanup model")
+                        Text("Choose the text model used to clean up transcriptions.")
+                    },
+                    effortLabel: {
+                        SettingsRowTitle(.dictationOutput, "Cleanup reasoning effort")
                     }
+                )
+
+                HStack {
                     Spacer()
-                    Button("Open Model Library…") {
-                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryTextModels))
+                    Button("Manage in Model Library…") {
+                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryAIModels))
                     }
                     .controlSize(.small)
                 }
             }
         } header: {
             Text("AI Polish (S1-mini)")
-        }
-    }
-
-    private var cleanupEngineLabel: String {
-        switch settings.dictationPolishProvider {
-        case .localS1:
-            return settings.dictationLocalTextModel.title
-        case .aiDefault:
-            if let selection = aiSettings.cleanupModel {
-                if case .api(let connID, let model, _) = selection,
-                   let conn = aiSettings.connection(id: connID) {
-                    return "\(conn.title) · \(model)"
-                }
-                return selection.model
-            }
-            return settings.dictationPolishProvider.title
-        default:
-            return settings.dictationPolishProvider.title
         }
     }
 

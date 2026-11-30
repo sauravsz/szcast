@@ -385,6 +385,7 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "When finished"),
         .init(.dictationOutput, "Pasting method", keywords: ["paste", "typewriter", "instant"]),
         .init(.dictationOutput, "Enable AI Polish (S1-mini)", keywords: ["s1", "polish", "clean", "normalize"]),
+        .init(.dictationOutput, "Cleanup model", keywords: ["cleanup", "polish", "s1-mini", "groq", "byok", "local"]),
         .init(.dictationCommands, "Secondary dictation (Raw mode)", keywords: ["shortcut", "raw", "verbatim", "hotkey"]),
         .init(.dictationCommands, "Retain cancelled dictations", keywords: ["escape", "cancel", "history", "save"]),
         .init(.dictationOutput, "Voice activity detection (VAD)", keywords: ["silero", "vad", "silence", "chunking"]),
@@ -426,7 +427,8 @@ enum SettingsSearchCatalog {
             ]),
         .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ollama", "ai"]),
         .init(.modelLibraryAIModels, "Reasoning effort", keywords: ["thinking", "effort", "deepseek"]),
-        .init(.modelLibraryAIModels, "Quick Actions model", keywords: ["quick actions", "llm", "override"])
+        .init(.modelLibraryAIModels, "Quick Actions model", keywords: ["quick actions", "llm", "override"]),
+        .init(.modelLibraryAIModels, "Dictation cleanup model", keywords: ["dictation", "cleanup", "polish", "s1-mini", "groq", "byok"])
     ]
 
     private static let notetaker: [SettingsSearchEntry] = [

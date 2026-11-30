@@ -794,6 +794,7 @@ struct DashboardCircleIconButton: View {
         .disabled(disabled)
         .opacity(disabled ? 0.5 : 1)
         .help(helpText)
+        .accessibilityLabel(helpText)
         .onHover { isHovered = $0 }
     }
 }
