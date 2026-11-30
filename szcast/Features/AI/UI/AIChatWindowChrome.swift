@@ -268,6 +268,21 @@ enum AIChatActionsMenu {
                     coordinator.copyDeepLink(toChat: chat.session.id)
                 })
         }
+        menu.addItem(
+            ClosureMenuItem(
+                chat.stagedSelection == nil
+                    ? String(localized: "Use Selected Text")
+                    : String(localized: "Refresh Selected Text"),
+                symbol: "text.quote"
+            ) {
+                coordinator.attachSelectedText(in: chat)
+            })
+        if chat.stagedSelection != nil {
+            menu.addItem(
+                ClosureMenuItem(String(localized: "Remove Selected Text"), symbol: "xmark.circle") {
+                    coordinator.removeSelectedText(in: chat)
+                })
+        }
         if !chat.pendingAttachments.isEmpty {
             menu.addItem(
                 ClosureMenuItem(String(localized: "Remove Attachments"), symbol: "paperclip") {

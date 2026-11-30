@@ -328,6 +328,8 @@ final class AppCore {
     @ObservationIgnored private lazy var messageHUD = MessageHUDController(
         settings: settings, presenter: pillPresenter)
     private(set) var isShowingDialog = false
+    /// Prevents palette auto-dismiss when borrowing focus briefly for ⌘C selection fallback.
+    var isCapturingSelection = false
     /// A link that launched the app can arrive before `start` wires anything; it waits, then runs.
     @ObservationIgnored private var pendingURLs: [URL]? = []
     var isDimmingPaletteForDialog: Bool { isShowingDialog && windowController.isVisible }

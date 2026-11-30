@@ -63,11 +63,28 @@ struct AIScreen: PaletteScreen {
                     coordinator.copyLastResponse()
                 })
         }
+        items.append(
+            PopoverMenuItem(
+                title: chat.stagedSelection == nil
+                    ? String(localized: "Use Selected Text")
+                    : String(localized: "Refresh Selected Text"),
+                systemImage: "text.quote",
+                startsSection: chat.lastAssistantText == nil
+            ) {
+                coordinator.attachSelectedText()
+            })
+        if chat.stagedSelection != nil {
+            items.append(
+                PopoverMenuItem(
+                    title: String(localized: "Remove Selected Text"), systemImage: "xmark.circle"
+                ) {
+                    coordinator.removeSelectedText()
+                })
+        }
         if !chat.pendingAttachments.isEmpty {
             items.append(
                 PopoverMenuItem(
-                    title: String(localized: "Remove Attachments"), systemImage: "paperclip",
-                    startsSection: chat.lastAssistantText == nil
+                    title: String(localized: "Remove Attachments"), systemImage: "paperclip"
                 ) {
                     coordinator.clearAttachments()
                 })
@@ -202,28 +219,43 @@ private struct AttachmentsPill: View {
     let attachments: [ChatAttachment]
     let onOpen: () -> Void
 
-    private static func others(_ attachments: [ChatAttachment]) -> String? {
-        attachments.count > 1 ? "+\(attachments.count - 1)" : nil
+    private static func labelText(for attachments: [ChatAttachment]) -> String? {
+        if attachments.count > 1 { return "+\(attachments.count - 1)" }
+        if attachments.count == 1, attachments[0].isSelection {
+            return String(localized: "Selected Text")
+        }
+        return nil
+    }
+
+    private static func tooltipText(for attachments: [ChatAttachment]) -> String {
+        attachments.map { attachment in
+            if let text = attachment.selectionText {
+                let preview = String(text.prefix(240))
+                let suffix = text.count > 240 ? "…" : ""
+                return "\(attachment.name)\n\n\(preview)\(suffix)"
+            }
+            return attachment.name
+        }.joined(separator: "\n")
     }
 
     /// Load-bearing: part of the strip width that `searchFieldWidth(for:)` takes out of the field.
     static func width(for attachments: [ChatAttachment], _ metrics: InterfaceMetrics) -> CGFloat {
         let pill = metrics.size.chatAttachmentInset * 2 + metrics.size.chatAttachmentThumb
-        guard let others = others(attachments) else { return pill }
-        let text = (others as NSString).size(
-            withAttributes: [.font: metrics.typography.chipNSFont]
-        ).width
-        return pill + metrics.spacing.xs + text + metrics.spacing.xs
+        guard let label = labelText(for: attachments) else { return pill }
+        let text = ceil(
+            (label as NSString).size(withAttributes: [.font: metrics.typography.chipNSFont]).width)
+        return pill + metrics.spacing.xs + text + metrics.spacing.xs + 2
     }
 
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: metrics.spacing.xs) {
                 if let newest = attachments.last { AttachmentGlyph(attachment: newest) }
-                if let others = Self.others(attachments) {
-                    Text(others)
+                if let label = Self.labelText(for: attachments) {
+                    Text(label)
                         .font(metrics.typography.chip)
                         .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
                         .padding(.trailing, metrics.spacing.xs)
                 }
             }
@@ -235,7 +267,7 @@ private struct AttachmentsPill: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .tooltip(attachments.map(\.name).joined(separator: "\n"), edge: .bottom)
+        .tooltip(Self.tooltipText(for: attachments), edge: .bottom)
         .accessibilityLabel(
             attachments.count == 1
                 ? "Attached \(attachments[0].name)" : "\(attachments.count) files attached")
@@ -258,6 +290,7 @@ private struct AttachmentGlyph: View {
 
 extension ChatAttachment {
     var glyph: String {
+        if isSelection { return "text.quote" }
         switch kind {
         case .image: return "photo"
         case .pdf: return "doc.richtext"

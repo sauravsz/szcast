@@ -17,6 +17,8 @@ final class AIChatState {
 
     /// Every path that consumes or drops the staged images moves this on, so a late decode knows
     @ObservationIgnored private(set) var stagingGeneration = 0
+    /// True while the current selection chip came from auto-capture on summon rather than manual staging.
+    @ObservationIgnored private var hasAutoCapturedSelection = false
 
     private let history: ChatHistoryStore
     @ObservationIgnored private var replyTask: Task<Void, Never>?
@@ -152,14 +154,64 @@ final class AIChatState {
         return nil
     }
 
+    var stagedSelection: ChatAttachment? {
+        pendingAttachments.first(where: \.isSelection)
+    }
+
+    var stagedSelectionText: String? {
+        stagedSelection?.selectionText
+    }
+
+    /// Auto-captured selection refreshes on every summon; only files or explicit picks pin a chat open.
+    var hasPersistentStaging: Bool {
+        pendingAttachments.contains { !$0.isSelection }
+            || (stagedSelection != nil && !hasAutoCapturedSelection)
+    }
+
+    @discardableResult
+    func stageSelection(_ raw: String, sourceAppName: String? = nil) -> ChatAttachmentRefusal? {
+        guard let attachment = ChatAttachment.selection(raw, sourceAppName: sourceAppName) else {
+            return nil
+        }
+        pendingAttachments.removeAll(where: \.isSelection)
+        hasAutoCapturedSelection = false
+        return attach(attachment)
+    }
+
+    /// Replaces any prior auto-captured selection on summon; clears it if the frontmost app has none now.
+    func replaceAutoSelection(_ raw: String?, sourceAppName: String? = nil) {
+        guard !isStreaming else { return }
+        guard let raw,
+            let attachment = ChatAttachment.selection(raw, sourceAppName: sourceAppName)
+        else {
+            if hasAutoCapturedSelection {
+                pendingAttachments.removeAll(where: \.isSelection)
+                hasAutoCapturedSelection = false
+            }
+            return
+        }
+        pendingAttachments.removeAll(where: \.isSelection)
+        if attach(attachment) == nil {
+            hasAutoCapturedSelection = true
+        }
+    }
+
+    func removeSelection() {
+        pendingAttachments.removeAll(where: \.isSelection)
+        hasAutoCapturedSelection = false
+    }
+
     func removeAttachment(_ id: UUID) {
+        if pendingAttachments.first(where: { $0.id == id })?.isSelection == true {
+            hasAutoCapturedSelection = false
+        }
         pendingAttachments.removeAll { $0.id == id }
     }
 
     @discardableResult
     func removeLastAttachment() -> Bool {
-        guard !pendingAttachments.isEmpty else { return false }
-        pendingAttachments.removeLast()
+        guard let last = pendingAttachments.popLast() else { return false }
+        if last.isSelection { hasAutoCapturedSelection = false }
         return true
     }
 
@@ -169,6 +221,7 @@ final class AIChatState {
 
     private func clearStaging() {
         pendingAttachments = []
+        hasAutoCapturedSelection = false
         stagingGeneration += 1
     }
 
@@ -470,5 +523,30 @@ struct ChatAttachment: Identifiable, Equatable, Sendable {
         case .document(let document):
             return document.mimeType == AIAttachmentPolicy.pdfMIMEType ? .pdf : .text
         }
+    }
+
+    var isSelection: Bool {
+        document?.mimeType == AIAttachmentPolicy.selectionMIMEType
+    }
+
+    var selectionText: String? {
+        guard isSelection, let data = document?.data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func selection(_ raw: String, sourceAppName: String? = nil) -> ChatAttachment? {
+        guard let bounded = AIAttachmentPolicy.boundedSelection(raw) else { return nil }
+        let app = sourceAppName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let label: String
+        if let app, !app.isEmpty {
+            label = "Selected Text · \(app)"
+        } else {
+            label = String(localized: "Selected Text")
+        }
+        let document = AIDocument(
+            data: Data(bounded.utf8),
+            mimeType: AIAttachmentPolicy.selectionMIMEType,
+            name: label)
+        return ChatAttachment(payload: .document(document), name: label, preview: nil)
     }
 }

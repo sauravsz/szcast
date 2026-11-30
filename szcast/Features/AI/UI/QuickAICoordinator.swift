@@ -24,21 +24,29 @@ final class QuickAICoordinator {
     private var chatCoordinator: AIChatCoordinator { core.aiChatCoordinator }
     var aiSettings: AISettingsStore { core.aiSettings }
 
-    func show() {
+    func show(captureSelection: Bool = true) {
         guard settings.aiEnabled else { return }
         // Not `togglePalette`: the open policy decides a chat only on the way in.
         guard !paletteCoordinator.isShowing(.ai) else {
             paletteCoordinator.hidePalette()
             return
         }
+        let target = captureSelection ? chatCoordinator.resolvedExternalTargetApp() : nil
         applyOpenPolicy()
+        if captureSelection {
+            chatCoordinator.captureExternalSelectionIfEnabled(into: chat, from: target)
+        }
         paletteCoordinator.showPalette(mode: .ai)
     }
 
     /// A link's text, typed but never sent: whether to ask is still the reader's call.
-    func show(draft: String) {
+    func show(draft: String, captureSelection: Bool = true) {
         guard settings.aiEnabled else { return }
+        let target = captureSelection ? chatCoordinator.resolvedExternalTargetApp() : nil
         applyOpenPolicy()
+        if captureSelection {
+            chatCoordinator.captureExternalSelectionIfEnabled(into: chat, from: target)
+        }
         paletteCoordinator.showPalette(mode: .ai, seeding: draft)
     }
 
@@ -50,7 +58,9 @@ final class QuickAICoordinator {
             show()
             return
         }
+        let target = chatCoordinator.resolvedExternalTargetApp()
         chat.startNewChat()
+        chatCoordinator.captureExternalSelectionIfEnabled(into: chat, from: target)
         paletteCoordinator.showPalette(mode: .ai)
         send(prompt)
     }
@@ -77,8 +87,8 @@ final class QuickAICoordinator {
         guard !chat.isStreaming else { return }
         let recent = core.chatHistory.conversations.first
         let hasTranscript = !chat.session.messages.isEmpty
-        // Staged files are unsent work: neither branch may throw them away on a plain re-summon.
-        let hasStaging = !chat.pendingAttachments.isEmpty
+        // Staged files or manual selection pins are unsent work: neither branch may drop them.
+        let hasStaging = chat.hasPersistentStaging
         // From history when nothing is resident, so the verdict still holds after a relaunch.
         let lastActiveAt = hasTranscript ? chat.session.updatedAt : recent?.updatedAt
         let decision = AIConversationOpenPolicy.decide(
@@ -140,9 +150,18 @@ final class QuickAICoordinator {
     /// The window takes the conversation over; the palette closes behind it, as Settings' does.
     func continueInChat() {
         let draft = palette.query
+        let target = chatCoordinator.resolvedExternalTargetApp()
         palette.query = ""
         paletteCoordinator.hidePalette(restoreFocus: false)
-        chatCoordinator.continueInWindow(draft: draft)
+        chatCoordinator.continueInWindow(draft: draft, fallbackTarget: target)
+    }
+
+    func attachSelectedText() {
+        chatCoordinator.attachSelectedText(in: chat)
+    }
+
+    func removeSelectedText() {
+        chat.removeSelection()
     }
 
     func stopResponse() {

@@ -49,6 +49,12 @@ final class AISettingsStore {
     var choicesEnabled: Bool {
         didSet { defaults.set(choicesEnabled, forKey: AppSettingsKey.aiChoices.rawValue) }
     }
+    /// On by default: captures highlighted text from the frontmost app into Quick AI and AI Chat.
+    var includeSelectedText: Bool {
+        didSet {
+            defaults.set(includeSelectedText, forKey: AppSettingsKey.aiIncludeSelectedText.rawValue)
+        }
+    }
     /// Off by default: a fold keeps the answer in view, and one click opens the thinking.
     var expandsReasoning: Bool {
         didSet {
@@ -144,6 +150,8 @@ final class AISettingsStore {
             .flatMap(WebSearchProvider.init(rawValue:)) ?? .tavily
         choicesEnabled =
             defaults.object(forKey: AppSettingsKey.aiChoices.rawValue) as? Bool ?? true
+        includeSelectedText =
+            defaults.object(forKey: AppSettingsKey.aiIncludeSelectedText.rawValue) as? Bool ?? true
         expandsReasoning =
             defaults.object(forKey: AppSettingsKey.aiExpandsReasoning.rawValue) as? Bool ?? false
         systemPrompt = defaults.string(forKey: AppSettingsKey.aiSystemPrompt.rawValue) ?? ""

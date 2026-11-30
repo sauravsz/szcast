@@ -357,6 +357,15 @@ private struct AIAddMenu: View {
         Menu {
             Button("Attach Files…", systemImage: "paperclip") { coordinator.chooseFiles(for: chat) }
                 .help(attachHelp)
+            Button {
+                coordinator.attachSelectedText(in: chat)
+            } label: {
+                Label(
+                    chat.stagedSelection == nil
+                        ? String(localized: "Use Selected Text")
+                        : String(localized: "Refresh Selected Text"),
+                    systemImage: "text.quote")
+            }
             Divider()
             if offersSearch {
                 Toggle("Web Search", systemImage: "globe", isOn: $settings.webSearchEnabled)

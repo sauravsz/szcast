@@ -174,8 +174,9 @@ final class LauncherCoordinator {
                 core.quickAICoordinator.show()
             }
         case .aiChat:
+            let externalApp = paletteCoordinator.targetApp
             dismissPalette()
-            core.aiChatCoordinator.toggleWindow()
+            core.aiChatCoordinator.toggleWindow(capturingSelectionFrom: externalApp)
         case .fixGrammar:
             core.quickActionCoordinator.run(.fixGrammar)
         case .rewrite:
@@ -336,7 +337,7 @@ final class LauncherCoordinator {
                     core?.showMessage(String(localized: "No text recognized in selected screen area"), tone: .danger)
                     return
                 }
-                core?.quickAICoordinator.show(draft: text)
+                core?.quickAICoordinator.show(draft: text, captureSelection: false)
             }
         case .scanQRCode:
             dismissPalette()

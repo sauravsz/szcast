@@ -14,6 +14,9 @@ final class AIChatCoordinator {
     private let window: AppWindowController
     /// Chats with a title request in flight, so a quick second reply never asks twice.
     @ObservationIgnored private var naming: [UUID: Task<Void, Never>] = [:]
+    /// Last external application active before szcast opened Quick AI or AI Chat.
+    @ObservationIgnored private var lastExternalApp: NSRunningApplication?
+    @ObservationIgnored private var workspaceActivationToken: NotificationToken?
 
     init(
         chats: AIChatSurfacesState, settings: AppSettings, appIndex: AppIndex,
@@ -31,6 +34,20 @@ final class AIChatCoordinator {
             minimumSize: Theme.Size.aiChatWindowMinimum, resizable: true,
             autosaveName: "AIChatWindow", activation: core.activationPolicy, closesOnEscape: true)
         chats.onReplyFinished = { [weak self] chat in self?.nameIfNeeded(chat) }
+        recordExternalAppIfActive()
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        workspaceActivationToken = NotificationToken(
+            workspaceCenter.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.recordExternalAppIfActive() }
+            },
+            center: workspaceCenter)
+        AgenticToolService.shared.externalAppProvider = { [weak self] in
+            self?.resolvedExternalTargetApp()
+        }
     }
 
     func applyEnabled() {
@@ -66,13 +83,30 @@ final class AIChatCoordinator {
     // MARK: - The window
 
     /// Reopens on whatever it last showed: the conversation is `AppCore`'s, not the window's.
-    func showWindow(applyingOpenPolicy: Bool = false) {
+    func showWindow(
+        applyingOpenPolicy: Bool = false, captureSelection: Bool = true,
+        capturingSelectionFrom preferredApp: NSRunningApplication? = nil
+    ) {
         guard settings.aiEnabled else { return }
+        let targetApp = captureSelection ? resolvedExternalTargetApp(preferred: preferredApp) : nil
+        let preCaptured =
+            captureSelection && core.aiSettings.includeSelectedText
+            ? readSelectionSynchronously(from: targetApp)
+            : nil
         prepareForChat()
-        guard !window.focus() else { return }
+        if window.focus() {
+            if captureSelection && core.aiSettings.includeSelectedText && !chats.window.isStreaming {
+                chats.window.replaceAutoSelection(
+                    preCaptured?.text, sourceAppName: preCaptured?.appName)
+            }
+            return
+        }
         if applyingOpenPolicy {
             chats.applyWindowOpenPolicy(
                 opensTo: core.aiSettings.opensTo, newAfter: core.aiSettings.newChatAfter)
+        }
+        if captureSelection && core.aiSettings.includeSelectedText && !chats.window.isStreaming {
+            chats.window.replaceAutoSelection(preCaptured?.text, sourceAppName: preCaptured?.appName)
         }
         // One find per window: the chrome's search field writes it, the transcript reads it.
         let find = ChatFindState()
@@ -83,15 +117,15 @@ final class AIChatCoordinator {
         }
     }
 
-    func toggleWindow() {
+    func toggleWindow(capturingSelectionFrom preferredApp: NSRunningApplication? = nil) {
         guard !closeWindowIfKey() else { return }
-        showWindow(applyingOpenPolicy: true)
+        showWindow(applyingOpenPolicy: true, capturingSelectionFrom: preferredApp)
     }
 
     /// A link to one saved chat opens the window on it, whatever the open policy would pick.
     func showChat(id: UUID) {
         guard settings.aiEnabled else { return }
-        showWindow()
+        showWindow(captureSelection: false)
         openChat(id: id)
     }
 
@@ -142,9 +176,9 @@ final class AIChatCoordinator {
     }
 
     /// Quick AI's ⌘J: the conversation, its staged files and the half-typed line all move over.
-    func continueInWindow(draft: String) {
-        chats.continueQuickAIInWindow(draft: draft)
-        showWindow()
+    func continueInWindow(draft: String, fallbackTarget: NSRunningApplication? = nil) {
+        let moved = chats.continueQuickAIInWindow(draft: draft)
+        showWindow(captureSelection: !moved, capturingSelectionFrom: fallbackTarget)
     }
 
     /// A chat with no message yet is unsaved, so it has nothing to pin, copy or delete.
@@ -321,9 +355,145 @@ final class AIChatCoordinator {
 
     // MARK: - Either surface
 
+    // MARK: - Selected Text Capture
+
+    private func recordExternalAppIfActive() {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        if let frontmost = NSWorkspace.shared.frontmostApplication,
+            frontmost.processIdentifier != ownPID, !frontmost.isTerminated
+        {
+            lastExternalApp = frontmost
+        } else if let menuOwner = NSWorkspace.shared.menuBarOwningApplication,
+            menuOwner.processIdentifier != ownPID, !menuOwner.isTerminated
+        {
+            lastExternalApp = menuOwner
+        }
+    }
+
+    /// Best external app for reading selected text or active-window context, never szcast itself.
+    func resolvedExternalTargetApp(preferred: NSRunningApplication? = nil) -> NSRunningApplication? {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let candidates = [
+            preferred,
+            paletteCoordinator.targetApp,
+            FrontmostApp.current,
+            NSWorkspace.shared.menuBarOwningApplication,
+            lastExternalApp
+        ]
+        for candidate in candidates {
+            if let candidate, candidate.processIdentifier != ownPID, !candidate.isTerminated {
+                lastExternalApp = candidate
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    func readSelectionSynchronously(from targetApp: NSRunningApplication?) -> (
+        text: String, appName: String?
+    )? {
+        guard let app = resolvedExternalTargetApp(preferred: targetApp),
+            case .text(let extracted) = AccessibilityText.read(in: app),
+            let bounded = AIAttachmentPolicy.boundedSelection(extracted)
+        else { return nil }
+        return (bounded, app.localizedName)
+    }
+
+    func captureExternalSelectionIfEnabled(
+        into chat: AIChatState, from preferredApp: NSRunningApplication? = nil
+    ) {
+        let target = resolvedExternalTargetApp(preferred: preferredApp)
+        guard core.aiSettings.includeSelectedText, !chat.isStreaming else { return }
+        let captured = readSelectionSynchronously(from: target)
+        chat.replaceAutoSelection(captured?.text, sourceAppName: captured?.appName)
+    }
+
+    func attachSelectedText(in chat: AIChatState) {
+        guard settings.aiEnabled else { return }
+        let target = resolvedExternalTargetApp()
+        let restoreWindow = chat === chats.window ? NSApp.keyWindow : nil
+        let returnToQuickAI = chat === chats.quickAI && paletteCoordinator.isShowing(.ai)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard
+                let captured = await self.readSelectionWithFallback(
+                    from: target, restoreWindow: restoreWindow, returnToQuickAI: returnToQuickAI)
+            else {
+                chat.report(String(localized: "No selected text found."))
+                return
+            }
+            if let refusal = chat.stageSelection(captured.text, sourceAppName: captured.appName) {
+                chat.report(refusal.message)
+            }
+        }
+    }
+
+    func removeSelectedText(in chat: AIChatState) {
+        chat.removeSelection()
+    }
+
+    private func readSelectionWithFallback(
+        from targetApp: NSRunningApplication?,
+        restoreWindow: NSWindow?,
+        returnToQuickAI: Bool
+    ) async -> (text: String, appName: String?)? {
+        if let immediate = readSelectionSynchronously(from: targetApp) {
+            return immediate
+        }
+        guard let target = resolvedExternalTargetApp(preferred: targetApp),
+            Permissions.isAccessibilityTrusted()
+        else { return nil }
+        core.isCapturingSelection = true
+        let copied = await core.textInjector.copySelection(from: target)
+        if returnToQuickAI {
+            paletteCoordinator.showPalette(mode: .ai)
+        } else if let restoreWindow {
+            NSApp.activate()
+            restoreWindow.makeKeyAndOrderFront(nil)
+        }
+        core.isCapturingSelection = false
+        guard let copied, let bounded = AIAttachmentPolicy.boundedSelection(copied) else { return nil }
+        return (bounded, target.localizedName)
+    }
+
     @discardableResult
     func send(_ input: String, in chat: AIChatState) -> Bool {
         guard settings.aiEnabled else { return false }
+        if input.contains("@selection") {
+            let target = resolvedExternalTargetApp()
+            let live = readSelectionSynchronously(from: target)?.text
+            if let resolved = live ?? chat.stagedSelectionText {
+                // Avoid sending the selection both inline (`@selection`) and as a fenced attachment.
+                return dispatchSend(
+                    input.replacingOccurrences(of: "@selection", with: resolved), in: chat,
+                    consumeSelection: true)
+            }
+            if let target, Permissions.isAccessibilityTrusted(), !chat.isStreaming {
+                let restoreWindow = chat === chats.window ? NSApp.keyWindow : nil
+                let returnToQuickAI = chat === chats.quickAI && paletteCoordinator.isShowing(.ai)
+                Task { @MainActor [weak self] in
+                    guard let self, !chat.isStreaming else { return }
+                    let captured = await self.readSelectionWithFallback(
+                        from: target, restoreWindow: restoreWindow, returnToQuickAI: returnToQuickAI)
+                    let replacement = captured?.text ?? "(no selection)"
+                    let resolvedInput = input.replacingOccurrences(of: "@selection", with: replacement)
+                    if self.dispatchSend(resolvedInput, in: chat, consumeSelection: true) {
+                        if chat === self.chats.window { chat.draft = "" }
+                        if chat === self.chats.quickAI { self.core.palette.query = "" }
+                    }
+                }
+                return false
+            }
+            return dispatchSend(
+                input.replacingOccurrences(of: "@selection", with: "(no selection)"), in: chat)
+        }
+        return dispatchSend(input, in: chat)
+    }
+
+    @discardableResult
+    private func dispatchSend(
+        _ input: String, in chat: AIChatState, consumeSelection: Bool = false
+    ) -> Bool {
         do {
             var textToSend = input
             var forceWebSearch = false
@@ -338,19 +508,11 @@ final class AIChatCoordinator {
                 let clip = NSPasteboard.general.string(forType: .string) ?? ""
                 textToSend = textToSend.replacingOccurrences(of: "@clipboard", with: clip.isEmpty ? "(empty clipboard)" : clip)
             }
-            if textToSend.contains("@selection") {
-                let sel: String
-                if let app = paletteCoordinator.targetApp,
-                   case .text(let extracted) = AccessibilityText.read(in: app) {
-                    sel = extracted
-                } else {
-                    sel = "(no selection)"
-                }
-                textToSend = textToSend.replacingOccurrences(of: "@selection", with: sel)
-            }
             let address = MCPComposerAddress.parse(textToSend, slugs: core.mcpCoordinator.slugs)
+            let resolvedProvider = try provider(for: chat, scopedTo: address.slug)
+            if consumeSelection { chat.removeSelection() }
             let sent = chat.send(
-                address.rest, using: try provider(for: chat, scopedTo: address.slug),
+                address.rest, using: resolvedProvider,
                 model: model(for: chat), webSearch: forceWebSearch || webSearch(for: chat),
                 instructions: instructions(for: chat), contextBudget: contextBudget(for: chat),
                 toolScope: address.slug)

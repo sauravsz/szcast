@@ -100,6 +100,10 @@ struct AISettingsView: View {
                 SettingsRowTitle(.aiChat, "Suggested replies")
                 Text("Next steps the model offers as buttons after a reply.")
             }
+            Toggle(isOn: $settings.includeSelectedText) {
+                SettingsRowTitle(.aiChat, "Use selected text")
+                Text("Attach highlighted text when opening Quick AI or AI Chat.")
+            }
             Toggle(isOn: $settings.expandsReasoning) {
                 SettingsRowTitle(.aiChat, "Expand thinking")
                 Text("Thinking blocks start expanded instead of collapsed.")

@@ -493,10 +493,11 @@ private struct ChatDocumentChip: View {
     let document: AIDocument
 
     private var isPDF: Bool { document.mimeType == AIAttachmentPolicy.pdfMIMEType }
+    private var isSelection: Bool { document.mimeType == AIAttachmentPolicy.selectionMIMEType }
 
     var body: some View {
         HStack(spacing: metrics.spacing.xs) {
-            Image(systemName: isPDF ? "doc.richtext" : "doc.plaintext")
+            Image(systemName: isSelection ? "text.quote" : (isPDF ? "doc.richtext" : "doc.plaintext"))
                 .font(metrics.typography.chip)
                 .symbolRenderingMode(.hierarchical)
             Text(document.name)
@@ -508,7 +509,8 @@ private struct ChatDocumentChip: View {
         .padding(.vertical, metrics.spacing.xxs)
         .background(Capsule().fill(Theme.Colors.controlSurface))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Attached file \(document.name)")
+        .accessibilityLabel(
+            isSelection ? "Selected text \(document.name)" : "Attached file \(document.name)")
     }
 }
 

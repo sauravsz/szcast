@@ -118,11 +118,25 @@ final class AgenticToolService: Sendable {
         }
     }
 
+    /// Supplies the last external frontmost app while szcast's Quick AI or AI Chat window holds focus.
+    @MainActor var externalAppProvider: (@MainActor () -> NSRunningApplication?)?
+
     // MARK: - Tool Implementations
 
     @MainActor
     private func readActiveWindow(callID: String) async -> AIToolResult {
-        guard let frontApp = NSWorkspace.shared.frontmostApplication else {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let frontApp: NSRunningApplication? = {
+            if let current = NSWorkspace.shared.frontmostApplication,
+               current.processIdentifier != ownPID, !current.isTerminated {
+                return current
+            }
+            if let external = externalAppProvider?(), !external.isTerminated {
+                return external
+            }
+            return NSWorkspace.shared.frontmostApplication
+        }()
+        guard let frontApp else {
             return .failure(callID, "No active application found.")
         }
         let appName = frontApp.localizedName ?? "Unknown App"
@@ -131,7 +145,8 @@ final class AgenticToolService: Sendable {
 
         // Find active window title from CoreGraphics window list
         var windowTitle = "Unknown Window"
-        if let windowList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] {
+        let windowFlags: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        if let windowList = CGWindowListCopyWindowInfo(windowFlags, kCGNullWindowID) as? [[String: Any]] {
             for info in windowList {
                 if let ownerPID = info[kCGWindowOwnerPID as String] as? pid_t, ownerPID == pid {
                     if let title = info[kCGWindowName as String] as? String, !title.isEmpty {
@@ -142,19 +157,19 @@ final class AgenticToolService: Sendable {
             }
         }
 
-        // Attempt to read selected or focused text via Accessibility
+        // Read selection via AccessibilityText (handles standard AX + web/range fallbacks) first.
         var visibleTextSnippet = ""
-        let appElement = AXUIElementCreateApplication(pid)
-        var focusedElementValue: CFTypeRef?
-        if AXUIElementCopyAttributeValue(appElement, kAXFocusedUIElementAttribute as CFString, &focusedElementValue) == .success,
-           let focusedElement = focusedElementValue,
-           CFGetTypeID(focusedElement) == AXUIElementGetTypeID() {
-            var selectedTextValue: CFTypeRef?
-            let axElement = focusedElement as! AXUIElement
-            if AXUIElementCopyAttributeValue(axElement, kAXSelectedTextAttribute as CFString, &selectedTextValue) == .success,
-               let selStr = selectedTextValue as? String, !selStr.isEmpty {
-                visibleTextSnippet = "\nSelected Text:\n\(selStr.prefix(2000))"
-            } else {
+        if case .text(let selStr) = AccessibilityText.read(in: frontApp) {
+            visibleTextSnippet = "\nSelected Text:\n\(selStr.prefix(4000))"
+        } else {
+            let appElement = AXUIElementCreateApplication(pid)
+            var focusedElementValue: CFTypeRef?
+            let focusedResult = AXUIElementCopyAttributeValue(
+                appElement, kAXFocusedUIElementAttribute as CFString, &focusedElementValue)
+            if focusedResult == .success,
+               let focusedElement = focusedElementValue,
+               CFGetTypeID(focusedElement) == AXUIElementGetTypeID() {
+                let axElement = unsafeBitCast(focusedElement, to: AXUIElement.self)
                 var textValue: CFTypeRef?
                 if AXUIElementCopyAttributeValue(axElement, kAXValueAttribute as CFString, &textValue) == .success,
                    let fullStr = textValue as? String, !fullStr.isEmpty {

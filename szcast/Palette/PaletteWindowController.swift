@@ -53,7 +53,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
-        guard isVisible, !core.isShowingDialog, !core.keepassXCService.isAuthenticatingTouchID else {
+        guard isVisible, !core.isShowingDialog, !core.isCapturingSelection,
+            !core.keepassXCService.isAuthenticatingTouchID
+        else {
             return
         }
         if core.palette.menuOpen { return }
@@ -287,7 +289,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     /// Not for a dialog or a modal: hiding tears down a running command.
     func windowDidResignKey(_ notification: Notification) {
         commandEscapeTap.disable()
-        guard isVisible, !core.isShowingDialog else { return }
+        guard isVisible, !core.isShowingDialog, !core.isCapturingSelection else { return }
         if core.palette.menuOpen { return }
         // Keep palette visible when Quick Look preview panel takes key focus.
         if QuickLookCoordinator.shared.isVisible || NSApp.keyWindow is QLPreviewPanel { return }

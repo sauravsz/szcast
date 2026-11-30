@@ -71,6 +71,7 @@ struct AIChatTests {
         citationsCloseTheSentenceThatCitedThem()
         toolScopeSwitchesServersPerChat()
         await usageIsKeptWithTheReplyThatReportedIt()
+        await selectedTextStagesFollowsUpAndHandsOff()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -1868,6 +1869,80 @@ extension AIChatTests {
         let reopened = AIChatState(history: ChatHistoryStore(directory: directory))
         expect(reopened.open(id: chat.session.id), "the chat reopens")
         expect(reopened.usage == reported, "a reopened chat still knows its last turn's tokens")
+    }
+
+    static func selectedTextStagesFollowsUpAndHandsOff() async {
+        expect(
+            AIAttachmentPolicy.boundedSelection("  \n\t ") == nil,
+            "whitespace-only selections are ignored")
+        let huge = String(repeating: "x", count: AIAttachmentBudget.maxInlinedTextBytes + 512)
+        let clipped = AIAttachmentPolicy.boundedSelection(huge)
+        expect(
+            clipped != nil && clipped!.utf8.count <= AIAttachmentBudget.maxInlinedTextBytes
+                && clipped!.hasSuffix("… [truncated]"),
+            "oversized selections truncate cleanly inside the 32 KB inline limit")
+
+        let (store, directory) = temporaryStore("selection")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let surfaces = AIChatSurfacesState(history: store)
+
+        // Auto-capture replaces prior auto selection and does not pin the open policy.
+        surfaces.quickAI.replaceAutoSelection("let x = 1", sourceAppName: "Xcode")
+        expect(
+            surfaces.quickAI.stagedSelection?.name == "Selected Text · Xcode",
+            "auto selection labels the source application")
+        expect(
+            !surfaces.quickAI.hasPersistentStaging,
+            "auto-captured selection alone does not lock conversation open policy")
+        surfaces.quickAI.replaceAutoSelection(nil)
+        expect(
+            surfaces.quickAI.stagedSelection == nil,
+            "opening again with no selection clears an un-sent auto selection")
+
+        surfaces.quickAI.stageSelection("func foo() {\n    return\n}", sourceAppName: "Safari")
+        expect(
+            surfaces.quickAI.hasPersistentStaging,
+            "explicitly staged selection counts as persistent staging")
+
+        // Hand-off from Quick AI -> AI Chat carries staged selection + draft together.
+        expect(
+            surfaces.continueQuickAIInWindow(draft: "Explain this"),
+            "⌘J moves Quick AI's staged selection into the chat window")
+        expect(surfaces.quickAI.stagedSelection == nil, "Quick AI clears after handing off")
+        expect(
+            surfaces.window.stagedSelection?.name == "Selected Text · Safari"
+                && surfaces.window.draft == "Explain this",
+            "AI Chat receives both the staged selection and draft")
+
+        let provider = ScriptedProvider(rounds: [
+            [.text("First reply"), .finished],
+            [.text("Second reply"), .finished]
+        ])
+        expect(surfaces.window.send("Explain this", using: provider), "first turn sends cleanly")
+        await settle(surfaces.window)
+        expect(surfaces.window.stagedSelection == nil, "sending clears staged selection")
+        expect(
+            surfaces.window.session.title == "Explain this",
+            "the sidebar title stays the user prompt, never the selected text")
+
+        expect(surfaces.window.send("Now shorten it", using: provider), "follow-up sends")
+        await settle(surfaces.window)
+        let followUpMessages = provider.requests.last?.messages ?? []
+        let firstTurnSent = followUpMessages.first?.text ?? ""
+        expect(
+            firstTurnSent.contains("Selected text (from Safari):")
+                && firstTurnSent.contains("func foo()"),
+            "follow-up turns retain prior selected-text context inside the context budget")
+        expect(
+            followUpMessages.first?.documents.isEmpty == true,
+            "selection text stays inlined, never sent as a PDF document payload")
+
+        let reopened = AIChatState(history: ChatHistoryStore(directory: directory))
+        expect(reopened.open(id: surfaces.window.session.id), "chat with selection reopens")
+        expect(
+            reopened.session.messages.first?.documents.first?.mimeType
+                == AIAttachmentPolicy.selectionMIMEType,
+            "selection metadata persists across reloads")
     }
 
     /// Replies stream on a task; a few turns of the main actor let the scripted events land.

@@ -12,6 +12,7 @@ enum AIAttachmentPolicy {
     }
 
     static let pdfMIMEType = "application/pdf"
+    static let selectionMIMEType = "text/x-szcast-selection"
 
     /// `newlines` is not a subset of `controlCharacters`: U+2028 would slip a forged header past.
     private static let unsafeInName = CharacterSet.controlCharacters.union(.newlines)
@@ -59,11 +60,50 @@ enum AIAttachmentPolicy {
         return text.isEmpty ? inlined : inlined + "\n\n" + text
     }
 
+    /// Formats only selected-text attachments inline so follow-up turns retain selection context.
+    static func selectionPrompt(text: String, documents: [AIDocument]) -> String {
+        prompt(text: text, documents: documents.filter { $0.mimeType == selectionMIMEType })
+    }
+
+    /// Bounds captured selection text within `maxBytes` on a scalar boundary while preserving formatting.
+    static func boundedSelection(
+        _ raw: String, maxBytes: Int = AIAttachmentBudget.maxInlinedTextBytes
+    ) -> String? {
+        guard !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        guard raw.utf8.count > maxBytes else { return raw }
+        let suffix = "\n… [truncated]"
+        let budget = max(0, maxBytes - suffix.utf8.count)
+        var byteCount = 0
+        var endIndex = raw.startIndex
+        for idx in raw.indices {
+            let charBytes = raw[idx].utf8.count
+            guard byteCount + charBytes <= budget else { break }
+            byteCount += charBytes
+            endIndex = raw.index(after: idx)
+        }
+        return String(raw[..<endIndex]) + suffix
+    }
+
     private static func block(for document: AIDocument) -> String? {
         guard document.mimeType != pdfMIMEType,
             let contents = String(data: document.data, encoding: .utf8)
         else { return nil }
         let fence = String(repeating: "`", count: max(3, longestBacktickRun(in: contents) + 1))
+        if document.mimeType == selectionMIMEType {
+            let cleanName = sanitized(name: document.name)
+            let sourceName = cleanName.hasPrefix("Selected Text · ")
+                ? String(cleanName.dropFirst("Selected Text · ".count))
+                : cleanName
+            let header = sourceName.isEmpty || sourceName == "Selected Text"
+                ? "Selected text:"
+                : "Selected text (from \(sourceName)):"
+            return """
+                \(header)
+                \(fence)
+                \(contents)
+                \(fence)
+                """
+        }
         let hint = (document.name as NSString).pathExtension.lowercased()
         return """
             Attached file: \(sanitized(name: document.name))

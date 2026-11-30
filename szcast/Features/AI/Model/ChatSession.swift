@@ -60,7 +60,9 @@ struct ChatSession: Equatable, Sendable {
 
     /// Counted in the budget's own unit; past `textBudget` the oldest turns stop going out.
     var historyBytes: Int {
-        historyMessages.reduce(0) { $0 + $1.text.utf8.count }
+        historyMessages.reduce(0) {
+            $0 + AIAttachmentPolicy.selectionPrompt(text: $1.text, documents: $1.documents).utf8.count
+        }
     }
 
     /// How many turns `requestMessages` would send, counted without building or inlining them.
@@ -71,10 +73,14 @@ struct ChatSession: Equatable, Sendable {
         }
         var remaining = textBudget
         let tail = history[(newest + 1)...]
-        remaining -= tail.reduce(0) { $0 + $1.text.utf8.count }
+        remaining -= tail.reduce(0) {
+            $0 + AIAttachmentPolicy.selectionPrompt(text: $1.text, documents: $1.documents).utf8.count
+        }
         var head: [ChatMessage.Role] = []
         for message in history[..<newest].reversed() {
-            remaining -= message.text.utf8.count
+            remaining -= AIAttachmentPolicy.selectionPrompt(
+                text: message.text, documents: message.documents
+            ).utf8.count
             guard remaining >= 0 else { break }
             head.append(message.role)
         }
@@ -91,14 +97,18 @@ struct ChatSession: Equatable, Sendable {
         var remaining = textBudget
         var tail: [AIMessage] = []
         for message in messages[(newest + 1)...] {
-            remaining -= message.text.utf8.count
-            tail.append(AIMessage(role: message.role, text: message.text))
+            let inlined = AIAttachmentPolicy.selectionPrompt(
+                text: message.text, documents: message.documents)
+            remaining -= inlined.utf8.count
+            tail.append(AIMessage(role: message.role, text: inlined))
         }
         var head: [AIMessage] = []
         for message in messages[..<newest].reversed() {
-            remaining -= message.text.utf8.count
+            let inlined = AIAttachmentPolicy.selectionPrompt(
+                text: message.text, documents: message.documents)
+            remaining -= inlined.utf8.count
             guard remaining >= 0 else { break }
-            head.append(AIMessage(role: message.role, text: message.text))
+            head.append(AIMessage(role: message.role, text: inlined))
         }
         // The slice opens with the user turn that prompted it; an orphaned reply reads as noise.
         while head.last?.role == .assistant { head.removeLast() }

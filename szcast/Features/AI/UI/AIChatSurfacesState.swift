@@ -75,7 +75,7 @@ final class AIChatSurfacesState {
 
     func applyWindowOpenPolicy(opensTo: AIOpensTo, newAfter: AINewChatAfter, now: Date = Date()) {
         guard !window.isStreaming else { return }
-        guard window.draft.isEmpty, window.pendingAttachments.isEmpty else { return }
+        guard window.draft.isEmpty, !window.hasPersistentStaging else { return }
         let hasTranscript = !window.session.messages.isEmpty
         guard hasTranscript || window.session.preset == nil else { return }
         let recent = history.conversations.first

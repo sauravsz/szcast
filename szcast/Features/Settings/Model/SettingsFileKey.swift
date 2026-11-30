@@ -46,6 +46,7 @@ enum SettingsFileKey: String, CaseIterable, Sendable {
     case aiEnabled = "ai.enabled"
     case aiWebSearch = "ai.webSearch"
     case aiChoices = "ai.choices"
+    case aiIncludeSelectedText = "ai.includeSelectedText"
     case aiExpandsReasoning = "ai.expandsReasoning"
     case aiSystemPrompt = "ai.systemPrompt"
     case aiSystemPromptEnabled = "ai.systemPromptEnabled"

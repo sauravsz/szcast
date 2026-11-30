@@ -70,8 +70,16 @@ struct AttachmentChip: View {
                 .fill(Theme.Colors.controlSurface)
         )
         .onHover { hovered = $0 }
+        .help(chipHelp)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Attached \(attachment.name)")
+    }
+
+    private var chipHelp: String {
+        guard let text = attachment.selectionText else { return attachment.name }
+        let preview = String(text.prefix(300))
+        let suffix = text.count > 300 ? "…" : ""
+        return "\(attachment.name)\n\n\(preview)\(suffix)"
     }
 
     @ViewBuilder private var leading: some View {

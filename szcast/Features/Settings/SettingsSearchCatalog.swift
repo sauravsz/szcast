@@ -309,6 +309,7 @@ enum SettingsSearchCatalog {
         .init(.aiAI, "Default model", keywords: ["llm", "model", "provider"]),
         .init(.aiChat, "Web search", keywords: ["browse", "internet"]),
         .init(.aiChat, "Suggested replies", keywords: ["choices", "chips", "follow-up", "buttons"]),
+        .init(.aiChat, "Use selected text", keywords: ["selection", "highlight", "context", "quick ai"]),
         .init(.aiChat, "Expand thinking", keywords: ["reasoning", "thoughts", "collapse", "fold", "unfold"]),
         .init(.aiChat, "Tool call rounds", keywords: ["mcp", "tools", "limit", "loop", "agent", "unlimited"]),
         .init(
