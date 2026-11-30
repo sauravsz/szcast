@@ -661,15 +661,15 @@ enum DictationTextFormatter {
     private static let backtrackClausePrefix = #"^(?:[^\n.!?]|\.(?!\s|$))+?[,\s]+"#
     private static let backtrackPatterns: [String] = [
         "(?i)" + backtrackClausePrefix
-            + #"(?:actually\s+make\s+that|actually\s+wait|actually\s+no|actually\s+never\s+mind|actually)[,\s]+(.+)$"#,
+            + #"(?:actually\s+make\s+that|actually\s+wait|actually\s+no|actually\s+never\s+mind)[,\s]+(.+)$"#,
         "(?i)" + backtrackClausePrefix
             + #"(?:no\s+wait|wait\s+no|wait\s+actually|wait\s+sorry|sorry\s+no|sorry\s+wait)[,\s]+(.+)$"#,
         "(?i)" + backtrackClausePrefix
-            + #"(?:scratch\s+that|strike\s+that|never\s+mind|let\s+me\s+rephrase|correction)[,\s]+(.+)$"#,
+            + #"(?:scratch\s+that|strike\s+that|let\s+me\s+rephrase)[,\s]+(.+)$"#,
         "(?i)" + backtrackClausePrefix
-            + #"(?:sorry\s+I\s+mean|I\s+meant\s+to\s+say|I\s+meant|I\s+mean)[,\s]+(.+)$"#,
+            + #"(?:sorry\s+I\s+mean|I\s+meant\s+to\s+say)[,\s]+(.+)$"#,
         "(?i)" + backtrackClausePrefix
-            + #"(?:or\s+rather|or\s+instead)[,\s]+(.+)$"#
+            + #"(?:or\s+rather)[,\s]+(.+)$"#
     ]
 
     private static let compiledBacktrackRegexes: [NSRegularExpression] = {

@@ -10,6 +10,13 @@ private enum ModelLibraryCategory: String, CaseIterable, Identifiable {
     var id: Self { self }
 }
 
+private struct BYOKTextModelEntry: Identifiable {
+    let connection: AIConnection
+    let model: String
+
+    var id: String { "\(connection.id.uuidString):\(model)" }
+}
+
 struct ModelLibrarySettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
@@ -160,11 +167,9 @@ struct ModelLibrarySettingsView: View {
 
                 DashboardBentoStatCard(
                     eyebrow: "2 · TEXT MODELS",
-                    title: settings.dictationLocalTextModel.title,
-                    statusText: coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
-                        ? "On-Device GGUF" : "Download Required",
-                    statusColor: coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
-                        ? DashboardPalette.liveGreen : DashboardPalette.rawAmber,
+                    title: textModelsBentoTitle,
+                    statusText: textModelsBentoStatus,
+                    statusColor: textModelsBentoStatusColor,
                     isSelected: selectedCategory == .text
                 ) {
                     selectCategory(.text)
@@ -608,72 +613,173 @@ struct ModelLibrarySettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             DashboardAnchorHeader(
                 anchor: .modelLibraryTextModels,
-                trailingText: "\(filteredTextModels.count) local GGUF"
+                trailingText: textModelsTrailingSummary
             )
 
-            SettingsRowTitle(.modelLibraryTextModels, "Local text models")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(DashboardPalette.muted)
+            if !filteredBYOKTextModels.isEmpty {
+                Text("BYOK text models")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DashboardPalette.muted)
 
-            LazyVGrid(columns: twoColGrid, spacing: 12) {
-                ForEach(filteredTextModels) { textModel in
-                    localTextModelCard(textModel)
+                LazyVGrid(columns: twoColGrid, spacing: 12) {
+                    ForEach(filteredBYOKTextModels) { entry in
+                        byokTextModelCard(entry)
+                    }
+                }
+            }
+
+            if !filteredTextModels.isEmpty {
+                SettingsRowTitle(.modelLibraryTextModels, "Local text models")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(DashboardPalette.muted)
+
+                LazyVGrid(columns: twoColGrid, spacing: 12) {
+                    ForEach(filteredTextModels) { textModel in
+                        localTextModelCard(textModel)
+                    }
                 }
             }
         }
     }
 
     @ViewBuilder
+    private func byokTextModelCard(_ entry: BYOKTextModelEntry) -> some View {
+        let host = connectionHostLabel(entry.connection.baseURL)
+        let hasKey = byokKeyStatuses[entry.connection.id] == true
+        let isReady = hasKey || AIEndpointPolicy.isLoopback(entry.connection.baseURL)
+        let icon = AIModelOption.icon(for: entry.connection.provider, model: entry.model)
+        let isAIDefault = isBYOKSelectedForAI(entry)
+        let isCleanupDefault = isBYOKSelectedForCleanup(entry)
+
+        let aiBinding = Binding<Bool>(
+            get: { isBYOKSelectedForAI(entry) },
+            set: { enabled in
+                if enabled {
+                    selectBYOKTextModel(entry)
+                } else if isBYOKSelectedForAI(entry) {
+                    aiSettings.clearDefaultModel()
+                }
+            }
+        )
+        let cleanupBinding = Binding<Bool>(
+            get: { isBYOKSelectedForCleanup(entry) },
+            set: { enabled in
+                if enabled {
+                    selectBYOKCleanupModel(entry)
+                } else if isBYOKSelectedForCleanup(entry) {
+                    aiSettings.selectCleanup(nil)
+                    settings.dictationS1Enabled = false
+                }
+            }
+        )
+
+        SettingsInteractiveCard(isActive: isAIDefault || isCleanupDefault) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 6) {
+                        MenuIconImage(icon: icon, edge: 14)
+                            .foregroundStyle(DashboardPalette.ink)
+                        Text(entry.model)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DashboardPalette.ink)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        Circle()
+                            .fill(isReady ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
+                            .frame(width: 7, height: 7)
+
+                        DashboardCircleIconButton(
+                            systemImage: "pencil",
+                            helpText: "Edit \(entry.connection.title)…"
+                        ) {
+                            openBYOKEditor(for: entry.connection)
+                        }
+                        DashboardCircleIconButton(
+                            systemImage: "trash",
+                            helpText: "Remove \(entry.model)"
+                        ) {
+                            removeBYOKModel(entry.model, from: entry.connection)
+                        }
+                    }
+
+                    Text("\(entry.connection.title) · \(host)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
+                }
+
+                textModelRoleToggles(useWithAI: aiBinding, useForCleanup: cleanupBinding)
+            }
+        }
+    }
+
+    @ViewBuilder
     private func localTextModelCard(_ model: DictationTextModel) -> some View {
-        let isSelected = settings.dictationLocalTextModel == model
         let isInstalled = coordinator.s1Downloader.isInstalled(model)
         let isDownloadingThis = coordinator.s1Downloader.isDownloading
             && coordinator.s1Downloader.activeDownloadModel == model
         let sizeText = formattedTextModelSize(for: model)
-        let isAIDefault: Bool = {
-            if case .localText(let current) = aiSettings.defaultModel, current == model.rawValue {
-                return true
+        let isAIDefault = isLocalSelectedForAI(model)
+        let isCleanupDefault = isLocalSelectedForCleanup(model)
+
+        let aiBinding = Binding<Bool>(
+            get: { isLocalSelectedForAI(model) },
+            set: { enabled in
+                if enabled {
+                    aiSettings.setRoute(.localText, enabled: true)
+                    aiSettings.select(.localText(model: model.rawValue))
+                } else if isLocalSelectedForAI(model) {
+                    aiSettings.clearDefaultModel()
+                }
             }
-            return false
-        }()
+        )
+        let cleanupBinding = Binding<Bool>(
+            get: { isLocalSelectedForCleanup(model) },
+            set: { enabled in
+                if enabled {
+                    aiSettings.selectCleanup(nil)
+                    settings.dictationPolishProvider = .localS1
+                    settings.dictationLocalTextModel = model
+                    settings.dictationS1Enabled = true
+                } else if isLocalSelectedForCleanup(model) {
+                    settings.dictationS1Enabled = false
+                }
+            }
+        )
 
-        SettingsInteractiveCard(isActive: isSelected) {
+        SettingsInteractiveCard(isActive: isAIDefault || isCleanupDefault) {
             VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    if isInstalled {
-                        settings.dictationLocalTextModel = model
-                    } else if !coordinator.s1Downloader.isDownloading {
-                        downloadErrorMessage = nil
-                        coordinator.s1Downloader.download(model)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .center, spacing: 6) {
-                            Text(model.title)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(DashboardPalette.ink)
-                                .lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(model.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DashboardPalette.ink)
+                            .lineLimit(1)
 
-                            Spacer(minLength: 4)
+                        Spacer(minLength: 4)
 
-                            if isSelected {
-                                DashboardStatusBadge(text: "Active", style: .rausch)
-                            } else if isInstalled {
-                                Circle().fill(DashboardPalette.liveGreen).frame(width: 7, height: 7)
+                        if isInstalled {
+                            Circle().fill(DashboardPalette.liveGreen).frame(width: 7, height: 7)
+                            DashboardCircleIconButton(
+                                systemImage: "trash",
+                                helpText: "Remove \(model.title)",
+                                disabled: coordinator.s1Downloader.isDownloading
+                            ) {
+                                removeTextModel(model)
                             }
                         }
-
-                        HStack(spacing: 6) {
-                            Text("\(sizeText) · \(model.quantizationBadge)")
-                                .font(.system(size: 12))
-                                .foregroundStyle(DashboardPalette.muted)
-                            Spacer()
-                            ratingDots(filled: model.capabilityDots)
-                        }
                     }
-                    .contentShape(Rectangle())
+
+                    HStack(spacing: 6) {
+                        Text("\(sizeText) · \(model.quantizationBadge)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(DashboardPalette.muted)
+                        Spacer()
+                        ratingDots(filled: model.capabilityDots)
+                    }
                 }
-                .buttonStyle(.plain)
 
                 if isDownloadingThis, case .downloading(let progress, let statusText) = coordinator.s1Downloader.status {
                     HStack(spacing: 8) {
@@ -694,40 +800,23 @@ struct ModelLibrarySettingsView: View {
                             coordinator.s1Downloader.cancelDownload()
                         }
                     }
+                } else if isInstalled {
+                    textModelRoleToggles(useWithAI: aiBinding, useForCleanup: cleanupBinding)
                 } else {
                     HStack(spacing: 8) {
-                        if isInstalled {
-                            if isAIDefault {
-                                DashboardStatusBadge(text: "AI Default", style: .rauschSoft)
-                            } else {
-                                DashboardSecondaryPillButton("Use for AI") {
-                                    aiSettings.setRoute(.localText, enabled: true)
-                                    aiSettings.select(.localText(model: model.rawValue))
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            DashboardCircleIconButton(
-                                systemImage: "trash",
-                                helpText: "Remove \(model.title)",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                removeTextModel(model)
-                            }
-                        } else {
-                            DashboardSecondaryPillButton(
-                                "Download",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                downloadErrorMessage = nil
-                                coordinator.s1Downloader.download(model)
-                            }
-                            Spacer(minLength: 0)
-                            DashboardSecondaryPillButton(
-                                "Import…",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                importLocalGGUFFile(for: model)
-                            }
+                        DashboardSecondaryPillButton(
+                            "Download",
+                            disabled: coordinator.s1Downloader.isDownloading
+                        ) {
+                            downloadErrorMessage = nil
+                            coordinator.s1Downloader.download(model)
+                        }
+                        Spacer(minLength: 0)
+                        DashboardSecondaryPillButton(
+                            "Import…",
+                            disabled: coordinator.s1Downloader.isDownloading
+                        ) {
+                            importLocalGGUFFile(for: model)
                         }
                     }
                 }
@@ -740,6 +829,40 @@ struct ModelLibrarySettingsView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(DashboardPalette.rausch)
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func textModelRoleToggles(
+        useWithAI: Binding<Bool>,
+        useForCleanup: Binding<Bool>
+    ) -> some View {
+        VStack(spacing: 6) {
+            Divider().overlay(DashboardPalette.hairline)
+
+            HStack(spacing: 8) {
+                Text("Use with AI")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(DashboardPalette.ink)
+                Spacer(minLength: 8)
+                Toggle("", isOn: useWithAI)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(DashboardPalette.rausch)
+            }
+
+            HStack(spacing: 8) {
+                Text("Use for Cleanup")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(DashboardPalette.ink)
+                Spacer(minLength: 8)
+                Toggle("", isOn: useForCleanup)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .tint(DashboardPalette.rausch)
             }
         }
     }
@@ -764,7 +887,6 @@ struct ModelLibrarySettingsView: View {
                     quickBYOKTile("OpenAI", kind: .openAI)
                     quickBYOKTile("Gemini", kind: .gemini)
                     quickBYOKTile("Groq", kind: .groq)
-                    quickBYOKTile("Command Code", kind: .commandCode)
                     quickBYOKTile("Custom URL", kind: .openAICompatible)
                 }
 
@@ -870,7 +992,7 @@ struct ModelLibrarySettingsView: View {
     @ViewBuilder
     private func byokConnectionRow(_ connection: AIConnection) -> some View {
         let hasKey = byokKeyStatuses[connection.id] == true
-        let host = URL(string: connection.baseURL)?.host() ?? connection.baseURL
+        let host = connectionHostLabel(connection.baseURL)
         let icon = AIModelOption.icon(
             for: connection.provider, model: connection.models.first ?? ""
         )
@@ -952,6 +1074,74 @@ struct ModelLibrarySettingsView: View {
         }
     }
 
+    private var allBYOKTextModels: [BYOKTextModelEntry] {
+        aiSettings.connections.flatMap { connection in
+            connection.models.map { BYOKTextModelEntry(connection: connection, model: $0) }
+        }
+    }
+
+    private var filteredBYOKTextModels: [BYOKTextModelEntry] {
+        allBYOKTextModels.filter { entry in
+            let isReady = byokKeyStatuses[entry.connection.id] == true
+                || AIEndpointPolicy.isLoopback(entry.connection.baseURL)
+            if installedOnly && !isReady { return false }
+            return matchesSearch(
+                entry.model,
+                entry.connection.title,
+                entry.connection.baseURL,
+                "byok",
+                "cloud",
+                "text"
+            )
+        }
+    }
+
+    private var textModelsTrailingSummary: String {
+        if filteredBYOKTextModels.isEmpty {
+            return "\(filteredTextModels.count) local GGUF"
+        }
+        return "\(filteredBYOKTextModels.count) BYOK · \(filteredTextModels.count) local GGUF"
+    }
+
+    private var textModelsBentoTitle: String {
+        if settings.dictationS1Enabled,
+           settings.dictationPolishProvider == .aiDefault,
+           case .api(_, let model, _) = aiSettings.cleanupModel {
+            return model
+        }
+        return settings.dictationLocalTextModel.title
+    }
+
+    private var textModelsBentoStatus: String {
+        let base: String
+        if settings.dictationS1Enabled,
+           settings.dictationPolishProvider == .aiDefault,
+           case .api(let connID, _, _) = aiSettings.cleanupModel,
+           let conn = aiSettings.connection(id: connID) {
+            base = "\(conn.title) Cleanup"
+        } else if !settings.dictationS1Enabled {
+            base = "Cleanup Off"
+        } else {
+            base = coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
+                ? "On-Device GGUF" : "Download Required"
+        }
+        let byokCount = allBYOKTextModels.count
+        return byokCount > 0 ? "\(base) · \(byokCount) BYOK" : base
+    }
+
+    private var textModelsBentoStatusColor: Color {
+        if settings.dictationS1Enabled,
+           settings.dictationPolishProvider == .aiDefault,
+           aiSettings.cleanupModel != nil {
+            return DashboardPalette.liveGreen
+        }
+        if !settings.dictationS1Enabled {
+            return DashboardPalette.muted
+        }
+        return coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
+            ? DashboardPalette.liveGreen : DashboardPalette.rawAmber
+    }
+
     private var filteredTextModels: [DictationTextModel] {
         DictationTextModel.allCases.filter { model in
             if installedOnly && !coordinator.s1Downloader.isInstalled(model) { return false }
@@ -974,7 +1164,7 @@ struct ModelLibrarySettingsView: View {
 
     private var showsTextModelsSection: Bool {
         guard selectedCategory == .text else { return false }
-        return !filteredTextModels.isEmpty
+        return !filteredTextModels.isEmpty || !filteredBYOKTextModels.isEmpty
     }
 
     private var showsBYOKSection: Bool {
@@ -982,7 +1172,7 @@ struct ModelLibrarySettingsView: View {
         if !filteredBYOKConnections.isEmpty { return true }
         if installedOnly { return false }
         return matchesSearch(
-            "byok", "openai", "gemini", "groq", "command code", "custom",
+            "byok", "openai", "gemini", "groq", "custom",
             "providers", "default model", "quick actions"
         )
     }
@@ -1121,6 +1311,63 @@ struct ModelLibrarySettingsView: View {
     }
 
     private func syncAISelection() {
+        aiSettings.reconcile(subscription: subscription, installedAI: installedAI)
+    }
+
+    private func connectionHostLabel(_ baseURL: String) -> String {
+        guard let url = URL(string: baseURL), let host = url.host() else { return baseURL }
+        if let port = url.port { return "\(host):\(port)" }
+        return host
+    }
+
+    private func selectBYOKTextModel(_ entry: BYOKTextModelEntry) {
+        let effort = entry.connection.reasoningOptions(for: entry.model)?.resolvedEffort(nil)
+        aiSettings.setRoute(.api(entry.connection.id), enabled: true)
+        aiSettings.select(.api(connection: entry.connection.id, model: entry.model, effort: effort))
+    }
+
+    private func selectBYOKCleanupModel(_ entry: BYOKTextModelEntry) {
+        let effort = entry.connection.reasoningOptions(for: entry.model)?.resolvedEffort(nil)
+        aiSettings.enableRoute(.api(entry.connection.id))
+        aiSettings.selectCleanup(.api(connection: entry.connection.id, model: entry.model, effort: effort))
+        settings.dictationPolishProvider = .aiDefault
+        settings.dictationS1Enabled = true
+    }
+
+    private func isBYOKSelectedForAI(_ entry: BYOKTextModelEntry) -> Bool {
+        if case .api(entry.connection.id, entry.model, _) = aiSettings.defaultModel {
+            return true
+        }
+        return false
+    }
+
+    private func isBYOKSelectedForCleanup(_ entry: BYOKTextModelEntry) -> Bool {
+        guard settings.dictationS1Enabled, settings.dictationPolishProvider == .aiDefault else {
+            return false
+        }
+        if case .api(entry.connection.id, entry.model, _) = aiSettings.cleanupModel {
+            return true
+        }
+        return false
+    }
+
+    private func isLocalSelectedForAI(_ model: DictationTextModel) -> Bool {
+        if case .localText(let current) = aiSettings.defaultModel {
+            return current == model.rawValue
+        }
+        return false
+    }
+
+    private func isLocalSelectedForCleanup(_ model: DictationTextModel) -> Bool {
+        settings.dictationS1Enabled
+            && settings.dictationPolishProvider == .localS1
+            && settings.dictationLocalTextModel == model
+    }
+
+    private func removeBYOKModel(_ model: String, from connection: AIConnection) {
+        var updated = connection
+        updated.models.removeAll { $0 == model }
+        aiSettings.save(updated)
         aiSettings.reconcile(subscription: subscription, installedAI: installedAI)
     }
 

@@ -166,6 +166,8 @@ enum SettingsBackupCoverage {
             "AI connection metadata stays on the Mac with the Keychain credentials it describes.",
         AppSettingsKey.aiDefaultModel.rawValue:
             "The default model names an external AI destination; importing must not choose one.",
+        AppSettingsKey.aiCleanupModel.rawValue:
+            "The dictation cleanup AI model stays local to this Mac; importing must not choose one.",
         AppSettingsKey.aiWebSearch.rawValue:
             "Whether prompts may reach a search engine is a choice each Mac makes for itself.",
         AppSettingsKey.aiChoices.rawValue:

@@ -76,8 +76,8 @@ Switch cleanly between 7 local Core ML models (`Parakeet · Ultra`, `Parakeet ·
 
 ### Local Text Models & BYOK Routing
 
-- **Text Models (`llama-server` GGUF)**: One-click download or local `.gguf` import for `S1-mini 1.0`, `SmolLM2 360M Instruct`, `Qwen 2.5 0.5B Instruct`, `Qwen 3 0.6B`, `Llama 3.2 1B Instruct`, and `Gemma 3 1B IT` — shared across Dictation cleanup and offline AI.
-- **BYOK & Routing**: Built-in provider presets for **OpenAI**, **Gemini**, **Groq**, **Command Code**, **Ollama** (local model discovery and pulls), and **Custom OpenAI-Compatible** endpoints, with live model catalogs, default model & reasoning-effort routing, and Quick Actions model overrides.
+- **Text Models (BYOK & Local GGUF)**: Any text model configured in BYOK automatically appears alongside the 6 downloadable/importable local `.gguf` models (`S1-mini 1.0`, `SmolLM2 360M Instruct`, `Qwen 2.5 0.5B Instruct`, `Qwen 3 0.6B`, `Llama 3.2 1B Instruct`, `Gemma 3 1B IT`), each with independent **Use with AI** and **Use for Cleanup** toggles.
+- **BYOK & Routing**: Built-in provider presets for **OpenAI**, **Gemini**, **Groq**, **Ollama** (local model discovery and pulls), and **Custom OpenAI-Compatible** endpoints, with live model catalogs, default model & reasoning-effort routing, and Quick Actions model overrides.
 
 <p align="center">
   <img src="docs/images/model-library-text.png" alt="Model Library Text Models tab showing local GGUF text models" width="415">

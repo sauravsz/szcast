@@ -680,10 +680,10 @@ struct AIProviderTests {
         ]
         expect(
             AIProviderKind.uiSelectableCases.contains(.groq)
-                && AIProviderKind.uiSelectableCases.contains(.commandCode)
+                && !AIProviderKind.uiSelectableCases.contains(.commandCode)
                 && !AIProviderKind.uiSelectableCases.contains(.anthropic)
                 && !AIProviderKind.uiSelectableCases.contains(.openRouter),
-            "UI BYOK presets expose Groq and Command Code while hiding Anthropic and OpenRouter")
+            "UI BYOK presets expose Groq while hiding Anthropic, OpenRouter, and Command Code")
         for (provider, endpoint) in expected {
             let configuration = AIHTTPConfiguration(
                 provider: provider,
@@ -1890,16 +1890,25 @@ struct AIProviderTests {
             store.defaultModel == .api(connection: firstID, model: "model-a", effort: nil),
             "the first saved model becomes the default")
         store.select(.api(connection: firstID, model: "model-b", effort: "low"))
+        store.selectCleanup(.api(connection: secondID, model: "gemini-model", effort: nil))
 
         let reopened = AISettingsStore(defaults: defaults)
         expect(reopened.connections == store.connections, "connection metadata survives a restart")
         expect(reopened.defaultModel == store.defaultModel, "the default model survives a restart")
+        expect(
+            reopened.cleanupModel == .api(connection: secondID, model: "gemini-model", effort: nil),
+            "the cleanup model persists independently from default AI model")
         reopened.removeConnection(id: firstID)
         expect(
             reopened.defaultModel
                 == .api(
                     connection: secondID, model: "gemini-model", effort: nil),
             "removing the default connection falls forward to another API model")
+        reopened.clearDefaultModel()
+        reopened.enableRoute(.api(secondID))
+        expect(reopened.defaultModel == nil, "clearing the default AI model stays unset cleanly")
+        reopened.removeConnection(id: secondID)
+        expect(reopened.cleanupModel == nil, "removing a connection clears its cleanup model")
     }
 
     static func installedModelLoadingPreferencePersists() {

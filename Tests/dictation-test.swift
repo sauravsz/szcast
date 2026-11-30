@@ -295,6 +295,14 @@ struct DictationTest {
         check(DictationTextFormatter.resolveBacktracks("let's meet at 4, actually make that 5"), "5")
         check(DictationTextFormatter.resolveBacktracks("let's do Tuesday, scratch that, Wednesday"), "Wednesday")
         check(DictationTextFormatter.resolveBacktracks("call John, sorry I mean Sarah"), "Sarah")
+        check(
+            DictationTextFormatter.resolveBacktracks("This cleanup is actually good and I mean it"),
+            "This cleanup is actually good and I mean it"
+        )
+        check(
+            DictationTextFormatter.resolveBacktracks("We need a quick correction on this draft"),
+            "We need a quick correction on this draft"
+        )
 
         // Context-Aware App Style Routing
         check(AppStyleRouter.category(for: "com.tinyspeck.slackmacgap").rawValue, "workMessaging")

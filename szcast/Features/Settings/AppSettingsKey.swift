@@ -95,6 +95,7 @@ enum AppSettingsKey: String, CaseIterable {
     case aiInstalledProviders = "aiInstalledProviders"
     case aiConnections = "aiConnections"
     case aiDefaultModel = "aiDefaultModel"
+    case aiCleanupModel = "aiCleanupModel"
     case aiWebSearch = "aiWebSearch"
     case aiChoices = "aiChoices"
     case aiExpandsReasoning = "aiExpandsReasoning"

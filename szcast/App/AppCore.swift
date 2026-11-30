@@ -144,8 +144,14 @@ final class AppCore {
     }
 
     private func runDefaultAITextCompletion(systemPrompt: String, userPrompt: String) async throws -> String {
-        aiSettings.resolveDefaultModel()
-        guard let selection = aiSettings.defaultModel else {
+        let selection: AIModelSelection?
+        if let cleanup = aiSettings.cleanupModel {
+            selection = cleanup
+        } else {
+            aiSettings.resolveDefaultModel()
+            selection = aiSettings.defaultModel
+        }
+        guard let selection else {
             throw AIProviderError.unavailable(String(localized: "No default text model configured."))
         }
         let provider = try AIProviderFactory.make(

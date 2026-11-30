@@ -12,6 +12,10 @@ final class AISettingsStore {
     private(set) var defaultModel: AIModelSelection? {
         didSet { persistDefaultModel() }
     }
+    /// Optional model dedicated to dictation & transcript cleanup; falls back to `defaultModel`.
+    private(set) var cleanupModel: AIModelSelection? {
+        didSet { persistCleanupModel() }
+    }
     /// Off by default: a prompt reaches a search engine only once the user has said so.
     var webSearchEnabled: Bool {
         didSet { defaults.set(webSearchEnabled, forKey: AppSettingsKey.aiWebSearch.rawValue) }
@@ -142,6 +146,8 @@ final class AISettingsStore {
             defaults.data(forKey: AppSettingsKey.aiConnections.rawValue))
         defaultModel = Self.decodeDefaultModel(
             defaults.data(forKey: AppSettingsKey.aiDefaultModel.rawValue))
+        cleanupModel = Self.decodeDefaultModel(
+            defaults.data(forKey: AppSettingsKey.aiCleanupModel.rawValue))
         webSearchEnabled =
             defaults.object(forKey: AppSettingsKey.aiWebSearch.rawValue) as? Bool ?? false
         let savedSearchProvider = defaults.string(forKey: AppSettingsKey.webSearchProvider.rawValue)
@@ -196,6 +202,14 @@ final class AISettingsStore {
         if defaultModel == nil {
             defaultModel = firstAvailableSelection()
         }
+        if case .api(let connection, let model, _) = cleanupModel,
+            !connections.contains(where: { $0.id == connection && $0.models.contains(model) })
+        {
+            cleanupModel = nil
+        }
+        if let source = cleanupModel?.source, !isRouteEnabled(source), source.installedKind == nil {
+            cleanupModel = nil
+        }
     }
 
     func connection(id: UUID) -> AIConnection? {
@@ -207,6 +221,17 @@ final class AISettingsStore {
             guard self.connection(id: connection)?.models.contains(model) == true else { return }
         }
         defaultModel = selection
+    }
+
+    func clearDefaultModel() {
+        defaultModel = nil
+    }
+
+    func selectCleanup(_ selection: AIModelSelection?) {
+        if case .api(let connection, let model, _) = selection {
+            guard self.connection(id: connection)?.models.contains(model) == true else { return }
+        }
+        cleanupModel = selection
     }
 
     @discardableResult
@@ -261,6 +286,15 @@ final class AISettingsStore {
                 }
             }
         }
+        if case .api(connection.id, let model, let effort) = cleanupModel {
+            if connection.models.contains(model) {
+                cleanupModel = .api(
+                    connection: connection.id, model: model,
+                    effort: connection.reasoningOptions(for: model)?.resolvedEffort(effort))
+            } else {
+                cleanupModel = nil
+            }
+        }
         if defaultModel == nil, let model = connection.models.first {
             defaultModel = .api(
                 connection: connection.id, model: model,
@@ -272,6 +306,9 @@ final class AISettingsStore {
         connections.removeAll { $0.id == id }
         shownModels[AIModelSource.api(id).storageKey] = nil
         disabledRoutes.remove(AIModelSource.api(id).storageKey)
+        if case .api(id, _, _) = cleanupModel {
+            cleanupModel = nil
+        }
         guard case .api(id, _, _) = defaultModel else { return }
         defaultModel = firstAvailableSelection()
     }
@@ -343,6 +380,14 @@ final class AISettingsStore {
         return !disabledRoutes.contains(source.storageKey)
     }
 
+    func enableRoute(_ source: AIModelSource) {
+        if let kind = source.installedKind {
+            setInstalledProviderEnabled(true, for: kind)
+        } else {
+            disabledRoutes.remove(source.storageKey)
+        }
+    }
+
     /// An installed route keeps its own switch; the others move the default off when switched off.
     func setRoute(_ source: AIModelSource, enabled: Bool) {
         if let kind = source.installedKind {
@@ -353,6 +398,7 @@ final class AISettingsStore {
             disabledRoutes.remove(source.storageKey)
         } else {
             disabledRoutes.insert(source.storageKey)
+            if cleanupModel?.source == source { cleanupModel = nil }
             if defaultModel?.source == source { defaultModel = firstAvailableSelection() }
         }
         if defaultModel == nil { defaultModel = firstAvailableSelection() }
@@ -490,6 +536,14 @@ final class AISettingsStore {
             return
         }
         defaults.set(data, forKey: AppSettingsKey.aiDefaultModel.rawValue)
+    }
+
+    private func persistCleanupModel() {
+        guard let cleanupModel, let data = try? JSONEncoder().encode(cleanupModel) else {
+            defaults.removeObject(forKey: AppSettingsKey.aiCleanupModel.rawValue)
+            return
+        }
+        defaults.set(data, forKey: AppSettingsKey.aiCleanupModel.rawValue)
     }
 
     private func normalized(_ connection: AIConnection) -> AIConnection {

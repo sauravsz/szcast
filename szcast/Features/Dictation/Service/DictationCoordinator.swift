@@ -984,8 +984,7 @@ final class DictationCoordinator {
                     } else {
                         processed = await s1Polisher.transform(text: processed, instruction: transform.systemPrompt, settings: s1)
                     }
-                } else if settings.dictationS1Enabled, !rawModeSession,
-                          DictationS1Settings.needsLLMCleanup(processed, s1Settings: s1) {
+                } else if settings.dictationS1Enabled, !rawModeSession {
                     processed = await TranscriptAIService.polishLongTranscript(
                         processed,
                         provider: polishProvider,

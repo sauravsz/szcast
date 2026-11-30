@@ -12,7 +12,7 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
 
     /// User-selectable presets shown in BYOK and provider add pickers.
     static let uiSelectableCases: [AIProviderKind] = [
-        .openAI, .gemini, .groq, .commandCode, .ollama, .openAICompatible
+        .openAI, .gemini, .groq, .ollama, .openAICompatible
     ]
 
     static func selectableCases(including legacy: AIProviderKind? = nil) -> [AIProviderKind] {

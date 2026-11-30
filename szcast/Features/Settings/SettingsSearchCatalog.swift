@@ -308,7 +308,7 @@ enum SettingsSearchCatalog {
         .init(
             .aiAI, "Providers",
             keywords: [
-                "api key", "byok", "openai", "gemini", "groq", "command code", "ollama",
+                "api key", "byok", "openai", "gemini", "groq", "ollama",
                 "manage providers"
             ]),
         .init(.aiChat, "Web search", keywords: ["browse", "internet"]),
@@ -403,7 +403,7 @@ enum SettingsSearchCatalog {
             keywords: [
                 "models", "model library", "superwhisper", "download", "sravaani", "parakeet",
                 "whisper", "s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "text models",
-                "deepgram", "groq", "command code", "byok", "api key", "cloud", "offline"
+                "deepgram", "groq", "byok", "api key", "cloud", "offline"
             ]),
         .init(.modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
         .init(.modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
@@ -414,14 +414,14 @@ enum SettingsSearchCatalog {
         .init(
             .modelLibraryAIModels, "Bring Your Own Key (BYOK)",
             keywords: [
-                "byok", "openai", "gemini", "groq", "command code", "custom",
+                "byok", "openai", "gemini", "groq", "custom",
                 "api key", "connection", "base url", "endpoint"
             ]),
         .init(
             .modelLibraryAIModels, "Providers",
             keywords: [
                 "sign in", "connect", "codex", "claude", "grok", "xai", "opencode", "cursor",
-                "api key", "connection", "base url", "openai", "gemini", "groq", "command code",
+                "api key", "connection", "base url", "openai", "gemini", "groq",
                 "ollama", "ram"
             ]),
         .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ollama", "ai"]),

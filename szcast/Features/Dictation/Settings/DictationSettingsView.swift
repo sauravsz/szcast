@@ -19,6 +19,7 @@ enum DictationSettingsSection: String, CaseIterable, Identifiable {
 struct DictationSettingsView: View {
     @Environment(DictationCoordinator.self) private var coordinator
     @Environment(AppSettings.self) private var settings
+    @Environment(AISettingsStore.self) private var aiSettings
     @Environment(HotKeyManager.self) private var hotKeys
     @Environment(SettingsNavigationState.self) private var navigation
     @State private var selectedSection: DictationSettingsSection = .insights
@@ -978,7 +979,7 @@ struct DictationSettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Cleanup Engine & Text Models")
                             .font(.system(size: 13, weight: .medium))
-                        Text("Current engine: \(settings.dictationPolishProvider.title)")
+                        Text("Current engine: \(cleanupEngineLabel)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -991,6 +992,24 @@ struct DictationSettingsView: View {
             }
         } header: {
             Text("AI Polish (S1-mini)")
+        }
+    }
+
+    private var cleanupEngineLabel: String {
+        switch settings.dictationPolishProvider {
+        case .localS1:
+            return settings.dictationLocalTextModel.title
+        case .aiDefault:
+            if let selection = aiSettings.cleanupModel {
+                if case .api(let connID, let model, _) = selection,
+                   let conn = aiSettings.connection(id: connID) {
+                    return "\(conn.title) · \(model)"
+                }
+                return selection.model
+            }
+            return settings.dictationPolishProvider.title
+        default:
+            return settings.dictationPolishProvider.title
         }
     }
 
