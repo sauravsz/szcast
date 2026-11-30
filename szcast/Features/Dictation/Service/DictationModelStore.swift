@@ -1,8 +1,5 @@
-@preconcurrency import AVFoundation
-import CoreMedia
 import Foundation
 import OSLog
-@preconcurrency import Speech
 
 private final class MemoryPressureMonitor: @unchecked Sendable {
     private let source: any DispatchSourceMemoryPressure
@@ -53,7 +50,7 @@ final class DictationModelStore {
     private let makeWorker: () throws -> DictationWorker
 
     var isWorkerRunning: Bool {
-        loadedModel == .speechAnalyzer || worker?.isRunning == true
+        worker?.isRunning == true
     }
 
     private func getOrMakeWorker() throws -> DictationWorker {
@@ -120,21 +117,14 @@ final class DictationModelStore {
     }
 
     func isInstalled(_ model: DictationModel) -> Bool {
-        if model == .speechAnalyzer {
-            if #available(macOS 26.0, *) { return true } else { return false }
-        }
-        return installedModels.contains(model)
+        installedModels.contains(model)
     }
 
     func refreshInstalledModels() {
-        var set = Set(
+        installedModels = Set(
             DictationModel.allCases.filter { model in
-                model != .speechAnalyzer && resolvedDirectory(for: model) != nil
+                resolvedDirectory(for: model) != nil
             })
-        if #available(macOS 26.0, *) {
-            set.insert(.speechAnalyzer)
-        }
-        installedModels = set
         installedSupportModels = Set(
             DictationSupportModel.allCases.filter { supportModel in
                 supportDirectoryIfInstalled(supportModel) != nil
@@ -180,10 +170,6 @@ final class DictationModelStore {
     }
 
     func download(_ model: DictationModel) async throws {
-        guard model != .speechAnalyzer else {
-            refreshInstalledModels()
-            return
-        }
         guard downloading == nil, removing != model else { throw Failure.busy }
         guard !isInstalled(model) else { return }
         downloading = model
@@ -216,10 +202,6 @@ final class DictationModelStore {
     }
 
     func delete(_ model: DictationModel) async throws {
-        guard model != .speechAnalyzer else {
-            setCustomDirectory(nil, for: model)
-            return
-        }
         guard !transcribing, removing == nil, downloading != model else { throw Failure.busy }
         removing = model
         defer { removing = nil }
@@ -252,16 +234,6 @@ final class DictationModelStore {
 
         if let task = prewarmTask {
             await task.value
-        }
-
-        if model == .speechAnalyzer {
-            transcribing = true
-            loadedModel = .speechAnalyzer
-            defer { transcribing = false; scheduleRelease() }
-            if #available(macOS 26.0, *) {
-                return try await Self.transcribeWithSpeechAnalyzer(samples: samples, language: language)
-            }
-            throw Failure.unavailable
         }
 
         transcribing = true
@@ -330,132 +302,6 @@ final class DictationModelStore {
             await release()
             throw error
         }
-    }
-
-    @available(macOS 26.0, *)
-    private static func transcribeWithSpeechAnalyzer(
-        samples: [Float],
-        language: String?
-    ) async throws -> TimedTranscript {
-        let totalStart = CFAbsoluteTimeGetCurrent()
-        let requestedLocale: Locale = {
-            let trimmed = language?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !trimmed.isEmpty, trimmed.lowercased() != "auto" else { return Locale(identifier: "en-US") }
-            switch trimmed.lowercased() {
-            case "english": return Locale(identifier: "en-US")
-            case "hindi", "hinglish": return Locale(identifier: "hi-IN")
-            case "bengali", "banglish": return Locale(identifier: "bn-IN")
-            case "cantonese": return Locale(identifier: "zh-HK")
-            case "chinese": return Locale(identifier: "zh-CN")
-            case "spanish": return Locale(identifier: "es-ES")
-            case "french": return Locale(identifier: "fr-FR")
-            case "german": return Locale(identifier: "de-DE")
-            case "japanese": return Locale(identifier: "ja-JP")
-            case "korean": return Locale(identifier: "ko-KR")
-            default: return Locale(identifier: trimmed)
-            }
-        }()
-
-        let installed = await DictationTranscriber.installedLocales
-        let effectiveLocale: Locale
-        if let exact = installed.first(where: { $0.identifier == requestedLocale.identifier }) {
-            effectiveLocale = exact
-        } else if let langMatch = installed.first(where: { $0.language.languageCode == requestedLocale.language.languageCode }) {
-            effectiveLocale = langMatch
-        } else if let supported = await DictationTranscriber.supportedLocale(equivalentTo: requestedLocale) {
-            effectiveLocale = supported
-        } else {
-            effectiveLocale = Locale(identifier: "en-US")
-        }
-
-        guard let sourceFormat = AVAudioFormat(
-            commonFormat: .pcmFormatFloat32,
-            sampleRate: Double(DictationWire.sampleRate),
-            channels: 1,
-            interleaved: false
-        ) else {
-            throw Failure.unavailable
-        }
-
-        let module = DictationTranscriber(locale: effectiveLocale, preset: .timeIndexedLongDictation)
-        guard let targetFormat = await SpeechAnalyzer.bestAvailableAudioFormat(
-            compatibleWith: [module],
-            considering: sourceFormat
-        ) else {
-            throw Failure.unavailable
-        }
-        let converter = (sourceFormat == targetFormat) ? nil : AVAudioConverter(from: sourceFormat, to: targetFormat)
-
-        let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy: .bufferingNewest(64))
-        let analyzer = SpeechAnalyzer(modules: [module])
-        try await analyzer.prepareToAnalyze(in: targetFormat)
-
-        let collector = Task<[TranscriptSegment], Error> {
-            var collectedSegments = [TranscriptSegment]()
-            for try await result in module.results where result.isFinal {
-                let piece = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !piece.isEmpty else { continue }
-                let startSec = result.range.start.seconds.isFinite ? max(0, result.range.start.seconds) : 0
-                let durSec = result.range.duration.seconds.isFinite ? max(0, result.range.duration.seconds) : 0
-                collectedSegments.append(
-                    TranscriptSegment(speaker: "", text: piece, start: startSec, end: startSec + durSec)
-                )
-            }
-            return collectedSegments
-        }
-
-        let feedTask = Task.detached(priority: .userInitiated) {
-            let chunkFrames = 32_000
-            var offset = 0
-            while offset < samples.count {
-                let count = min(chunkFrames, samples.count - offset)
-                if let inBuf = AVAudioPCMBuffer(pcmFormat: sourceFormat, frameCapacity: AVAudioFrameCount(count)),
-                   let dst = inBuf.floatChannelData?[0]
-                {
-                    inBuf.frameLength = AVAudioFrameCount(count)
-                    samples.withUnsafeBufferPointer { src in
-                        if let base = src.baseAddress {
-                            dst.update(from: base.advanced(by: offset), count: count)
-                        }
-                    }
-                    let sendBuf: AVAudioPCMBuffer
-                    if let converter {
-                        let ratio = targetFormat.sampleRate / sourceFormat.sampleRate
-                        let cap = AVAudioFrameCount((Double(count) * ratio).rounded(.up) + 256)
-                        guard let outBuf = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: cap) else {
-                            offset += count
-                            continue
-                        }
-                        var supplied = false
-                        var err: NSError?
-                        converter.convert(to: outBuf, error: &err) { _, outStatus in
-                            if supplied { outStatus.pointee = .noDataNow; return nil }
-                            supplied = true; outStatus.pointee = .haveData; return inBuf
-                        }
-                        guard err == nil, outBuf.frameLength > 0 else {
-                            offset += count
-                            continue
-                        }
-                        sendBuf = outBuf
-                    } else {
-                        sendBuf = inBuf
-                    }
-                    nonisolated(unsafe) let box = sendBuf
-                    continuation.yield(AnalyzerInput(buffer: box))
-                }
-                offset += count
-            }
-            continuation.finish()
-        }
-
-        _ = try await analyzer.analyzeSequence(stream)
-        try await analyzer.finalizeAndFinishThroughEndOfInput()
-        await feedTask.value
-        let segments = try await collector.value
-        let fullText = segments.map(\.text).joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        let totalMs = (CFAbsoluteTimeGetCurrent() - totalStart) * 1000
-        let timings = DictationStageTimings(vadMs: 0, asrMs: totalMs, diarizationMs: 0, totalMs: totalMs)
-        return TimedTranscript(text: fullText, words: [], segments: segments, timings: timings)
     }
 
     private static func appendShifted(
@@ -586,11 +432,6 @@ final class DictationModelStore {
     }
 
     func prewarm(_ model: DictationModel) {
-        guard model != .speechAnalyzer else {
-            loadedModel = .speechAnalyzer
-            isPrewarming = false
-            return
-        }
         guard isInstalled(model), !transcribing else { return }
         releaseTask?.cancel()
         releaseTask = nil
@@ -707,7 +548,6 @@ final class DictationModelStore {
     }
 
     func resolvedDirectory(for model: DictationModel) -> URL? {
-        guard model != .speechAnalyzer else { return nil }
         if let customDir = customDirectories[model] {
             let valid = model.requiredFiles.allSatisfy { file in
                 FileManager.default.fileExists(atPath: customDir.appendingPathComponent(file).path)

@@ -8,26 +8,41 @@ struct ChatPromptsSection: View {
     @State private var pendingDeletion: ChatPrompt?
 
     var body: some View {
-        Section {
-            ForEach(store.prompts) { prompt in
-                promptRow(prompt)
-            }
-            HStack {
-                Button {
-                    editing = .create
-                } label: {
-                    SettingsRowTitle(.aiChatPrompts, "Add Prompt")
+        VStack(alignment: .leading, spacing: 14) {
+            DashboardAnchorHeader(anchor: .aiChatPrompts) {
+                HStack(spacing: 10) {
+                    Text("\(store.prompts.count) templates")
+                        .font(.system(size: 12))
+                        .foregroundStyle(DashboardPalette.muted)
+                    DashboardSecondaryPillButton("Reset Built-ins") {
+                        coordinator.resetChatPrompts()
+                    }
                 }
-                Spacer()
-                Button("Reset Built-ins") {
-                    coordinator.resetChatPrompts()
-                }
-                .foregroundStyle(.secondary)
             }
-        } header: {
-            SettingsSectionHeader(.aiChatPrompts)
-        } footer: {
-            Text("Type /slug or pick Prompts in AI Chat. Supports @{{variable}}, @{{variable|default}}, and @{{TODAY}}.")
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 255), spacing: 12, alignment: .top)],
+                spacing: 12
+            ) {
+                ForEach(store.prompts) { prompt in
+                    promptRow(prompt)
+                }
+            }
+
+            HStack(spacing: 12) {
+                DashboardPrimaryPillButton(action: { editing = .create }) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 11, weight: .bold))
+                        SettingsRowTitle(.aiChatPrompts, "Add Prompt")
+                    }
+                }
+                Text("Type /slug or pick Prompts in AI Chat. Supports @{{variable}}, @{{variable|default}}, and @{{TODAY}}.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(DashboardPalette.muted)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
         }
         .settingsEditorPanel(item: $editing) { request in
             ChatPromptEditorPanel(request: request)
@@ -51,36 +66,59 @@ struct ChatPromptsSection: View {
     }
 
     private func promptRow(_ prompt: ChatPrompt) -> some View {
-        HStack(spacing: Theme.Spacing.sm) {
-            Image(systemName: prompt.symbol)
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Text(prompt.name)
-                        .fontWeight(.medium)
-                    Text("/\(prompt.slug)")
-                        .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+        let subtitle = prompt.variables.isEmpty
+            ? String(localized: "Type /\(prompt.slug) in composer")
+            : prompt.variables.map { "@{{\($0.name)}}" }.joined(separator: "  ")
+
+        return SettingsInteractiveCard(isActive: false) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
+                    Button {
+                        editing = .edit(prompt)
+                    } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: prompt.symbol)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(DashboardPalette.ink)
+                                .frame(width: 28, height: 28)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(DashboardPalette.surfaceSoft)
+                                )
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(prompt.name)
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(DashboardPalette.ink)
+                                        .lineLimit(1)
+                                    DashboardStatusBadge(text: "/\(prompt.slug)", style: .neutral)
+                                }
+                                Text(subtitle)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(DashboardPalette.muted)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    HStack(spacing: 6) {
+                        DashboardCircleIconButton(systemImage: "pencil", helpText: "Edit \(prompt.name)") {
+                            editing = .edit(prompt)
+                        }
+                        if !prompt.isBuiltIn {
+                            DashboardCircleIconButton(
+                                systemImage: "trash",
+                                helpText: "Delete \(prompt.name)",
+                                tint: DashboardPalette.rausch
+                            ) {
+                                pendingDeletion = prompt
+                            }
+                        }
+                    }
                 }
-                if !prompt.variables.isEmpty {
-                    Text(prompt.variables.map { "@{{\($0.name)}}" }.joined(separator: "  "))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-            Spacer()
-            Button("Edit") {
-                editing = .edit(prompt)
-            }
-            if !prompt.isBuiltIn {
-                Button(role: .destructive) {
-                    pendingDeletion = prompt
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .buttonStyle(.borderless)
             }
         }
     }

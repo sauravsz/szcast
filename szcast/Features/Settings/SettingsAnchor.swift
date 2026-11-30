@@ -65,6 +65,7 @@ extension SettingsAnchor {
     static let dictationAudioTools = Self(tab: .dictation, title: "Audio Intelligence")
 
     static let modelLibrarySpeech = Self(tab: .modelLibrary, title: "Voice Models")
+    static let modelLibraryTextModels = Self(tab: .modelLibrary, title: "Text Models")
     static let modelLibraryAIModels = Self(tab: .modelLibrary, title: "BYOK & Routing")
 
     static let notetakerNotetaker = Self(tab: .notetaker, title: "Notetaker")

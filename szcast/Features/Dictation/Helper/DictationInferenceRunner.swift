@@ -15,12 +15,6 @@ extension ParakeetRecognizer: DictationRecognizer {
     }
 }
 
-extension NemotronRecognizer: DictationRecognizer {
-    func transcribeTimed(_ samples: [Float], language: String?) throws -> TimedTranscript {
-        try transcribeTimed(samples)
-    }
-}
-
 extension QwenRecognizer: DictationRecognizer {}
 extension WhisperApexRecognizer: DictationRecognizer {}
 extension IndicFlexRecognizer: DictationRecognizer {}
@@ -49,10 +43,6 @@ final class DictationInferenceSession {
                 return try ParakeetRecognizer(directory: directory, model: model)
             case .ctcSmall:
                 return try ParakeetCTCRecognizer(directory: directory)
-            case .nemotron:
-                return try NemotronRecognizer(directory: directory)
-            case .speechAnalyzer:
-                throw DictationInferenceError.incompatibleModel
             case .sravaani:
                 return try SraVaaniRecognizer(directory: directory)
             case .whisperApex:

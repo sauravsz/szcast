@@ -34,12 +34,7 @@ struct DictationVADDiarizationTest {
             fatalError("Pinned speaker count=3 failed: \(forcedThree)")
         }
 
-        // 3. Validate Nemotron + Support models metadata invariants.
-        guard DictationModel.nemotron.revision.count == 40,
-            DictationModel.nemotron.requiredFiles.isSuperset(of: DictationModel.nemotron.components)
-        else {
-            fatalError("Nemotron model spec invalid")
-        }
+        // 3. Validate Support models metadata invariants.
         for sup in DictationSupportModel.allCases {
             guard sup.revision.count == 40, !sup.components.isEmpty,
                 sup.requiredFiles.isSuperset(of: sup.components)
@@ -71,6 +66,6 @@ struct DictationVADDiarizationTest {
             fatalError("Structured note parse failed: \(parsed)")
         }
 
-        print("VAD, Diarization Clustering, Nemotron & Sectioned Notes tests passed")
+        print("VAD, Diarization Clustering & Sectioned Notes tests passed")
     }
 }

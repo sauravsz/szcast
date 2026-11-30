@@ -984,7 +984,7 @@ struct DictationSettingsView: View {
                     }
                     Spacer()
                     Button("Open Model Library…") {
-                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryAIModels))
+                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryTextModels))
                     }
                     .controlSize(.small)
                 }

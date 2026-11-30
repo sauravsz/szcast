@@ -215,16 +215,10 @@ struct DictationTest {
             }
         }
         for model in DictationModel.allCases {
-            if model.isAppleSpeech {
-                guard model.components.isEmpty, model.repository.isEmpty, model.approximateInstalledMegabytes == 0 else {
-                    fatalError("Built-in Apple SpeechAnalyzer metadata should not require HuggingFace download")
-                }
-            } else {
-                guard !model.components.isEmpty, model.revision.count == 40,
-                    model.requiredFiles.isSuperset(of: model.components)
-                else {
-                    fatalError("Model installation metadata is incomplete")
-                }
+            guard !model.components.isEmpty, model.revision.count == 40,
+                model.requiredFiles.isSuperset(of: model.components)
+            else {
+                fatalError("Model installation metadata is incomplete")
             }
             if let configuration = model.parakeetConfiguration {
                 guard (model.family == .parakeet || model.family == .sravaani),
@@ -234,7 +228,7 @@ struct DictationTest {
                 else {
                     fatalError("Parakeet download and inference disagree")
                 }
-            } else if !model.isQwen && !model.isSraVaani && !model.isSpecialized && !model.isNemotron && !model.isParakeetCTC && !model.isAppleSpeech {
+            } else if !model.isQwen && !model.isSraVaani && !model.isSpecialized && !model.isParakeetCTC {
                 fatalError("Missing Parakeet decoding configuration")
             }
         }

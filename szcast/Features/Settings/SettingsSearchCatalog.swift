@@ -402,12 +402,15 @@ enum SettingsSearchCatalog {
             pane: .modelLibrary,
             keywords: [
                 "models", "model library", "superwhisper", "download", "sravaani", "parakeet",
-                "whisper", "deepgram", "groq", "command code", "byok", "api key", "cloud",
-                "offline"
+                "whisper", "s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "text models",
+                "deepgram", "groq", "command code", "byok", "api key", "cloud", "offline"
             ]),
         .init(.modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
         .init(.modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
         .init(.modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
+        .init(
+            .modelLibraryTextModels, "Local text models",
+            keywords: ["text models", "s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "download", "import", "offline"]),
         .init(
             .modelLibraryAIModels, "Bring Your Own Key (BYOK)",
             keywords: [

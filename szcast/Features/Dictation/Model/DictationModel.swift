@@ -7,16 +7,12 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         let encoderUsesGPU: Bool
     }
     enum Family: String, CaseIterable, Identifiable {
-        case parakeet = "Parakeet", nemotron = "Nemotron", apple = "Apple", qwen = "Qwen", sravaani = "SraVaani", specialized = "Specialized"
+        case parakeet = "Parakeet", qwen = "Qwen", sravaani = "SraVaani", specialized = "Specialized"
         var id: Self { self }
         var summary: String {
             switch self {
             case .parakeet:
                 return String(localized: "Fast and memory-efficient")
-            case .nemotron:
-                return String(localized: "NVIDIA cache-aware streaming Conformer-RNNT")
-            case .apple:
-                return String(localized: "Zero-download built-in macOS 26 SpeechAnalyzer engine")
             case .qwen:
                 return String(localized: "More languages, but slower")
             case .sravaani:
@@ -29,8 +25,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
     case redux
     case ultra
     case ctcSmall = "parakeet-ctc-110m"
-    case nemotron = "nemotron-0.6b"
-    case speechAnalyzer = "apple-speechanalyzer"
     case qwenSmall = "qwen-0.6b"
     case sravaani = "sravaani-1.0"
     case whisperApex = "whisper-apex"
@@ -43,8 +37,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         case .ultra: "Ultra"
         case .redux: "Redux"
         case .ctcSmall: "CTC 110M (Tiny)"
-        case .nemotron: "0.6B Streaming"
-        case .speechAnalyzer: "SpeechAnalyzer"
         case .qwenSmall: "0.6B"
         case .sravaani: "1.0 (Indic TDT)"
         case .whisperApex: "Hinglish Apex"
@@ -57,8 +49,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         case .redux: String(localized: "Lightweight and efficient.")
         case .ultra: String(localized: "Higher accuracy, larger download.")
         case .ctcSmall: String(localized: "Lightweight 110M English Conformer-CTC (~102 MB).")
-        case .nemotron: String(localized: "Cache-aware streaming English ASR optimized for Apple Neural Engine.")
-        case .speechAnalyzer: String(localized: "Built-in macOS 26 Neural Engine SpeechAnalyzer (zero model download).")
         case .qwenSmall: String(localized: "Smaller and faster.")
         case .sravaani: String(localized: "IISc/ARTPARK CoreML FastConformer-TDT for Indic languages and English.")
         case .whisperApex: String(localized: "Oriserve Whisper Large-v3-Turbo emitting direct phonetic Hinglish.")
@@ -69,15 +59,11 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
     var family: Family {
         switch self {
         case .ultra, .redux, .ctcSmall: .parakeet
-        case .nemotron: .nemotron
-        case .speechAnalyzer: .apple
         case .qwenSmall: .qwen
         case .sravaani: .sravaani
         case .whisperApex, .indicFlex: .specialized
         }
     }
-    var isNemotron: Bool { family == .nemotron }
-    var isAppleSpeech: Bool { self == .speechAnalyzer }
     var isQwen: Bool { family == .qwen }
     var isSraVaani: Bool { family == .sravaani }
     var isSpecialized: Bool { family == .specialized }
@@ -87,7 +73,7 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .ultra, .redux:
             return .init(joint: "JointDecisionv3", blankToken: 8192, encoderUsesGPU: self == .redux)
-        case .ctcSmall, .sravaani, .nemotron, .speechAnalyzer, .whisperApex, .indicFlex, .qwenSmall:
+        case .ctcSmall, .sravaani, .whisperApex, .indicFlex, .qwenSmall:
             return nil
         }
     }
@@ -103,16 +89,12 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         if lowerLang == "hindi" || lowerLang == "bengali" { return .sravaani }
         let gigabytes = physicalMemoryBytes / 1_073_741_824
         if gigabytes >= 16 { return .ultra }
-        if gigabytes >= 8 { return .redux }
-        if #available(macOS 26.0, *) { return .speechAnalyzer }
         return .redux
     }
     var coverage: String {
         switch self {
         case .ultra, .redux: String(localized: "25 languages")
         case .ctcSmall: String(localized: "English")
-        case .nemotron: String(localized: "English (1120ms streaming)")
-        case .speechAnalyzer: String(localized: "macOS System Languages")
         case .qwenSmall: String(localized: "30 languages and 22 Chinese dialects")
         case .sravaani: String(localized: "65 Indian languages and English")
         case .whisperApex: String(localized: "Hindi & Conversational Hinglish")
@@ -123,8 +105,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .ultra, .redux: "parakeet-\(rawValue)"
         case .ctcSmall, .qwenSmall: rawValue
-        case .nemotron: "nemotron-speech-streaming-en-0.6b-coreml"
-        case .speechAnalyzer: "apple-speechanalyzer"
         case .sravaani: "sravaani-1.0"
         case .whisperApex: "whisper-hindi2hinglish-apex"
         case .indicFlex: "indic-transcribe-flex"
@@ -138,10 +118,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
             return ["parakeet-redux", "parakeet-tdt-0.6b-v3", "parakeet-tdt-0.6b-v3-coreml"]
         case .ctcSmall:
             return ["parakeet-ctc-110m", "parakeet-ctc-110m-coreml"]
-        case .nemotron:
-            return ["nemotron-speech-streaming-en-0.6b-coreml", "nemotron-0.6b"]
-        case .speechAnalyzer:
-            return []
         case .qwenSmall:
             return ["qwen-0.6b", "Qwen3-ASR-0.6B-CoreML-INT8"]
         case .sravaani:
@@ -157,8 +133,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         case .ultra: 632
         case .redux: 220
         case .ctcSmall: 102
-        case .nemotron: 610
-        case .speechAnalyzer: 0
         case .qwenSmall: 940
         case .sravaani: 892
         case .whisperApex: 825
@@ -176,16 +150,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
             ]
         case .ctcSmall:
             return ["MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc", "vocab.json"]
-        case .nemotron:
-            return [
-                "nemotron_coreml_1120ms/preprocessor.mlmodelc",
-                "nemotron_coreml_1120ms/encoder/encoder_int8.mlmodelc",
-                "nemotron_coreml_1120ms/decoder.mlmodelc",
-                "nemotron_coreml_1120ms/joint.mlmodelc",
-                "nemotron_coreml_1120ms/metadata.json"
-            ]
-        case .speechAnalyzer:
-            return []
         case .qwenSmall:
             return ["encoder.mlmodelc", "decoder.mlmodelc", "embedding.mlmodelc", "config.json"]
         case .sravaani:
@@ -204,10 +168,8 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var requiredFiles: Set<String> {
         switch self {
-        case .ultra, .redux, .ctcSmall, .speechAnalyzer:
+        case .ultra, .redux, .ctcSmall:
             return components
-        case .nemotron:
-            return components.union(["nemotron_coreml_1120ms/tokenizer.json"])
         case .qwenSmall:
             return components.union(["vocab.json", "merges.txt"])
         case .sravaani:
@@ -223,8 +185,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .ultra, .redux: "FluidInference/\(folderName)-coreml"
         case .ctcSmall: "FluidInference/parakeet-ctc-110m-coreml"
-        case .nemotron: "FluidInference/nemotron-speech-streaming-en-0.6b-coreml"
-        case .speechAnalyzer: ""
         case .qwenSmall: "UniMocha/Qwen3-ASR-0.6B-CoreML-INT8"
         case .sravaani: "spashii/SraVaani-1.0-CoreML"
         case .whisperApex: "kumargaurav9013/whisper-hindi2hinglish-apex-coreml"
@@ -237,8 +197,6 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         case .ultra: "95eaa59a39d4394f047a4dc5cce480388a60d1b6"
         case .redux: "8c5ef97a29cd120dc76b354b3f22b7fec3b486f9"
         case .ctcSmall: "accdafd8cf8a2ff1cabe3c11e54416b405d409aa"
-        case .nemotron: "0651794847e50f9687bcaa096c3f8ec696ac6fc4"
-        case .speechAnalyzer: ""
         case .qwenSmall: "27b7a26835d7c2cd1cf774b4c490eb5519ca71a0"
         case .sravaani: "3f3daa338ee3f25c878fc6863d96943959cc14a9"
         case .whisperApex: "668ef2d23517d6f3da41622aff6b46089e466104"
