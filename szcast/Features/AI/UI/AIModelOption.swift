@@ -55,6 +55,19 @@ struct AIModelOption: Identifiable {
         brand.map { .asset($0.assetName) } ?? .symbol("sparkles")
     }
 
+    static func icon(for provider: AIProviderKind, model: String = "") -> PopoverMenuIcon {
+        if provider == .openRouter { return .asset(AIBrand.openRouter.assetName) }
+        if let brand = AIBrand.resolve(provider: provider, model: model) {
+            return .asset(brand.assetName)
+        }
+        switch provider {
+        case .groq: return .symbol("bolt.fill")
+        case .commandCode: return .symbol("terminal")
+        case .ollama: return .symbol("desktopcomputer")
+        default: return .symbol("sparkles")
+        }
+    }
+
     static let cursorIcon = PopoverMenuIcon.asset(AIBrand.cursor.assetName)
 
     /// Every route the Mac can reach, on-device first: it is the one an unconfigured Mac has.
@@ -116,7 +129,7 @@ struct AIModelOption: Identifiable {
                     selection: .api(connection: connection.id, model: model, effort: nil),
                     title: model,
                     sourceTitle: connection.title,
-                    menuIcon: icon(AIBrand.resolve(provider: connection.provider, model: model)))
+                    menuIcon: icon(for: connection.provider, model: model))
             }
         }
         return onDevice + localGGUF + codex + claude + grok + openCode + cursor + api

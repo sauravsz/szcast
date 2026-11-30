@@ -45,6 +45,38 @@ final class DictationCoordinator {
     private let livePreviewCoordinator = DictationLivePreviewCoordinator()
     let transformStore = DictationTransformStore()
     @ObservationIgnored var aiTextCompletion: TranscriptAIService.AICleanupHandler?
+    @ObservationIgnored var byokGroqAPIKey: (@MainActor () -> String?)?
+    @ObservationIgnored var ollamaConnectionConfig: (@MainActor () -> (baseURL: String, defaultModel: String?)?)?
+
+    private var effectiveGroqAPIKey: String {
+        let direct = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !direct.isEmpty { return direct }
+        return byokGroqAPIKey?() ?? ""
+    }
+
+    private var effectiveOllamaConfig: (baseURL: String, model: String) {
+        let conn = ollamaConnectionConfig?()
+        let baseURL = conn?.baseURL ?? "http://localhost:11434/v1"
+        let configured = settings.dictationOllamaPolishModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fallback = conn?.defaultModel ?? Self.firstInstalledOllamaManifestModel() ?? ""
+        return (baseURL, configured.isEmpty ? fallback : configured)
+    }
+
+    private static func firstInstalledOllamaManifestModel() -> String? {
+        let root = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: ".ollama/models/manifests/registry.ollama.ai/library")
+        guard let libs = try? FileManager.default.contentsOfDirectory(
+            at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+        ) else { return nil }
+        for lib in libs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            if let tags = try? FileManager.default.contentsOfDirectory(
+                at: lib, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+            ), let firstTag = tags.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }).first {
+                return "\(lib.lastPathComponent):\(firstTag.lastPathComponent)"
+            }
+        }
+        return nil
+    }
     private(set) var lastDictation: String?
     private(set) var lastStageTelemetry: StageTelemetry?
     private(set) var lastExecutedVoiceCommand: DictationTextFormatter.VoiceMetaCommand?
@@ -424,7 +456,8 @@ final class DictationCoordinator {
            settings.dictationS1Enabled,
            DictationPolishProvider.resolved(
                preferred: settings.dictationPolishProvider,
-               groqAPIKey: settings.groqAPIKey
+               groqAPIKey: effectiveGroqAPIKey,
+               hasOllamaModel: !effectiveOllamaConfig.model.isEmpty
            ) == .localS1 {
             DictationLlamaServerManager.shared.startDaemon(
                 idleRelease: settings.dictationS1IdleRelease,
@@ -455,7 +488,7 @@ final class DictationCoordinator {
             let cloudProvider = settings.dictationCloudSpeechProvider
             guard DictationCloudSpeechService.hasAPIKey(
                 for: cloudProvider,
-                groqAPIKey: settings.groqAPIKey,
+                groqAPIKey: effectiveGroqAPIKey,
                 deepgramAPIKey: settings.deepgramAPIKey
             ) else {
                 field = nil
@@ -466,7 +499,8 @@ final class DictationCoordinator {
         if settings.dictationS1Enabled,
            DictationPolishProvider.resolved(
                preferred: settings.dictationPolishProvider,
-               groqAPIKey: settings.groqAPIKey
+               groqAPIKey: effectiveGroqAPIKey,
+               hasOllamaModel: !effectiveOllamaConfig.model.isEmpty
            ) == .localS1 {
             DictationLlamaServerManager.shared.startDaemon(
                 idleRelease: settings.dictationS1IdleRelease,
@@ -771,7 +805,7 @@ final class DictationCoordinator {
                                 samples: conditionedTail,
                                 groqAudio: groqAudio,
                                 deepgramAudio: deepgramAudio,
-                                groqAPIKey: settings.groqAPIKey,
+                                groqAPIKey: effectiveGroqAPIKey,
                                 deepgramAPIKey: settings.deepgramAPIKey,
                                 groqModel: settings.dictationGroqTranscriptionModel,
                                 deepgramModel: settings.dictationDeepgramModel,
@@ -885,9 +919,12 @@ final class DictationCoordinator {
                     )
                 }
 
+                let ollamaConfig = effectiveOllamaConfig
+                let groqKey = effectiveGroqAPIKey
                 let polishProvider = DictationPolishProvider.resolved(
                     preferred: settings.dictationPolishProvider,
-                    groqAPIKey: settings.groqAPIKey
+                    groqAPIKey: groqKey,
+                    hasOllamaModel: !ollamaConfig.model.isEmpty
                 )
 
                 if let selectedText = self.commandModeSelectedText, !selectedText.isEmpty {
@@ -897,8 +934,10 @@ final class DictationCoordinator {
                         instruction: processed,
                         provider: polishProvider,
                         s1Settings: s1,
-                        groqAPIKey: settings.groqAPIKey,
+                        groqAPIKey: groqKey,
                         groqModel: settings.dictationGroqPolishModel,
+                        ollamaModel: ollamaConfig.model,
+                        ollamaBaseURL: ollamaConfig.baseURL,
                         polisher: s1Polisher,
                         groq: groqPolish,
                         aiCleanup: aiTextCompletion
@@ -915,8 +954,10 @@ final class DictationCoordinator {
                         instruction: "Answer the user's question concisely and directly in plain text with no markdown fences or chatter.",
                         provider: polishProvider,
                         s1Settings: s1,
-                        groqAPIKey: settings.groqAPIKey,
+                        groqAPIKey: groqKey,
                         groqModel: settings.dictationGroqPolishModel,
+                        ollamaModel: ollamaConfig.model,
+                        ollamaBaseURL: ollamaConfig.baseURL,
                         polisher: s1Polisher,
                         groq: groqPolish,
                         aiCleanup: aiTextCompletion
@@ -931,8 +972,10 @@ final class DictationCoordinator {
                         instruction: transform.systemPrompt,
                         provider: polishProvider,
                         s1Settings: s1,
-                        groqAPIKey: settings.groqAPIKey,
+                        groqAPIKey: groqKey,
                         groqModel: settings.dictationGroqPolishModel,
+                        ollamaModel: ollamaConfig.model,
+                        ollamaBaseURL: ollamaConfig.baseURL,
                         polisher: s1Polisher,
                         groq: groqPolish,
                         aiCleanup: aiTextCompletion
@@ -948,8 +991,10 @@ final class DictationCoordinator {
                         provider: polishProvider,
                         s1Settings: s1,
                         vocabularyTerms: dictionaryStore.promptVocabularyHint(for: processed),
-                        groqAPIKey: settings.groqAPIKey,
+                        groqAPIKey: groqKey,
                         groqModel: settings.dictationGroqPolishModel,
+                        ollamaModel: ollamaConfig.model,
+                        ollamaBaseURL: ollamaConfig.baseURL,
                         polisher: s1Polisher,
                         groq: groqPolish,
                         aiCleanup: aiTextCompletion
@@ -1682,7 +1727,7 @@ final class DictationCoordinator {
                     samples: samples,
                     groqAudio: groqAudio,
                     deepgramAudio: deepgramAudio,
-                    groqAPIKey: settings.groqAPIKey,
+                    groqAPIKey: effectiveGroqAPIKey,
                     deepgramAPIKey: settings.deepgramAPIKey,
                     groqModel: settings.dictationGroqTranscriptionModel,
                     deepgramModel: settings.dictationDeepgramModel,
@@ -1735,17 +1780,22 @@ final class DictationCoordinator {
                     bengaliMode: settings.dictationBengaliMode,
                     hindiMode: settings.dictationHindiMode
                 )
+                let ollamaConfig = effectiveOllamaConfig
+                let groqKey = effectiveGroqAPIKey
                 let polishProvider = DictationPolishProvider.resolved(
                     preferred: settings.dictationPolishProvider,
-                    groqAPIKey: settings.groqAPIKey
+                    groqAPIKey: groqKey,
+                    hasOllamaModel: !ollamaConfig.model.isEmpty
                 )
                 processed = await TranscriptAIService.polishLongTranscript(
                     processed,
                     provider: polishProvider,
                     s1Settings: s1,
                     vocabularyTerms: dictionaryStore.promptVocabularyHint(for: processed),
-                    groqAPIKey: settings.groqAPIKey,
+                    groqAPIKey: groqKey,
                     groqModel: settings.dictationGroqPolishModel,
+                    ollamaModel: ollamaConfig.model,
+                    ollamaBaseURL: ollamaConfig.baseURL,
                     polisher: s1Polisher,
                     groq: groqPolish,
                     aiCleanup: aiTextCompletion

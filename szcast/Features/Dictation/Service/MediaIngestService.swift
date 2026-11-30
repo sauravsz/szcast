@@ -172,7 +172,8 @@ final class MediaIngestService {
                         )
                         let provider = DictationPolishProvider.resolved(
                             preferred: settings.dictationPolishProvider,
-                            groqAPIKey: settings.groqAPIKey
+                            groqAPIKey: settings.groqAPIKey,
+                            hasOllamaModel: !settings.dictationOllamaPolishModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         )
                         text = await TranscriptAIService.polishLongTranscript(
                             text,
@@ -180,6 +181,7 @@ final class MediaIngestService {
                             s1Settings: s1,
                             groqAPIKey: settings.groqAPIKey,
                             groqModel: settings.dictationGroqPolishModel,
+                            ollamaModel: settings.dictationOllamaPolishModel,
                             polisher: s1Polisher,
                             groq: groqPolish
                         )

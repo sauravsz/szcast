@@ -209,7 +209,6 @@ struct DictationTest {
         check(DictationLanguage.english.displayName(locale: Locale(identifier: "de_DE")), "Englisch")
         check(DictationLanguage.english.rawValue, "English")
         check(DictationModel.qwenSmall.folderName, "qwen-0.6b")
-        check(DictationModel.qwenLarge.folderName, "qwen-1.7b")
         for family in DictationModel.Family.allCases {
             guard DictationModel.allCases.contains(where: { $0.family == family }) else {
                 fatalError("Every engine should expose at least one model")
@@ -228,9 +227,8 @@ struct DictationTest {
                 }
             }
             if let configuration = model.parakeetConfiguration {
-                let expectedBlank = model == .v2 ? 1024 : 8192
                 guard (model.family == .parakeet || model.family == .sravaani),
-                    configuration.blankToken == expectedBlank,
+                    configuration.blankToken == 8192,
                     configuration.encoderUsesGPU == (model == .redux),
                     model.components.contains(configuration.joint + ".mlmodelc")
                 else {
@@ -608,6 +606,22 @@ struct DictationTest {
         assertTrue(
             DictationPolishProvider.resolved(preferred: .groq, groqAPIKey: "") == .localS1,
             "Groq without API key resolves back to localS1"
+        )
+        assertTrue(
+            DictationPolishProvider.resolved(preferred: .ollama, groqAPIKey: "", hasOllamaModel: false) == .localS1,
+            "Ollama without detected models resolves back to localS1"
+        )
+        assertTrue(
+            DictationPolishProvider.resolved(preferred: .ollama, groqAPIKey: "", hasOllamaModel: true) == .ollama,
+            "Ollama resolves directly when local models are detected"
+        )
+        assertTrue(
+            DictationPolishProvider.aiDefault.shortTitle == "szcast AI",
+            "szcast AI cleanup provider is detached from Ollama"
+        )
+        assertTrue(
+            DictationPolishProvider.appleIntelligence.shortTitle == "Apple AI",
+            "Apple AI short label preserved"
         )
         assertTrue(
             DictationPolishProvider.resolved(preferred: .appleIntelligence, groqAPIKey: "") == .appleIntelligence,

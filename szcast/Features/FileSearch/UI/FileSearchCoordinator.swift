@@ -122,18 +122,7 @@ final class FileSearchCoordinator {
     }
 
     func openWith(_ result: FileSearchResult) {
-        paletteCoordinator.hidePalette(restoreFocus: false)
-        let panel = NSOpenPanel()
-        panel.title = String(localized: "Open With…")
-        panel.prompt = String(localized: "Open")
-        panel.allowedContentTypes = [.application]
-        panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let appURL = panel.url {
-            NSWorkspace.shared.open([result.url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
-        }
+        core.launcherCoordinator.openWithURL(result.url)
     }
 
     func toggleQuickLook(_ result: FileSearchResult) {

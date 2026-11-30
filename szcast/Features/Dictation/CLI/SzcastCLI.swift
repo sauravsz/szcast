@@ -361,7 +361,7 @@ enum SzcastCLI {
               szcast-cli export <uuid> --format <fmt> [--output <path>]
 
             OPTIONS:
-              -m, --model <id>     redux (default), ultra, nemotron-0.6b, qwen-0.6b, qwen-1.7b, sravaani-1.0, whisper-apex, indic-flex
+              -m, --model <id>     redux (default), ultra, nemotron-0.6b, qwen-0.6b, sravaani-1.0, whisper-apex, indic-flex
               -f, --format <fmt>   txt, md, srt, vtt, json, dapt, pdf, docx
               -o, --output <path>  Write exported output to file instead of stdout
               -s, --speakers <n>   Speaker diarization count (auto or 1..12)

@@ -638,6 +638,7 @@ final class AppSettings {
     var dictationGroqTranscriptionModel = "whisper-large-v3-turbo"
     var dictationDeepgramModel = "nova-3"
     var dictationGroqPolishModel = "openai/gpt-oss-120b"
+    var dictationOllamaPolishModel = ""
     var dictationBengaliMode = DictationBengaliMode.off
     var dictationHindiMode = DictationHindiMode.off
     var dictationDoubleTapToLock = true

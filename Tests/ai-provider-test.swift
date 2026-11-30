@@ -673,9 +673,17 @@ struct AIProviderTests {
             (.anthropic, "https://api.anthropic.com/v1/messages"),
             (.gemini, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"),
             (.openRouter, "https://openrouter.ai/api/v1/chat/completions"),
+            (.groq, "https://api.groq.com/openai/v1/chat/completions"),
+            (.commandCode, "https://api.commandcode.ai/provider/v1/chat/completions"),
             (.ollama, "http://localhost:11434/v1/chat/completions"),
             (.openAICompatible, "https://api.openai.com/v1/chat/completions")
         ]
+        expect(
+            AIProviderKind.uiSelectableCases.contains(.groq)
+                && AIProviderKind.uiSelectableCases.contains(.commandCode)
+                && !AIProviderKind.uiSelectableCases.contains(.anthropic)
+                && !AIProviderKind.uiSelectableCases.contains(.openRouter),
+            "UI BYOK presets expose Groq and Command Code while hiding Anthropic and OpenRouter")
         for (provider, endpoint) in expected {
             let configuration = AIHTTPConfiguration(
                 provider: provider,
@@ -700,6 +708,8 @@ struct AIProviderTests {
             (.anthropic, "https://api.anthropic.com/v1/models?limit=1000"),
             (.gemini, "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"),
             (.openRouter, "https://openrouter.ai/api/v1/models/user"),
+            (.groq, "https://api.groq.com/openai/v1/models"),
+            (.commandCode, "https://api.commandcode.ai/provider/v1/models"),
             (.ollama, "http://localhost:11434/v1/models"),
             (.openAICompatible, "https://api.openai.com/v1/models")
         ]
@@ -848,6 +858,18 @@ struct AIProviderTests {
         expect(
             geminiModels == [.init(id: "gemini-chat", name: "Gemini Chat")],
             "Gemini discovery keeps generation models and strips the resource prefix")
+
+        let commandCode = Data(
+            """
+            {"data":[
+                {"id":"gpt-6-astra","supported_endpoints":["/chat/completions","/responses"]},
+                {"id":"claude-sonnet-4-6","supported_endpoints":["/messages"]}
+            ]}
+            """.utf8)
+        let commandCodeModels = try? AIModelDiscovery.decode(commandCode, shape: .openAI)
+        expect(
+            commandCodeModels?.map(\.supportsChatCompletions) == [true, false],
+            "Command Code discovery preserves supported_endpoints compatibility for filtering")
     }
 
     static func modelCatalogSearchesWithoutRenderingEverything() {

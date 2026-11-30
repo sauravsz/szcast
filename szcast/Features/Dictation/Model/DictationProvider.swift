@@ -51,17 +51,20 @@ enum DictationCloudSpeechProvider: String, CaseIterable, Identifiable, Sendable 
 enum DictationPolishProvider: String, CaseIterable, Identifiable, Sendable {
     case localS1 = "localS1"
     case aiDefault = "aiDefault"
+    case ollama = "ollama"
     case appleIntelligence = "appleIntelligence"
     case groq = "groq"
 
-    var id: String { rawValue }
+    var id: Self { self }
 
     var title: String {
         switch self {
         case .localS1:
             return String(localized: "Local GGUF Model (S1-mini / llama-server)")
         case .aiDefault:
-            return String(localized: "szcast AI / Ollama Default Model")
+            return String(localized: "szcast AI Default Model")
+        case .ollama:
+            return String(localized: "Ollama (Local)")
         case .appleIntelligence:
             return String(localized: "Apple Intelligence")
         case .groq:
@@ -72,15 +75,20 @@ enum DictationPolishProvider: String, CaseIterable, Identifiable, Sendable {
     var shortTitle: String {
         switch self {
         case .localS1: return "Local GGUF"
-        case .aiDefault: return "AI / Ollama"
+        case .aiDefault: return "szcast AI"
+        case .ollama: return "Ollama"
         case .appleIntelligence: return "Apple AI"
         case .groq: return "Groq Llama"
         }
     }
 
-    /// Resolves the effective polish provider, falling back to local S1 if Groq is selected without an API key.
-    static func resolved(preferred: Self, groqAPIKey: String) -> Self {
+    /// Resolves the effective polish provider, falling back to local S1 if Groq lacks an API key
+    /// or Ollama has no detected local model.
+    static func resolved(preferred: Self, groqAPIKey: String, hasOllamaModel: Bool = true) -> Self {
         if preferred == .groq, groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return .localS1
+        }
+        if preferred == .ollama, !hasOllamaModel {
             return .localS1
         }
         return preferred

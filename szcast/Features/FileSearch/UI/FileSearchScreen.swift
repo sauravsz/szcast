@@ -149,7 +149,8 @@ enum FileSearchActionsMenu {
                     systemImage: result.isDirectory ? "folder" : "doc", shortcut: "↵"
                 ) { coordinator.open(result) },
                 PopoverMenuItem(
-                    title: String(localized: "Open With…"), systemImage: "arrow.up.forward.app", shortcut: "⌘O"
+                    title: String(localized: "Open With…"), systemImage: "arrow.up.forward.app", shortcut: "⌘O",
+                    keepsMenuOpen: true
                 ) { coordinator.openWith(result) },
                 PopoverMenuItem(
                     title: String(localized: "Show in Finder"), systemImage: "folder", shortcut: "⌘↵"

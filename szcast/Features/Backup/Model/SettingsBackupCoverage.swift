@@ -271,6 +271,8 @@ enum SettingsBackupCoverage {
             "Deepgram transcription model selection stays local to this Mac.",
         AppSettingsKey.dictationGroqPolishModel.rawValue:
             "Cloud speech normalization model selection stays local to this Mac.",
+        AppSettingsKey.dictationOllamaPolishModel.rawValue:
+            "Local Ollama normalization model selection stays local to this Mac.",
         AppSettingsKey.dictationBengaliMode.rawValue:
             "Bengali phonetic Romanization mode preference stays local to this Mac.",
         AppSettingsKey.dictationHindiMode.rawValue:

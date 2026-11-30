@@ -8,16 +8,19 @@ enum AIModelDiscovery {
         var inputModalities: [String]? = nil
         var reasoningOptions: AIConnection.ReasoningOptions?
         var maxOutputTokens: Int?
+        var supportsChatCompletions: Bool
 
         init(
             id: String, name: String, inputModalities: [String]? = nil,
-            reasoningOptions: AIConnection.ReasoningOptions? = nil, maxOutputTokens: Int? = nil
+            reasoningOptions: AIConnection.ReasoningOptions? = nil, maxOutputTokens: Int? = nil,
+            supportsChatCompletions: Bool = true
         ) {
             self.id = id
             self.name = name
             self.inputModalities = inputModalities
             self.reasoningOptions = reasoningOptions
             self.maxOutputTokens = maxOutputTokens
+            self.supportsChatCompletions = supportsChatCompletions
         }
 
         var acceptsImages: Bool? { inputModalities?.contains("image") }
@@ -109,7 +112,10 @@ enum AIModelDiscovery {
                             ?? $0.capabilities?.effort.map {
                                 AIConnection.ReasoningOptions(efforts: $0.levels, defaultEffort: nil)
                             },
-                        maxOutputTokens: $0.maxTokens)
+                        maxOutputTokens: $0.maxTokens,
+                        supportsChatCompletions: $0.supportedEndpoints.map {
+                            $0.isEmpty || $0.contains("/chat/completions")
+                        } ?? true)
                 })
         case .gemini:
             let response = try JSONDecoder().decode(GeminiResponse.self, from: data)
@@ -203,7 +209,8 @@ enum AIModelDiscovery {
             return Model(
                 id: id, name: name.isEmpty ? id : name,
                 inputModalities: model.inputModalities,
-                reasoningOptions: model.reasoningOptions, maxOutputTokens: model.maxOutputTokens)
+                reasoningOptions: model.reasoningOptions, maxOutputTokens: model.maxOutputTokens,
+                supportsChatCompletions: model.supportsChatCompletions)
         }
     }
 
@@ -271,11 +278,13 @@ enum AIModelDiscovery {
             let reasoning: Reasoning?
             let capabilities: Capabilities?
             let maxTokens: Int?
+            let supportedEndpoints: [String]?
 
             enum CodingKeys: String, CodingKey {
                 case id, name, architecture, reasoning, capabilities
                 case displayName = "display_name"
                 case maxTokens = "max_tokens"
+                case supportedEndpoints = "supported_endpoints"
             }
 
             // A shape we cannot read is dropped, never the entry.
@@ -288,6 +297,8 @@ enum AIModelDiscovery {
                 reasoning = try? container.decodeIfPresent(Reasoning.self, forKey: .reasoning)
                 capabilities = try? container.decodeIfPresent(Capabilities.self, forKey: .capabilities)
                 maxTokens = try? container.decodeIfPresent(Int.self, forKey: .maxTokens)
+                supportedEndpoints = try? container.decodeIfPresent(
+                    [String].self, forKey: .supportedEndpoints)
             }
         }
 

@@ -65,7 +65,10 @@ struct AIConnectionEditorPanel: View {
                     }
                     editorField("Provider") {
                         Picker("Provider", selection: $connection.provider) {
-                            ForEach(AIProviderKind.allCases) { provider in
+                            ForEach(
+                                AIProviderKind.selectableCases(
+                                    including: target.isNew ? nil : target.connection.provider)
+                            ) { provider in
                                 Text(provider.title).tag(provider)
                             }
                         }
@@ -386,6 +389,8 @@ struct AIConnectionEditorPanel: View {
         case .anthropic: example = "claude-sonnet-4-6"
         case .gemini: example = "gemini-3.7-flash"
         case .openRouter: example = "openai/gpt-5.4-mini"
+        case .groq: example = "openai/gpt-oss-120b"
+        case .commandCode: example = "gpt-6-astra"
         case .ollama: example = "qwen3:8b"
         }
         return String(localized: "Model ID (e.g. \(example))")
@@ -402,7 +407,11 @@ struct AIConnectionEditorPanel: View {
         if AIEndpointPolicy.isLoopback(connection.baseURL) {
             return String(localized: "Optional for local endpoint")
         }
-        return String(localized: "Paste API key")
+        switch connection.provider {
+        case .groq: return String(localized: "Paste Groq API key (gsk_...)")
+        case .commandCode: return String(localized: "Paste Command Code API key")
+        default: return String(localized: "Paste API key")
+        }
     }
 
     private var modelSearchPlaceholder: String {
@@ -450,7 +459,10 @@ struct AIConnectionEditorPanel: View {
                     allowsManualEntry: false)
                 return
             }
-        } else if AIEndpointPolicy.isLoopback(connection.baseURL) || !requestHeaders.isEmpty {
+        } else if AIEndpointPolicy.isLoopback(connection.baseURL)
+            || !requestHeaders.isEmpty
+            || connection.provider == .commandCode
+        {
             apiKey = ""
         } else {
             discovery = .waitingForKey

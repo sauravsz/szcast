@@ -145,6 +145,7 @@ enum AppSettingsKey: String, CaseIterable {
     case dictationGroqTranscriptionModel = "dictationGroqTranscriptionModel"
     case dictationDeepgramModel = "dictationDeepgramModel"
     case dictationGroqPolishModel = "dictationGroqPolishModel"
+    case dictationOllamaPolishModel = "dictationOllamaPolishModel"
     case dictationBengaliMode = "dictationBengaliMode"
     case dictationHindiMode = "dictationHindiMode"
     case dictationDoubleTapToLock = "dictationDoubleTapToLock"

@@ -288,7 +288,8 @@ enum AppActionsMenu {
         if app.canRevealInFinder {
             items.append(
                 PopoverMenuItem(
-                    title: String(localized: "Open With…"), systemImage: "arrow.up.forward.app", shortcut: "⌘O"
+                    title: String(localized: "Open With…"), systemImage: "arrow.up.forward.app", shortcut: "⌘O",
+                    keepsMenuOpen: true
                 ) {
                     core.launcherCoordinator.openWith(app)
                 })
@@ -320,5 +321,108 @@ enum AppActionsMenu {
                 })
         }
         return items
+    }
+}
+
+struct OpenWithCandidate: Equatable {
+    let name: String
+    let url: URL
+    let isRecommended: Bool
+    let isDefault: Bool
+}
+
+enum OpenWithMenu {
+    static func candidates(
+        for targetURL: URL,
+        defaultApp: URL?,
+        recommendedApps: [URL],
+        installedApps: [(name: String, url: URL)]
+    ) -> [OpenWithCandidate] {
+        let normalizedTarget = targetURL.standardizedFileURL
+        let normalizedDefault = defaultApp?.standardizedFileURL
+        var seen = Set<URL>()
+        var result: [OpenWithCandidate] = []
+
+        func appName(for url: URL, fallback: String? = nil) -> String {
+            if let fallback, !fallback.isEmpty { return fallback }
+            let raw = FileManager.default.displayName(atPath: url.path)
+            return raw.hasSuffix(".app") ? String(raw.dropLast(4)) : raw
+        }
+
+        func append(_ url: URL, name: String? = nil, recommended: Bool) {
+            let standardized = url.standardizedFileURL
+            guard standardized != normalizedTarget, seen.insert(standardized).inserted else { return }
+            result.append(
+                OpenWithCandidate(
+                    name: appName(for: url, fallback: name),
+                    url: url,
+                    isRecommended: recommended,
+                    isDefault: recommended && standardized == normalizedDefault
+                ))
+        }
+
+        if let defaultApp {
+            append(defaultApp, recommended: true)
+        }
+        for appURL in recommendedApps {
+            append(appURL, recommended: true)
+        }
+        let remaining = installedApps
+            .filter { !seen.contains($0.url.standardizedFileURL) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        for entry in remaining {
+            append(entry.url, name: entry.name, recommended: false)
+        }
+        return result
+    }
+
+    @MainActor
+    static func content(for targetURL: URL, core: AppCore) -> PopoverMenuContent {
+        let defaultApp = NSWorkspace.shared.urlForApplication(toOpen: targetURL)
+        let recommendedApps = NSWorkspace.shared.urlsForApplications(toOpen: targetURL)
+        let installedApps = core.appIndex.apps
+            .filter { $0.kind == .application }
+            .map { ($0.name, $0.url) }
+        let ranked = candidates(
+            for: targetURL,
+            defaultApp: defaultApp,
+            recommendedApps: recommendedApps,
+            installedApps: installedApps)
+
+        let firstRecommendedIndex = ranked.firstIndex(where: \.isRecommended)
+        let firstOtherIndex = ranked.firstIndex(where: { !$0.isRecommended })
+        var items = ranked.enumerated().map { index, candidate in
+            let sectionTitle: String? =
+                if index == firstRecommendedIndex {
+                    String(localized: "Recommended")
+                } else if index == firstOtherIndex {
+                    String(localized: "Other Applications")
+                } else {
+                    nil
+                }
+            return PopoverMenuItem(
+                title: candidate.name,
+                icon: .file(path: candidate.url.path),
+                sectionTitle: sectionTitle,
+                startsSection: index == firstOtherIndex && firstRecommendedIndex != nil,
+                detail: candidate.isDefault ? String(localized: "Default") : nil
+            ) {
+                core.launcherCoordinator.launch(targetURL, withApplicationAt: candidate.url)
+            }
+        }
+
+        if items.isEmpty {
+            items.append(
+                PopoverMenuItem(
+                    title: String(localized: "Choose Application…"),
+                    systemImage: "folder"
+                ) {
+                    core.launcherCoordinator.browseOpenWithPanel(for: targetURL)
+                })
+        }
+
+        return PopoverMenuContent(
+            header: String(localized: "Open “\(targetURL.lastPathComponent)” With"),
+            items: items)
     }
 }

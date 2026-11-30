@@ -303,6 +303,14 @@ enum SettingsSearchCatalog {
         .init(
             pane: .ai, keywords: ["chat", "quick ai", "llm", "mcp", "presets"]),
         .init(.aiAI, "Enable AI", keywords: ["chat", "llm"]),
+        .init(.aiAI, "Model", keywords: ["default model", "llm", "provider", "ai", "select"]),
+        .init(.aiAI, "Reasoning effort", keywords: ["thinking", "effort", "reasoning"]),
+        .init(
+            .aiAI, "Providers",
+            keywords: [
+                "api key", "byok", "openai", "gemini", "groq", "command code", "ollama",
+                "manage providers"
+            ]),
         .init(.aiChat, "Web search", keywords: ["browse", "internet"]),
         .init(.aiChat, "Suggested replies", keywords: ["choices", "chips", "follow-up", "buttons"]),
         .init(.aiChat, "Expand thinking", keywords: ["reasoning", "thoughts", "collapse", "fold", "unfold"]),
@@ -384,7 +392,9 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Capture system audio in meetings", keywords: ["process tap", "others", "dual track"]),
         .init(.dictationOutput, "Start meetings muted", keywords: ["mute", "mic", "meeting"]),
         .init(.dictationOutput, "Auto-stop on prolonged silence", keywords: ["timeout", "idle", "stop"]),
-        .init(.dictationCommands, "Notetaker & CLI", keywords: ["szcast-cli", "terminal", "studio", "export", "notetaker"])
+        .init(.dictationCommands, "Notetaker & CLI", keywords: ["szcast-cli", "terminal", "studio", "export", "notetaker"]),
+        .init(.dictationAudioTools, "Silero VAD v6", keywords: ["silero", "vad", "download"]),
+        .init(.dictationAudioTools, "Speaker Diarization", keywords: ["diarizer", "speakers", "download"])
     ]
 
     private static let modelLibrary: [SettingsSearchEntry] = [
@@ -392,29 +402,24 @@ enum SettingsSearchCatalog {
             pane: .modelLibrary,
             keywords: [
                 "models", "model library", "superwhisper", "download", "sravaani", "parakeet",
-                "whisper", "s1-mini", "qwen", "llama", "gemma", "gguf", "ollama",
-                "text models", "byok", "api key", "cloud", "offline"
+                "whisper", "deepgram", "groq", "command code", "byok", "api key", "cloud",
+                "offline"
             ]),
         .init(.modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
         .init(.modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
         .init(.modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
-        .init(.modelLibraryPolish, "Cleanup & AI engine", keywords: ["s1", "polish", "groq", "llama", "ollama"]),
-        .init(
-            .modelLibraryPolish, "Local text models",
-            keywords: ["s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "download", "import", "offline"]),
-        .init(.modelLibraryAudioTools, "Silero VAD v6", keywords: ["silero", "vad", "download"]),
-        .init(.modelLibraryAudioTools, "Speaker Diarization", keywords: ["diarizer", "speakers", "download"]),
         .init(
             .modelLibraryAIModels, "Bring Your Own Key (BYOK)",
             keywords: [
-                "byok", "openai", "anthropic", "claude", "gemini", "openrouter", "custom",
+                "byok", "openai", "gemini", "groq", "command code", "custom",
                 "api key", "connection", "base url", "endpoint"
             ]),
         .init(
             .modelLibraryAIModels, "Providers",
             keywords: [
                 "sign in", "connect", "codex", "claude", "grok", "xai", "opencode", "cursor",
-                "api key", "connection", "base url", "openai", "anthropic", "ollama", "ram"
+                "api key", "connection", "base url", "openai", "gemini", "groq", "command code",
+                "ollama", "ram"
             ]),
         .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ollama", "ai"]),
         .init(.modelLibraryAIModels, "Reasoning effort", keywords: ["thinking", "effort", "deepseek"]),

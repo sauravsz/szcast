@@ -3,10 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private enum ModelLibraryCategory: String, CaseIterable, Identifiable {
-    case all = "All"
     case voice = "Voice"
-    case language = "Language"
-    case audio = "Audio"
     case byok = "BYOK & Routing"
 
     var id: Self { self }
@@ -27,13 +24,11 @@ struct ModelLibrarySettingsView: View {
     @Environment(DictationCoordinator.self) private var coordinator
     @Environment(SettingsNavigationState.self) private var navigation
 
-    @State private var selectedCategory: ModelLibraryCategory = .all
+    @State private var selectedCategory: ModelLibraryCategory = .voice
     @State private var searchQuery = ""
     @State private var installedOnly = false
 
     @State private var modelSizes: [DictationModel: Int64] = [:]
-    @State private var textModelSizes: [DictationTextModel: Int64] = [:]
-    @State private var supportSizes: [DictationSupportModel: Int64] = [:]
     @State private var providersPresented = false
     @State private var byokEditor: AIConnectionEditorTarget?
     @State private var pendingRemoval: AIConnection?
@@ -59,12 +54,6 @@ struct ModelLibrarySettingsView: View {
                     if showsVoiceSection {
                         voiceSection(bSettings: $bSettings)
                     }
-                    if showsLanguageSection {
-                        languageSection(bSettings: $bSettings)
-                    }
-                    if showsAudioSection {
-                        audioToolsSection
-                    }
                     if showsBYOKSection {
                         byokAndRoutingSection
                     }
@@ -78,7 +67,8 @@ struct ModelLibrarySettingsView: View {
         .settingsScrollTarget(.modelLibrary)
         .onChange(of: navigation.scrollRequest) { _, request in
             if request?.target.tab == .modelLibrary {
-                selectedCategory = .all
+                selectedCategory =
+                    request?.target.anchor == .modelLibraryAIModels ? .byok : .voice
                 searchQuery = ""
                 installedOnly = false
             }
@@ -146,7 +136,7 @@ struct ModelLibrarySettingsView: View {
                     .font(.system(size: 22, weight: .semibold))
                     .tracking(-0.4)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Voice engines, local cleanup models & API keys.")
+                Text("Voice engines & BYOK routing.")
                     .font(.system(size: 13))
                     .foregroundStyle(DashboardPalette.muted)
             }
@@ -159,35 +149,25 @@ struct ModelLibrarySettingsView: View {
                     statusColor: activeVoiceIsCloud ? DashboardPalette.rausch : DashboardPalette.liveGreen,
                     isSelected: selectedCategory == .voice
                 ) {
-                    toggleCategory(.voice)
+                    selectCategory(.voice)
                 }
 
                 ModelBentoStatCard(
-                    eyebrow: "2 · CLEANUP",
-                    title: activeLanguageLabel,
-                    statusText: activeLanguageIsCloud ? "Cloud" : "On-Device",
-                    statusColor: activeLanguageIsCloud ? DashboardPalette.rausch : DashboardPalette.liveGreen,
-                    isSelected: selectedCategory == .language
-                ) {
-                    toggleCategory(.language)
-                }
-
-                ModelBentoStatCard(
-                    eyebrow: "3 · API KEYS",
+                    eyebrow: "2 · BYOK & ROUTING",
                     title: byokBentoTitle,
                     statusText: providerSummary,
                     statusColor: readyBYOKCount > 0 ? DashboardPalette.liveGreen : DashboardPalette.muted,
                     isSelected: selectedCategory == .byok
                 ) {
-                    toggleCategory(.byok)
+                    selectCategory(.byok)
                 }
             }
         }
     }
 
-    private func toggleCategory(_ category: ModelLibraryCategory) {
+    private func selectCategory(_ category: ModelLibraryCategory) {
         withAnimation(ModelCardMotion.gentle) {
-            selectedCategory = (selectedCategory == category) ? .all : category
+            selectedCategory = category
         }
     }
 
@@ -301,7 +281,6 @@ struct ModelLibrarySettingsView: View {
             Button("Reset Filters") {
                 searchQuery = ""
                 installedOnly = false
-                selectedCategory = .all
             }
             .buttonStyle(.plain)
             .font(.system(size: 12, weight: .medium))
@@ -348,12 +327,13 @@ struct ModelLibrarySettingsView: View {
     private func groqVoiceCard(bSettings: Bindable<AppSettings>) -> some View {
         let isActive = settings.dictationTranscriptionProvider == .cloud
             && settings.dictationCloudSpeechProvider == .groq
-        let key = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasKey = !settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || hasEnabledBYOKGroqConnection
 
         ModelInteractiveCard(isActive: isActive) {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
-                    guard !key.isEmpty else { return }
+                    guard hasKey else { return }
                     settings.dictationCloudSpeechProvider = .groq
                     settings.dictationTranscriptionProvider = .cloud
                 } label: {
@@ -369,7 +349,7 @@ struct ModelLibrarySettingsView: View {
                         Spacer(minLength: 6)
                         if isActive {
                             ModelStatusBadge(text: "Active", style: .rausch)
-                        } else if !key.isEmpty {
+                        } else if hasKey {
                             ModelStatusBadge(text: "Click to use", style: .neutral)
                         } else {
                             ModelStatusBadge(text: "Cloud", style: .neutral)
@@ -381,40 +361,58 @@ struct ModelLibrarySettingsView: View {
 
                 Divider().overlay(DashboardPalette.hairline)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        SettingsRowTitle(.modelLibrarySpeech, "Groq API key")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(DashboardPalette.muted)
-                        Circle()
-                            .fill(key.hasPrefix("gsk_") ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
-                            .frame(width: 6, height: 6)
-                        Spacer()
-                        Button {
-                            if let url = URL(string: "https://console.groq.com/keys") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        } label: {
-                            Label("Key", systemImage: "arrow.up.right")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(DashboardPalette.muted)
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    SecureField("gsk_...", text: bSettings.groqAPIKey)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(DashboardPalette.surfaceSoft)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                        )
+                groqKeyInputBlock(bSettings: bSettings) {
+                    SettingsRowTitle(.modelLibrarySpeech, "Groq API key")
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func groqKeyInputBlock<TitleView: View>(
+        bSettings: Bindable<AppSettings>,
+        @ViewBuilder titleView: () -> TitleView
+    ) -> some View {
+        let directKey = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasBYOK = hasEnabledBYOKGroqConnection
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                titleView()
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(DashboardPalette.muted)
+                Circle()
+                    .fill(!directKey.isEmpty || hasBYOK ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
+                    .frame(width: 6, height: 6)
+                if directKey.isEmpty, hasBYOK {
+                    Text("Using BYOK Groq key")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DashboardPalette.liveGreen)
+                }
+                Spacer()
+                Button {
+                    if let url = URL(string: "https://console.groq.com/keys") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    Label("Key", systemImage: "arrow.up.right")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+                .buttonStyle(.plain)
+            }
+
+            SecureField("gsk_...", text: bSettings.groqAPIKey)
+                .textFieldStyle(.plain)
+                .font(.system(size: 12))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(DashboardPalette.surfaceSoft)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
         }
     }
 
@@ -613,318 +611,7 @@ struct ModelLibrarySettingsView: View {
         }
     }
 
-    // MARK: - Section 2: Language & Cleanup Models (No Ollama RAM clutter)
-
-    @ViewBuilder
-    private func languageSection(bSettings: Bindable<AppSettings>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionTitleBar(
-                anchor: .modelLibraryPolish,
-                trailingText: "\(filteredTextModels.count) local GGUF"
-            )
-
-            cleanupProviderCard(bSettings: bSettings)
-
-            if !filteredTextModels.isEmpty {
-                SettingsRowTitle(.modelLibraryPolish, "Local text models")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(DashboardPalette.muted)
-
-                LazyVGrid(columns: twoColGrid, spacing: 12) {
-                    ForEach(filteredTextModels) { textModel in
-                        localTextModelCard(textModel)
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func cleanupProviderCard(bSettings: Bindable<AppSettings>) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SettingsRowTitle(.modelLibraryPolish, "Cleanup & AI engine")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(DashboardPalette.ink)
-
-            HStack(spacing: 8) {
-                ForEach(DictationPolishProvider.allCases) { provider in
-                    PolishModeTile(
-                        title: provider.shortTitle,
-                        subtitle: polishProviderCaption(provider),
-                        systemImage: polishProviderIcon(provider),
-                        isSelected: settings.dictationPolishProvider == provider
-                    ) {
-                        withAnimation(ModelCardMotion.gentle) {
-                            settings.dictationPolishProvider = provider
-                        }
-                    }
-                }
-            }
-
-            if settings.dictationPolishProvider == .aiDefault {
-                let modelLabel = aiSettings.defaultModel?.model ?? String(localized: "None selected")
-                Divider().overlay(DashboardPalette.hairline)
-                HStack {
-                    Text("Active: \(modelLabel)")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(DashboardPalette.ink)
-                    Spacer()
-                    ModelSecondaryPillButton("Manage Providers…") { providersPresented = true }
-                }
-            } else if settings.dictationPolishProvider == .appleIntelligence {
-                let status = AppleIntelligenceProvider.status()
-                Divider().overlay(DashboardPalette.hairline)
-                HStack {
-                    Text(status.isAvailable
-                         ? "Apple Intelligence is ready on this Mac."
-                         : (status.message ?? "Apple Intelligence unavailable — falls back to Local GGUF."))
-                        .font(.system(size: 12))
-                        .foregroundStyle(status.isAvailable ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
-                    Spacer()
-                    if !status.isAvailable, status.isSupported {
-                        ModelSecondaryPillButton("System Settings…") {
-                            NSWorkspace.shared.open(AppleIntelligence.settingsURL)
-                        }
-                    }
-                }
-            } else if settings.dictationPolishProvider == .groq {
-                Divider().overlay(DashboardPalette.hairline)
-                HStack {
-                    SettingsRowTitle(.modelLibraryPolish, "Groq polish model")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(DashboardPalette.ink)
-                    Spacer()
-                    Picker("", selection: bSettings.dictationGroqPolishModel) {
-                        Text("openai/gpt-oss-120b").tag("openai/gpt-oss-120b")
-                        Text("openai/gpt-oss-20b").tag("openai/gpt-oss-20b")
-                        Text("qwen/qwen3.8-27b").tag("qwen/qwen3.8-27b")
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                }
-                if settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Add your Groq API key in Voice Models above to enable Groq Cloud cleanup.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(DashboardPalette.rawAmber)
-                }
-            }
-        }
-        .dashboardSurfaceCard(padding: 16, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private func localTextModelCard(_ model: DictationTextModel) -> some View {
-        let isSelected = settings.dictationLocalTextModel == model
-        let isInstalled = coordinator.s1Downloader.isInstalled(model)
-        let isDownloadingThis = coordinator.s1Downloader.isDownloading
-            && coordinator.s1Downloader.activeDownloadModel == model
-        let sizeText = formattedTextModelSize(for: model)
-        let isAIDefault: Bool = {
-            if case .localText(let current) = aiSettings.defaultModel, current == model.rawValue {
-                return true
-            }
-            return false
-        }()
-
-        ModelInteractiveCard(isActive: isSelected) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    if isInstalled {
-                        settings.dictationLocalTextModel = model
-                    } else if !coordinator.s1Downloader.isDownloading {
-                        downloadErrorMessage = nil
-                        coordinator.s1Downloader.download(model)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .center, spacing: 6) {
-                            Text(model.title)
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(DashboardPalette.ink)
-                                .lineLimit(1)
-
-                            Spacer(minLength: 4)
-
-                            if isSelected {
-                                ModelStatusBadge(text: "Active", style: .rausch)
-                            } else if isInstalled {
-                                Circle().fill(DashboardPalette.liveGreen).frame(width: 7, height: 7)
-                            }
-                        }
-
-                        HStack(spacing: 6) {
-                            Text("\(sizeText) · \(model.quantizationBadge)")
-                                .font(.system(size: 12))
-                                .foregroundStyle(DashboardPalette.muted)
-                            Spacer()
-                            ratingDots(filled: model.capabilityDots)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if isDownloadingThis, case .downloading(let progress, let statusText) = coordinator.s1Downloader.status {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            ProgressView(value: progress > 0 ? progress : nil)
-                                .tint(DashboardPalette.rausch)
-                            HStack {
-                                Text(statusText)
-                                Spacer()
-                                if progress > 0 {
-                                    Text("\(Int(progress * 100))%").monospacedDigit()
-                                }
-                            }
-                            .font(.system(size: 11))
-                            .foregroundStyle(DashboardPalette.muted)
-                        }
-                        ModelCircleIconButton(systemImage: "xmark", helpText: "Cancel download") {
-                            coordinator.s1Downloader.cancelDownload()
-                        }
-                    }
-                } else {
-                    HStack(spacing: 8) {
-                        if isInstalled {
-                            if isAIDefault {
-                                ModelStatusBadge(text: "AI Default", style: .rauschSoft)
-                            } else {
-                                ModelSecondaryPillButton("Use for AI") {
-                                    aiSettings.setRoute(.localText, enabled: true)
-                                    aiSettings.select(.localText(model: model.rawValue))
-                                }
-                            }
-                            Spacer(minLength: 0)
-                            ModelCircleIconButton(
-                                systemImage: "trash",
-                                helpText: "Remove \(model.title)",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                removeTextModel(model)
-                            }
-                        } else {
-                            ModelSecondaryPillButton(
-                                "Download",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                downloadErrorMessage = nil
-                                coordinator.s1Downloader.download(model)
-                            }
-                            Spacer(minLength: 0)
-                            ModelSecondaryPillButton(
-                                "Import…",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                importLocalGGUFFile(for: model)
-                            }
-                        }
-                    }
-                }
-
-                if coordinator.s1Downloader.activeDownloadModel == nil,
-                   case .error(let msg) = coordinator.s1Downloader.status,
-                   (coordinator.s1Downloader.failedDownloadModel ?? settings.dictationLocalTextModel) == model
-                {
-                    Text(msg)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(DashboardPalette.rausch)
-                }
-            }
-        }
-    }
-
-    // MARK: - Section 3: Audio Intelligence
-
-    private var audioToolsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            sectionTitleBar(
-                anchor: .modelLibraryAudioTools,
-                trailingText: "\(filteredSupportModels.count) offline tools"
-            )
-
-            LazyVGrid(columns: twoColGrid, spacing: 12) {
-                ForEach(filteredSupportModels) { support in
-                    supportModelCard(support)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func supportModelCard(_ support: DictationSupportModel) -> some View {
-        let isInstalled = coordinator.models.isSupportInstalled(support)
-        let isDownloading = coordinator.models.downloadingSupport == support
-        let isRemoving = coordinator.models.removingSupport == support
-        let sizeText = supportSizes[support].map {
-            ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
-        } ?? "~\(support.approximateInstalledMegabytes) MB"
-        let roleText = support == .sileroVAD
-            ? String(localized: "Silence & chunking")
-            : String(localized: "Speaker labeling")
-
-        ModelInteractiveCard(isActive: false) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        if support == .sileroVAD {
-                            SettingsRowTitle(.modelLibraryAudioTools, "Silero VAD v6")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(DashboardPalette.ink)
-                        } else {
-                            SettingsRowTitle(.modelLibraryAudioTools, "Speaker Diarization")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(DashboardPalette.ink)
-                        }
-                        Text("\(sizeText) · \(roleText)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(DashboardPalette.muted)
-                    }
-                    Spacer()
-                    if isInstalled {
-                        ModelStatusBadge(text: "Installed", style: .greenSoft)
-                    }
-                }
-
-                if isDownloading, let progress = coordinator.models.supportDownloadProgress {
-                    HStack(spacing: 8) {
-                        downloadProgressBar(received: progress.received, total: progress.total)
-                        ModelCircleIconButton(systemImage: "xmark", helpText: "Cancel download") {
-                            coordinator.models.cancelSupportDownload()
-                        }
-                    }
-                } else {
-                    HStack {
-                        if !isInstalled {
-                            ModelSecondaryPillButton(
-                                "Download",
-                                disabled: coordinator.models.downloadingSupport != nil || isRemoving
-                            ) {
-                                downloadSupportModel(support)
-                            }
-                        } else {
-                            Text("Ready offline")
-                                .font(.system(size: 11))
-                                .foregroundStyle(DashboardPalette.muted)
-                        }
-                        Spacer()
-                        if isInstalled {
-                            ModelCircleIconButton(
-                                systemImage: "trash",
-                                helpText: "Remove \(support.title)",
-                                disabled: coordinator.models.transcribing
-                                    || isRemoving || coordinator.models.removingSupport != nil
-                            ) {
-                                removeSupportModel(support)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - Section 4: Cloud LLMs, BYOK & Active Routing
+    // MARK: - Section 2: BYOK & Routing
 
     private var byokAndRoutingSection: some View {
         let byokConnections = filteredBYOKConnections
@@ -942,9 +629,9 @@ struct ModelLibrarySettingsView: View {
 
                 HStack(spacing: 8) {
                     quickBYOKTile("OpenAI", kind: .openAI)
-                    quickBYOKTile("Anthropic", kind: .anthropic)
                     quickBYOKTile("Gemini", kind: .gemini)
-                    quickBYOKTile("OpenRouter", kind: .openRouter)
+                    quickBYOKTile("Groq", kind: .groq)
+                    quickBYOKTile("Command Code", kind: .commandCode)
                     quickBYOKTile("Custom URL", kind: .openAICompatible)
                 }
 
@@ -1018,7 +705,7 @@ struct ModelLibrarySettingsView: View {
     }
 
     private func quickBYOKTile(_ title: String, kind: AIProviderKind) -> some View {
-        let icon = AIModelOption.icon(AIBrand.resolve(provider: kind, model: ""))
+        let icon = AIModelOption.icon(for: kind)
         return Button {
             byokEditor = AIConnectionEditorTarget(
                 connection: AIConnection(provider: kind),
@@ -1052,7 +739,7 @@ struct ModelLibrarySettingsView: View {
         let hasKey = byokKeyStatuses[connection.id] == true
         let host = URL(string: connection.baseURL)?.host() ?? connection.baseURL
         let icon = AIModelOption.icon(
-            AIBrand.resolve(provider: connection.provider, model: connection.models.first ?? "")
+            for: connection.provider, model: connection.models.first ?? ""
         )
 
         HStack(spacing: 10) {
@@ -1109,35 +796,6 @@ struct ModelLibrarySettingsView: View {
         }
     }
 
-    private func polishProviderIcon(_ provider: DictationPolishProvider) -> String {
-        switch provider {
-        case .localS1: "cpu"
-        case .aiDefault: "sparkles"
-        case .appleIntelligence: "apple.intelligence"
-        case .groq: "bolt.fill"
-        }
-    }
-
-    private func polishProviderCaption(_ provider: DictationPolishProvider) -> String {
-        switch provider {
-        case .localS1: "Offline GGUF"
-        case .aiDefault: "Default AI"
-        case .appleIntelligence: "macOS Built-in"
-        case .groq: "Fast Cloud"
-        }
-    }
-
-    private func ratingDots(filled: Int) -> some View {
-        HStack(spacing: 3) {
-            ForEach(0..<5, id: \.self) { index in
-                Circle()
-                    .fill(index < filled ? DashboardPalette.rausch : DashboardPalette.hairline)
-                    .frame(width: 5, height: 5)
-            }
-        }
-        .accessibilityLabel("Capability \(filled) out of 5")
-    }
-
     private var trimmedSearchQuery: String {
         searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -1162,20 +820,6 @@ struct ModelLibrarySettingsView: View {
         }
     }
 
-    private var filteredTextModels: [DictationTextModel] {
-        DictationTextModel.allCases.filter { model in
-            if installedOnly && !coordinator.s1Downloader.isInstalled(model) { return false }
-            return matchesSearch(model.title, model.quantizationBadge, "gguf", "local")
-        }
-    }
-
-    private var filteredSupportModels: [DictationSupportModel] {
-        DictationSupportModel.allCases.filter { support in
-            if installedOnly && !coordinator.models.isSupportInstalled(support) { return false }
-            return matchesSearch(support.title, "vad", "diarization", "audio")
-        }
-    }
-
     private var filteredBYOKConnections: [AIConnection] {
         aiSettings.connections.filter { connection in
             guard connection.provider != .ollama else { return false }
@@ -1185,31 +829,22 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var showsVoiceSection: Bool {
-        guard selectedCategory == .all || selectedCategory == .voice else { return false }
+        guard selectedCategory == .voice else { return false }
         return showsCloudVoiceCards || !filteredLocalVoiceModels.isEmpty
     }
 
-    private var showsLanguageSection: Bool {
-        guard selectedCategory == .all || selectedCategory == .language else { return false }
-        if !filteredTextModels.isEmpty { return true }
-        if installedOnly { return false }
-        return matchesSearch("cleanup", "polish", "engine", "apple intelligence", "groq")
-    }
-
-    private var showsAudioSection: Bool {
-        guard selectedCategory == .all || selectedCategory == .audio else { return false }
-        return !filteredSupportModels.isEmpty
-    }
-
     private var showsBYOKSection: Bool {
-        guard selectedCategory == .all || selectedCategory == .byok else { return false }
+        guard selectedCategory == .byok else { return false }
         if !filteredBYOKConnections.isEmpty { return true }
         if installedOnly { return false }
-        return matchesSearch("byok", "openai", "anthropic", "gemini", "openrouter", "providers", "default model", "quick actions")
+        return matchesSearch(
+            "byok", "openai", "gemini", "groq", "command code", "custom",
+            "providers", "default model", "quick actions"
+        )
     }
 
     private var isEmptySearchResult: Bool {
-        !showsVoiceSection && !showsLanguageSection && !showsAudioSection && !showsBYOKSection
+        !showsVoiceSection && !showsBYOKSection
     }
 
     private var activeVoiceLabel: String {
@@ -1226,30 +861,13 @@ struct ModelLibrarySettingsView: View {
         settings.dictationTranscriptionProvider == .cloud
     }
 
-    private var activeLanguageLabel: String {
-        switch settings.dictationPolishProvider {
-        case .localS1: return settings.dictationLocalTextModel.title
-        case .appleIntelligence: return AppleIntelligence.title
-        case .groq: return "Groq · \(settings.dictationGroqPolishModel)"
-        case .aiDefault: return aiSettings.defaultModel?.model ?? String(localized: "Default AI")
-        }
-    }
-
-    private var activeLanguageIsCloud: Bool {
-        switch settings.dictationPolishProvider {
-        case .localS1, .appleIntelligence:
-            return false
-        case .groq:
-            return true
-        case .aiDefault:
-            switch aiSettings.defaultModel {
-            case .appleIntelligence?, .localText?, nil:
-                return false
-            case .api(let connectionID, _, _)?:
-                return aiSettings.connection(id: connectionID)?.provider != .ollama
-            case .codex?, .claude?, .grok?, .openCode?, .cursor?:
-                return true
-            }
+    private var hasEnabledBYOKGroqConnection: Bool {
+        aiSettings.connections.contains { conn in
+            aiSettings.isRouteEnabled(.api(conn.id))
+                && byokKeyStatuses[conn.id] == true
+                && (conn.provider == .groq
+                    || conn.baseURL.localizedCaseInsensitiveContains("api.groq.com")
+                    || conn.name.localizedCaseInsensitiveContains("groq"))
         }
     }
 
@@ -1290,13 +908,6 @@ struct ModelLibrarySettingsView: View {
             return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
         }
         return "~\(model.approximateInstalledMegabytes) MB"
-    }
-
-    private func formattedTextModelSize(for model: DictationTextModel) -> String {
-        if let bytes = textModelSizes[model] {
-            return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-        }
-        return "~\(model.approximateMegabytes) MB"
     }
 
     private var providerSummary: String {
@@ -1408,70 +1019,11 @@ struct ModelLibrarySettingsView: View {
         }
     }
 
-    private func removeTextModel(_ model: DictationTextModel) {
-        Task {
-            try? await coordinator.s1Downloader.removeModel(model)
-            textModelSizes[model] = nil
-        }
-    }
-
-    private func downloadSupportModel(_ support: DictationSupportModel) {
-        downloadErrorMessage = nil
-        Task {
-            do {
-                _ = try await coordinator.models.downloadSupportModel(support)
-                coordinator.models.refreshInstalledModels()
-                if let bytes = await coordinator.models.installedSupportSize(support) {
-                    supportSizes[support] = bytes
-                }
-            } catch is CancellationError {
-                // User cancelled download.
-            } catch {
-                downloadErrorMessage = String(localized: "Failed to download \(support.title): \(error.localizedDescription)")
-            }
-        }
-    }
-
-    private func removeSupportModel(_ support: DictationSupportModel) {
-        Task {
-            try? await coordinator.models.deleteSupportModel(support)
-            coordinator.models.refreshInstalledModels()
-            supportSizes[support] = nil
-        }
-    }
-
-    private func importLocalGGUFFile(for model: DictationTextModel) {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.message = "Select \(model.fileName)"
-        if panel.runModal() == .OK, let url = panel.url {
-            Task {
-                try? await coordinator.s1Downloader.importModelFile(from: url, as: model)
-                if let bytes = coordinator.s1Downloader.installedSize(model) {
-                    textModelSizes[model] = bytes
-                }
-            }
-        }
-    }
-
     private func refreshLibraryStatus() async {
         coordinator.models.refreshInstalledModels()
-        await coordinator.s1Downloader.checkStatus()
         for model in DictationModel.allCases where coordinator.models.isInstalled(model) {
             if let size = await coordinator.models.installedSize(model) {
                 modelSizes[model] = size
-            }
-        }
-        for textModel in DictationTextModel.allCases where coordinator.s1Downloader.isInstalled(textModel) {
-            if let size = coordinator.s1Downloader.installedSize(textModel) {
-                textModelSizes[textModel] = size
-            }
-        }
-        for support in DictationSupportModel.allCases where coordinator.models.isSupportInstalled(support) {
-            if let size = await coordinator.models.installedSupportSize(support) {
-                supportSizes[support] = size
             }
         }
     }
@@ -1599,57 +1151,6 @@ private struct ModelInteractiveCard<Content: View>: View {
     }
 }
 
-private struct PolishModeTile: View {
-    let title: String
-    let subtitle: String
-    let systemImage: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Image(systemName: systemImage)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isSelected ? DashboardPalette.rausch : DashboardPalette.ink)
-                    Spacer()
-                    if isSelected {
-                        Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(DashboardPalette.rausch)
-                    }
-                }
-                Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(DashboardPalette.ink)
-                    .lineLimit(1)
-                Text(subtitle)
-                    .font(.system(size: 11))
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(1)
-            }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(isSelected ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(
-                        isSelected
-                            ? DashboardPalette.rausch
-                            : (isHovered ? DashboardPalette.hairlineHover : DashboardPalette.hairline),
-                        lineWidth: isSelected ? 1.5 : 1
-                    )
-            )
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}
-
 private struct ModelSecondaryPillButton: View {
     let title: String
     var disabled = false
@@ -1753,26 +1254,12 @@ private extension DictationModel {
         switch self {
         case .ultra: "~85×"
         case .redux: "~118×"
-        case .v2: "~133×"
-        case .ctc: "~125×"
         case .ctcSmall: "~160×"
         case .nemotron: "Streaming"
         case .speechAnalyzer: "Neural Engine"
         case .qwenSmall: "Fast"
-        case .qwenLarge: "Accurate"
         case .sravaani: "Indic TDT"
         case .whisperApex, .indicFlex: "Phonetic"
-        }
-    }
-}
-
-private extension DictationTextModel {
-    var capabilityDots: Int {
-        switch self {
-        case .smolLM2: 2
-        case .s1Mini, .qwen25Small: 3
-        case .qwen3Small, .llama32OneB: 4
-        case .gemma3OneB: 5
         }
     }
 }

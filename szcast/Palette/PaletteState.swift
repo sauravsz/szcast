@@ -87,6 +87,19 @@ final class PaletteState {
     @ObservationIgnored var onMenuOpenChanged: ((Bool) -> Void)?
     /// A fresh presentation resets a long popover to the row it opens with.
     private(set) var menuPresentationToken = UUID()
+    private(set) var openWithToken = UUID()
+    @ObservationIgnored private var pendingOpenWithURL: URL?
+
+    func presentOpenWith(for url: URL) {
+        pendingOpenWithURL = url
+        openWithToken = UUID()
+    }
+
+    func consumePendingOpenWithURL() -> URL? {
+        let url = pendingOpenWithURL
+        pendingOpenWithURL = nil
+        return url
+    }
 
     func noteVisible(_ visible: Bool) {
         isVisible = visible

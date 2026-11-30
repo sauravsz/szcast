@@ -117,8 +117,31 @@ final class AppCore {
             return try await self.runDefaultAITextCompletion(
                 systemPrompt: systemPrompt, userPrompt: userPrompt)
         }
+        coordinator.byokGroqAPIKey = { [weak self] in
+            self?.firstEnabledBYOKGroqKey()
+        }
+        coordinator.ollamaConnectionConfig = { [weak self] in
+            guard let conn = self?.aiSettings.connections.first(where: { $0.provider == .ollama }) else {
+                return nil
+            }
+            return (baseURL: conn.baseURL, defaultModel: conn.models.first)
+        }
         return coordinator
     }()
+
+    private func firstEnabledBYOKGroqKey() -> String? {
+        for conn in aiSettings.connections where aiSettings.isRouteEnabled(.api(conn.id)) {
+            let matchesGroq = conn.provider == .groq
+                || conn.baseURL.localizedCaseInsensitiveContains("api.groq.com")
+                || conn.name.localizedCaseInsensitiveContains("groq")
+            guard matchesGroq else { continue }
+            if let key = try? AIConnectionKeychainHelper.apiKey(for: conn.id) {
+                let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+        }
+        return nil
+    }
 
     private func runDefaultAITextCompletion(systemPrompt: String, userPrompt: String) async throws -> String {
         aiSettings.resolveDefaultModel()

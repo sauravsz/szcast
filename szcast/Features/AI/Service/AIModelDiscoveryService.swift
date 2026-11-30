@@ -24,7 +24,10 @@ final class AIModelDiscoveryService: Sendable {
         switch response.statusCode {
         case 200:
             do {
-                return try AIModelDiscovery.decode(data, shape: query.responseShape)
+                let decoded = try AIModelDiscovery.decode(data, shape: query.responseShape)
+                return provider == .commandCode
+                    ? decoded.filter(\.supportsChatCompletions)
+                    : decoded
             } catch {
                 throw AIModelDiscovery.DiscoveryError.malformedResponse
             }

@@ -26,6 +26,7 @@ struct PopoverMenuItem {
     /// A value the row states rather than a chord it runs — what a "Copy as" row copies.
     var detail: String?
     var isDestructive: Bool = false
+    var keepsMenuOpen: Bool = false
     let action: () -> Void
 
     /// What the keyboard and pointer may land on; a loading or disabled row only states itself.
@@ -34,7 +35,8 @@ struct PopoverMenuItem {
     init(
         title: String, icon: PopoverMenuIcon, isLoading: Bool = false, isEnabled: Bool = true,
         sectionTitle: String? = nil, startsSection: Bool = false, shortcut: String? = nil,
-        detail: String? = nil, isDestructive: Bool = false, action: @escaping () -> Void
+        detail: String? = nil, isDestructive: Bool = false, keepsMenuOpen: Bool = false,
+        action: @escaping () -> Void
     ) {
         self.title = title
         self.icon = icon
@@ -45,18 +47,19 @@ struct PopoverMenuItem {
         self.shortcut = shortcut
         self.detail = detail
         self.isDestructive = isDestructive
+        self.keepsMenuOpen = keepsMenuOpen
         self.action = action
     }
 
     init(
         title: String, systemImage: String, isLoading: Bool = false, isEnabled: Bool = true,
         sectionTitle: String? = nil, startsSection: Bool = false, shortcut: String? = nil,
-        isDestructive: Bool = false, action: @escaping () -> Void
+        isDestructive: Bool = false, keepsMenuOpen: Bool = false, action: @escaping () -> Void
     ) {
         self.init(
             title: title, icon: .symbol(systemImage), isLoading: isLoading, isEnabled: isEnabled,
             sectionTitle: sectionTitle, startsSection: startsSection, shortcut: shortcut,
-            isDestructive: isDestructive, action: action)
+            isDestructive: isDestructive, keepsMenuOpen: keepsMenuOpen, action: action)
     }
 }
 

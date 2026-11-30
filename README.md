@@ -51,7 +51,7 @@ open /Applications/szcast.app
 - **Window Management**: Half, quarter, rooms, and multi-display layout persistence without external window daemons.
 
 ### Offline Speech Dictation (Tuned for 8 GB Apple Silicon & M1 Air)
-- **Local & Cloud Speech Engines**: Transcribe locally via Core ML Parakeet (`v2`/`v3`/`ctc`), Nemotron `0.6B`, Qwen3-ASR (`0.6B`/`1.7B`), `SraVaani`, or Apple `SpeechAnalyzer`, with optional Deepgram WebSocket and Groq failover.
+- **Local & Cloud Speech Engines**: Transcribe locally via Core ML Parakeet (`v3`/`CTC`), Nemotron `0.6B`, Qwen3-ASR (`0.6B`), `SraVaani`, or Apple `SpeechAnalyzer`, with optional Deepgram WebSocket and Groq failover.
 - **vDSP Silence Trimming & Password Protection**: Pre-ASR 20 ms vDSP RMS silence trimming skips pure-silence takes before inference, while macOS password fields & Secure Input are automatically paused.
 - **Deterministic Self-Repairs**: Instant local resolution of spoken backtracks (*"no wait"*, *"scratch that"*, *"let me rephrase"*), onset stutters, phrase repetitions, and filler words before hitting any LLM.
 - **Low-Memory Apple Silicon Tuning**: Deferred `llama-server` startup until hotkey press, 5-minute default idle release, bounded KV context (`-c 1024`), half-core Metal threading, and `320`-word chunk limits on `<= 9 GB` Macs.

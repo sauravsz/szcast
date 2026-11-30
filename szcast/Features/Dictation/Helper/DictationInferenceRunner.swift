@@ -43,11 +43,11 @@ final class DictationInferenceSession {
         loadedModelDir = nil
         recognizer = try autoreleasepool { () throws -> any DictationRecognizer in
             switch model {
-            case .qwenSmall, .qwenLarge:
+            case .qwenSmall:
                 return try QwenRecognizer(directory: directory)
-            case .ultra, .redux, .v2:
+            case .ultra, .redux:
                 return try ParakeetRecognizer(directory: directory, model: model)
-            case .ctc, .ctcSmall:
+            case .ctcSmall:
                 return try ParakeetCTCRecognizer(directory: directory)
             case .nemotron:
                 return try NemotronRecognizer(directory: directory)

@@ -226,12 +226,12 @@ struct DictationInferenceTest {
         guard spVocab[0] == "<unk>", spVocab[1] == "▁hi",
               DictationModel.sravaani.repository == "spashii/SraVaani-1.0-CoreML",
               DictationModel.sravaani.components.contains("SraVaaniEncoder.mlmodelc"),
-              DictationModel.v2.parakeetConfiguration?.blankToken == 1024,
-              DictationModel.ctc.isParakeetCTC,
+              DictationModel.redux.parakeetConfiguration?.blankToken == 8192,
+              DictationModel.ultra.parakeetConfiguration?.blankToken == 8192,
               DictationModel.ctcSmall.isParakeetCTC,
               DictationModel.ctcSmall.repository == "FluidInference/parakeet-ctc-110m-coreml"
         else {
-            fatalError("SraVaani / Parakeet v2 / Parakeet CTC metadata check failed")
+            fatalError("SraVaani / Parakeet / Parakeet CTC metadata check failed")
         }
 
         // Phase 5: Multi-chunk (45s) boundary continuity & consecutive Mel consistency across chunks

@@ -5,8 +5,20 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
     case anthropic
     case gemini
     case openRouter
+    case groq
+    case commandCode
     case ollama
     case openAICompatible
+
+    /// User-selectable presets shown in BYOK and provider add pickers.
+    static let uiSelectableCases: [AIProviderKind] = [
+        .openAI, .gemini, .groq, .commandCode, .ollama, .openAICompatible
+    ]
+
+    static func selectableCases(including legacy: AIProviderKind? = nil) -> [AIProviderKind] {
+        guard let legacy, !uiSelectableCases.contains(legacy) else { return uiSelectableCases }
+        return uiSelectableCases + [legacy]
+    }
 
     var id: String { rawValue }
 
@@ -16,6 +28,8 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .anthropic: return "Anthropic Claude"
         case .gemini: return "Google Gemini"
         case .openRouter: return "OpenRouter"
+        case .groq: return "Groq"
+        case .commandCode: return "Command Code"
         case .ollama: return "Ollama (Local)"
         case .openAICompatible: return String(localized: "OpenAI Compatible")
         }
@@ -27,6 +41,8 @@ enum AIProviderKind: String, CaseIterable, Codable, Identifiable, Sendable {
         case .anthropic: return "https://api.anthropic.com"
         case .gemini: return "https://generativelanguage.googleapis.com/v1beta/openai"
         case .openRouter: return "https://openrouter.ai/api/v1"
+        case .groq: return "https://api.groq.com/openai/v1"
+        case .commandCode: return "https://api.commandcode.ai/provider/v1"
         case .ollama: return "http://localhost:11434/v1"
         case .openAICompatible: return "https://api.openai.com/v1"
         }
@@ -101,7 +117,8 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         case _ where takesThinkingField: return ReasoningOptions.ladder
         case .anthropic: return ["low", "medium", "high", "xhigh", "max"]
         case .gemini: return ["minimal", "low", "medium", "high", none]
-        case .openAI, .ollama, .openAICompatible: return ReasoningOptions.ladder + [none]
+        case .openAI, .groq, .commandCode, .ollama, .openAICompatible:
+            return ReasoningOptions.ladder + [none]
         }
     }
 

@@ -602,6 +602,10 @@ final class AppSettings {
         didSet { defaults.set(dictationGroqPolishModel, forKey: Key.dictationGroqPolishModel.rawValue) }
     }
 
+    var dictationOllamaPolishModel: String {
+        didSet { defaults.set(dictationOllamaPolishModel, forKey: Key.dictationOllamaPolishModel.rawValue) }
+    }
+
     var dictationBengaliMode: DictationBengaliMode {
         didSet { defaults.set(dictationBengaliMode.rawValue, forKey: Key.dictationBengaliMode.rawValue) }
     }
@@ -1438,13 +1442,20 @@ final class AppSettings {
         let savedDeepgram = defaults.string(forKey: Key.dictationDeepgramModel.rawValue)
         dictationDeepgramModel = (savedDeepgram?.isEmpty == false) ? savedDeepgram! : "nova-3"
 
-        let validPolishModels = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
+        let validPolishModels = [
+            "openai/gpt-oss-120b",
+            "openai/gpt-oss-20b",
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "qwen/qwen3.8-27b"
+        ]
         let savedPolish = defaults.string(forKey: Key.dictationGroqPolishModel.rawValue)
         if let savedPolish, validPolishModels.contains(savedPolish) {
             dictationGroqPolishModel = savedPolish
         } else {
             dictationGroqPolishModel = "openai/gpt-oss-120b"
         }
+        dictationOllamaPolishModel = defaults.string(forKey: Key.dictationOllamaPolishModel.rawValue) ?? ""
         dictationBengaliMode =
             defaults.string(forKey: Key.dictationBengaliMode.rawValue)
             .flatMap(DictationBengaliMode.init(rawValue:)) ?? .off

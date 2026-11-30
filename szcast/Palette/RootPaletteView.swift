@@ -31,6 +31,7 @@ struct RootPaletteView: View {
     @FocusState private var argumentFocused: String?
     /// Which in-window menu is open; at most one, so the state cannot disagree with itself.
     @State private var openMenu: OpenMenu?
+    @State private var openWithReturnsToActions = false
     /// Sampled once by `openActions`, so the running-only rows can't appear while the menu is up.
     @State private var selectionIsRunning = false
     @State private var menuSelection = 0
@@ -268,6 +269,15 @@ struct RootPaletteView: View {
                 at: selection(in: screen), searchQuery: ActionMenuSearchQuery(vm.menuQuery),
                 menuSelection: $menuSelection,
                 onActivate: activateMenuItem)
+        case .openWith(let targetURL):
+            let filtered = OpenWithMenu.content(for: targetURL, core: core)
+                .matching(ActionMenuSearchQuery(vm.menuQuery))
+            return PaletteMenuContent(
+                popover: filtered.content, selection: $menuSelection,
+                visibleRows: Theme.Size.appMenuVisibleRows,
+                search: PopoverMenu.Search(
+                    placeholder: String(localized: "Search applications…"), placement: .bottom),
+                onActivate: activateMenuItem, preferredSelection: filtered.bestMatch)
         case .app:
             let filtered = appMenuContent.matching(ActionMenuSearchQuery(vm.menuQuery))
             return PaletteMenuContent(
@@ -535,6 +545,9 @@ struct RootPaletteView: View {
             .onChange(of: openMenu) {
                 guard menuOpen else { return }
                 syncMenuPanel(presenting: true)
+            }
+            .onChange(of: vm.openWithToken) {
+                presentPendingOpenWithMenu(fromActions: false)
             }
             // The hosted tree is its own hierarchy, so the highlight has to be pushed into it.
             .onChange(of: menuSelection) { syncMenuPanel(presenting: false) }
@@ -1330,11 +1343,18 @@ struct RootPaletteView: View {
         menuPanel.hide()
         if menuOpen { searchFocused = !screen.hidesSearchField }
         openMenu = nil
+        openWithReturnsToActions = false
         argumentOptionsField = nil
         inputOptions = nil
         vm.menuQuery = ""
         // Stated here rather than mirrored later: the window delegate reads it during this turn.
         vm.menuOpen = false
+    }
+
+    private func presentPendingOpenWithMenu(fromActions: Bool) {
+        guard let targetURL = vm.consumePendingOpenWithURL() else { return }
+        openWithReturnsToActions = fromActions
+        open(.openWith(targetURL), highlighting: 0)
     }
 
     private func openInputOptions(
@@ -1435,8 +1455,15 @@ struct RootPaletteView: View {
             option: modifiers.contains(.option), control: modifiers.contains(.control),
             isDeleteKey: false, matches: { character == String($0).lowercased() })
         {
+            let wasActions = openMenu == .actions
             let screen = screen
             guard screen.perform(shortcut, at: selection(in: screen)) else { return false }
+            if let url = vm.consumePendingOpenWithURL() {
+                // Re-present directly in place rather than closing then reopening via `.onChange`.
+                openWithReturnsToActions = wasActions
+                open(.openWith(url), highlighting: 0)
+                return true
+            }
             if shortcut.closesMenu { closeMenus() }
             return true
         }
@@ -1449,10 +1476,13 @@ struct RootPaletteView: View {
     }
 
     private func escapeMenu() {
-        if vm.menuQuery.isEmpty {
-            closeMenus()
-        } else {
+        if !vm.menuQuery.isEmpty {
             vm.menuQuery = ""
+        } else if case .openWith = openMenu, openWithReturnsToActions {
+            openWithReturnsToActions = false
+            openActions()
+        } else {
+            closeMenus()
         }
     }
 
@@ -1480,7 +1510,7 @@ struct RootPaletteView: View {
     private var menuCorner: MenuPanelCorner? {
         switch openMenu {
         case .app: .bottomLeading
-        case .actions: .bottomTrailing
+        case .actions, .openWith: .bottomTrailing
         case .argumentOptions: .belowHeaderTrailing
         case .inputOptions(let corner): corner
         case .clipboardFilter, .fileSearchFilter, .emojiCategory, .dictionaryScope, .aiModel,
@@ -1567,6 +1597,12 @@ struct RootPaletteView: View {
     private func activateMenuItem(_ index: Int) {
         guard let content = menuContent, (0..<content.rowCount).contains(index) else { return }
         guard content.isSelectable(index) else { return }
+        if content.keepsMenuOpen(index) {
+            let fromActions = openMenu == .actions
+            content.activate(index)
+            presentPendingOpenWithMenu(fromActions: fromActions)
+            return
+        }
         // Close first: an action opening a window must find the palette key, or nothing hides it.
         closeMenus()
         // A mouse click on a row takes the caret with it; menus close back into the field.
@@ -1717,6 +1753,7 @@ struct RootPaletteView: View {
 /// The palette's in-window menus. One optional of these is the whole "only one is open" invariant.
 private enum OpenMenu: Equatable {
     case actions
+    case openWith(URL)
     case extensionAccessory
     case argumentOptions
     case inputOptions(MenuPanelCorner)

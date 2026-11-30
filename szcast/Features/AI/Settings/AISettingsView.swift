@@ -5,6 +5,7 @@ struct AISettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AISettingsStore.self) private var settings
     @Environment(AppSettings.self) private var appSettings
+    @State private var providersPresented = false
 
     var body: some View {
         @Bindable var appSettings = appSettings
@@ -16,6 +17,29 @@ struct AISettingsView: View {
                         anchor: .aiAI, title: "Enable AI",
                         subtitle: "Nothing is loaded or sent while it is off.")
                 }
+
+                Group {
+                    AIModelSelectionRows(
+                        selection: settings.defaultModel,
+                        select: { $0.map(settings.select) },
+                        modelLabel: {
+                            SettingsRowTitle(.aiAI, "Model")
+                        },
+                        effortLabel: {
+                            SettingsRowTitle(.aiAI, "Reasoning effort")
+                        }
+                    )
+
+                    HStack {
+                        SettingsRowTitle(.aiAI, "Providers")
+                        Spacer()
+                        Button("Manage Providers…") {
+                            providersPresented = true
+                        }
+                        .controlSize(.small)
+                    }
+                }
+                .settingsEnabled(appSettings.aiEnabled)
             } header: {
                 SettingsSectionHeader(.aiAI)
             }
@@ -35,6 +59,9 @@ struct AISettingsView: View {
         }
         .formStyle(.grouped)
         .settingsScrollTarget(.ai)
+        .settingsEditorPanel(isPresented: $providersPresented) {
+            AIProvidersPanel(onDone: { providersPresented = false })
+        }
         .onAppear {
             core.applyInstalledAILifecycle()
         }

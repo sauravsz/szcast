@@ -648,7 +648,8 @@ private struct NeuralCraftCard: View {
         guard s1Enabled else { return "Raw" }
         switch polishProvider {
         case .localS1: return "Local GGUF"
-        case .aiDefault: return "AI / Ollama"
+        case .aiDefault: return "szcast AI"
+        case .ollama: return "Ollama"
         case .appleIntelligence: return "Apple AI"
         case .groq: return "Groq"
         }

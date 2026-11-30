@@ -24,6 +24,8 @@ struct DictationSettingsView: View {
     @State private var selectedSection: DictationSettingsSection = .insights
     @State private var microphones: [AVCaptureDevice] = []
     @State private var microphoneAccess = Permissions.microphoneAccess()
+    @State private var supportSizes: [DictationSupportModel: Int64] = [:]
+    @State private var supportErrorMessage: String?
 
     // Dictionary sheet states
     @State private var showingAddWordSheet = false
@@ -128,6 +130,9 @@ struct DictationSettingsView: View {
             coordinator.historyStore.refreshItems(query: query)
         }
         .task {
+            await refreshSupportSizes()
+        }
+        .task {
             for await _ in NotificationCenter.default.notifications(
                 named: NSApplication.didBecomeActiveNotification)
             {
@@ -149,7 +154,7 @@ struct DictationSettingsView: View {
     private func syncSectionForScrollRequest(_ request: SettingsScrollRequest?) {
         guard let anchor = request?.target.anchor else { return }
         switch anchor {
-        case .dictationDictation, .dictationCommands:
+        case .dictationDictation, .dictationCommands, .dictationAudioTools:
             selectedSection = .general
         case .dictationOutput:
             selectedSection = .formatting
@@ -452,6 +457,7 @@ struct DictationSettingsView: View {
 
             livePreviewSection(settings: settings)
             audioIntelligenceAndCLISection(settings: settings)
+            audioIntelligenceModelsSection
         }
     }
 
@@ -523,6 +529,99 @@ struct DictationSettingsView: View {
             }
         } header: {
             Text("Long Audio, Diarization & CLI")
+        }
+    }
+
+    @ViewBuilder
+    private var audioIntelligenceModelsSection: some View {
+        Section {
+            if let supportErrorMessage {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                    Text(supportErrorMessage)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Dismiss") { self.supportErrorMessage = nil }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                }
+            }
+
+            ForEach(DictationSupportModel.allCases) { support in
+                supportModelRow(support)
+            }
+        } header: {
+            SettingsSectionHeader(.dictationAudioTools)
+        }
+    }
+
+    @ViewBuilder
+    private func supportModelRow(_ support: DictationSupportModel) -> some View {
+        let isInstalled = coordinator.models.isSupportInstalled(support)
+        let isDownloading = coordinator.models.downloadingSupport == support
+        let isRemoving = coordinator.models.removingSupport == support
+        let sizeText = supportSizes[support].map {
+            ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+        } ?? "~\(support.approximateInstalledMegabytes) MB"
+        let roleText = support == .sileroVAD
+            ? String(localized: "Silence & chunking")
+            : String(localized: "Speaker labeling")
+
+        HStack(spacing: Theme.Spacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                if support == .sileroVAD {
+                    SettingsRowTitle(.dictationAudioTools, "Silero VAD v6")
+                } else {
+                    SettingsRowTitle(.dictationAudioTools, "Speaker Diarization")
+                }
+                Text("\(sizeText) · \(roleText)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: Theme.Spacing.md)
+
+            if isDownloading, let progress = coordinator.models.supportDownloadProgress {
+                HStack(spacing: Theme.Spacing.sm) {
+                    if progress.total > 0 {
+                        ProgressView(value: Double(progress.received), total: Double(progress.total))
+                            .frame(width: 110)
+                        Text(
+                            Double(progress.received) / Double(progress.total),
+                            format: .percent.precision(.fractionLength(0))
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                    Button("Cancel") {
+                        coordinator.models.cancelSupportDownload()
+                    }
+                    .controlSize(.small)
+                }
+            } else if isInstalled {
+                Text("Ready offline")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Remove", role: .destructive) {
+                    removeSupportModel(support)
+                }
+                .controlSize(.small)
+                .disabled(
+                    coordinator.models.transcribing || isRemoving
+                        || coordinator.models.removingSupport != nil)
+            } else {
+                Button("Download") {
+                    downloadSupportModel(support)
+                }
+                .controlSize(.small)
+                .disabled(coordinator.models.downloadingSupport != nil || isRemoving)
+            }
         }
     }
 
@@ -885,7 +984,7 @@ struct DictationSettingsView: View {
                     }
                     Spacer()
                     Button("Open Model Library…") {
-                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryPolish))
+                        navigation.select(.modelLibrary, revealing: .section(.modelLibraryAIModels))
                     }
                     .controlSize(.small)
                 }
@@ -1346,6 +1445,49 @@ struct DictationSettingsView: View {
 
     private func deleteSnippet(_ id: UUID) {
         coordinator.dictionaryStore.deleteSnippet(id)
+    }
+
+    // MARK: - Audio Intelligence Models
+
+    private func refreshSupportSizes() async {
+        coordinator.models.refreshInstalledModels()
+        for support in DictationSupportModel.allCases where coordinator.models.isSupportInstalled(support) {
+            if let size = await coordinator.models.installedSupportSize(support) {
+                supportSizes[support] = size
+            }
+        }
+    }
+
+    private func downloadSupportModel(_ support: DictationSupportModel) {
+        supportErrorMessage = nil
+        Task {
+            do {
+                _ = try await coordinator.models.downloadSupportModel(support)
+                coordinator.models.refreshInstalledModels()
+                if let size = await coordinator.models.installedSupportSize(support) {
+                    supportSizes[support] = size
+                }
+            } catch is CancellationError {
+                // User cancelled download.
+            } catch {
+                supportErrorMessage = String(
+                    localized: "Failed to download \(support.title): \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func removeSupportModel(_ support: DictationSupportModel) {
+        supportErrorMessage = nil
+        Task {
+            do {
+                try await coordinator.models.deleteSupportModel(support)
+                coordinator.models.refreshInstalledModels()
+                supportSizes[support] = nil
+            } catch {
+                supportErrorMessage = String(
+                    localized: "Failed to remove \(support.title): \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: - Bindings & Helpers

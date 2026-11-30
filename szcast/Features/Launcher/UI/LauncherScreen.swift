@@ -497,7 +497,7 @@ struct LauncherScreen: PaletteScreen {
         if let meeting = meeting(at: selection) {
             return MeetingActionsMenu.perform(.openInApp, meeting: meeting, core: core)
         }
-        if let app = entry(at: selection) {
+        if let app = entry(at: selection), app.canRevealInFinder {
             core.launcherCoordinator.openWith(app)
             return true
         }

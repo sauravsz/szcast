@@ -434,6 +434,15 @@ final class LauncherCoordinator {
     }
 
     func openWithURL(_ url: URL) {
+        core.palette.presentOpenWith(for: url)
+    }
+
+    func launch(_ url: URL, withApplicationAt appURL: URL) {
+        paletteCoordinator.hidePalette(restoreFocus: false)
+        NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func browseOpenWithPanel(for url: URL) {
         paletteCoordinator.hidePalette(restoreFocus: false)
         let panel = NSOpenPanel()
         panel.title = String(localized: "Open With…")

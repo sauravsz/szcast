@@ -46,12 +46,15 @@ enum TranscriptAIService {
         vocabularyTerms: [String] = [],
         groqAPIKey: String,
         groqModel: String,
+        ollamaModel: String = "",
+        ollamaBaseURL: String = "http://localhost:11434/v1",
         polisher: DictationS1Polisher,
         groq: GroqPolishService,
         aiCleanup: AICleanupHandler? = nil
     ) async -> String {
         let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
-        let wordLimit = (provider == .groq || provider == .aiDefault) ? 1_600 : (lowMemoryMac ? 320 : 650)
+        let wordLimit = (provider == .groq || provider == .aiDefault || provider == .ollama)
+            ? 1_600 : (lowMemoryMac ? 320 : 650)
         let chunks = splitIntoWordChunks(text, maxWords: wordLimit)
         guard !chunks.isEmpty else { return text }
 
@@ -93,6 +96,28 @@ enum TranscriptAIService {
                                 vocabularyTerms: vocabularyTerms
                             )
                         }
+                    } else {
+                        result = await polisher.polish(
+                            chunk,
+                            settings: s1Settings,
+                            vocabularyTerms: vocabularyTerms
+                        )
+                    }
+                case .ollama:
+                    let sys = s1Settings.effectiveSystemPrompt(for: chunk, isS1Mini: false)
+                    let user = DictationS1Settings.normalizedUserMessage(
+                        controlLine: s1Settings.controlLine,
+                        transcript: chunk,
+                        vocabularyTerms: vocabularyTerms,
+                        isS1Mini: false
+                    )
+                    if let polished = await polishWithLocalOllama(
+                        systemPrompt: sys,
+                        userMessage: user,
+                        model: ollamaModel,
+                        baseURL: ollamaBaseURL
+                    ) {
+                        result = polished
                     } else {
                         result = await polisher.polish(
                             chunk,
@@ -247,6 +272,8 @@ enum TranscriptAIService {
         s1Settings: DictationS1Settings = .default,
         groqAPIKey: String,
         groqModel: String,
+        ollamaModel: String = "",
+        ollamaBaseURL: String = "http://localhost:11434/v1",
         polisher: DictationS1Polisher,
         groq: GroqPolishService,
         aiCleanup: AICleanupHandler? = nil
@@ -268,6 +295,21 @@ enum TranscriptAIService {
                 }
             }
             return await polisher.transform(text: text, instruction: instruction, settings: s1Settings)
+        case .ollama:
+            let sys = """
+                Apply the editing instruction strictly to the provided text and return ONLY \
+                the resulting text with no commentary or markdown fences unless requested.
+                """
+            let user = "Instruction: \(instruction)\n\nText:\n\(text)"
+            if let clean = await polishWithLocalOllama(
+                systemPrompt: sys,
+                userMessage: user,
+                model: ollamaModel,
+                baseURL: ollamaBaseURL
+            ) {
+                return clean
+            }
+            return await polisher.transform(text: text, instruction: instruction, settings: s1Settings)
         case .appleIntelligence:
             if let transformed = await transformWithAppleIntelligence(text: text, instruction: instruction) {
                 return transformed
@@ -278,6 +320,69 @@ enum TranscriptAIService {
             return try? await groq.transform(
                 text: text, instruction: instruction, apiKey: groqAPIKey, model: groqModel)
         }
+    }
+
+    private static func polishWithLocalOllama(
+        systemPrompt: String,
+        userMessage: String,
+        model: String,
+        baseURL: String
+    ) async -> String? {
+        let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty,
+              let root = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))
+        else { return nil }
+
+        let endpoint = root.path.hasSuffix("/chat/completions")
+            ? root : root.appending(path: "chat/completions")
+
+        struct Msg: Encodable {
+            let role: String
+            let content: String
+        }
+        struct Body: Encodable {
+            let model: String
+            let messages: [Msg]
+            let temperature: Double
+            let stream: Bool
+        }
+        struct Resp: Decodable {
+            struct Choice: Decodable {
+                struct Content: Decodable { let content: String? }
+                let message: Content
+            }
+            let choices: [Choice]
+        }
+
+        let body = Body(
+            model: trimmedModel,
+            messages: [
+                Msg(role: "system", content: systemPrompt),
+                Msg(role: "user", content: userMessage)
+            ],
+            temperature: 0.0,
+            stream: false
+        )
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 25.0
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        guard let payload = try? JSONEncoder().encode(body) else { return nil }
+        request.httpBody = payload
+
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+
+        guard let (data, response) = try? await session.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200...299).contains(http.statusCode),
+              let decoded = try? JSONDecoder().decode(Resp.self, from: data),
+              let raw = decoded.choices.first?.message.content
+        else { return nil }
+        return DictationS1Polisher.cleanOutput(raw)
     }
 
     private static func polishWithAppleIntelligence(

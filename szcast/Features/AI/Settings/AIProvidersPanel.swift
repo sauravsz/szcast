@@ -27,6 +27,10 @@ enum AIConnectionKeychainHelper {
         }
     }
 
+    static func apiKey(for id: UUID) throws -> String? {
+        try keyStore.secret(for: id)
+    }
+
     static func headers(for id: UUID) throws -> [String: String] {
         try headerStore.values(for: id)
     }
@@ -261,7 +265,7 @@ struct AIProvidersPanel: View {
     private var listActions: some View {
         HStack(spacing: Theme.Spacing.xs) {
             Menu {
-                ForEach(AIProviderKind.allCases) { provider in
+                ForEach(AIProviderKind.uiSelectableCases) { provider in
                     Button(provider.title) {
                         editor = AIConnectionEditorTarget(
                             connection: AIConnection(provider: provider),
@@ -979,10 +983,8 @@ struct AIProvidersPanel: View {
         case .installed(.cursor): return AIModelOption.cursorIcon
         case .api(let id):
             guard let connection = settings.connection(id: id) else { return .symbol("sparkles") }
-            // OpenRouter is its own brand; resolving by model would show whichever vendor came first.
-            if connection.provider == .openRouter { return .asset(AIBrand.openRouter.assetName) }
             return AIModelOption.icon(
-                AIBrand.resolve(provider: connection.provider, model: connection.models.first ?? ""))
+                for: connection.provider, model: connection.models.first ?? "")
         }
     }
 
