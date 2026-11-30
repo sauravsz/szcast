@@ -43,17 +43,12 @@ final class AISettingsStore {
 
     var hasAnyWebSearchAPIKey: Bool {
         _ = webSearchKeysRevision
-        return WebSearchProvider.allCases.contains { hasWebSearchAPIKey(for: $0) }
+        return !webSearchProvider.requiresAPIKey
+            || WebSearchProvider.allCases.contains { $0.requiresAPIKey && hasWebSearchAPIKey(for: $0) }
     }
 
     var choicesEnabled: Bool {
         didSet { defaults.set(choicesEnabled, forKey: AppSettingsKey.aiChoices.rawValue) }
-    }
-    /// On by default: captures highlighted text from the frontmost app into Quick AI and AI Chat.
-    var includeSelectedText: Bool {
-        didSet {
-            defaults.set(includeSelectedText, forKey: AppSettingsKey.aiIncludeSelectedText.rawValue)
-        }
     }
     /// Off by default: a fold keeps the answer in view, and one click opens the thinking.
     var expandsReasoning: Bool {
@@ -97,6 +92,9 @@ final class AISettingsStore {
     }
     var toolRounds: AIToolRounds {
         didSet { defaults.set(toolRounds.rawValue, forKey: AppSettingsKey.aiToolRounds.rawValue) }
+    }
+    var agentMemoryEnabled: Bool {
+        didSet { defaults.set(agentMemoryEnabled, forKey: AppSettingsKey.aiAgentMemory.rawValue) }
     }
     /// Per route, the models its picker lists; no entry lists all it offers, later ones too.
     private(set) var shownModels: [String: [String]] {
@@ -146,12 +144,15 @@ final class AISettingsStore {
             defaults.data(forKey: AppSettingsKey.aiDefaultModel.rawValue))
         webSearchEnabled =
             defaults.object(forKey: AppSettingsKey.aiWebSearch.rawValue) as? Bool ?? false
-        webSearchProvider = defaults.string(forKey: AppSettingsKey.webSearchProvider.rawValue)
-            .flatMap(WebSearchProvider.init(rawValue:)) ?? .tavily
+        let savedSearchProvider = defaults.string(forKey: AppSettingsKey.webSearchProvider.rawValue)
+            .flatMap(WebSearchProvider.init(rawValue:))
+        if let savedSearchProvider {
+            webSearchProvider = savedSearchProvider
+        } else {
+            webSearchProvider = .duckDuckGo
+        }
         choicesEnabled =
             defaults.object(forKey: AppSettingsKey.aiChoices.rawValue) as? Bool ?? true
-        includeSelectedText =
-            defaults.object(forKey: AppSettingsKey.aiIncludeSelectedText.rawValue) as? Bool ?? true
         expandsReasoning =
             defaults.object(forKey: AppSettingsKey.aiExpandsReasoning.rawValue) as? Bool ?? false
         systemPrompt = defaults.string(forKey: AppSettingsKey.aiSystemPrompt.rawValue) ?? ""
@@ -175,6 +176,8 @@ final class AISettingsStore {
         toolRounds =
             AIToolRounds(rawValue: defaults.integer(forKey: AppSettingsKey.aiToolRounds.rawValue))
             ?? .twentyFive
+        agentMemoryEnabled =
+            defaults.object(forKey: AppSettingsKey.aiAgentMemory.rawValue) as? Bool ?? false
         shownModels =
             defaults.dictionary(forKey: AppSettingsKey.aiShownModels.rawValue) as? [String: [String]]
             ?? [:]

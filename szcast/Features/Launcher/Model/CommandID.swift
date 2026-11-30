@@ -179,7 +179,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .enteAuth: return "Ente Auth (2FA)"
         case .generateDuckAddress: return "Generate DuckDuckGo Email"
         case .cleanKeyboard: return "Clean Keyboard Mode"
-        case .keepassxc: return "KeePassXC Passwords"
+        case .keepassxc: return "KeeSZ"
         case .systemStats: return "System Stats"
         case .dictationInsights: return "Dictation Insights"
         case .switchTranscriptionModel: return "Switch Transcription Model"
@@ -335,7 +335,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .enteAuth: ["2fa", "totp", "ente", "authenticator", "otp", "auth"]
         case .generateDuckAddress: ["duck", "duckduckgo", "email", "alias", "private email", "duck address"]
         case .cleanKeyboard: ["clean keyboard", "lock keyboard", "wipe keyboard", "clean"]
-        case .keepassxc: ["keepass", "keepassxc", "kdbx", "password", "passwords", "credentials", "vault"]
+        case .keepassxc: ["keesz", "keepass", "keepassxc", "kdbx", "password", "passwords", "credentials", "vault"]
         case .systemStats: ["stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"]
         case .dictationInsights: ["insights", "wpm", "words per minute", "dictation insights", "dictation dashboard", "streak"]
         case .switchTranscriptionModel: [

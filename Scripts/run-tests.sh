@@ -1001,6 +1001,12 @@ run ai-chat-test           Szcast/Features/AI/Model/AIRequest.swift \
                            Szcast/Features/AI/Model/ChatMessage.swift \
                            Szcast/Features/AI/Model/ChatSession.swift \
                            Szcast/Features/AI/Model/ChatPreset.swift \
+                           Szcast/Features/AI/Model/ChatPresetStore.swift \
+                           Szcast/Features/AI/Model/ChatPrompt.swift \
+                           Szcast/Features/AI/Model/ChatPromptStore.swift \
+                           Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
+                           Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
+                           Szcast/Features/AI/Service/AgentWorkspaceToolService.swift \
                            Szcast/Features/AI/Model/ChatChoices.swift \
                            Szcast/Features/AI/Model/ChatReferences.swift \
                            Szcast/Features/AI/Model/ChatTitle.swift \

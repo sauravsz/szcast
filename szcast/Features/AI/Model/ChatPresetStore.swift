@@ -98,6 +98,19 @@ final class ChatPresetStore {
         presets.first { $0.id == id }
     }
 
+    func preset(matching query: String) -> ChatPreset? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let uuid = UUID(uuidString: trimmed), let exact = preset(id: uuid) {
+            return exact
+        }
+        let lowered = trimmed.lowercased()
+        let slugQuery = ChatPrompt.normalizedSlug(trimmed)
+        return presets.first { $0.resolvedSlug.lowercased() == lowered }
+            ?? presets.first { $0.resolvedSlug == slugQuery }
+            ?? presets.first { $0.name.lowercased() == lowered }
+    }
+
     @discardableResult
     func add(_ draft: ChatPreset) throws(ChatPresetError) -> ChatPreset {
         let value = try Self.validated(draft)
@@ -124,6 +137,8 @@ final class ChatPresetStore {
     private static func validated(_ draft: ChatPreset) throws(ChatPresetError) -> ChatPreset {
         var value = draft
         value.name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawSlug = draft.slug?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        value.slug = rawSlug.isEmpty ? nil : ChatPrompt.normalizedSlug(rawSlug)
         let symbol = draft.iconSymbol?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         value.iconSymbol = symbol.isEmpty ? nil : symbol
         value.instructions = draft.instructions.trimmingCharacters(in: .whitespacesAndNewlines)

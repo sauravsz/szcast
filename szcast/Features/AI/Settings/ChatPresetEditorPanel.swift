@@ -11,11 +11,16 @@ struct ChatPresetEditorPanel: View {
 
     private let existing: ChatPreset?
     @State private var name: String
+    @State private var slug: String
     @State private var iconSymbol: String?
     @State private var instructions: String
     @State private var userContext: String
     @State private var model: AIModelSelection?
     @State private var toolScope: ChatToolScope
+    @State private var webSearchChoice: Int
+    @State private var artifactsEnabled: Bool
+    @State private var agentModeEnabled: Bool
+    @State private var preferredWorkDirectoryPath: String
     @State private var failure: String?
     @State private var showingIconPicker = false
 
@@ -33,29 +38,40 @@ struct ChatPresetEditorPanel: View {
     init(request: ChatPresetEditRequest) {
         existing = request.preset
         _name = State(initialValue: request.preset?.name ?? "")
+        _slug = State(initialValue: request.preset?.slug ?? "")
         _iconSymbol = State(initialValue: request.preset?.iconSymbol)
         _instructions = State(initialValue: request.preset?.instructions ?? "")
         _userContext = State(initialValue: request.preset?.userContext ?? "")
         _model = State(initialValue: request.preset?.model)
         _toolScope = State(initialValue: request.preset?.toolScope ?? ChatToolScope())
+        _webSearchChoice = State(
+            initialValue: request.preset?.webSearchEnabled.map { $0 ? 1 : 2 } ?? 0)
+        _artifactsEnabled = State(initialValue: request.preset?.artifactsEnabled ?? false)
+        _agentModeEnabled = State(initialValue: request.preset?.agentModeEnabled ?? false)
+        _preferredWorkDirectoryPath = State(
+            initialValue: request.preset?.preferredWorkDirectoryPath ?? "")
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             SettingsEditorHeader(
-                title: existing == nil ? "New Chat Preset" : "Edit \(existing?.name ?? "")",
-                subtitle: "Chats started from this preset use its instructions, model and tools.")
+                title: existing == nil ? "New Assistant" : "Edit \(existing?.name ?? "")",
+                subtitle: "Chats started from this assistant inherit its instructions, model, tools, and defaults.")
 
             HStack(alignment: .bottom, spacing: Theme.Spacing.lg) {
                 nameField
                 iconField
             }
 
+            slugField
+
             instructionsField
 
             userContextField
 
             modelField
+
+            assistantDefaultsField
 
             if !coordinator.mcpServers.isEmpty {
                 toolsField
@@ -167,6 +183,46 @@ struct ChatPresetEditorPanel: View {
         }
     }
 
+    private var slugField: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Slug (optional)")
+                .font(.callout.weight(.medium))
+            TextField("writing-assistant (for szcast://chat?assistant=...)", text: $slug)
+                .settingsEditorTextField()
+        }
+    }
+
+    private var assistantDefaultsField: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+            Text("Defaults")
+                .font(.callout.weight(.medium))
+            Picker("Web Search", selection: $webSearchChoice) {
+                Text("Follow Global").tag(0)
+                Text("On").tag(1)
+                Text("Off").tag(2)
+            }
+            Toggle("Artifacts Preview Mode", isOn: $artifactsEnabled)
+                .toggleStyle(.checkbox)
+            Toggle("Agent Mode (Tools & Workspace)", isOn: $agentModeEnabled)
+                .toggleStyle(.checkbox)
+            if agentModeEnabled {
+                HStack {
+                    TextField("Default work folder (optional)", text: $preferredWorkDirectoryPath)
+                        .settingsEditorTextField()
+                    Button("Choose…") {
+                        let panel = NSOpenPanel()
+                        panel.canChooseFiles = false
+                        panel.canChooseDirectories = true
+                        panel.allowsMultipleSelection = false
+                        if panel.runModal() == .OK, let url = panel.url {
+                            preferredWorkDirectoryPath = url.path
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private var toolsField: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             Toggle("Use Tools", isOn: $toolScope.isEnabled)
@@ -202,11 +258,26 @@ struct ChatPresetEditorPanel: View {
 
     private func save() {
         let trimmedContext = userContext.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSlug = slug.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedWorkDir = preferredWorkDirectoryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let webSearchValue: Bool? = switch webSearchChoice {
+        case 1: true
+        case 2: false
+        default: nil
+        }
         let draft = ChatPreset(
-            id: existing?.id ?? UUID(), name: name, iconSymbol: iconSymbol,
+            id: existing?.id ?? UUID(),
+            name: name,
+            slug: trimmedSlug.isEmpty ? nil : trimmedSlug,
+            iconSymbol: iconSymbol,
             instructions: instructions,
             userContext: trimmedContext.isEmpty ? nil : trimmedContext,
-            model: model, toolScope: toolScope,
+            model: model,
+            toolScope: toolScope,
+            webSearchEnabled: webSearchValue,
+            artifactsEnabled: artifactsEnabled,
+            agentModeEnabled: agentModeEnabled,
+            preferredWorkDirectoryPath: trimmedWorkDir.isEmpty ? nil : trimmedWorkDir,
             createdAt: existing?.createdAt ?? Date())
         do {
             if existing == nil {

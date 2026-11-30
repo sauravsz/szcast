@@ -51,6 +51,7 @@ struct DeepLinkTests {
         routeInputChecks()
         windowSizeChecks()
         consentKeyChecks()
+        newChatChecks()
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
     }
@@ -379,5 +380,34 @@ struct DeepLinkTests {
         expect(
             DeepLinkConsentPolicy.requiresConsent(.customCommand(id: UUID())),
             "running a script asks first")
+    }
+
+    static func newChatChecks() {
+        expect(
+            parse("szcast://chat") == .newChat(DeepLinkChatInput()),
+            "bare szcast://chat opens a new chat with no consent payload")
+        let filesJSON = #"["/tmp/a.swift","/tmp/b.md"]"#
+            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
+        let url =
+            "szcast://chat?input=Explain&prompt=explain&assistant=coder&model=gpt-4o"
+            + "&files=\(filesJSON)&workdir=%2Ftmp%2Frepo"
+        guard case .newChat(let chat)? = parse(url) else {
+            return expect(false, "parameterized szcast://chat link parses")
+        }
+        expect(chat.input == "Explain", "chat input query parses")
+        expect(chat.prompt == "explain", "chat prompt query parses")
+        expect(chat.assistant == "coder", "chat assistant query parses")
+        expect(chat.model == "gpt-4o", "chat model query parses")
+        expect(chat.files == ["/tmp/a.swift", "/tmp/b.md"], "chat files JSON array parses")
+        expect(chat.workDirectory == "/tmp/repo", "chat workdir query parses")
+        expect(!chat.isEmpty && chat.consentKey.hasPrefix("chat?"), "non-empty chat payload carries consent key")
+        let csv = parse("szcast://chat?files=%2Ftmp%2Fx.txt,%2Ftmp%2Fy.txt")
+        if case .newChat(let csvChat)? = csv {
+            expect(csvChat.files == ["/tmp/x.txt", "/tmp/y.txt"], "comma-separated files fallback parses")
+        } else {
+            expect(false, "comma-separated files chat link parses")
+        }
+        let oversized = String(repeating: "x", count: DeepLinkInput.maximumParameterBytes + 1)
+        expect(parse("szcast://chat?input=" + oversized) == nil, "oversized chat parameter is refused")
     }
 }

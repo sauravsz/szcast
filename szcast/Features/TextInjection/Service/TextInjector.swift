@@ -275,9 +275,22 @@ final class TextInjector {
         return await copySelection(from: targetApp, pasteboard: NSPasteboard.general)
     }
 
+    /// Fast non-activating ⌘C peek for Chromium/custom views; polls briefly without stealing focus.
+    func peekSelectionWithoutActivating(from targetApp: NSRunningApplication?) async -> String? {
+        await deliveryQueue.drain()
+        guard finishPendingPasteboardOwnership(),
+            deliveryIsAllowed(
+                automaticGeneration: nil, targetApp: targetApp,
+                promptForInteractiveAccessibility: false)
+        else { return nil }
+        return await copySelection(
+            from: targetApp, pasteboard: NSPasteboard.general, attempts: Self.fastPeekPollAttempts)
+    }
+
     /// Split for the harness, which drives a stub pasteboard rather than another app.
     func copySelection(
-        from targetApp: NSRunningApplication?, pasteboard: any PasteboardAccess
+        from targetApp: NSRunningApplication?, pasteboard: any PasteboardAccess,
+        attempts: Int = TextInjector.copyPollAttempts
     ) async -> String? {
         // A second borrow would snapshot the first's copy and read its restore as a selection.
         guard !isBorrowingCopy, let original = PasteboardSnapshot(pasteboard: pasteboard) else {
@@ -292,7 +305,7 @@ final class TextInjector {
         }
 
         Paster.postCommandC(toPid: targetApp?.processIdentifier)
-        for _ in 0..<Self.copyPollAttempts {
+        for _ in 0..<attempts {
             guard await wait(for: Self.copyPollInterval) else { return nil }
             guard pasteboard.changeCount != original.changeCount else { continue }
             guard let copied = PasteboardSnapshot(pasteboard: pasteboard),
@@ -315,6 +328,7 @@ final class TextInjector {
 
     /// A copy lands well inside a second; past that the app was never going to answer.
     private static let copyPollAttempts = 40
+    private static let fastPeekPollAttempts = 8
     private static let copyPollInterval = Duration.milliseconds(25)
 
     func deliver(

@@ -51,6 +51,7 @@ extension SettingsAnchor {
     static let aiConversations = Self(tab: .ai, title: "Conversations")
     static let aiSystemPrompt = Self(tab: .ai, title: "System prompt")
     static let aiChatPresets = Self(tab: .ai, title: "Chat Presets")
+    static let aiChatPrompts = Self(tab: .ai, title: "Prompts")
     static let aiMCPServers = Self(tab: .ai, title: "MCP Servers")
     static let aiCommands = Self(tab: .ai, title: "Commands")
 
@@ -62,10 +63,10 @@ extension SettingsAnchor {
     static let dictationCommands = Self(tab: .dictation, title: "Commands")
     static let dictationOutput = Self(tab: .dictation, title: "Output")
 
-    static let modelLibrarySpeech = Self(tab: .modelLibrary, title: "Dictation Models")
-    static let modelLibraryPolish = Self(tab: .modelLibrary, title: "Text Models")
+    static let modelLibrarySpeech = Self(tab: .modelLibrary, title: "Voice Models · Speech Recognition")
+    static let modelLibraryPolish = Self(tab: .modelLibrary, title: "Language Models · On-Device")
     static let modelLibraryAudioTools = Self(tab: .modelLibrary, title: "Audio Intelligence")
-    static let modelLibraryAIModels = Self(tab: .modelLibrary, title: "AI & Ollama Models")
+    static let modelLibraryAIModels = Self(tab: .modelLibrary, title: "Cloud LLMs & BYOK Providers")
 
     static let notetakerNotetaker = Self(tab: .notetaker, title: "Notetaker")
     static let notetakerDetection = Self(tab: .notetaker, title: "Meeting Detection")
@@ -152,7 +153,7 @@ extension SettingsAnchor {
     static let duckDuckGoEmailCommands = Self(tab: .duckDuckGoEmail, title: "Commands")
     static let duckDuckGoEmailAccount = Self(tab: .duckDuckGoEmail, title: "Account & Token")
 
-    static let keepassxcKeePassXC = Self(tab: .keepassxc, title: "KeePassXC")
+    static let keepassxcKeePassXC = Self(tab: .keepassxc, title: "KeeSZ")
     static let keepassxcCommands = Self(tab: .keepassxc, title: "Commands")
     static let keepassxcDatabase = Self(tab: .keepassxc, title: "Database & Master Password")
 

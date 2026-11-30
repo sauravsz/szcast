@@ -81,6 +81,7 @@ final class AppCore {
     let quickActionSettings = QuickActionSettingsStore()
     let customQuickActions = CustomQuickActionStore()
     let chatPresets = ChatPresetStore()
+    let chatPrompts = ChatPromptStore()
     let chatGPTSubscription = ChatGPTSubscriptionManager()
     let installedAI = InstalledAIManager()
     @ObservationIgnored private var appliedLaunchRevisions: [InstalledAIKind: Int] = [:]
@@ -409,9 +410,26 @@ final class AppCore {
                       let trigger = InlineMentionCompletionService.shared.detectTrigger(in: text, cursorLocation: cursor) else {
                     return nil
                 }
+                let activeChat = aiChatCoordinator.chats.window
+                let skillSlugs: [String]
+                let workFiles: [String]
+                if activeChat.agentConfig.isEnabled {
+                    skillSlugs = AgentSkillLoader.loadSkills(
+                        workDirectory: activeChat.agentConfig.workDirectoryURL
+                    ).map(\.slug)
+                    workFiles = activeChat.agentConfig.workDirectoryURL.map {
+                        WorkDirectoryFileIndex.listRelativeFiles(in: $0, limit: 200)
+                    } ?? []
+                } else {
+                    skillSlugs = []
+                    workFiles = []
+                }
                 let suggestions = InlineMentionCompletionService.shared.suggestions(
                     for: trigger.token,
-                    mcpSlugs: mcpCoordinator.slugs
+                    mcpSlugs: mcpCoordinator.slugs,
+                    promptSlugs: chatPrompts.prompts.map(\.slug),
+                    skillSlugs: skillSlugs,
+                    workDirectoryFiles: workFiles
                 )
                 guard !suggestions.isEmpty else { return nil }
                 return (trigger.range, suggestions)
@@ -464,6 +482,8 @@ final class AppCore {
             appleShortcutCoordinator.applyPresence()
             paletteCoordinator.onLauncherShown = { [weak self] in
                 self?.appleShortcutCoordinator.refresh()
+                self?.aiChatCoordinator.prepareSelectionForLauncher(
+                    from: self?.paletteCoordinator.targetApp)
             }
             paletteCoordinator.onScreenOpening = { [weak self] mode in
                 switch mode {

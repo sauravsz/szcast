@@ -191,6 +191,8 @@ enum SettingsBackupCoverage {
         AppSettingsKey.aiToolRounds.rawValue:
             "Decides how much a tool-driven reply may spend on this Mac's own connections; no other "
             + "AI setting travels, and an import must not raise a spending limit unasked.",
+        AppSettingsKey.aiAgentMemory.rawValue:
+            "Opt-in toggle allowing Agent Mode to read and write <workdir>/memory/MEMORY.md on this Mac.",
         AppSettingsKey.aiShownModels.rawValue:
             "Names the models of this Mac's own installed tools and connections, which another Mac "
             + "may not have.",

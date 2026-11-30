@@ -7,6 +7,7 @@ struct ChatMarkdownSource: Equatable {
     let highlight: ChatTextHighlight?
     let citations: [String: Int]
     let prefix: [Int]
+    let firstBlockIndex: Int
     let failedFrom: Int?
     let metrics: InterfaceMetrics
     let chatTypography: ChatTypography
@@ -16,6 +17,7 @@ struct ChatMarkdownSource: Equatable {
         highlight: ChatTextHighlight?,
         citations: [String: Int],
         prefix: [Int],
+        firstBlockIndex: Int = 0,
         failedFrom: Int?,
         metrics: InterfaceMetrics,
         chatTypography: ChatTypography = ChatTypography()
@@ -24,6 +26,7 @@ struct ChatMarkdownSource: Equatable {
         self.highlight = highlight
         self.citations = citations
         self.prefix = prefix
+        self.firstBlockIndex = firstBlockIndex
         self.failedFrom = failedFrom
         self.metrics = metrics
         self.chatTypography = chatTypography
@@ -87,10 +90,12 @@ struct ChatMarkdownRenderer {
     func render() -> ChatRenderedText {
         let output = Output()
         let split = min(source.failedFrom ?? source.blocks.count, source.blocks.count)
-        render(Array(source.blocks[..<split]), at: source.prefix, in: Context(), into: output)
+        render(
+            Array(source.blocks[..<split]), at: source.prefix, in: Context(), into: output,
+            first: source.firstBlockIndex)
         render(
             Array(source.blocks[split...]), at: source.prefix, in: Context(failed: true),
-            into: output, first: split)
+            into: output, first: source.firstBlockIndex + split)
         // The last paragraph's own break would draw an empty line under the reply.
         if output.string.string.hasSuffix("\n") {
             output.string.deleteCharacters(in: NSRange(location: output.string.length - 1, length: 1))
@@ -176,6 +181,13 @@ struct ChatMarkdownRenderer {
                             .font: NSFont.systemFont(ofSize: 1),
                             .paragraphStyle: paragraphStyle(in: context, extra: [line])
                         ]))
+            case .collapsible(let title, let inner):
+                inline(title, font: chatTypography.bodyFont(weight: .semibold), leaf: leaf, in: context, into: output) { style in
+                    style.paragraphSpacing = spacing.xs
+                }
+                var inside = context
+                inside.indent += spacing.lg
+                render(inner, at: leaf, in: inside, into: output, spacingAfter: spacing.sm)
             }
         }
     }

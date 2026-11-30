@@ -13,6 +13,31 @@ enum MarkdownBlock: Equatable, Sendable {
     /// A display equation still streaming in, held back until its closing delimiter arrives.
     case pendingMath
     case rule
+    case collapsible(title: String, blocks: [MarkdownBlock])
+
+    struct CodeSnippet: Equatable, Sendable {
+        let language: String
+        let code: String
+    }
+
+    static func codeSnippets(in blocks: [MarkdownBlock]) -> [CodeSnippet] {
+        var result: [CodeSnippet] = []
+        for block in blocks {
+            switch block {
+            case .code(let language, let text):
+                if let language { result.append(CodeSnippet(language: language, code: text)) }
+            case .quote(let inner), .collapsible(_, let inner):
+                result.append(contentsOf: codeSnippets(in: inner))
+            case .bulletList(let items), .numberedList(_, let items):
+                for item in items {
+                    result.append(contentsOf: codeSnippets(in: item.blocks))
+                }
+            default:
+                break
+            }
+        }
+        return result
+    }
 
     struct Item: Equatable, Sendable {
         let blocks: [MarkdownBlock]
@@ -141,6 +166,8 @@ private struct MarkdownReader {
         while let line = peek() {
             if line.isBlankLine {
                 index += 1
+            } else if let opener = MarkdownLine.collapsibleOpener(line) {
+                blocks.append(collapsible(title: opener))
             } else if let fence = MarkdownLine.fence(line) {
                 blocks.append(code(fence))
             } else if let math = math() {
@@ -167,6 +194,44 @@ private struct MarkdownReader {
     private func peek(_ offset: Int = 0) -> String? {
         let target = index + offset
         return lines.indices.contains(target) ? lines[target] : nil
+    }
+
+    private mutating func collapsible(title: String) -> MarkdownBlock {
+        index += 1
+        var inner: [String] = []
+        var activeFence: MarkdownLine.Fence?
+        var depth = 0
+        while let line = peek() {
+            if let fence = activeFence {
+                inner.append(line)
+                if MarkdownLine.closes(line, fence) { activeFence = nil }
+                index += 1
+                continue
+            }
+            if let fence = MarkdownLine.fence(line) {
+                activeFence = fence
+                inner.append(line)
+                index += 1
+                continue
+            }
+            if MarkdownLine.collapsibleOpener(line) != nil {
+                depth += 1
+                inner.append(line)
+                index += 1
+                continue
+            }
+            if MarkdownLine.isDirectiveClose(line) {
+                index += 1
+                if depth == 0 { break }
+                depth -= 1
+                inner.append(line)
+                continue
+            }
+            inner.append(line)
+            index += 1
+        }
+        var reader = MarkdownReader(lines: inner, endsMidStream: isAtStreamEnd)
+        return .collapsible(title: title, blocks: reader.blocks())
     }
 
     private mutating func code(_ fence: MarkdownLine.Fence) -> MarkdownBlock {
@@ -356,6 +421,42 @@ private enum MarkdownLine {
 
     static func isQuote(_ line: String) -> Bool { line.dropFirst(line.indent).first == ">" }
 
+    /// `:::collapsible{title="..."}` or `:::collapsible`; returns trimmed display title.
+    static func collapsibleOpener(_ line: String) -> String? {
+        let trimmed = line.dropFirst(line.indent).trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix(":::") else { return nil }
+        let afterColons = trimmed.dropFirst(3).trimmingCharacters(in: .whitespaces)
+        guard afterColons.lowercased().hasPrefix("collapsible") else { return nil }
+        let remainder = afterColons.dropFirst("collapsible".count).trimmingCharacters(in: .whitespaces)
+        guard remainder.isEmpty || remainder.hasPrefix("{") else { return nil }
+        if let braceStart = remainder.firstIndex(of: "{"),
+            let braceEnd = remainder.lastIndex(of: "}"),
+            braceStart < braceEnd
+        {
+            let attrs = remainder[remainder.index(after: braceStart)..<braceEnd]
+            if let titleRange = attrs.range(of: "title") {
+                let afterKey = attrs[titleRange.upperBound...].trimmingCharacters(in: .whitespaces)
+                if afterKey.hasPrefix("=") {
+                    let rawVal = afterKey.dropFirst().trimmingCharacters(in: .whitespaces)
+                    if let quote = rawVal.first, quote == "\"" || quote == "'" {
+                        let inner = rawVal.dropFirst()
+                        if let closing = inner.firstIndex(of: quote) {
+                            let title = String(inner[..<closing]).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !title.isEmpty { return title }
+                        }
+                    } else if !rawVal.isEmpty {
+                        return String(rawVal)
+                    }
+                }
+            }
+        }
+        return String(localized: "Details")
+    }
+
+    static func isDirectiveClose(_ line: String) -> Bool {
+        line.trimmingCharacters(in: .whitespaces) == ":::"
+    }
+
     /// The delimiter a display equation opens its line with, and what follows it on that line.
     static func mathFence(_ line: String) -> (closer: String, rest: String)? {
         let body = line.trimmingCharacters(in: .whitespaces)
@@ -403,7 +504,9 @@ private enum MarkdownLine {
 
     /// `interrupting` is the CommonMark rule that only a `1.` may cut a paragraph short.
     static func startsBlock(_ line: String, interrupting: Bool) -> Bool {
-        if fence(line) != nil || isRule(line) || heading(line) != nil || isQuote(line) || opensMath(line) {
+        if collapsibleOpener(line) != nil || fence(line) != nil || isRule(line)
+            || heading(line) != nil || isQuote(line) || opensMath(line)
+        {
             return true
         }
         guard let marker = listMarker(line) else { return false }

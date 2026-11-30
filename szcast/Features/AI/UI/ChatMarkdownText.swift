@@ -9,6 +9,7 @@ struct ChatMarkdownText: View {
     @Environment(\.chatFindPath) private var path
     @Environment(\.chatTypography) private var chatTypography
     let blocks: [MarkdownBlock]
+    var firstBlockIndex: Int = 0
     var failedFrom: Int?
 
     /// Where the current find match sits in this text, so the transcript can scroll to it.
@@ -23,7 +24,8 @@ struct ChatMarkdownText: View {
         ChatTextRepresentable(
             source: ChatMarkdownSource(
                 blocks: blocks, highlight: highlight, citations: citations, prefix: path,
-                failedFrom: failedFrom, metrics: metrics, chatTypography: chatTypography)
+                firstBlockIndex: firstBlockIndex, failedFrom: failedFrom, metrics: metrics,
+                chatTypography: chatTypography)
         ) { rect in
             if rect != currentMatch { currentMatch = rect }
         }
@@ -271,20 +273,33 @@ private final class ChatCodeHeader: NSView {
     static var height: CGFloat { ChatMarkdownRenderer.codeHeaderHeight }
 
     private let label = NSTextField(labelWithString: "")
+    private let previewButton = NSButton()
     private let button = NSButton()
     private var code = ""
+    private var previewKind: ChatArtifactKind?
     private var reset: Task<Void, Never>?
 
     init() {
         super.init(frame: .zero)
         label.textColor = NSColor(Theme.Colors.textTertiary)
         label.lineBreakMode = .byTruncatingTail
+        previewButton.isBordered = false
+        previewButton.imagePosition = .imageOnly
+        previewButton.contentTintColor = NSColor(Theme.Colors.textSecondary)
+        let previewTitle = String(localized: "Preview")
+        previewButton.image = NSImage(systemSymbolName: "play.fill", accessibilityDescription: previewTitle)
+        previewButton.toolTip = previewTitle
+        previewButton.setAccessibilityLabel(previewTitle)
+        previewButton.target = self
+        previewButton.action = #selector(previewCode)
+        previewButton.isHidden = true
         button.isBordered = false
         button.imagePosition = .imageOnly
         button.contentTintColor = NSColor(Theme.Colors.textSecondary)
         button.target = self
         button.action = #selector(copyCode)
         addSubview(label)
+        addSubview(previewButton)
         addSubview(button)
         showIdle()
     }
@@ -300,15 +315,34 @@ private final class ChatCodeHeader: NSView {
 
     func show(code: String, language: String?, metrics: InterfaceMetrics) {
         self.code = code
+        self.previewKind = ChatArtifactKind.from(language: language)
+        previewButton.isHidden = previewKind == nil
+        if let kind = previewKind {
+            previewButton.toolTip = kind.title
+        }
         label.stringValue = language ?? ""
         label.font = metrics.typography.textNSFont(.caption1)
+        needsLayout = true
     }
 
     override func layout() {
         super.layout()
         let side = Self.height
         button.frame = CGRect(x: bounds.width - side, y: 0, width: side, height: side)
-        label.frame = CGRect(x: 0, y: 0, width: max(bounds.width - side * 2, 0), height: side)
+        if previewButton.isHidden {
+            label.frame = CGRect(x: 0, y: 0, width: max(bounds.width - side * 2, 0), height: side)
+        } else {
+            let gap: CGFloat = 6
+            let previewX = bounds.width - side * 2 - gap
+            previewButton.frame = CGRect(x: previewX, y: 0, width: side, height: side)
+            label.frame = CGRect(x: 0, y: 0, width: max(previewX - gap, 0), height: side)
+        }
+    }
+
+    @objc private func previewCode() {
+        guard let previewKind else { return }
+        ChatArtifactPreviewController.shared.show(
+            code: code, kind: previewKind, relativeTo: previewButton)
     }
 
     private func showIdle() {

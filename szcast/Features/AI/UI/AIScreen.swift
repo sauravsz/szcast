@@ -63,22 +63,35 @@ struct AIScreen: PaletteScreen {
                     coordinator.copyLastResponse()
                 })
         }
-        items.append(
-            PopoverMenuItem(
-                title: chat.stagedSelection == nil
-                    ? String(localized: "Use Selected Text")
-                    : String(localized: "Refresh Selected Text"),
-                systemImage: "text.quote",
-                startsSection: chat.lastAssistantText == nil
-            ) {
-                coordinator.attachSelectedText()
-            })
         if chat.stagedSelection != nil {
             items.append(
                 PopoverMenuItem(
-                    title: String(localized: "Remove Selected Text"), systemImage: "xmark.circle"
+                    title: String(localized: "Remove Selected Text"), systemImage: "xmark.circle",
+                    startsSection: chat.lastAssistantText == nil
                 ) {
                     coordinator.removeSelectedText()
+                })
+        }
+        items.append(
+            PopoverMenuItem(
+                title: chat.artifactsEnabled
+                    ? String(localized: "Disable Artifacts Mode")
+                    : String(localized: "Enable Artifacts Mode"),
+                systemImage: chat.artifactsEnabled ? "leaf.fill" : "leaf",
+                startsSection: chat.lastAssistantText == nil && chat.stagedSelection == nil
+            ) {
+                chat.artifactsEnabled.toggle()
+            })
+        let artifacts = chatCoordinator.artifacts(in: chat)
+        if !artifacts.isEmpty {
+            items.append(
+                PopoverMenuItem(
+                    title: String(localized: "Preview Artifacts"), systemImage: "play.rectangle"
+                ) {
+                    if let first = artifacts.first {
+                        ChatArtifactPreviewController.shared.show(
+                            code: first.code, kind: first.kind, relativeTo: nil, allItems: artifacts)
+                    }
                 })
         }
         if !chat.pendingAttachments.isEmpty {

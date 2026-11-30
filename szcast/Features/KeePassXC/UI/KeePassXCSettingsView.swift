@@ -148,7 +148,7 @@ struct KeePassXCSettingsView: View {
             VaultEmblem(size: 40)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text("KeePassXC Password Manager")
+                Text("KeeSZ Password Manager")
                     .font(.headline.weight(.semibold))
                     .tracking(-0.2)
                     .foregroundStyle(VaultPalette.strongWhite)

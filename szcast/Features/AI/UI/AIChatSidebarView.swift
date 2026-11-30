@@ -44,6 +44,9 @@ struct AIChatSidebarView: View {
         }
         // The field sits under the toolbar's material, so it needs its own clearance from the top.
         .padding(.top, Theme.Spacing.md)
+        .onChange(of: coordinator.sidebarSearchFocusRequest) {
+            searchFocused = true
+        }
         .onExitCommand {
             if query.isEmpty {
                 _ = coordinator.closeWindowIfKey()
@@ -55,6 +58,9 @@ struct AIChatSidebarView: View {
 
     @ViewBuilder private var list: some View {
         let sections = sections
+        let snippets = query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? [:]
+            : history.searchSnippets(query)
         let answering = chats.answeringIDs
         let openID = chats.window.session.id
         if sections.isEmpty {
@@ -66,6 +72,7 @@ struct AIChatSidebarView: View {
                         ForEach(section.conversations) { conversation in
                             ChatSidebarRow(
                                 conversation: conversation,
+                                snippet: snippets[conversation.id],
                                 isAnswering: answering.contains(conversation.id),
                                 isSelected: conversation.id == openID
                             ) {
@@ -162,7 +169,8 @@ struct AIChatSidebarView: View {
             get: { chats.window.session.id },
             set: { id in
                 guard let id, id != chats.window.session.id else { return }
-                coordinator.openChat(id: id)
+                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                coordinator.openChat(id: id, findQuery: trimmed.isEmpty ? nil : trimmed)
             }
         )
     }
@@ -171,6 +179,7 @@ struct AIChatSidebarView: View {
 
 private struct ChatSidebarRow<Title: View>: View {
     let conversation: ChatConversation
+    let snippet: String?
     let isAnswering: Bool
     let isSelected: Bool
     @ViewBuilder let title: Title
@@ -178,7 +187,15 @@ private struct ChatSidebarRow<Title: View>: View {
 
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
-            title
+            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
+                title
+                if let snippet, !snippet.isEmpty {
+                    Text(snippet)
+                        .font(.caption)
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                        .lineLimit(2)
+                }
+            }
             Spacer(minLength: 0)
             if isAnswering {
                 ProgressView()

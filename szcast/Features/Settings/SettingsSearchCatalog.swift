@@ -303,15 +303,11 @@ enum SettingsSearchCatalog {
         .init(
             pane: .ai, keywords: ["chat", "quick ai", "llm", "mcp", "presets"]),
         .init(.aiAI, "Enable AI", keywords: ["chat", "llm"]),
-        .init(
-            .aiAI, "Providers",
-            keywords: ["api key", "openai", "anthropic", "gemini", "openrouter", "codex", "claude", "grok"]),
-        .init(.aiAI, "Default model", keywords: ["llm", "model", "provider"]),
         .init(.aiChat, "Web search", keywords: ["browse", "internet"]),
         .init(.aiChat, "Suggested replies", keywords: ["choices", "chips", "follow-up", "buttons"]),
-        .init(.aiChat, "Use selected text", keywords: ["selection", "highlight", "context", "quick ai"]),
         .init(.aiChat, "Expand thinking", keywords: ["reasoning", "thoughts", "collapse", "fold", "unfold"]),
         .init(.aiChat, "Tool call rounds", keywords: ["mcp", "tools", "limit", "loop", "agent", "unlimited"]),
+        .init(.aiChat, "Agent memory", keywords: ["agent", "memory", "workdir", "markdown", "MEMORY.md"]),
         .init(
             .aiConversations, "Opens to",
             keywords: ["new chat", "last", "summon", "resume", "window", "quick ai"]),
@@ -326,10 +322,16 @@ enum SettingsSearchCatalog {
             keywords: ["instructions", "persona"]),
         .init(
             group: .aiChatPresets, "Chat Presets",
-            keywords: ["persona", "instructions", "system prompt"]),
+            keywords: ["persona", "assistant", "instructions", "system prompt"]),
         .init(
             .aiChatPresets, "Add Chat Preset",
-            keywords: ["new", "persona", "instructions", "system prompt"]),
+            keywords: ["new", "assistant", "persona", "instructions", "system prompt"]),
+        .init(
+            group: .aiChatPrompts, "Prompts",
+            keywords: ["templates", "variables", "slash", "shortcuts"]),
+        .init(
+            .aiChatPrompts, "Add Prompt",
+            keywords: ["new", "template", "variable", "prompt"]),
         .init(
             .aiMCPServers, "Enable MCP servers",
             keywords: ["tools", "model context protocol"]),
@@ -389,19 +391,25 @@ enum SettingsSearchCatalog {
         .init(
             pane: .modelLibrary,
             keywords: [
-                "models", "model library", "download", "sravaani", "parakeet", "whisper",
-                "s1-mini", "qwen", "llama", "gemma", "gguf", "ollama", "ram", "text models"
+                "models", "model library", "superwhisper", "download", "sravaani", "parakeet",
+                "whisper", "s1-mini", "qwen", "llama", "gemma", "gguf", "ollama", "ram",
+                "text models", "byok", "api key", "cloud", "offline"
             ]),
-        .init(.modelLibrarySpeech, "Transcription engine", keywords: ["local", "cloud", "parakeet", "groq", "deepgram", "engine", "asr"]),
-        .init(.modelLibrarySpeech, "Cloud provider", keywords: ["cloud", "groq", "deepgram", "api"]),
+        .init(.modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
         .init(.modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
-        .init(.modelLibrarySpeech, "Speech model", keywords: ["parakeet", "sravaani", "whisper", "nemotron", "qwen", "download"]),
+        .init(.modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
         .init(.modelLibraryPolish, "Cleanup & AI engine", keywords: ["s1", "polish", "groq", "llama", "ollama"]),
         .init(
             .modelLibraryPolish, "Local text models",
-            keywords: ["s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "download", "import"]),
+            keywords: ["s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "download", "import", "offline"]),
         .init(.modelLibraryAudioTools, "Silero VAD v6", keywords: ["silero", "vad", "download"]),
         .init(.modelLibraryAudioTools, "Speaker Diarization", keywords: ["diarizer", "speakers", "download"]),
+        .init(
+            .modelLibraryAIModels, "Bring Your Own Key (BYOK)",
+            keywords: [
+                "byok", "openai", "anthropic", "claude", "gemini", "openrouter", "custom",
+                "api key", "connection", "base url", "endpoint"
+            ]),
         .init(
             .modelLibraryAIModels, "Providers",
             keywords: [
@@ -785,7 +793,7 @@ enum SettingsSearchCatalog {
     private static let keepassxc: [SettingsSearchEntry] = [
         .init(
             pane: .keepassxc,
-            keywords: ["keepass", "password", "kdbx", "vault", "keepassxc", "credentials", "manager"])
+            keywords: ["keesz", "keepass", "password", "kdbx", "vault", "keepassxc", "credentials", "manager"])
     ]
 
     private static let stats: [SettingsSearchEntry] = [

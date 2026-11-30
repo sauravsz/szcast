@@ -81,7 +81,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .about: return String(localized: "About")
         case .enteAuth: return String(localized: "Ente Auth")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email")
-        case .keepassxc: return String(localized: "KeePassXC")
+        case .keepassxc: return String(localized: "KeeSZ")
         case .stats: return String(localized: "System Stats")
         case .extendedFeatures: return String(localized: "Extended Features")
         }
@@ -144,18 +144,17 @@ enum SettingsSection: CaseIterable, Identifiable {
     var tabs: [SettingsTab] {
         switch self {
         case .ai:
-            return [.ai, .dictation, .notetaker, .modelLibrary, .quickActions]
+            return [.ai, .dictation, .modelLibrary, .notetaker, .quickActions]
         case .coreFeatures:
             return [
-                .general,
-                .extensions,
-                .navigation,
-                .applications,
-                .commands,
                 .clipboard,
+                .commands,
                 .emoji,
+                .extensions,
                 .fallbacks,
                 .fileSearch,
+                .general,
+                .navigation,
                 .notes,
                 .quicklinks,
                 .snippets,
@@ -174,7 +173,7 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .stats
             ]
         case .systemsAndAbout:
-            return [.about, .backup, .changelog, .permissions, .systemActions, .systemSettings]
+            return [.about, .applications, .backup, .changelog, .permissions, .systemActions, .systemSettings]
         }
     }
 }

@@ -14,6 +14,16 @@ final class AIChatState {
     var draft = ""
     /// This chat's tools menu; a new chat starts with every connected server on.
     var toolScope = ChatToolScope()
+    /// Lightweight per-chat toggle prompting fenced html/svg/mermaid previews without bloated system prompts.
+    var artifactsEnabled = false
+    /// Per-chat override for web search; nil inherits the active Assistant or global default.
+    var webSearchOverride: Bool?
+    /// Per-chat Agent Mode workspace configuration.
+    var agentConfig = ChatAgentConfiguration()
+    /// Pending `AskUserQuestion` card rendered in AI Chat while a tool turn awaits input.
+    var agentPendingQuestion: AgentQuestionPrompt?
+    @ObservationIgnored var agentApprovedCapabilities: Set<String> = []
+    @ObservationIgnored private var agentQuestionContinuation: CheckedContinuation<String, Never>?
 
     /// Every path that consumes or drops the staged images moves this on, so a late decode knows
     @ObservationIgnored private(set) var stagingGeneration = 0
@@ -71,9 +81,45 @@ final class AIChatState {
     func usePreset(_ preset: ChatPreset?) -> Bool {
         guard session.messages.isEmpty, !isStreaming else { return false }
         session.preset = preset?.stamp
-        session.model = preset?.model
-        toolScope = preset?.toolScope ?? ChatToolScope()
+        applyAssistantBaseline(preset?.stamp)
         return true
+    }
+
+    var hasAssistantDivergence: Bool {
+        guard let stamp = session.preset else { return false }
+        if session.model != stamp.model { return true }
+        if toolScope != stamp.toolScope { return true }
+        if artifactsEnabled != stamp.artifactsEnabled { return true }
+        if webSearchOverride != stamp.webSearchEnabled { return true }
+        if agentConfig.isEnabled != stamp.agentModeEnabled { return true }
+        if let baselineDir = stamp.preferredWorkDirectoryPath,
+           agentConfig.workDirectoryPath != baselineDir
+        {
+            return true
+        }
+        return false
+    }
+
+    /// Restores model, tool scope, search, artifacts, and Agent defaults from the Assistant.
+    func resetToAssistant(_ livePreset: ChatPreset?) {
+        guard !isStreaming, session.preset != nil else { return }
+        if let livePreset {
+            session.preset = livePreset.stamp
+        }
+        applyAssistantBaseline(session.preset)
+    }
+
+    private func applyAssistantBaseline(_ stamp: ChatPreset.Stamp?) {
+        session.model = stamp?.model
+        toolScope = stamp?.toolScope ?? ChatToolScope()
+        artifactsEnabled = stamp?.artifactsEnabled ?? false
+        webSearchOverride = stamp?.webSearchEnabled
+        agentConfig.isEnabled = stamp?.agentModeEnabled ?? false
+        if let dir = stamp?.preferredWorkDirectoryPath, !dir.isEmpty {
+            agentConfig.workDirectoryPath = dir
+        } else if !agentConfig.isEnabled {
+            agentConfig.workDirectoryPath = nil
+        }
     }
 
     /// An empty chat follows its preset's edits and deletion; a started one keeps its stamp.
@@ -110,6 +156,7 @@ final class AIChatState {
         isThinking = false
         reasoningStartedAt = nil
         history.save(session)
+        history.saveAgentConfig(agentConfig, for: session.id)
 
         replyGeneration += 1
         let generation = replyGeneration
@@ -226,6 +273,7 @@ final class AIChatState {
     }
 
     func cancel() {
+        submitAgentQuestionAnswer("Cancelled.")
         replyGeneration += 1
         replyTask?.cancel()
         replyTask = nil
@@ -241,9 +289,34 @@ final class AIChatState {
         clearSession()
     }
 
+    func askAgentQuestion(_ prompt: AgentQuestionPrompt) async -> String {
+        if let pending = agentQuestionContinuation {
+            agentQuestionContinuation = nil
+            agentPendingQuestion = nil
+            pending.resume(returning: "Superseded by another question.")
+        }
+        return await withCheckedContinuation { continuation in
+            agentQuestionContinuation = continuation
+            agentPendingQuestion = prompt
+        }
+    }
+
+    func submitAgentQuestionAnswer(_ answer: String) {
+        agentPendingQuestion = nil
+        if let continuation = agentQuestionContinuation {
+            agentQuestionContinuation = nil
+            continuation.resume(returning: answer)
+        }
+    }
+
     /// A preset's tools belong to its chat, so the plain chat after it starts with every server on.
     private func clearSession() {
+        submitAgentQuestionAnswer("Chat cleared.")
+        agentApprovedCapabilities = []
         if session.preset != nil { toolScope = ChatToolScope() }
+        artifactsEnabled = false
+        webSearchOverride = nil
+        agentConfig = ChatAgentConfiguration()
         session = ChatSession()
         notice = nil
         clearStaging()
@@ -254,9 +327,25 @@ final class AIChatState {
     func open(id: UUID) -> Bool {
         if session.id == id, !session.messages.isEmpty { return true }
         guard let loaded = history.session(id: id) else { return false }
+        submitAgentQuestionAnswer("Switched conversation.")
+        agentApprovedCapabilities = []
         let leavesPreset = session.preset != nil
         cancel()
         session = loaded
+        artifactsEnabled = loaded.preset?.artifactsEnabled ?? false
+        webSearchOverride = loaded.preset?.webSearchEnabled
+        let savedAgent = history.agentConfig(for: id)
+        if let savedAgent {
+            agentConfig = savedAgent
+        } else if let preset = loaded.preset, preset.agentModeEnabled {
+            agentConfig = ChatAgentConfiguration(
+                isEnabled: true,
+                workDirectoryPath: preset.preferredWorkDirectoryPath,
+                webSearchEnabled: preset.webSearchEnabled ?? false
+            )
+        } else {
+            agentConfig = ChatAgentConfiguration()
+        }
         if let preset = loaded.preset {
             toolScope = preset.toolScope
         } else if leavesPreset {
@@ -409,6 +498,7 @@ final class AIChatState {
         message.toolUses = message.toolUses.map { Self.settled($0) }
         session.replaceLast(with: message)
         history.save(session)
+        history.saveAgentConfig(agentConfig, for: session.id)
         isStreaming = false
         isThinking = false
         replyTask = nil

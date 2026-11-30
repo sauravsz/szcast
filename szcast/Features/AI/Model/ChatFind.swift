@@ -65,6 +65,8 @@ enum ChatFindIndex {
                 return ([table.header] + table.rows).enumerated().flatMap { row, cells in
                     cells.enumerated().map { (path + [row, $0], inline($1)) }
                 }
+            case .collapsible(let title, let inner):
+                return [(path, inline(title))] + leaves(of: inner, at: path)
             case .math, .pendingMath, .rule: return []
             }
         }

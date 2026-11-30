@@ -201,6 +201,15 @@
 		E3E6FC26CB946AB7FAB83AAB /* SlotChordReveal.swift in Sources */ = {isa = PBXBuildFile; fileRef = D26891A34181CC2AE0E60AFA /* SlotChordReveal.swift */; };
 		1BC52F49830E021342C037CA /* CalcTimestamp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBB8484C670351136F3C535 /* CalcTimestamp.swift */; };
 		1C0A214B3A4D3C53B6B11CE3 /* ChatMarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = F68C583FC825737254546DAB /* ChatMarkdownText.swift */; };
+		A1B2C3D4E5F6012345678902 /* ChatPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678902 /* ChatPrompt.swift */; };
+		A1B2C3D4E5F6012345678903 /* ChatPromptStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678903 /* ChatPromptStore.swift */; };
+		A1B2C3D4E5F6012345678904 /* ChatAgentConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678904 /* ChatAgentConfiguration.swift */; };
+		A1B2C3D4E5F6012345678905 /* ChatPromptPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678905 /* ChatPromptPicker.swift */; };
+		A1B2C3D4E5F6012345678906 /* ChatPromptsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678906 /* ChatPromptsSection.swift */; };
+		A1B2C3D4E5F6012345678907 /* AgentWorkspaceContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678907 /* AgentWorkspaceContext.swift */; };
+		A1B2C3D4E5F6012345678908 /* AgentWorkspaceToolService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678908 /* AgentWorkspaceToolService.swift */; };
+		A1B2C3D4E5F6012345678909 /* ChatAgentViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678909 /* ChatAgentViews.swift */; };
+		A1B2C3D4E5F6012345678901 /* ChatArtifactPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1E2D3C4B5A6012345678901 /* ChatArtifactPreview.swift */; };
 		1C81DCEBEFFC1191751135F4 /* PalettePlacement.swift in Sources */ = {isa = PBXBuildFile; fileRef = 802BD2F4CC057228F2528217 /* PalettePlacement.swift */; };
 		1CA10DE219BAB97BFC29E54A /* SettingsSidebarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03D29ADBBE565419B1E98281 /* SettingsSidebarView.swift */; };
 		1D087872616CA6AB68E2053B /* ExtensionWebSocketBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5787319A2BC8BA63CCE29F72 /* ExtensionWebSocketBridge.swift */; };
@@ -2155,6 +2164,15 @@
 		F5FCA03B8293571793633133 /* MeetingDetailsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeetingDetailsScreen.swift; sourceTree = "<group>"; };
 		F616D2EE62AEC6782E77364D /* QuicklinkArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuicklinkArchive.swift; sourceTree = "<group>"; };
 		F68C583FC825737254546DAB /* ChatMarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMarkdownText.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678902 /* ChatPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPrompt.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678903 /* ChatPromptStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPromptStore.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678904 /* ChatAgentConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAgentConfiguration.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678905 /* ChatPromptPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPromptPicker.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678906 /* ChatPromptsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPromptsSection.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678907 /* AgentWorkspaceContext.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentWorkspaceContext.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678908 /* AgentWorkspaceToolService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentWorkspaceToolService.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678909 /* ChatAgentViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAgentViews.swift; sourceTree = "<group>"; };
+		F1E2D3C4B5A6012345678901 /* ChatArtifactPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatArtifactPreview.swift; sourceTree = "<group>"; };
 		F6C8B2F6592B65CB6576D247 /* ExtensionAppearancePicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionAppearancePicker.swift; sourceTree = "<group>"; };
 		F7420F642776452B469182D0 /* FileSearchResult.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSearchResult.swift; sourceTree = "<group>"; };
 		F7EFE2C8A212D6979C43E9F7 /* RightClick.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RightClick.swift; sourceTree = "<group>"; };
@@ -2637,6 +2655,9 @@
 				A8247D97D304215156447FF3 /* ChatHistoryView.swift */,
 				D12159696E332C8A78BDBF17 /* ChatMarkdownRenderer.swift */,
 				F68C583FC825737254546DAB /* ChatMarkdownText.swift */,
+				F1E2D3C4B5A6012345678905 /* ChatPromptPicker.swift */,
+				F1E2D3C4B5A6012345678909 /* ChatAgentViews.swift */,
+				F1E2D3C4B5A6012345678901 /* ChatArtifactPreview.swift */,
 				4FF03BE6BFAB22681ECD6ADE /* ChatSuggestionChips.swift */,
 				9D4374F29C4E479BB2283A96 /* ChatTextHighlight.swift */,
 				9F1798C6CF803D5E1BB2FFE4 /* ChatTranscriptView.swift */,
@@ -3131,6 +3152,10 @@
 				8F29EE2711B96305EE10B8D8 /* ChatMessage.swift */,
 				42C9BF041CE9BC1210B33536 /* ChatPreset.swift */,
 				8D828A989EED1A0706386F59 /* ChatPresetStore.swift */,
+				F1E2D3C4B5A6012345678902 /* ChatPrompt.swift */,
+				F1E2D3C4B5A6012345678903 /* ChatPromptStore.swift */,
+				F1E2D3C4B5A6012345678904 /* ChatAgentConfiguration.swift */,
+				F1E2D3C4B5A6012345678907 /* AgentWorkspaceContext.swift */,
 				9ABB5C7F5028D84C05612FBB /* ChatReferences.swift */,
 				1E95EA1EBD6E4B5ECE149FA0 /* ChatSession.swift */,
 				CE8C8077B002AFD9A9C496EF /* ChatTitle.swift */,
@@ -4678,6 +4703,7 @@
 				85D0FA9B72E4C3D6A1B2C3F2 /* WebSearchService.swift */,
 				85D0FA9B72E4C3D6A1B2C3F3 /* WebSearchAIProvider.swift */,
 				85D0FA9B72E4C3D6A1B2C3F6 /* AgenticToolService.swift */,
+				F1E2D3C4B5A6012345678908 /* AgentWorkspaceToolService.swift */,
 				85D0FA9B72E4C3D6A1B2C3F7 /* YouTubeTranscriptService.swift */,
 			);
 			path = Service;
@@ -4790,6 +4816,7 @@
 				8DA2EC0303BFCB1212E69B54 /* AISettingsView.swift */,
 				09ECAF0B1CBF8EC95AB23462 /* ChatPresetEditorPanel.swift */,
 				378E03B89D836B58767C5E55 /* ChatPresetsSection.swift */,
+				F1E2D3C4B5A6012345678906 /* ChatPromptsSection.swift */,
 				BF36BDC9ACE867DCC2CCF746 /* SystemPromptEditor.swift */,
 			);
 			path = Settings;
@@ -5354,6 +5381,15 @@
 				785814080D8521FC4E6C37B6 /* ChatHistoryView.swift in Sources */,
 				B8CCED752BB50EE8A24E07D2 /* ChatMarkdownRenderer.swift in Sources */,
 				1C0A214B3A4D3C53B6B11CE3 /* ChatMarkdownText.swift in Sources */,
+				A1B2C3D4E5F6012345678902 /* ChatPrompt.swift in Sources */,
+				A1B2C3D4E5F6012345678903 /* ChatPromptStore.swift in Sources */,
+				A1B2C3D4E5F6012345678904 /* ChatAgentConfiguration.swift in Sources */,
+				A1B2C3D4E5F6012345678905 /* ChatPromptPicker.swift in Sources */,
+				A1B2C3D4E5F6012345678906 /* ChatPromptsSection.swift in Sources */,
+				A1B2C3D4E5F6012345678907 /* AgentWorkspaceContext.swift in Sources */,
+				A1B2C3D4E5F6012345678908 /* AgentWorkspaceToolService.swift in Sources */,
+				A1B2C3D4E5F6012345678909 /* ChatAgentViews.swift in Sources */,
+				A1B2C3D4E5F6012345678901 /* ChatArtifactPreview.swift in Sources */,
 				3162C31B1971F738F9CE05E9 /* ChatMessage.swift in Sources */,
 				E632895B0FB0526904519AA3 /* ChatPreset.swift in Sources */,
 				9CE9CB889B1D4362FA04FDA5 /* ChatPresetEditorPanel.swift in Sources */,

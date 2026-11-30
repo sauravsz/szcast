@@ -306,10 +306,10 @@ private struct ChatMessageView: View, @MainActor Equatable {
                             let blocks = MarkdownBlock.parse(
                                 ChatChoices.split(text).text,
                                 midStream: message.isArriving(segmentAt: offset, of: segments.count))
-                            ChatMarkdownText(
-                                blocks: blocks,
-                                failedFrom: message.state == .failed && offset == segments.count - 1
-                                    ? max(blocks.count - 1, 0) : nil)
+                            let failedBlock =
+                                message.state == .failed && offset == segments.count - 1
+                                ? max(blocks.count - 1, 0) : nil
+                            ChatBlocksView(blocks: blocks, failedBlockIndex: failedBlock)
                         case .search(let search):
                             ChatSearchRow(search: search)
                         case .tools(let uses):
@@ -483,6 +483,124 @@ private struct ChatReasoningBlock: View {
                     }
                     .transition(.opacity)
             }
+        }
+    }
+}
+
+/// Splits top-level Markdown blocks around `:::collapsible` sections while keeping `ChatFind` leaf indices exact.
+private struct ChatBlocksView: View {
+    @Environment(\.metrics) private var metrics
+    @Environment(\.chatFindPath) private var path
+    let blocks: [MarkdownBlock]
+    let failedBlockIndex: Int?
+
+    private enum Run {
+        case standard(start: Int, blocks: [MarkdownBlock], failedLocal: Int?)
+        case collapsible(index: Int, title: String, inner: [MarkdownBlock], failed: Bool)
+    }
+
+    private var runs: [Run] {
+        var result: [Run] = []
+        var bucket: [MarkdownBlock] = []
+        var bucketStart = 0
+
+        func flushBucket() {
+            guard !bucket.isEmpty else { return }
+            let localFail = failedBlockIndex.flatMap { fail in
+                fail >= bucketStart && fail < bucketStart + bucket.count ? fail - bucketStart : nil
+            }
+            result.append(.standard(start: bucketStart, blocks: bucket, failedLocal: localFail))
+            bucket.removeAll()
+        }
+
+        for (index, block) in blocks.enumerated() {
+            if case .collapsible(let title, let inner) = block {
+                flushBucket()
+                let isFailed = failedBlockIndex.map { index >= $0 } ?? false
+                result.append(.collapsible(index: index, title: title, inner: inner, failed: isFailed))
+                bucketStart = index + 1
+            } else {
+                if bucket.isEmpty { bucketStart = index }
+                bucket.append(block)
+            }
+        }
+        flushBucket()
+        return result
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: metrics.spacing.md) {
+            ForEach(Array(runs.enumerated()), id: \.offset) { _, run in
+                switch run {
+                case .standard(let start, let group, let failedLocal):
+                    ChatMarkdownText(
+                        blocks: group, firstBlockIndex: start, failedFrom: failedLocal)
+                case .collapsible(let index, let title, let inner, let isFailed):
+                    ChatCollapsibleSection(
+                        title: title, blocks: inner, blockIndex: index, failed: isFailed)
+                }
+            }
+        }
+    }
+}
+
+private struct ChatCollapsibleSection: View {
+    @Environment(\.metrics) private var metrics
+    @Environment(\.chatTextHighlight) private var highlight
+    @Environment(\.chatFindPath) private var parentPath
+    @Environment(\.chatTypography) private var chatTypography
+    let title: String
+    let blocks: [MarkdownBlock]
+    let blockIndex: Int
+    let failed: Bool
+    @State private var isExpanded = false
+
+    private var hasCurrentMatchInside: Bool {
+        guard let leaf = highlight?.current?.leaf else { return false }
+        return leaf.starts(with: parentPath + [blockIndex])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: metrics.spacing.sm) {
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .font(metrics.typography.chip.weight(.semibold))
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                        .frame(width: 12)
+                    Text(MarkdownBlock.inline(title))
+                        .font(chatTypography.swiftUIFont().weight(.medium))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded && !blocks.isEmpty {
+                ChatMarkdownText(
+                    blocks: blocks,
+                    failedFrom: failed ? 0 : nil
+                )
+                .environment(\.chatFindPath, parentPath + [blockIndex])
+                .padding(.leading, metrics.spacing.md)
+                .transition(.opacity)
+            }
+        }
+        .padding(.horizontal, metrics.spacing.lg)
+        .padding(.vertical, metrics.spacing.md)
+        .background(
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
+                .fill(Theme.Colors.cardFill)
+                .overlay(
+                    RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
+                        .strokeBorder(Theme.Colors.cardStroke, lineWidth: Theme.Size.hairline))
+        )
+        .onChange(of: hasCurrentMatchInside, initial: true) { _, matched in
+            if matched { isExpanded = true }
         }
     }
 }

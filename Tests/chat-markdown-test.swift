@@ -53,6 +53,7 @@ struct ChatMarkdownTests {
         formulasTypesetByTheirStructure()
         wideFormulasShrinkToTheLine()
         equationsStillArrivingHoldTheirPlace()
+        collapsibleDirectivesAndArtifactSnippets()
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
     }
@@ -291,5 +292,39 @@ struct ChatMarkdownTests {
         expect(
             links == ["https://example.com", "mailto:a@example.com"],
             "only web and mail links stay clickable, got \(links)")
+    }
+
+    static func collapsibleDirectivesAndArtifactSnippets() {
+        let md = """
+            Intro line.
+
+            :::collapsible{title="Quiz Answer"}
+            Hidden details with **apple** inside.
+
+            ```mermaid
+            graph TD;
+              A-->B;
+            ```
+            :::
+
+            Outro paragraph with apple.
+            """
+        let blocks = MarkdownBlock.parse(md, midStream: false)
+        expect(blocks.count == 3, "parses intro, collapsible directive, and outro cleanly")
+        guard case .collapsible(let title, let inner) = blocks[1] else {
+            expect(false, "middle block must be collapsible")
+            return
+        }
+        expect(title == "Quiz Answer", "directive title parses cleanly")
+        expect(inner.count == 2, "collapsible holds inner paragraph and fenced mermaid block")
+        let snippets = MarkdownBlock.codeSnippets(in: blocks)
+        expect(
+            snippets.count == 1 && snippets[0].language == "mermaid",
+            "extracts nested mermaid snippet for preview switcher")
+        let message = ChatMessage(role: .assistant, text: md)
+        let matches = ChatFindIndex.occurrences(of: "apple", in: [message])
+        expect(matches.count == 2, "ChatFind finds matches inside collapsible and after it")
+        let rendered = render(message, current: matches[1])
+        expect(rendered.current != nil, "find highlight after collapsible keeps valid leaf offset")
     }
 }

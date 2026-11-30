@@ -72,6 +72,8 @@ struct AIChatTests {
         toolScopeSwitchesServersPerChat()
         await usageIsKeptWithTheReplyThatReportedIt()
         await selectedTextStagesFollowsUpAndHandsOff()
+        assistantsPromptsAndResetChecks()
+        await agentModeWorkspaceToolsChecks()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -1943,6 +1945,212 @@ extension AIChatTests {
             reopened.session.messages.first?.documents.first?.mimeType
                 == AIAttachmentPolicy.selectionMIMEType,
             "selection metadata persists across reloads")
+
+        let ftsMatches = store.search("Now shorten")
+        expect(ftsMatches.count == 1 && ftsMatches[0].id == surfaces.window.session.id, "FTS5 full-text search finds conversations by deep body message text")
+        let snippets = store.searchSnippets("First reply")
+        expect(snippets[surfaces.window.session.id]?.contains("First reply") == true, "FTS5 searchSnippets extracts assistant message excerpt")
+        store.remove(id: surfaces.window.session.id)
+        expect(store.searchSnippets("First reply").isEmpty, "deleting a conversation clears its FTS5 index entries")
+    }
+
+    static func assistantsPromptsAndResetChecks() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-ai-chat-test-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ChatHistoryStore(directory: directory)
+        let presets = ChatPresetStore(directory: directory)
+        let assistant = ChatPreset(
+            name: "Code Reviewer",
+            slug: "reviewer",
+            instructions: "Review carefully",
+            model: .localText(model: "default-local"),
+            toolScope: ChatToolScope(isEnabled: false, excluded: ["fs"]),
+            webSearchEnabled: true,
+            artifactsEnabled: true,
+            agentModeEnabled: true,
+            preferredWorkDirectoryPath: "/tmp"
+        )
+        try? presets.add(assistant)
+        expect(presets.preset(matching: "reviewer")?.id == assistant.id, "preset matches by slug")
+        expect(presets.preset(matching: "code reviewer")?.id == assistant.id, "preset matches by name")
+
+        let legacyJSON = """
+        {"id":"\(UUID().uuidString)","name":"Legacy","instructions":"Be brief","toolScope":{"isEnabled":true,"excluded":[]},"createdAt":0}
+        """
+        let decodedLegacy = try? JSONDecoder().decode(ChatPreset.self, from: Data(legacyJSON.utf8))
+        expect(decodedLegacy?.name == "Legacy" && decodedLegacy?.artifactsEnabled == false, "legacy preset JSON decodes")
+
+        let chat = AIChatState(history: store)
+        expect(chat.usePreset(assistant), "assistant applies to empty chat")
+        expect(chat.artifactsEnabled && chat.agentConfig.isEnabled && !chat.hasAssistantDivergence, "fresh assistant has no divergence")
+        chat.artifactsEnabled = false
+        chat.webSearchOverride = false
+        chat.setModel(.appleIntelligence)
+        expect(chat.hasAssistantDivergence, "changing model or toggles marks assistant divergence")
+        chat.resetToAssistant(assistant)
+        expect(
+            !chat.hasAssistantDivergence && chat.artifactsEnabled && chat.webSearchOverride == true
+                && chat.agentConfig.workDirectoryPath == "/tmp",
+            "Reset to Assistant restores model and toggles")
+
+        chat.agentConfig.webSearchEnabled = true
+        store.save(ChatSession(id: chat.session.id, messages: [ChatMessage(role: .user, text: "hi")]))
+        store.saveAgentConfig(chat.agentConfig, for: chat.session.id)
+        expect(store.agentConfig(for: chat.session.id)?.workDirectoryPath == "/tmp", "agent config persists in SQLite")
+
+        let template = "Date @{{TODAY}}: translate @{{text}} into @{{language|French}} using @{{text}}."
+        let vars = ChatPromptTemplateEngine.variables(in: template)
+        expect(vars.map(\.name) == ["text", "language"], "variables deduplicate and skip @{{TODAY}}")
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let expanded = ChatPromptTemplateEngine.resolve(template, values: ["text": "Bonjour"], now: fixedNow)
+        expect(
+            expanded.contains("Bonjour") && expanded.contains("French") && !expanded.contains("@{{TODAY}}"),
+            "prompt resolves variables, defaults, and @{{TODAY}}")
+        expect(
+            ChatPromptTemplateEngine.urlCandidate(in: "https://docs.chatwise.app/features")?.host() == "docs.chatwise.app",
+            "detects http(s) URL variable candidate")
+
+        let promptStore = ChatPromptStore(
+            fileURL: directory.appendingPathComponent("prompts.json"),
+            seedBuiltIns: true
+        )
+        expect(promptStore.prompt(matching: "summarize")?.name == "Summarize", "built-in starter prompt matches slug")
+        let custom = ChatPrompt(slug: "standup", name: "Standup", body: "Summary for @{{TODAY}}: @{{notes}}")
+        _ = try? promptStore.add(custom)
+        promptStore.load()
+        expect(promptStore.prompt(matching: "standup")?.id == custom.id, "custom prompt persists to disk")
+    }
+
+    static func agentModeWorkspaceToolsChecks() async {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-agent-test-\(UUID().uuidString)", isDirectory: true)
+        let fakeHome = root.appendingPathComponent("home", isDirectory: true)
+        let workDir = root.appendingPathComponent("work", isDirectory: true)
+        try? FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Skills: global + project override
+        let globalSkill = fakeHome.appendingPathComponent(".claude/skills/deploy", isDirectory: true)
+        let projSkill = workDir.appendingPathComponent(".agents/skills/deploy", isDirectory: true)
+        try? FileManager.default.createDirectory(at: globalSkill, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: projSkill, withIntermediateDirectories: true)
+        try? Data("---\nname: Deploy\ndescription: Global\n---\nGlobal steps".utf8)
+            .write(to: globalSkill.appendingPathComponent("SKILL.md"))
+        try? Data("---\nname: Deploy\ndescription: Project override\n---\nLocal steps".utf8)
+            .write(to: projSkill.appendingPathComponent("SKILL.md"))
+
+        let skills = AgentSkillLoader.loadSkills(workDirectory: workDir, homeDirectory: fakeHome)
+        expect(
+            skills.count == 1 && skills[0].description == "Project override",
+            "project skill overrides global skill by slug")
+
+        // Memory: 200-line ceiling
+        let memDir = workDir.appendingPathComponent("memory", isDirectory: true)
+        try? FileManager.default.createDirectory(at: memDir, withIntermediateDirectories: true)
+        let bigMemory = (1...250).map { "line \($0)" }.joined(separator: "\n")
+        try? Data(bigMemory.utf8).write(to: memDir.appendingPathComponent("MEMORY.md"))
+        let loadedMemory = AgentMemoryLoader.loadMemory(workDirectory: workDir) ?? ""
+        expect(
+            loadedMemory.contains("line 200") && !loadedMemory.contains("line 201"),
+            "workspace MEMORY.md enforces 200-line ceiling")
+
+        // File index + mentions + KeePassXC/Ente redaction
+        try? FileManager.default.createDirectory(
+            at: workDir.appendingPathComponent(".git", isDirectory: true), withIntermediateDirectories: true)
+        try? Data("ignored".utf8).write(to: workDir.appendingPathComponent(".git/config"))
+        try? Data("hello world".utf8).write(to: workDir.appendingPathComponent("notes.txt"))
+        let listed = WorkDirectoryFileIndex.listRelativeFiles(in: workDir)
+        expect(listed.contains("notes.txt") && !listed.contains(".git/config"), "file index skips .git")
+        let resolvedMentions = WorkDirectoryFileIndex.resolveFileMentions(
+            in: "inspect @notes.txt please", workDirectory: workDir) ?? ""
+        expect(resolvedMentions.contains("hello world"), "@file mention resolves workspace file")
+        expect(
+            AgentPathSafety.isForbiddenSensitivePath("/Users/me/vault.kdbx")
+                && AgentPathSafety.isForbiddenSensitivePath("/Users/me/accounts.json")
+                && AgentPathSafety.containsForbiddenSensitiveCommand("keepassxc-cli ls db.kdbx"),
+            "path and command safety blocks KeePassXC and Ente Auth targets")
+
+        // Tool execution: Read / Write / Edit / AskUserQuestion / spawn_subagent
+        let store = ChatHistoryStore(directory: root)
+        let chat = AIChatState(history: store)
+        let context = AgentExecutionContext(
+            chatID: chat.session.id,
+            workDirectory: workDir,
+            allowSubagents: true,
+            allowQuestions: true,
+            allowWebSearch: false,
+            isReadOnly: false,
+            confirmAction: { _, _, _ in true },
+            askQuestion: { prompt in await chat.askAgentQuestion(prompt) },
+            runSubagent: { mode, task, _ in "subagent[\(mode.rawValue)]:\(task)" },
+            runWebSearch: { _ in "" }
+        )
+
+        let writeRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(id: "w1", name: "Write", arguments: #"{"file_path":"src/main.txt","content":"alpha\nbeta"}"#),
+            context: context
+        )
+        expect(!writeRes.isError, "Agent Write creates file inside workdir")
+
+        let escapeRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(id: "w2", name: "Write", arguments: #"{"file_path":"../outside.txt","content":"nope"}"#),
+            context: context
+        )
+        expect(escapeRes.isError, "Agent Write rejects path escaping workdir")
+
+        let editRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(
+                id: "e1", name: "Edit",
+                arguments: #"{"file_path":"src/main.txt","old_string":"beta","new_string":"gamma"}"#),
+            context: context
+        )
+        expect(!editRes.isError, "Agent Edit replaces unique match")
+
+        let readRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(id: "r1", name: "Read", arguments: #"{"file_path":"src/main.txt"}"#),
+            context: context
+        )
+        expect(readRes.content.contains("2\tgamma"), "Agent Read returns updated numbered lines")
+
+        Task { @MainActor in
+            for _ in 0..<20 where chat.agentPendingQuestion == nil {
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            chat.submitAgentQuestionAnswer("Use SwiftUI")
+        }
+        let qRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(
+                id: "q1", name: "AskUserQuestion",
+                arguments: #"{"question":"UI framework?","options":["SwiftUI","AppKit"]}"#),
+            context: context
+        )
+        expect(qRes.content == "Use SwiftUI", "AskUserQuestion suspends and returns submitted UI answer")
+
+        let subRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(id: "s1", name: "spawn_subagent", arguments: #"{"task":"scan code","mode":"explore"}"#),
+            context: context
+        )
+        expect(subRes.content == "subagent[explore]:scan code", "spawn_subagent routes explore mode cleanly")
+
+        let exploreContext = AgentExecutionContext(
+            chatID: chat.session.id,
+            workDirectory: workDir,
+            allowSubagents: false,
+            allowQuestions: false,
+            allowWebSearch: false,
+            isReadOnly: true,
+            confirmAction: { _, _, _ in true },
+            askQuestion: { _ in "" },
+            runSubagent: { _, _, _ in "" },
+            runWebSearch: { _ in "" }
+        )
+        let exploreToolNames = Set(AgentWorkspaceToolService.tools(for: exploreContext).map(\.name))
+        expect(
+            exploreToolNames == ["Read", "ListFiles"],
+            "explore subagent exposes only read-only workspace tools without skills or nesting")
     }
 
     /// Replies stream on a task; a few turns of the main actor let the scripted events land.

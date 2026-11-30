@@ -50,7 +50,7 @@ struct SettingsSidebarView: View {
                         }
                         return hub + rest
                     }
-                    if section == .systemsAndAbout {
+                    if section == .ai || section == .coreFeatures || section == .systemsAndAbout {
                         return filtered.sorted {
                             $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
                         }

@@ -112,6 +112,10 @@ enum AIProviderFactory {
                 apiKey: key)
         }
 
+        if !settings.webSearchProvider.requiresAPIKey {
+            return WebSearchAIProvider(
+                base: baseProvider, provider: settings.webSearchProvider, apiKey: "")
+        }
         if let apiKey = settings.webSearchAPIKey(for: settings.webSearchProvider), !apiKey.isEmpty {
             return WebSearchAIProvider(
                 base: baseProvider, provider: settings.webSearchProvider, apiKey: apiKey)

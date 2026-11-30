@@ -32,9 +32,15 @@ final class QuickAICoordinator {
             return
         }
         let target = captureSelection ? chatCoordinator.resolvedExternalTargetApp() : nil
+        let existingSelection = captureSelection ? chat.stagedSelection : nil
         applyOpenPolicy()
         if captureSelection {
-            chatCoordinator.captureExternalSelectionIfEnabled(into: chat, from: target)
+            // Preserve a selection already pre-captured while the palette was open at Launcher root.
+            if let existingSelection, chat.stagedSelection == nil, paletteCoordinator.isShowing(.launcher) {
+                chat.attach(existingSelection)
+            } else if chat.stagedSelection == nil || !paletteCoordinator.isShowing(.launcher) {
+                chatCoordinator.captureSelectionByDefault(into: chat, from: target)
+            }
         }
         paletteCoordinator.showPalette(mode: .ai)
     }
@@ -43,9 +49,14 @@ final class QuickAICoordinator {
     func show(draft: String, captureSelection: Bool = true) {
         guard settings.aiEnabled else { return }
         let target = captureSelection ? chatCoordinator.resolvedExternalTargetApp() : nil
+        let existingSelection = captureSelection ? chat.stagedSelection : nil
         applyOpenPolicy()
         if captureSelection {
-            chatCoordinator.captureExternalSelectionIfEnabled(into: chat, from: target)
+            if let existingSelection, chat.stagedSelection == nil, paletteCoordinator.isShowing(.launcher) {
+                chat.attach(existingSelection)
+            } else if chat.stagedSelection == nil || !paletteCoordinator.isShowing(.launcher) {
+                chatCoordinator.captureSelectionByDefault(into: chat, from: target)
+            }
         }
         paletteCoordinator.showPalette(mode: .ai, seeding: draft)
     }
@@ -59,8 +70,13 @@ final class QuickAICoordinator {
             return
         }
         let target = chatCoordinator.resolvedExternalTargetApp()
+        let preservedSelection = chat.stagedSelection
         chat.startNewChat()
-        chatCoordinator.captureExternalSelectionIfEnabled(into: chat, from: target)
+        if let preservedSelection {
+            chat.attach(preservedSelection)
+        } else {
+            chatCoordinator.captureSelectionByDefault(into: chat, from: target)
+        }
         paletteCoordinator.showPalette(mode: .ai)
         send(prompt)
     }
@@ -156,12 +172,8 @@ final class QuickAICoordinator {
         chatCoordinator.continueInWindow(draft: draft, fallbackTarget: target)
     }
 
-    func attachSelectedText() {
-        chatCoordinator.attachSelectedText(in: chat)
-    }
-
     func removeSelectedText() {
-        chat.removeSelection()
+        chatCoordinator.removeSelectedText(in: chat)
     }
 
     func stopResponse() {

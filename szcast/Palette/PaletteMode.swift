@@ -100,7 +100,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .focusTimer: return String(localized: "Focus Timer")
         case .enteAuth: return String(localized: "Search 2FA accounts…")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email Protection…")
-        case .keepassxc: return String(localized: "Search KeePassXC passwords…")
+        case .keepassxc: return String(localized: "Search KeeSZ passwords…")
         case .systemStats: return String(localized: "System Stats & Resource Monitor…")
         case .switchTranscriptionModel: return String(localized: "Filter transcription models…")
         }

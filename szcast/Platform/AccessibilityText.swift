@@ -14,6 +14,12 @@ enum AccessibilityText {
         case empty
     }
 
+    /// Distinguishes an explicit empty editor range (cursor only) from inaccessible/unwarmed views.
+    struct DetailedSelection: Equatable {
+        let selection: Selection
+        let isExplicitlyEmpty: Bool
+    }
+
     static func focusedElement(in app: NSRunningApplication) -> AXUIElement? {
         let application = AXUIElementCreateApplication(app.processIdentifier)
         // Per element and never inherited, so the focused element needs its own against a hang.
@@ -29,21 +35,51 @@ enum AccessibilityText {
             CFGetTypeID(focusedValue) == AXUIElementGetTypeID()
         else { return nil }
 
-        let element = focusedValue as! AXUIElement
+        let element = unsafeBitCast(focusedValue, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, timeout)
         return element
     }
 
     static func read(in app: NSRunningApplication) -> Selection {
-        guard let element = focusedElement(in: app) else { return .noFocusedElement }
+        readDetailed(in: app).selection
+    }
+
+    static func readDetailed(in app: NSRunningApplication) -> DetailedSelection {
+        guard let element = focusedElement(in: app) else {
+            return DetailedSelection(selection: .noFocusedElement, isExplicitlyEmpty: false)
+        }
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(
             element,
             kAXSelectedTextAttribute as CFString,
             &value)
-        if status == .success, let text = value as? String, !text.isEmpty { return .text(text) }
-        guard let web = webSelection(in: element), !web.isEmpty else { return .empty }
-        return .text(web)
+        if status == .success, let text = value as? String {
+            if !text.isEmpty {
+                return DetailedSelection(selection: .text(text), isExplicitlyEmpty: false)
+            }
+            return DetailedSelection(selection: .empty, isExplicitlyEmpty: true)
+        }
+        if let web = webSelection(in: element), !web.isEmpty {
+            return DetailedSelection(selection: .text(web), isExplicitlyEmpty: false)
+        }
+        return DetailedSelection(
+            selection: .empty,
+            isExplicitlyEmpty: hasZeroLengthSelectionRange(in: element))
+    }
+
+    private static func hasZeroLengthSelectionRange(in element: AXUIElement) -> Bool {
+        var rangeValue: CFTypeRef?
+        guard
+            AXUIElementCopyAttributeValue(
+                element, kAXSelectedTextRangeAttribute as CFString, &rangeValue) == .success,
+            let rangeValue,
+            CFGetTypeID(rangeValue) == AXValueGetTypeID()
+        else { return false }
+        let axRange = unsafeBitCast(rangeValue, to: AXValue.self)
+        guard AXValueGetType(axRange) == .cfRange else { return false }
+        var range = CFRange()
+        guard AXValueGetValue(axRange, .cfRange, &range) else { return false }
+        return range.length == 0
     }
 
     /// A narrower question, for callers that can act on the text but not on why there is none.
@@ -53,9 +89,17 @@ enum AccessibilityText {
     }
 
     /// Chromium builds its tree only once asked, so Chrome and Electron answer nothing until this.
+    static func warmUp(app: NSRunningApplication) {
+        let application = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, timeout)
+        activateManualAccessibility(of: application)
+    }
+
     private static func activateManualAccessibility(of application: AXUIElement) {
         AXUIElementSetAttributeValue(
             application, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(
+            application, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
     }
 
     /// Browsers have no `AXSelectedText`: web selection exists only as an opaque marker range.

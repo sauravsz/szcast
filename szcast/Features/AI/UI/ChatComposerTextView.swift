@@ -235,16 +235,25 @@ final class ComposerTextView: NSTextView, InjectableTextView {
 final class InlineMentionCompletionService {
     static let shared = InlineMentionCompletionService()
 
-    /// Detects if cursor is after an @ token like @ or @web (up to 30 characters).
+    /// Detects `@token` or leading `/slash` completion ranges at the cursor.
     func detectTrigger(in text: String, cursorLocation: Int) -> (token: String, range: NSRange)? {
         guard cursorLocation > 0 else { return nil }
         let nsText = text as NSString
         guard cursorLocation <= nsText.length else { return nil }
 
         let atRange = nsText.range(of: "@", options: .backwards, range: NSRange(location: 0, length: cursorLocation))
-        guard atRange.location != NSNotFound else { return nil }
-        let tokenStart = atRange.location
+        let slashRange = nsText.range(of: "/", options: .backwards, range: NSRange(location: 0, length: cursorLocation))
 
+        let chosenRange: NSRange
+        if atRange.location != NSNotFound && (slashRange.location == NSNotFound || atRange.location > slashRange.location) {
+            chosenRange = atRange
+        } else if slashRange.location != NSNotFound {
+            chosenRange = slashRange
+        } else {
+            return nil
+        }
+
+        let tokenStart = chosenRange.location
         if tokenStart > 0 {
             let prevChar = nsText.substring(with: NSRange(location: tokenStart - 1, length: 1))
             guard prevChar.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -253,18 +262,32 @@ final class InlineMentionCompletionService {
         }
 
         let tokenLength = cursorLocation - tokenStart
-        guard tokenLength >= 1, tokenLength <= 30 else { return nil }
+        guard tokenLength >= 1, tokenLength <= 48 else { return nil }
 
         let candidate = tokenLength > 1
             ? nsText.substring(with: NSRange(location: tokenStart + 1, length: tokenLength - 1))
             : ""
         guard !candidate.contains(where: { $0.isWhitespace || $0.isNewline }) else { return nil }
 
-        return (token: candidate, range: NSRange(location: tokenStart, length: tokenLength))
+        let prefix = nsText.substring(with: NSRange(location: tokenStart, length: 1))
+        return (token: prefix + candidate, range: NSRange(location: tokenStart, length: tokenLength))
     }
 
-    /// Built-in context mentions and dynamic MCP slugs
-    func suggestions(for token: String, mcpSlugs: Set<String> = []) -> [String] {
+    /// Built-in context mentions, dynamic MCP slugs, work directory files (`@`), and prompts/skills (`/`).
+    func suggestions(
+        for token: String,
+        mcpSlugs: Set<String> = [],
+        promptSlugs: [String] = [],
+        skillSlugs: [String] = [],
+        workDirectoryFiles: [String] = []
+    ) -> [String] {
+        if token.hasPrefix("/") {
+            let query = String(token.dropFirst()).lowercased()
+            let allSlash = Array(Set(promptSlugs.map { "/\($0)" } + skillSlugs.map { "/\($0)" })).sorted()
+            if query.isEmpty { return allSlash }
+            return allSlash.filter { $0.dropFirst().lowercased().contains(query) }
+        }
+        let cleanToken = token.hasPrefix("@") ? String(token.dropFirst()) : token
         let builtInMentions = [
             "@web",
             "@selection",
@@ -275,13 +298,18 @@ final class InlineMentionCompletionService {
             "@calendar"
         ]
         let mcpMentions = mcpSlugs.map { "@\($0)" }.sorted()
-        let all = builtInMentions + mcpMentions
+        let fileMentions = workDirectoryFiles.map { "@\($0)" }
+        let all = builtInMentions + mcpMentions + fileMentions
 
-        if token.isEmpty {
-            return all
+        if cleanToken.isEmpty {
+            return Array(all.prefix(30))
         }
-        let lower = token.lowercased()
-        return all.filter { $0.dropFirst().lowercased().hasPrefix(lower) }
+        let lower = cleanToken.lowercased()
+        let prefixed = all.filter { $0.dropFirst().lowercased().hasPrefix(lower) }
+        let contained = all.filter {
+            !$0.dropFirst().lowercased().hasPrefix(lower) && $0.dropFirst().lowercased().contains(lower)
+        }
+        return Array((prefixed + contained).prefix(30))
     }
 }
 

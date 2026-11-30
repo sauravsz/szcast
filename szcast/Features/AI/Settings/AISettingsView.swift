@@ -5,9 +5,6 @@ struct AISettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AISettingsStore.self) private var settings
     @Environment(AppSettings.self) private var appSettings
-    @Environment(ChatGPTSubscriptionManager.self) private var subscription
-    @Environment(InstalledAIManager.self) private var installedAI
-    @State private var providersPresented = false
 
     var body: some View {
         @Bindable var appSettings = appSettings
@@ -19,23 +16,6 @@ struct AISettingsView: View {
                         anchor: .aiAI, title: "Enable AI",
                         subtitle: "Nothing is loaded or sent while it is off.")
                 }
-                SettingsRow(
-                    title: "Providers",
-                    subtitle: providerSummary,
-                    anchor: .aiAI
-                ) {
-                    Button("Manage…") { providersPresented = true }
-                }
-                AIModelSelectionRows(
-                    selection: settings.defaultModel,
-                    select: { $0.map(settings.select) },
-                    modelLabel: {
-                        SettingsRowTitle(.aiAI, "Default model")
-                    },
-                    effortLabel: {
-                        SettingsRowTitle(.aiAI, "Reasoning effort")
-                    }
-                )
             } header: {
                 SettingsSectionHeader(.aiAI)
             }
@@ -48,35 +28,18 @@ struct AISettingsView: View {
                 conversationsSection
                 systemPromptSection
                 ChatPresetsSection()
+                ChatPromptsSection()
                 MCPSettingsSection()
             }
             .settingsEnabled(appSettings.aiEnabled)
         }
         .formStyle(.grouped)
         .settingsScrollTarget(.ai)
-        .settingsEditorPanel(isPresented: $providersPresented) {
-            AIProvidersPanel(onDone: { providersPresented = false })
-        }
         .onAppear {
             core.applyInstalledAILifecycle()
         }
         // Switched on with the pane already open, provider status would otherwise stay empty.
         .onChange(of: appSettings.aiEnabled) { core.applyInstalledAILifecycle() }
-    }
-
-    private var providerSummary: String {
-        var providers: [String] = []
-        if subscription.isConnected { providers.append("Codex") }
-        for kind in InstalledAIKind.managedCLIKinds
-        where installedAI.status(for: kind).isReady {
-            providers.append(kind.title)
-        }
-        if !settings.connections.isEmpty {
-            let count = settings.connections.count
-            providers.append(String(localized: "\(count) API connections"))
-        }
-        return providers.isEmpty
-            ? String(localized: "No external providers ready") : providers.joined(separator: ", ")
     }
 
     private var chatSection: some View {
@@ -94,15 +57,17 @@ struct AISettingsView: View {
                 } label: {
                     SettingsRowTitle(.aiChat, "Search engine")
                 }
-                WebSearchAPIKeyRow(provider: settings.webSearchProvider)
+                if settings.webSearchProvider.requiresAPIKey {
+                    WebSearchAPIKeyRow(provider: settings.webSearchProvider)
+                } else {
+                    Text("Uses free DuckDuckGo web search with no API key required.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Toggle(isOn: $settings.choicesEnabled) {
                 SettingsRowTitle(.aiChat, "Suggested replies")
                 Text("Next steps the model offers as buttons after a reply.")
-            }
-            Toggle(isOn: $settings.includeSelectedText) {
-                SettingsRowTitle(.aiChat, "Use selected text")
-                Text("Attach highlighted text when opening Quick AI or AI Chat.")
             }
             Toggle(isOn: $settings.expandsReasoning) {
                 SettingsRowTitle(.aiChat, "Expand thinking")
@@ -117,6 +82,10 @@ struct AISettingsView: View {
                     A reply stops after this many; Unlimited runs until Stop. API connections, Codex \
                     and Claude.
                     """)
+            }
+            Toggle(isOn: $settings.agentMemoryEnabled) {
+                SettingsRowTitle(.aiChat, "Agent memory")
+                Text("Loads first 200 lines of <workdir>/memory/MEMORY.md in Agent Mode.")
             }
             Stepper(value: $settings.chatFontSize, in: 10...24, step: 1) {
                 SettingsRowTitle(.aiChat, "Chat font size")

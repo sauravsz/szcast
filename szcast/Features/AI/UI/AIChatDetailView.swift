@@ -39,6 +39,16 @@ struct AIChatDetailView: View {
         .overlay {
             if isDropTargeted { dropHint }
         }
+        .onChange(of: coordinator.pendingFindQuery, initial: true) { _, pending in
+            guard let pending else { return }
+            find.query = pending
+            coordinator.pendingFindQuery = nil
+        }
+        .sheet(item: Bindable(coordinator).pendingPromptRequest) { request in
+            PromptVariablesSheet(request: request) { resolved in
+                coordinator.insertPromptText(resolved, into: chat)
+            }
+        }
     }
 
     private func pane(composerHeight: CGFloat) -> some View {
@@ -61,6 +71,12 @@ struct AIChatDetailView: View {
                     }
                 }
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                if let pendingQuestion = chat.agentPendingQuestion {
+                    AgentQuestionCard(prompt: pendingQuestion) { answer in
+                        chat.submitAgentQuestionAnswer(answer)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 if !suggestions.isEmpty, chat.draft.isEmpty {
                     ChatSuggestionChips(choices: suggestions) { coordinator.send($0, in: chat) }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -178,7 +194,7 @@ private struct AIChatComposer: View {
             Color.clear.glassEffect(
                 .regular, in: RoundedRectangle(cornerRadius: Theme.Radius.dialog, style: .continuous))
         }
-        .animation(.snappy, value: settings.webSearchEnabled)
+        .animation(.snappy, value: coordinator.isWebSearchEnabled(for: chat))
     }
 
     @ViewBuilder private var chips: some View {
@@ -221,8 +237,18 @@ private struct AIChatComposer: View {
                 )
                 .layoutPriority(-1)
             }
-            if searches, settings.webSearchEnabled {
+            AIChatPromptPicker(chat: chat, coordinator: coordinator)
+                .layoutPriority(-1)
+            if searches, coordinator.isWebSearchEnabled(for: chat) {
                 WebSearchPill(settings: settings, isCompact: compactSearch)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+            if chat.artifactsEnabled {
+                ArtifactsPill(chat: chat)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+            if chat.agentConfig.isEnabled {
+                AgentModePill(chat: chat, coordinator: coordinator)
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
             Spacer(minLength: Theme.Spacing.md)
@@ -270,7 +296,7 @@ private struct AIChatComposer: View {
     }
 }
 
-private struct ComposerControlLabel<Icon: View>: View {
+struct ComposerControlLabel<Icon: View>: View {
     var title: String?
     var showsChevron = true
     @ViewBuilder let icon: Icon
@@ -309,7 +335,7 @@ extension ComposerControlLabel where Icon == EmptyView {
     }
 }
 
-private struct ComposerSymbol: View {
+struct ComposerSymbol: View {
     let name: String
 
     var body: some View {
@@ -332,12 +358,12 @@ private struct ComposerControlChrome: ViewModifier {
 }
 
 extension View {
-    fileprivate func composerControl() -> some View {
+    func composerControl() -> some View {
         modifier(ComposerControlChrome())
     }
 
     /// A stock menu with szcast's own face, so its hover and sizes match the rest of the row.
-    fileprivate func composerMenu() -> some View {
+    func composerMenu() -> some View {
         menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
@@ -357,20 +383,32 @@ private struct AIAddMenu: View {
         Menu {
             Button("Attach Files…", systemImage: "paperclip") { coordinator.chooseFiles(for: chat) }
                 .help(attachHelp)
-            Button {
-                coordinator.attachSelectedText(in: chat)
-            } label: {
-                Label(
-                    chat.stagedSelection == nil
-                        ? String(localized: "Use Selected Text")
-                        : String(localized: "Refresh Selected Text"),
-                    systemImage: "text.quote")
-            }
+            Toggle(
+                "Artifacts Preview Mode", systemImage: "leaf",
+                isOn: Binding(
+                    get: { chat.artifactsEnabled },
+                    set: { chat.artifactsEnabled = $0 }))
             Divider()
             if offersSearch {
-                Toggle("Web Search", systemImage: "globe", isOn: $settings.webSearchEnabled)
+                Toggle(
+                    "Web Search",
+                    systemImage: "globe",
+                    isOn: Binding(
+                        get: { coordinator.isWebSearchEnabled(for: chat) },
+                        set: { coordinator.setWebSearchEnabled($0, in: chat) }
+                    )
+                )
             } else {
                 Button("Configure Web Search…", systemImage: "globe") { coordinator.showSettings() }
+            }
+            Toggle(
+                "Agent Mode",
+                systemImage: "terminal",
+                isOn: Binding(
+                    get: { chat.agentConfig.isEnabled },
+                    set: { coordinator.toggleAgentMode($0, in: chat) }))
+            Button("Choose Work Folder…", systemImage: "folder") {
+                coordinator.chooseWorkDirectory(for: chat)
             }
             AIToolsMenu(chat: chat, coordinator: coordinator)
         } label: {
@@ -394,6 +432,23 @@ private struct AIAddMenu: View {
 }
 
 /// Picked before the first message; after it, the chat's preset is only a label.
+private struct ArtifactsPill: View {
+    @Bindable var chat: AIChatState
+
+    var body: some View {
+        Button {
+            chat.artifactsEnabled.toggle()
+        } label: {
+            ComposerControlLabel(title: String(localized: "Artifacts"), showsChevron: false) {
+                ComposerSymbol(name: "leaf.fill")
+            }
+        }
+        .buttonStyle(.plain)
+        .composerControl()
+        .help("Artifacts enabled (HTML / SVG / Mermaid previews). Click to disable.")
+    }
+}
+
 private struct AIPresetPicker: View {
     let chat: AIChatState
     /// Handed in, never read from `chat`: a reply writes the session on every streaming flush.
@@ -402,27 +457,37 @@ private struct AIPresetPicker: View {
     let coordinator: AIChatCoordinator
 
     var body: some View {
+        let canReset = stamp != nil && chat.hasAssistantDivergence && !chat.isStreaming
         let label = ComposerControlLabel(
-            title: stamp?.name ?? String(localized: "Preset"), showsChevron: canChange
+            title: stamp?.name ?? String(localized: "Preset"),
+            showsChevron: canChange || canReset
         ) {
             ComposerSymbol(name: stamp?.symbol ?? ChatPreset.sfSymbol)
         }
-        if canChange {
+        if canChange || canReset {
             Menu {
-                if coordinator.presets.isEmpty {
-                    Button("Add Chat Preset…", action: coordinator.showChatPresetSettings)
-                } else {
-                    presetToggles
-                    Divider()
-                    Button("Manage Presets…", action: coordinator.showChatPresetSettings)
+                if canChange {
+                    if coordinator.presets.isEmpty {
+                        Button("Add Chat Preset…", action: coordinator.showChatPresetSettings)
+                    } else {
+                        presetToggles
+                        Divider()
+                        Button("Manage Presets…", action: coordinator.showChatPresetSettings)
+                    }
+                }
+                if canReset {
+                    if canChange { Divider() }
+                    Button("Reset to Assistant", systemImage: "arrow.counterclockwise") {
+                        coordinator.resetToAssistant(in: chat)
+                    }
                 }
             } label: {
                 label
             }
             .composerMenu()
-            .help("Start this chat from a preset")
+            .help(canChange ? "Start this chat from an Assistant" : "Reset overridden settings to Assistant defaults")
         } else {
-            label.help("This chat's preset")
+            label.help("This chat's Assistant")
         }
     }
 
@@ -820,7 +885,7 @@ extension ChatContextReport {
 }
 
 /// A menu draws an image at its own size, so a brand mark is redrawn at the symbols' size.
-private struct MenuIconImage: View {
+struct MenuIconImage: View {
     let icon: PopoverMenuIcon
     var edge: CGFloat = 16
 

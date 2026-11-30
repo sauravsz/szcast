@@ -386,7 +386,7 @@ private struct KeePassXCSetupView: View {
                 VaultEmblem(size: 54)
 
                 VStack(spacing: 4) {
-                    Text(String(localized: "Connect KeePassXC Vault"))
+                    Text(String(localized: "Connect KeeSZ Vault"))
                         .font(.title3.weight(.semibold))
                         .tracking(-0.3)
                         .foregroundStyle(VaultPalette.strongWhite)
@@ -506,7 +506,7 @@ private struct KeePassXCUnlockView: View {
                 }
 
                 VStack(spacing: 4) {
-                    Text(String(localized: "Unlock KeePassXC Database"))
+                    Text(String(localized: "Unlock KeeSZ Database"))
                         .font(.title3.weight(.semibold))
                         .tracking(-0.3)
                         .foregroundStyle(VaultPalette.strongWhite)
@@ -734,7 +734,7 @@ private struct KeePassXCEntryListView: View {
 
             if service.isLoading && entries.isEmpty {
                 VaultStateCard(
-                    title: String(localized: "Unlocking KeePassXC database…"),
+                    title: String(localized: "Unlocking KeeSZ database…"),
                     subtitle: databaseName,
                     isLoading: true
                 )
@@ -757,7 +757,7 @@ private struct KeePassXCEntryListView: View {
                 )
             } else if entries.isEmpty {
                 VaultStateCard(
-                    title: String(localized: "No KeePassXC entries found"),
+                    title: String(localized: "No KeeSZ entries found"),
                     subtitle: String(localized: "Try a different search term or check database path in Settings."),
                     isLoading: false
                 )
@@ -791,7 +791,7 @@ private struct KeePassXCEntryListView: View {
         HStack(spacing: 8) {
             VaultEmblem(size: 18, iconSize: 9)
 
-            Text(String(localized: "KeePassXC Vault"))
+            Text(String(localized: "KeeSZ Vault"))
                 .font(.caption.weight(.semibold))
                 .tracking(-0.2)
                 .foregroundStyle(VaultPalette.strongWhite)
@@ -1274,7 +1274,7 @@ private struct VaultErrorCard: View {
             VStack(spacing: 14) {
                 VaultEmblem(size: 46)
                 VStack(spacing: 4) {
-                    Text(String(localized: "Unable to Access KeePassXC Database"))
+                    Text(String(localized: "Unable to Access KeeSZ Database"))
                         .font(.headline.weight(.semibold))
                         .tracking(-0.2)
                         .foregroundStyle(VaultPalette.strongWhite)

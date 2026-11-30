@@ -20,7 +20,7 @@ struct WebSearchAIProvider: AIProvider {
     }
 
     func stream(_ request: AIRequest) -> AIProviderStream {
-        guard request.webSearch, !apiKey.isEmpty else {
+        guard request.webSearch, !provider.requiresAPIKey || !apiKey.isEmpty else {
             return base.stream(request)
         }
 

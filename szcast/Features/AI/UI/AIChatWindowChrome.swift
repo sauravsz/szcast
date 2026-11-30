@@ -150,10 +150,20 @@ final class AIChatWindowChrome: NSObject, WindowChrome, NSToolbarDelegate, NSSea
         (window?.contentViewController as? NSSplitViewController)?.toggleSidebar(nil)
     }
 
+    private func focusFullTextSearch() {
+        if let split = window?.contentViewController as? NSSplitViewController,
+            split.splitViewItems.first?.isCollapsed == true
+        {
+            split.toggleSidebar(nil)
+        }
+        coordinator.focusSidebarSearch()
+    }
+
     @objc private func showActions() {
         let menu = AIChatActionsMenu.build(
             chat: chat, coordinator: coordinator,
-            findInChat: { [weak self] in self?.searchItem.beginSearchInteraction() })
+            findInChat: { [weak self] in self?.searchItem.beginSearchInteraction() },
+            findAcrossChats: { [weak self] in self?.focusFullTextSearch() })
         menu.popUp(
             positioning: nil,
             at: NSPoint(x: 0, y: actionsButton.bounds.maxY + Theme.Spacing.xs),
@@ -192,6 +202,8 @@ final class AIChatWindowChrome: NSObject, WindowChrome, NSToolbarDelegate, NSSea
             coordinator.openAdjacentChat(step: modifiers.contains(.shift) ? -1 : 1)
         case ([.command], "f"):
             searchItem.beginSearchInteraction()
+        case ([.command, .shift], "f"):
+            focusFullTextSearch()
         case ([.command], "g"), ([.command, .shift], "g"):
             find.step(modifiers.contains(.shift) ? -1 : 1, in: chat.session.messages)
         case ([.command], "k"):
@@ -226,7 +238,9 @@ enum AIChatActionsMenu {
     }
 
     static func build(
-        chat: AIChatState, coordinator: AIChatCoordinator, findInChat: @escaping () -> Void
+        chat: AIChatState, coordinator: AIChatCoordinator,
+        findInChat: @escaping () -> Void,
+        findAcrossChats: @escaping () -> Void = {}
     ) -> NSMenu {
         let menu = NSMenu()
         let saved = coordinator.isSaved(chat)
@@ -268,21 +282,52 @@ enum AIChatActionsMenu {
                     coordinator.copyDeepLink(toChat: chat.session.id)
                 })
         }
-        menu.addItem(
-            ClosureMenuItem(
-                chat.stagedSelection == nil
-                    ? String(localized: "Use Selected Text")
-                    : String(localized: "Refresh Selected Text"),
-                symbol: "text.quote"
-            ) {
-                coordinator.attachSelectedText(in: chat)
-            })
         if chat.stagedSelection != nil {
             menu.addItem(
                 ClosureMenuItem(String(localized: "Remove Selected Text"), symbol: "xmark.circle") {
                     coordinator.removeSelectedText(in: chat)
                 })
         }
+        let artifacts = coordinator.artifacts(in: chat)
+        if !artifacts.isEmpty {
+            menu.addItem(
+                ClosureMenuItem(String(localized: "Preview Artifacts"), symbol: "leaf") {
+                    if let first = artifacts.first {
+                        ChatArtifactPreviewController.shared.show(
+                            code: first.code, kind: first.kind, relativeTo: nil, allItems: artifacts)
+                    }
+                })
+        }
+        if chat.hasAssistantDivergence, !chat.isStreaming {
+            menu.addItem(
+                ClosureMenuItem(String(localized: "Reset to Assistant"), symbol: "arrow.counterclockwise") {
+                    coordinator.resetToAssistant(in: chat)
+                })
+        }
+        let promptsItem = NSMenuItem(title: String(localized: "Insert Prompt"), action: nil, keyEquivalent: "")
+        promptsItem.image = NSImage(systemSymbolName: ChatPrompt.sfSymbol, accessibilityDescription: nil)
+        let promptsSubmenu = NSMenu()
+        for prompt in coordinator.prompts {
+            promptsSubmenu.addItem(
+                ClosureMenuItem(prompt.name, symbol: prompt.symbol) {
+                    coordinator.triggerPrompt(prompt, in: chat)
+                })
+        }
+        promptsItem.submenu = promptsSubmenu
+        menu.addItem(promptsItem)
+        menu.addItem(
+            ClosureMenuItem(
+                chat.agentConfig.isEnabled
+                    ? String(localized: "Disable Agent Mode")
+                    : String(localized: "Enable Agent Mode"),
+                symbol: "terminal"
+            ) {
+                coordinator.toggleAgentMode(!chat.agentConfig.isEnabled, in: chat)
+            })
+        menu.addItem(
+            ClosureMenuItem(String(localized: "Choose Work Folder…"), symbol: "folder") {
+                coordinator.chooseWorkDirectory(for: chat)
+            })
         if !chat.pendingAttachments.isEmpty {
             menu.addItem(
                 ClosureMenuItem(String(localized: "Remove Attachments"), symbol: "paperclip") {
@@ -308,6 +353,10 @@ enum AIChatActionsMenu {
         menu.addItem(
             ClosureMenuItem(
                 String(localized: "Find in Chat"), symbol: "magnifyingglass", key: "f", findInChat))
+        menu.addItem(
+            ClosureMenuItem(
+                String(localized: "Search All Chats"), symbol: "text.magnifyingglass", key: "f",
+                modifiers: [.command, .shift], findAcrossChats))
         menu.addItem(
             ClosureMenuItem(
                 String(localized: "AI Settings"), symbol: "slider.horizontal.3", key: ",",

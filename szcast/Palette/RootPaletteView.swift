@@ -879,6 +879,10 @@ struct RootPaletteView: View {
                 Spacer(minLength: 0).layoutPriority(-1)
             }
             if tabOpensChat {
+                if let selection = quickAI.stagedSelection, vm.mode == .launcher {
+                    headerGutter(width: metrics.spacing.sm)
+                    launcherSelectionChip(selection)
+                }
                 headerGutter(width: metrics.spacing.md)
                 quickAITabHint
             }
@@ -986,6 +990,34 @@ struct RootPaletteView: View {
         return PaletteTabAction.resolve(
             mode: vm.mode, aiEnabled: settings.aiEnabled,
             clipboardEnabled: settings.clipboardEnabled) == .ask
+    }
+
+    private func launcherSelectionChip(_ attachment: ChatAttachment) -> some View {
+        HStack(spacing: metrics.spacing.xs) {
+            Image(systemName: "text.quote")
+                .font(metrics.typography.chip)
+                .foregroundStyle(Theme.Colors.textSecondary)
+            Text("Selected Text")
+                .font(metrics.typography.chip)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .lineLimit(1)
+            Button {
+                core.quickAICoordinator.removeSelectedText()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(Theme.Colors.textTertiary)
+            }
+            .buttonStyle(.plain)
+            .help("Dismiss selected text")
+        }
+        .padding(.horizontal, metrics.spacing.sm)
+        .padding(.vertical, metrics.spacing.xxs)
+        .background(
+            RoundedRectangle(cornerRadius: metrics.radius.attachmentChip, style: .continuous)
+                .fill(Theme.Colors.controlSurface)
+        )
+        .help(attachment.name)
     }
 
     private var hidesSearchField: Bool { !isCollapsed && screen.hidesSearchField }

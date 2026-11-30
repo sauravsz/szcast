@@ -1,6 +1,88 @@
 import AppKit
 import SwiftUI
 
+enum AIConnectionKeychainHelper {
+    private static let keyStore = KeychainSecretStore.aiAPIKeys
+    private static let headerStore = KeychainSecretStore.aiRequestHeaders
+
+    struct KeySnapshot {
+        let keyStatuses: [UUID: Bool]
+        let connectionsWithHeaders: Set<UUID>
+        let hadError: Bool
+    }
+
+    static func loadSnapshot(for connections: [AIConnection]) -> KeySnapshot {
+        var statuses: [UUID: Bool] = [:]
+        var withHeaders: Set<UUID> = []
+        do {
+            for connection in connections {
+                statuses[connection.id] = try keyStore.hasSecret(for: connection.id)
+                if try headerStore.hasSecret(for: connection.id) {
+                    withHeaders.insert(connection.id)
+                }
+            }
+            return KeySnapshot(keyStatuses: statuses, connectionsWithHeaders: withHeaders, hadError: false)
+        } catch {
+            return KeySnapshot(keyStatuses: statuses, connectionsWithHeaders: withHeaders, hadError: true)
+        }
+    }
+
+    static func headers(for id: UUID) throws -> [String: String] {
+        try headerStore.values(for: id)
+    }
+
+    @MainActor
+    static func save(
+        _ connection: AIConnection,
+        key: String,
+        headers: [String: String],
+        isNew: Bool,
+        hasStoredKey: Bool,
+        settings: AISettingsStore,
+        subscription: ChatGPTSubscriptionManager,
+        installedAI: InstalledAIManager
+    ) -> String? {
+        let outcome = AIConnectionKeyPolicy.resolve(
+            enteredKey: key,
+            connection: connection,
+            saved: settings.connection(id: connection.id),
+            hasStoredKey: hasStoredKey,
+            hasHeaders: !headers.isEmpty
+        )
+        do {
+            switch outcome {
+            case .store(let secret): try keyStore.setSecret(secret, for: connection.id)
+            case .removeStored: try keyStore.removeSecret(for: connection.id)
+            case .keep: break
+            case .reject(let message): return message
+            }
+            try headerStore.setValues(headers, for: connection.id)
+            settings.save(connection)
+            settings.reconcile(subscription: subscription, installedAI: installedAI)
+            return nil
+        } catch {
+            return isNew
+                ? String(localized: "The key could not be saved to Keychain.")
+                : String(localized: "The saved key could not be updated in Keychain.")
+        }
+    }
+
+    @MainActor
+    static func remove(
+        _ connection: AIConnection,
+        settings: AISettingsStore
+    ) -> Bool {
+        do {
+            try keyStore.removeSecret(for: connection.id)
+            try headerStore.removeSecret(for: connection.id)
+            settings.removeConnection(id: connection.id)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 enum AIProviderRoute: Hashable {
     case appleIntelligence
     case ollama
@@ -967,7 +1049,7 @@ struct AIProvidersPanel: View {
             editor = AIConnectionEditorTarget(
                 connection: connection,
                 hasStoredKey: keyStatuses[connection.id] == true,
-                headers: try headerStore.values(for: connection.id),
+                headers: try AIConnectionKeychainHelper.headers(for: connection.id),
                 isNew: false)
         } catch {
             // An editor opened without the saved headers would erase them on Save.
@@ -978,39 +1060,31 @@ struct AIProvidersPanel: View {
     private func saveConnection(
         _ connection: AIConnection, key: String, headers: [String: String], isNew: Bool
     ) -> String? {
-        let outcome = AIConnectionKeyPolicy.resolve(
-            enteredKey: key, connection: connection, saved: settings.connection(id: connection.id),
-            hasStoredKey: keyStatuses[connection.id] == true, hasHeaders: !headers.isEmpty)
-        do {
-            switch outcome {
-            case .store(let key): try keyStore.setSecret(key, for: connection.id)
-            case .removeStored: try keyStore.removeSecret(for: connection.id)
-            case .keep: break
-            case .reject(let message): return message
-            }
-            try headerStore.setValues(headers, for: connection.id)
-            settings.save(connection)
-            editor = nil
-            selection = .api(connection.id)
-            loadKeyStatuses()
-            settings.reconcile(subscription: subscription, installedAI: installedAI)
-            return nil
-        } catch {
+        let failure = AIConnectionKeychainHelper.save(
+            connection,
+            key: key,
+            headers: headers,
+            isNew: isNew,
+            hasStoredKey: keyStatuses[connection.id] == true,
+            settings: settings,
+            subscription: subscription,
+            installedAI: installedAI
+        )
+        if let failure {
             keyError = true
-            return isNew
-                ? String(localized: "The key could not be saved to Keychain.")
-                : String(localized: "The saved key could not be updated in Keychain.")
+            return failure
         }
+        editor = nil
+        selection = .api(connection.id)
+        loadKeyStatuses()
+        return nil
     }
 
     private func removeConnection(_ connection: AIConnection) {
-        do {
-            try keyStore.removeSecret(for: connection.id)
-            try headerStore.removeSecret(for: connection.id)
-            settings.removeConnection(id: connection.id)
+        if AIConnectionKeychainHelper.remove(connection, settings: settings) {
             pendingRemoval = nil
             loadKeyStatuses()
-        } catch {
+        } else {
             keyError = true
         }
     }
@@ -1030,19 +1104,10 @@ struct AIProvidersPanel: View {
     }
 
     private func loadKeyStatuses() {
-        var statuses: [UUID: Bool] = [:]
-        var withHeaders: Set<UUID> = []
-        do {
-            for connection in settings.connections {
-                statuses[connection.id] = try keyStore.hasSecret(for: connection.id)
-                if try headerStore.hasSecret(for: connection.id) { withHeaders.insert(connection.id) }
-            }
-            keyError = false
-        } catch {
-            keyError = true
-        }
-        keyStatuses = statuses
-        connectionsWithHeaders = withHeaders
+        let snapshot = AIConnectionKeychainHelper.loadSnapshot(for: settings.connections)
+        keyStatuses = snapshot.keyStatuses
+        connectionsWithHeaders = snapshot.connectionsWithHeaders
+        keyError = snapshot.hadError
     }
 }
 

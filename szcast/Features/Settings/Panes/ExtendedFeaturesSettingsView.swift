@@ -121,10 +121,10 @@ struct ExtendedFeaturesSettingsView: View {
                     targetTab: .enteAuth
                 )
 
-                // 7. KeePassXC Passwords
+                // 7. KeeSZ
                 featureRow(
-                    title: "KeePassXC Passwords",
-                    subtitle: "Offline password database search and autofill via KeePassXC CLI.",
+                    title: "KeeSZ",
+                    subtitle: "Offline password database search and autofill.",
                     systemImage: "lock.fill",
                     isOn: Binding(
                         get: { settings.keepassxcEnabled },

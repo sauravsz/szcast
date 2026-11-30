@@ -55,6 +55,9 @@ final class DeepLinkCoordinator {
         case .chat(let id):
             guard isAllowed(.command(.aiChat)) else { return }
             core.aiChatCoordinator.showChat(id: id)
+        case .newChat(let chatInput):
+            guard isAllowed(.command(.aiChat)) else { return }
+            openNewChat(chatInput, source: source)
         case .windowSize(let size):
             runWindowSize(size, source: source)
         case .entry(let action, let input):
@@ -114,6 +117,9 @@ final class DeepLinkCoordinator {
 
     private func consentName(forKey key: String) -> String {
         if key == DeepLink.windowSizeHost { return String(localized: "Custom Size") }
+        if key == DeepLink.chatHost || key.hasPrefix(DeepLink.chatHost + "?") {
+            return String(localized: "AI Chat")
+        }
         guard let parts = DeepLinkConsentPolicy.parts(ofKey: key),
             let action = parts.entryID == DeepLink.searchHost
                 ? .togglePalette : HotKeyAction(entryID: parts.entryID)
@@ -187,6 +193,23 @@ final class DeepLinkCoordinator {
             source: source
         ) { [weak self] in
             self?.paletteCoordinator.showPalette(mode: .launcher, restoreAnyMode: false, seeding: text)
+        }
+    }
+
+    private func openNewChat(_ chatInput: DeepLinkChatInput, source: DeepLinkSource) {
+        let previewInput = chatInput.summary.isEmpty ? DeepLinkInput.none : DeepLinkInput(fallbackText: chatInput.summary)
+        runAfterConsent(
+            name: String(localized: "AI Chat"),
+            input: previewInput,
+            key: chatInput.consentKey,
+            asks: !chatInput.isEmpty,
+            source: source
+        ) { [weak self] in
+            guard let self else { return }
+            hidePalette()
+            Task {
+                await core.aiChatCoordinator.openNewChat(from: chatInput)
+            }
         }
     }
 
