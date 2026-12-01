@@ -31,7 +31,12 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
     case indicFlex = "indic-flex"
 
     var id: Self { self }
-    var title: String { "\(family.rawValue) · \(variantTitle)" }
+    var title: String {
+        switch self {
+        case .whisperApex, .indicFlex: variantTitle
+        default: "\(family.rawValue) · \(variantTitle)"
+        }
+    }
     var variantTitle: String {
         switch self {
         case .ultra: "Ultra"
@@ -40,7 +45,7 @@ enum DictationModel: String, CaseIterable, Identifiable, Codable, Sendable {
         case .qwenSmall: "0.6B"
         case .sravaani: "1.0 (Indic TDT)"
         case .whisperApex: "Hinglish Apex"
-        case .indicFlex: "Banglish Flex"
+        case .indicFlex: "Banglish Apex"
         }
     }
 

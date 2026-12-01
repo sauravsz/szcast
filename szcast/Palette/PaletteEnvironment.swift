@@ -32,6 +32,7 @@ extension View {
             .environment(core.calcHistory)
             .environment(core.currencyRates)
             .environment(core.emojiIndex)
+            .environment(core.emojiAISearch)
             .environment(core.frequentEmoji)
             .environment(core.fileSearch)
             .environment(core.dictionary)

@@ -1,20 +1,17 @@
 import SwiftUI
 
 /// Moving somewhere — a window, a menu item — rather than changing something. Two features,
-/// one switch, so the pane lives here rather than inside either of them.
-struct NavigationSettingsView: View {
+/// one switch, so the section stays cohesive inside General.
+struct NavigationSectionContent: View {
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
         @Bindable var settings = settings
-        DashboardSettingsPage(tab: .navigation) {
-            DashboardPageHeader(
-                "Navigation",
-                subtitle: "Switch windows quickly and search active app menu bar commands."
-            )
+        VStack(alignment: .leading, spacing: 14) {
+            DashboardAnchorHeader(anchor: .generalNavigation, trailingText: nil)
 
             DashboardFeatureSwitchCard(
-                anchor: .navigationNavigation,
+                anchor: .generalNavigation,
                 enableTitle: "Enable navigation",
                 enableSubtitle: "Switch windows and search menu bar items.",
                 isEnabled: $settings.navigationEnabled
@@ -22,20 +19,20 @@ struct NavigationSettingsView: View {
 
             // No "show in launcher" switch: the per-command checkboxes below already are one.
             FeatureCommandsCard(
-                owner: .navigation, anchor: .navigationCommands,
+                owner: .general, anchor: .generalNavigationCommands,
                 excluding: [.searchMenuItems]
             )
             .settingsEnabled(settings.navigationEnabled)
 
             // The menu-search command sits with the two settings that only it reads.
-            DashboardSettingsCard(anchor: .navigationMenuSearch) {
+            DashboardSettingsCard(anchor: .generalMenuSearch) {
                 if let entry = CommandCatalog.entry(for: .searchMenuItems) {
                     FeatureCommandRow(entry: entry)
                     DashboardDivider()
                 }
 
                 DashboardLabeledRow {
-                    SettingsRowTitle(.navigationMenuSearch, "Show Apple menu items")
+                    SettingsRowTitle(.generalMenuSearch, "Show Apple menu items")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                 } control: {
@@ -49,7 +46,7 @@ struct NavigationSettingsView: View {
                 SettingsRow(
                     title: "Excluded Applications",
                     subtitle: String(localized: "Their menus are never searched."),
-                    anchor: .navigationMenuSearch
+                    anchor: .generalMenuSearch
                 ) {
                     EmptyView()
                 }

@@ -273,6 +273,16 @@ run emoji-raycast-features-test \
                            Szcast/Features/Emoji/Service/PinnedEmojiStore.swift \
                            Szcast/Features/Launcher/Model/SearchRelevance.swift \
                            Szcast/Platform/AppPaths.swift Szcast/Platform/Memo.swift
+run emoji-ai-search-test \
+                           Szcast/Features/Emoji/Model/EmojiCatalog.swift \
+                           Szcast/Features/Emoji/Model/EmojiData.generated.swift \
+                           Szcast/Features/Emoji/Service/EmojiIndex.swift \
+                           Szcast/Features/Emoji/Service/CustomEmojiKeywordStore.swift \
+                           Szcast/Features/Emoji/Service/EmojiSemanticSearchEngine.swift \
+                           Szcast/Features/Emoji/Service/EmojiAISearchService.swift \
+                           Szcast/Features/Emoji/Service/FrequentEmojiStore.swift \
+                           Szcast/Features/Launcher/Model/SearchRelevance.swift \
+                           Szcast/Platform/AppPaths.swift Szcast/Platform/Memo.swift
 run emoji-search-test      Szcast/Features/Emoji/Model/EmojiCatalog.swift \
                            Szcast/Features/Emoji/Model/EmojiData.generated.swift \
                            Szcast/Features/Emoji/Service/EmojiIndex.swift \

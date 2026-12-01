@@ -29,7 +29,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .nordicSlate: return String(localized: "Cool deep slate blue tones with frosty accents.")
         case .warmEspresso: return String(localized: "Warm earthy charcoal with subtle amber highlights.")
         case .studioDark: return String(localized: "Balanced slate-graphite dark chrome with crisp contrast.")
-        case .funUs: return String(localized: "Deep warm charcoal chrome (#141416), coral-rose (#FF385C) highlights & dark search orb.")
+        case .funUs: return String(localized: "the always inspired theme")
         }
     }
 

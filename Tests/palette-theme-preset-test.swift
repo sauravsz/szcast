@@ -51,6 +51,9 @@ struct PaletteThemePresetTest {
         Theme.activePreset = .funUs
         assert(Theme.activePreset == .funUs, "activePreset should be funUs")
         assert(Theme.activePreset.title == "fun us", "funUs title should be 'fun us'")
+        assert(
+            Theme.activePreset.subtitle == "the always inspired theme",
+            "funUs subtitle should be 'the always inspired theme'")
         assert(Theme.activePreset.isFunUs, "funUs preset should report isFunUs")
         assert(
             Theme.activePreset.panelOpaqueBackground.light == Theme.activePreset.panelOpaqueBackground.dark,

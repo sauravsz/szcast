@@ -37,6 +37,7 @@ final class EmojiIndex {
     }
 
     private var byGlyph: [String: EmojiEntry] = [:]
+    private var byBaseGlyph: [String: EmojiEntry] = [:]
     /// Parallel to `entries`.
     private var foldedEntries: [FoldedEntry] = []
     @ObservationIgnored private var searchMemo = Memo<SearchKey, [EmojiEntry]>()
@@ -59,6 +60,10 @@ final class EmojiIndex {
             grouped[category].map { (category, $0) }
         }
         byGlyph = Dictionary(parsed.map { ($0.glyph, $0) }, uniquingKeysWith: { first, _ in first })
+        byBaseGlyph = Dictionary(
+            parsed.map { (Self.baseGlyphKey($0.glyph), $0) },
+            uniquingKeysWith: { first, _ in first }
+        )
         revision &+= 1
     }
 
@@ -72,10 +77,32 @@ final class EmojiIndex {
             .compactMap { byLanguage[$0].flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
     }
 
-    func entry(for glyph: String) -> EmojiEntry? { byGlyph[glyph] }
+    func entry(for glyph: String) -> EmojiEntry? {
+        byGlyph[glyph] ?? byBaseGlyph[Self.baseGlyphKey(glyph)]
+    }
 
-    /// Ranked fuzzy matches over names and keywords; an empty query returns nothing.
-    func search(_ query: String, frequent: FrequentEmojiStore, limit: Int = 320) -> [EmojiEntry] {
+    /// Resolves candidate glyph strings onto deduplicated catalog entries in candidate order.
+    func resolveEntries(for glyphCandidates: [String], limit: Int = 32) -> [EmojiEntry] {
+        guard limit > 0 else { return [] }
+        var seenGlyphs = Set<String>()
+        var resolved: [EmojiEntry] = []
+        for candidate in glyphCandidates {
+            guard let entry = entry(for: candidate), seenGlyphs.insert(entry.glyph).inserted else { continue }
+            resolved.append(entry)
+            if resolved.count >= limit { break }
+        }
+        return resolved
+    }
+
+    nonisolated static func baseGlyphKey(_ glyph: String) -> String {
+        let stripped = glyph.unicodeScalars.filter { scalar in
+            scalar.value != 0xFE0F && !(0x1F3FB...0x1F3FF).contains(scalar.value)
+        }
+        return stripped.isEmpty ? glyph : String(String.UnicodeScalarView(stripped))
+    }
+
+    /// Ranked fuzzy matches over names and keywords only (without semantic fallback).
+    func localTextResults(_ query: String, frequent: FrequentEmojiStore, limit: Int = 320) -> [EmojiEntry] {
         let trimmed = FuzzyMatch.normalized(query).trimmingCharacters(in: .whitespacesAndNewlines)
         let unwrapped =
             trimmed.count > 2 && trimmed.first == ":" && trimmed.last == ":"
@@ -100,7 +127,7 @@ final class EmojiIndex {
             for (order, entry) in entries.enumerated() {
                 var textScore = Self.textScore(query, terms: terms, folded: foldedEntries[order])
 
-                // Raycast Custom Keywords match
+                // Custom Keywords match
                 let custom = customStore.keywords(for: entry.glyph)
                 if !custom.isEmpty {
                     for kw in custom {
@@ -116,17 +143,19 @@ final class EmojiIndex {
                 scored.append(ScoredEntry(entry: entry, score: score, order: order))
             }
 
-            if scored.isEmpty {
-                // Raycast AI Results automatic fallback when no direct keyword matches
-                return EmojiSemanticSearchEngine.search(q, in: self, frequent: frequent, limit: limit)
-            }
-
             return
                 scored
                 .sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
                 .prefix(limit)
                 .map(\.entry)
         }
+    }
+
+    /// Ranked fuzzy matches over names and keywords; falls back to static concept map when empty.
+    func search(_ query: String, frequent: FrequentEmojiStore, limit: Int = 320) -> [EmojiEntry] {
+        let local = localTextResults(query, frequent: frequent, limit: limit)
+        if !local.isEmpty { return local }
+        return EmojiSemanticSearchEngine.search(query, in: self, frequent: frequent, limit: limit)
     }
 
     /// Explicit AI Results discovery, triggered on Tab or AI switch

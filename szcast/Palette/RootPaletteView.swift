@@ -11,6 +11,7 @@ struct RootPaletteView: View {
     /// Observed so the card re-evaluates when a snapshot lands or consent changes.
     @Environment(CurrencyRateStore.self) private var currencyRates
     @Environment(EmojiIndex.self) private var emojiIndex
+    @Environment(EmojiAISearchService.self) private var emojiAISearch
     @Environment(FrequentEmojiStore.self) private var frequentEmoji
     @Environment(FileSearchSession.self) private var fileSearch
     @Environment(DictionarySession.self) private var dictionary
@@ -413,6 +414,27 @@ struct RootPaletteView: View {
     private func emojiObservers(_ content: some View) -> some View {
         content
             .onChange(of: vm.emojiCategoryFilter) { land() }
+            .onChange(of: vm.emojiShowingAIResults) { _, showingAI in
+                guard vm.mode == .emoji else { return }
+                scheduleEmojiAISearch()
+                if showingAI {
+                    land(restoringSelection: false)
+                }
+            }
+            .onChange(of: emojiAISearch.revision) {
+                guard vm.mode == .emoji else { return }
+                let count = screen.rows.count
+                if count > 0, vm.selection >= count {
+                    vm.selection = 0
+                    scroll = ScrollIntent(kind: .top)
+                }
+            }
+            .onChange(of: core.aiSettings.defaultModel) {
+                if vm.mode == .emoji { scheduleEmojiAISearch() }
+            }
+            .onChange(of: settings.aiEnabled) {
+                if vm.mode == .emoji { scheduleEmojiAISearch() }
+            }
             .onChange(of: core.pinnedEmoji.revision) { emojiGridChanged() }
             .onChange(of: (screen as? EmojiScreen)?.frequentlyUsed) { old, new in
                 guard let old, let new else { return }
@@ -425,6 +447,25 @@ struct RootPaletteView: View {
                 guard let zoom = vm.emojiGridZoom else { return }
                 (screen as? EmojiScreen)?.zoom(zoom)
             }
+    }
+
+    private func scheduleEmojiAISearch() {
+        guard vm.mode == .emoji, vm.isVisible else {
+            emojiAISearch.cancel()
+            return
+        }
+        let trimmed = vm.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            if vm.emojiShowingAIResults { vm.emojiShowingAIResults = false }
+            emojiAISearch.cancel()
+            return
+        }
+        let localCount = emojiIndex.localTextResults(vm.query, frequent: frequentEmoji).count
+        emojiAISearch.scheduleIfNeeded(
+            query: vm.query,
+            localMatchCount: localCount,
+            forceAI: vm.emojiShowingAIResults
+        )
     }
 
     /// Pins and density move cells under the selection, and can change an open Actions menu's rows.
@@ -443,7 +484,14 @@ struct RootPaletteView: View {
                 resetCompactSelection()
                 searchFocused = !screen.hidesSearchField
             }
-            .onChange(of: vm.isVisible) { resetCompactSelection() }
+            .onChange(of: vm.isVisible) {
+                resetCompactSelection()
+                if !vm.isVisible {
+                    emojiAISearch.cancel()
+                } else if vm.mode == .emoji {
+                    scheduleEmojiAISearch()
+                }
+            }
             .onChange(of: vm.isComposing) {
                 if vm.isComposing { resetCompactSelection() }
             }
@@ -477,6 +525,7 @@ struct RootPaletteView: View {
                     }
                 }
                 land(restoringSelection: true)
+                if vm.mode == .emoji { scheduleEmojiAISearch() }
                 if vm.mode == .fileSearch { fileSearch.search(vm.query, filter: vm.fileSearchFilter) }
                 if vm.mode == .launcher { core.fileSearchCoordinator.searchFromLauncher(vm.query) }
                 if vm.mode == .dictionary { dictionary.lookUp(vm.query) }
@@ -506,6 +555,7 @@ struct RootPaletteView: View {
                 vm.launcherCategoryFilter = .all
                 vm.fileSearchFilter = .all
                 vm.emojiCategoryFilter = .all
+                if vm.mode != .emoji { vm.emojiShowingAIResults = false }
                 vm.emojiGridColumnsOverride = nil
                 if menuOpen { closeMenus() }
                 land(restoringSelection: true)
@@ -524,6 +574,11 @@ struct RootPaletteView: View {
                     dictionary.lookUp(vm.query)
                 } else {
                     dictionary.reset()
+                }
+                if vm.mode == .emoji {
+                    scheduleEmojiAISearch()
+                } else {
+                    emojiAISearch.cancel()
                 }
                 if vm.mode != .menuSearch { menuSearch.reset() }
                 if vm.mode != .switchWindows { windowSwitch.reset() }
@@ -562,6 +617,7 @@ struct RootPaletteView: View {
             .onChange(of: menuSelection) { syncMenuPanel(presenting: false) }
             .onChange(of: vm.menuQuery) { menuQueryChanged() }
             .onDisappear {
+                emojiAISearch.cancel()
                 menuPanel.hide()
                 (hostWindow as? PalettePanel)?.onHeaderFieldBoundaryArrow = nil
             }
@@ -570,6 +626,7 @@ struct RootPaletteView: View {
                 searchFocused = !screen.hidesSearchField
                 land()
                 focusPendingArgument()
+                if vm.mode == .emoji { scheduleEmojiAISearch() }
             }
             .modifier(SearchFieldHiding(hidden: hidesSearchField, apply: applySearchFieldHiding))
             // Several paths flip `paletteIsCollapsed`, so resize the window to match.
@@ -949,6 +1006,17 @@ struct RootPaletteView: View {
                     action: toggleFileSearchFilter)
             }
             if !isCollapsed, vm.mode == .emoji {
+                if settings.aiEnabled, !vm.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    headerGutter(width: metrics.spacing.sm)
+                    EmojiAISearchButton(
+                        isActive: vm.emojiShowingAIResults,
+                        isSearching: emojiAISearch.isSearching(for: vm.query),
+                        modelName: emojiAISearch.activeModelName ?? currentSelectedEmojiModelName
+                    ) {
+                        vm.emojiShowingAIResults.toggle()
+                    }
+                    .fixedSize()
+                }
                 headerGutter(width: metrics.spacing.md)
                 HeaderMenuButton(
                     title: vm.emojiCategoryFilter.title,
@@ -1035,6 +1103,15 @@ struct RootPaletteView: View {
     }
 
     private var hidesSearchField: Bool { !isCollapsed && screen.hidesSearchField }
+
+    private var currentSelectedEmojiModelName: String? {
+        guard let selected = core.aiSettings.defaultModel else { return nil }
+        switch selected {
+        case .appleIntelligence: return AppleIntelligence.title
+        case .localText(let id): return DictationTextModel(rawValue: id)?.title ?? id
+        default: return selected.model
+        }
+    }
 
     /// The field, kept mounted and hidden rather than swapped: a branch would tear its editor down.
     private var headerField: some View {
@@ -1870,5 +1947,41 @@ private struct SnippetFolderBreadcrumbButton: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .help(String(localized: "Return to all snippets"))
+    }
+}
+
+private struct EmojiAISearchButton: View {
+    let isActive: Bool
+    let isSearching: Bool
+    let modelName: String?
+    let action: () -> Void
+    @Environment(\.metrics) private var metrics
+
+    var body: some View {
+        BarButton(chrome: .rounded, isSelected: isActive, action: action) {
+            HStack(spacing: metrics.spacing.xs) {
+                if isSearching {
+                    ProgressView()
+                        .controlSize(.mini)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(metrics.typography.bar)
+                        .foregroundStyle(isActive ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                }
+                Text(verbatim: "AI")
+                    .font(metrics.typography.bar)
+                    .foregroundStyle(isActive ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                KeyCapChip(text: "⇥", style: .outline)
+                    .accessibilityHidden(true)
+            }
+        }
+        .help(helpText)
+    }
+
+    private var helpText: String {
+        if let modelName {
+            return String(localized: "Search with \(modelName)  ⇥")
+        }
+        return String(localized: "Search with AI  ⇥")
     }
 }

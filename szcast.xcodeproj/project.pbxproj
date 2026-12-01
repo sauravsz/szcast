@@ -12,6 +12,7 @@
 		C1C4E3A20013000000000003 /* EmojiSemanticSearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10013000000000003 /* EmojiSemanticSearchEngine.swift */; };
 		C1C4E3A20013000000000004 /* InlineEmojiCompletionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10013000000000004 /* InlineEmojiCompletionService.swift */; };
 		C1C4E3A20013000000000005 /* EmojiKeywordEditField.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10013000000000005 /* EmojiKeywordEditField.swift */; };
+		C1C4E3A20013000000000006 /* EmojiAISearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10013000000000006 /* EmojiAISearchService.swift */; };
 		C1C4E3A20014000000000001 /* CPUStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10014000000000001 /* CPUStats.swift */; };
 		C1C4E3A20014000000000002 /* RAMStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10014000000000002 /* RAMStats.swift */; };
 		C1C4E3A20014000000000003 /* DiskStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10014000000000003 /* DiskStats.swift */; };
@@ -841,6 +842,7 @@
 		C567D5C8F8873CA595B1536A /* TextInjector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74904E7C8CE9B121B32594B9 /* TextInjector.swift */; };
 		C5F60D8681235B95DAA3314F /* GeneralSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 418DA899A1546F3B4AC44777 /* GeneralSettingsView.swift */; };
 		C1C4E3A2000F000000000099 /* ExtendedFeaturesSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000F000000000099 /* ExtendedFeaturesSettingsView.swift */; };
+		C1C4E3A2000F000000000100 /* AppearanceSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000F000000000100 /* AppearanceSettingsView.swift */; };
 		C64E1E78A80C4742745CB235 /* ReleaseArchitecture.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63E3B7CDDB6A9D790548648B /* ReleaseArchitecture.swift */; };
 		C6D759F2F0ADBF05285F708A /* FileIndexCrawler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0333973AAC2B1F4653902175 /* FileIndexCrawler.swift */; };
 		C7111FA661D5C3CA0A5E7EF6 /* WindowLayoutDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1FB153A0D53D42771F1CA99 /* WindowLayoutDisplay.swift */; };
@@ -1188,6 +1190,7 @@
 		C1C4E3A10013000000000003 /* EmojiSemanticSearchEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiSemanticSearchEngine.swift; sourceTree = "<group>"; };
 		C1C4E3A10013000000000004 /* InlineEmojiCompletionService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InlineEmojiCompletionService.swift; sourceTree = "<group>"; };
 		C1C4E3A10013000000000005 /* EmojiKeywordEditField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiKeywordEditField.swift; sourceTree = "<group>"; };
+		C1C4E3A10013000000000006 /* EmojiAISearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiAISearchService.swift; sourceTree = "<group>"; };
 		C1C4E3A10014000000000001 /* CPUStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CPUStats.swift; sourceTree = "<group>"; };
 		C1C4E3A10014000000000002 /* RAMStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RAMStats.swift; sourceTree = "<group>"; };
 		C1C4E3A10014000000000003 /* DiskStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskStats.swift; sourceTree = "<group>"; };
@@ -1489,6 +1492,7 @@
 		418527DD2F2370A1B82A13B7 /* PaletteDropGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteDropGuideView.swift; sourceTree = "<group>"; };
 		418DA899A1546F3B4AC44777 /* GeneralSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000F000000000099 /* ExtendedFeaturesSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedFeaturesSettingsView.swift; sourceTree = "<group>"; };
+		C1C4E3A1000F000000000100 /* AppearanceSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppearanceSettingsView.swift; sourceTree = "<group>"; };
 		41E419A4DA5AB5B3A87B80F2 /* SnippetsListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsListView.swift; sourceTree = "<group>"; };
 		41FA492C2712A177DB36E565 /* CalcNumberFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalcNumberFormat.swift; sourceTree = "<group>"; };
 		42A6D9BE2BB5BA09A4A6FEAB /* CommandOutputPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandOutputPresenter.swift; sourceTree = "<group>"; };
@@ -2806,6 +2810,7 @@
 				114F2E3148CA76595B795B37 /* PinnedEmojiStore.swift */,
 				C1C4E3A10013000000000002 /* CustomEmojiKeywordStore.swift */,
 				C1C4E3A10013000000000003 /* EmojiSemanticSearchEngine.swift */,
+				C1C4E3A10013000000000006 /* EmojiAISearchService.swift */,
 				C1C4E3A10013000000000004 /* InlineEmojiCompletionService.swift */,
 			);
 			path = Service;
@@ -3490,6 +3495,7 @@
 				CLR000000000AE455707835D /* ChangelogSettingsView.swift */,
 				0CD9BD942CF0C95ECEFC41F4 /* CompactShortcutsSection.swift */,
 				C1C4E3A1000F000000000099 /* ExtendedFeaturesSettingsView.swift */,
+				C1C4E3A1000F000000000100 /* AppearanceSettingsView.swift */,
 				418DA899A1546F3B4AC44777 /* GeneralSettingsView.swift */,
 				A10000020000000000000002 /* ModelLibrarySettingsView.swift */,
 				29D547CAB18AFCFC0390C943 /* NavigationSettingsView.swift */,
@@ -5315,6 +5321,7 @@
 				C1C4E3A20013000000000003 /* EmojiSemanticSearchEngine.swift in Sources */,
 				C1C4E3A20013000000000004 /* InlineEmojiCompletionService.swift in Sources */,
 				C1C4E3A20013000000000005 /* EmojiKeywordEditField.swift in Sources */,
+				C1C4E3A20013000000000006 /* EmojiAISearchService.swift in Sources */,
 				C1C4E3A20014000000000001 /* CPUStats.swift in Sources */,
 				C1C4E3A20014000000000002 /* RAMStats.swift in Sources */,
 				C1C4E3A20014000000000003 /* DiskStats.swift in Sources */,
@@ -5653,6 +5660,7 @@
 C5F60D8681235B95DAA3314F /* GeneralSettingsView.swift in Sources */,
 				A10000020000000000000001 /* ModelLibrarySettingsView.swift in Sources */,
 				C1C4E3A2000F000000000099 /* ExtendedFeaturesSettingsView.swift in Sources */,
+				C1C4E3A2000F000000000100 /* AppearanceSettingsView.swift in Sources */,
 				BA81211D8B660F2DD03A20EA /* GlassEffectView.swift in Sources */,
 				35D8AA4E6FE6FD020A56BD8A /* HIDEventSystem.swift in Sources */,
 				8F001DE9D2EF3429B351EFF5 /* HIDKeyMapping.swift in Sources */,

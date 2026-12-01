@@ -13,6 +13,12 @@ struct CommandsSettingsView: View {
                 subtitle: "Assign hotkeys and aliases to built-in, extension, and custom shell commands."
             )
 
+            DashboardSettingsCard(anchor: .commandsLaunchShortcut) {
+                SettingsRow(title: "Launch szcast", anchor: .commandsLaunchShortcut) {
+                    ShortcutRecorder(action: .togglePalette)
+                }
+            }
+
             LauncherCategorySwitchSection(
                 kind: .command, anchor: .commandsCommands, title: "Enable Commands")
 

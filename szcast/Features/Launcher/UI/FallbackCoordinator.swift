@@ -53,7 +53,7 @@ final class FallbackCoordinator {
     /// The section's gear and the row's own action; the palette closes behind the pane.
     func showSettings() {
         core.paletteCoordinator.hidePalette(restoreFocus: false)
-        core.settingsCoordinator.showSettings(tab: .fallbacks)
+        core.settingsCoordinator.showSettings(tab: .general, revealing: .section(.generalFallbacks))
     }
 
     /// A fallback whose feature is switched off is offered nowhere, Settings included.

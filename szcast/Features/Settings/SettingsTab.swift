@@ -1,32 +1,39 @@
 enum SettingsTab: CaseIterable, Identifiable {
-    case general, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
-        fallbacks, clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, navigation, notes, calendar, emoji,
-        dictation, notetaker, modelLibrary, ai, quickActions, extensions, permissions, backup, changelog, about, enteAuth, duckDuckGoEmail, keepassxc, stats, extendedFeatures
+    case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
+        clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
+        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, enteAuth, duckDuckGoEmail, keepassxc, stats, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 
     init?(slug: String) {
-        guard let tab = Self.allCases.first(where: { $0.slug == slug }) else { return nil }
-        self = tab
+        if let tab = Self.allCases.first(where: { $0.slug == slug }) {
+            self = tab
+            return
+        }
+        switch slug {
+        case "fallbacks", "navigation", "permissions":
+            self = .general
+        default:
+            return nil
+        }
     }
 
     /// `szcast://settings/<slug>`; spelled out, so renaming a case never breaks a saved link.
     var slug: String {
         switch self {
         case .general: "general"
+        case .appearance: "appearance"
         case .applications: "applications"
         case .systemSettings: "system-settings"
         case .systemActions: "system-actions"
         case .commands: "commands"
         case .quicklinks: "quicklinks"
         case .appleShortcuts: "apple-shortcuts"
-        case .fallbacks: "fallbacks"
         case .clipboard: "clipboard"
         case .snippets: "snippets"
         case .fileSearch: "file-search"
         case .windowManagement: "window-management"
         case .displayTweaks: "display-tweaks"
-        case .navigation: "navigation"
         case .notes: "notes"
         case .calendar: "calendar"
         case .emoji: "emoji"
@@ -36,7 +43,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .ai: "ai"
         case .quickActions: "quick-actions"
         case .extensions: "extensions"
-        case .permissions: "permissions"
         case .backup: "backup"
         case .changelog: "changelog"
         case .about: "about"
@@ -52,13 +58,13 @@ enum SettingsTab: CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return String(localized: "General")
+        case .appearance: return String(localized: "Appearance")
         case .applications: return String(localized: "Applications")
         case .systemSettings: return String(localized: "System Settings")
         case .systemActions: return String(localized: "System Actions")
         case .commands: return String(localized: "Commands")
         case .quicklinks: return String(localized: "Quicklinks")
         case .appleShortcuts: return String(localized: "Apple Shortcuts")
-        case .fallbacks: return String(localized: "Fallbacks")
         case .ai: return String(localized: "AI")
         case .quickActions: return String(localized: "Quick Actions")
         case .dictation: return String(localized: "Dictation")
@@ -67,7 +73,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .fileSearch: return String(localized: "File Search")
         case .notes: return String(localized: "Notes")
         case .snippets: return String(localized: "Snippets")
-        case .navigation: return String(localized: "Navigation")
         case .windowManagement: return String(localized: "Window Management")
         case .displayTweaks: return String(localized: "Display Tweaks")
         case .cleanKeyboard: return String(localized: "Clean Keyboard")
@@ -75,7 +80,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .emoji: return String(localized: "Emoji & Symbols")
         case .calendar: return String(localized: "Calendar")
         case .extensions: return String(localized: "Extensions")
-        case .permissions: return String(localized: "Permissions")
         case .backup: return String(localized: "Backup")
         case .changelog: return String(localized: "Changelog")
         case .about: return String(localized: "About")
@@ -90,13 +94,13 @@ enum SettingsTab: CaseIterable, Identifiable {
     var systemImage: String {
         switch self {
         case .general: return "switch.2"
+        case .appearance: return "paintbrush"
         case .applications: return "square.grid.2x2"
         case .systemSettings: return "gearshape"
         case .systemActions: return "bolt"
         case .commands: return "terminal"
         case .quicklinks: return "link"
         case .appleShortcuts: return "square.2.layers.3d"
-        case .fallbacks: return "arrow.turn.down.right"
         case .ai: return "sparkles"
         case .quickActions: return "wand.and.sparkles"
         case .dictation: return "waveform"
@@ -105,7 +109,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .fileSearch: return "doc.text.magnifyingglass"
         case .notes: return "text.page"
         case .snippets: return "curlybraces"
-        case .navigation: return "arrow.left.arrow.right"
         case .windowManagement: return "macwindow"
         case .displayTweaks: return "sun.max"
         case .cleanKeyboard: return "keyboard"
@@ -113,7 +116,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .emoji: return "face.smiling"
         case .calendar: return "calendar"
         case .extensions: return "puzzlepiece.extension"
-        case .permissions: return "lock.shield"
         case .backup: return "arrow.up.arrow.down.circle"
         case .changelog: return "clock.arrow.circlepath"
         case .about: return "info.circle"
@@ -147,14 +149,13 @@ enum SettingsSection: CaseIterable, Identifiable {
             return [.ai, .dictation, .modelLibrary, .notetaker, .quickActions]
         case .coreFeatures:
             return [
+                .appearance,
                 .clipboard,
                 .commands,
                 .emoji,
                 .extensions,
-                .fallbacks,
                 .fileSearch,
                 .general,
-                .navigation,
                 .notes,
                 .quicklinks,
                 .snippets,
@@ -173,7 +174,7 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .stats
             ]
         case .systemsAndAbout:
-            return [.about, .applications, .backup, .changelog, .permissions, .systemActions, .systemSettings]
+            return [.about, .applications, .backup, .changelog, .systemActions, .systemSettings]
         }
     }
 }

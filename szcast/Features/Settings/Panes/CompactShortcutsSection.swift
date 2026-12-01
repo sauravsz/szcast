@@ -5,7 +5,7 @@ struct CompactShortcutsSection: View {
     @Environment(AppIndex.self) private var appIndex
 
     var body: some View {
-        DashboardSettingsCard(anchor: .generalCompactShortcuts) {
+        DashboardSettingsCard(anchor: .appearanceCompactShortcuts) {
             ForEach(Array(settings.compactBarCommands.enumerated()), id: \.element) { index, command in
                 if index > 0 {
                     DashboardDivider()

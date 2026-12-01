@@ -124,7 +124,7 @@ enum SettingsFileSchema {
         case .navigationEnabled: return bind(settings, \.navigationEnabled)
         case .menuSearchShowsAppleMenu: return bind(settings, \.menuSearchShowsAppleMenu)
         case .menuSearchDisabledApps: return bind(settings, \.menuSearchDisabledApps)
-        case .navigationCommands: return launcher.commandsBinding(for: key, owner: .navigation)
+        case .navigationCommands: return launcher.commandsBinding(for: key, owner: .general)
         case .windowManagementEnabled: return bind(settings, \.windowManagementEnabled)
         case .windowManagementShowInLauncher:
             return bind(settings, \.windowManagementShowInLauncher)

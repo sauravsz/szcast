@@ -33,7 +33,8 @@ struct EmojiScreen: PaletteScreen {
         EmojiGrid.sections(
             query: vm.query, index: index, frequent: frequent, pinned: pinned,
             filter: vm.emojiCategoryFilter, columns: columns,
-            isShowingAI: vm.emojiShowingAIResults)
+            isShowingAI: vm.emojiShowingAIResults,
+            aiEntries: core.emojiAISearch.cachedEntries(for: vm.query))
     }
 
     /// Flat grid order across sections — what the selection indexes.
@@ -164,7 +165,17 @@ struct EmojiScreen: PaletteScreen {
         if !index.isLoaded {
             EmptyResults(text: String(localized: "Loading emoji…"))
         } else if sections.isEmpty {
-            EmptyResults(text: String(localized: "No emoji found"))
+            if core.emojiAISearch.isSearching(for: vm.query) {
+                EmptyResults(
+                    text: String(localized: "Searching emoji with AI…"),
+                    detail: core.emojiAISearch.activeModelName,
+                    systemImage: "sparkles"
+                )
+            } else if vm.emojiShowingAIResults, let detail = core.emojiAISearch.lastErrorMessage {
+                EmptyResults(text: String(localized: "No emoji found"), detail: detail)
+            } else {
+                EmptyResults(text: String(localized: "No emoji found"))
+            }
         } else {
             EmojiGridView(
                 sections: sections,

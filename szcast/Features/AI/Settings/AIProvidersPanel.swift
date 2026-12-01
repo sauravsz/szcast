@@ -420,7 +420,11 @@ struct AIProvidersPanel: View {
                 }
                 DashboardDivider()
                 LabeledContent("Active models") {
-                    Text(existing.models.isEmpty ? "None added yet" : existing.models.joined(separator: ", "))
+                    Text(
+                        existing.models.isEmpty
+                            ? "None added yet"
+                            : existing.models.map { existing.displayName(for: $0) }.joined(separator: ", ")
+                    )
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(2)
                 }
@@ -831,7 +835,7 @@ struct AIProvidersPanel: View {
         if tab == .models {
             modelsSection(
                 route: .api(connection.id),
-                models: connection.models.map { ProviderModel(id: $0, name: $0) })
+                models: connection.models.map { ProviderModel(id: $0, name: connection.displayName(for: $0)) })
         } else {
             connectionSection(connection)
             if connection.provider == .ollama {

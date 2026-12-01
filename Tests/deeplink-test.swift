@@ -252,6 +252,9 @@ struct DeepLinkTests {
         for tab in SettingsTab.allCases {
             expect(SettingsTab(slug: tab.slug) == tab, "settings/\(tab.slug) opens its own tab")
         }
+        expect(SettingsTab(slug: "fallbacks") == .general, "legacy fallbacks slug redirects to General")
+        expect(SettingsTab(slug: "navigation") == .general, "legacy navigation slug redirects to General")
+        expect(SettingsTab(slug: "permissions") == .general, "legacy permissions slug redirects to General")
         expect(SettingsTab(slug: "nope") == nil, "an unknown tab opens nothing")
     }
 

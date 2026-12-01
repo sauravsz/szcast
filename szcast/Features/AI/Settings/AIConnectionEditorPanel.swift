@@ -348,7 +348,8 @@ struct AIConnectionEditorPanel: View {
     }
 
     private func selectedModelRow(_ model: String) -> some View {
-        LabeledContent(model) {
+        let displayTitle = connection.displayName(for: model)
+        return LabeledContent {
             HStack(spacing: Theme.Spacing.md) {
                 if connection.takesDeclaredLevels { reasoningLevelsMenu(model) }
                 Button {
@@ -357,7 +358,16 @@ struct AIConnectionEditorPanel: View {
                     Image(systemName: "minus.circle").foregroundStyle(.red)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Remove \(model)")
+                .accessibilityLabel("Remove \(displayTitle)")
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayTitle)
+                if displayTitle != model {
+                    Text(model)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -445,6 +455,7 @@ struct AIConnectionEditorPanel: View {
         connection.visionModels.removeAll { $0 == model }
         connection.reasoningOptions?[model] = nil
         connection.outputLimits?[model] = nil
+        connection.setDisplayName(nil, for: model)
     }
 
     private func discoverModels() async {

@@ -2,7 +2,7 @@ import AVFoundation
 import Combine
 import SwiftUI
 
-struct PermissionsSettingsView: View {
+struct PermissionsSectionContent: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
     @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted()
@@ -17,15 +17,12 @@ struct PermissionsSettingsView: View {
     ]
 
     var body: some View {
-        DashboardSettingsPage(tab: .permissions) {
-            DashboardPageHeader(
-                "Permissions",
-                subtitle: "Manage macOS Privacy & Security access used across szcast features."
-            )
+        VStack(alignment: .leading, spacing: 14) {
+            DashboardAnchorHeader(anchor: .generalPermissions, trailingText: nil)
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                 PermissionCard(
-                    anchor: .permissionsAccessibility,
+                    anchor: .generalPermissionsAccessibility,
                     title: "Accessibility",
                     subtitle: "Allows pasting and window management.",
                     statusText: accessibilityStatus.title,
@@ -42,7 +39,7 @@ struct PermissionsSettingsView: View {
                 }
 
                 PermissionCard(
-                    anchor: .permissionsFullDiskAccess,
+                    anchor: .generalPermissionsFullDiskAccess,
                     title: "Full Disk Access",
                     subtitle: "Allows File Search and finding protected app leftovers.",
                     statusText: fullDiskAccessStatus.title,
@@ -60,7 +57,7 @@ struct PermissionsSettingsView: View {
                 }
 
                 PermissionCard(
-                    anchor: .permissionsCalendars,
+                    anchor: .generalPermissionsCalendars,
                     title: "Calendars",
                     subtitle: "Allows joining your next meeting.",
                     statusText: calendarStatus.title,
@@ -83,7 +80,7 @@ struct PermissionsSettingsView: View {
                 }
 
                 PermissionCard(
-                    anchor: .permissionsMicrophone,
+                    anchor: .generalPermissionsMicrophone,
                     title: "Microphone",
                     subtitle: "Allows dictating text.",
                     statusText: microphoneStatus.title,

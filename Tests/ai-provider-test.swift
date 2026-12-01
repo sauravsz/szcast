@@ -220,9 +220,54 @@ struct AIProviderTests {
         aGatewayOffersNoneAsItsReasoningEffort()
         declaredLevelsNeverOutliveTheirDestination()
         vendorsTakeTheirOwnDeclaredLevels()
+        modelDisplayNamesPersistAndPreserveModelID()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
+    }
+
+    static func modelDisplayNamesPersistAndPreserveModelID() {
+        let suiteName = "ai-display-name-test.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        var connection = AIConnection(
+            name: "Groq",
+            provider: .groq,
+            models: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+        )
+        connection.setDisplayName("  GPT OSS 120B  ", for: "openai/gpt-oss-120b")
+        connection.setDisplayName("qwen/qwen3.8-27b", for: "qwen/qwen3.8-27b")
+
+        expect(
+            connection.displayName(for: "openai/gpt-oss-120b") == "GPT OSS 120B",
+            "custom display name trims whitespace and overrides model card/picker display"
+        )
+        expect(
+            connection.displayName(for: "qwen/qwen3.8-27b") == "qwen/qwen3.8-27b",
+            "display name equal to raw model ID falls back without storing redundant alias"
+        )
+        expect(
+            connection.models == ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"],
+            "underlying API model IDs remain completely unchanged"
+        )
+
+        let store = AISettingsStore(defaults: defaults)
+        store.save(connection)
+        let saved = store.connection(id: connection.id)
+        expect(
+            saved?.displayName(for: "openai/gpt-oss-120b") == "GPT OSS 120B",
+            "AISettingsStore persists custom model display names across saves"
+        )
+
+        if var updated = saved {
+            updated.models.removeAll { $0 == "openai/gpt-oss-120b" }
+            store.save(updated)
+            expect(
+                store.connection(id: connection.id)?.modelDisplayNames == nil,
+                "pruning removed model drops its stale display name entry"
+            )
+        }
     }
 
     /// Both providers stream a call's arguments in pieces; a half-parsed call would be uncallable.

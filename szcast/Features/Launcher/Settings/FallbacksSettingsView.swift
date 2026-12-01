@@ -1,6 +1,6 @@
 import SwiftUI
 
-struct FallbacksSettingsView: View {
+struct FallbacksSectionContent: View {
     @Environment(AppCore.self) private var core
     /// Observed so a reorder or a checkbox redraws the list under the button that moved it.
     @Environment(FallbackStore.self) private var store
@@ -8,15 +8,10 @@ struct FallbacksSettingsView: View {
     private var fallbacks: [Fallback] { core.fallbackCoordinator.available }
 
     var body: some View {
-        DashboardSettingsPage(tab: .fallbacks) {
-            DashboardPageHeader(
-                "Fallbacks",
-                subtitle: "Actions offered beneath empty or unmatched searches as “Use … with”."
-            )
+        VStack(alignment: .leading, spacing: 12) {
+            DashboardAnchorHeader(anchor: .generalFallbacks, trailingText: "\(fallbacks.count)")
 
             DashboardSettingsCard(
-                anchor: .fallbacksFallbacks,
-                trailingText: "\(fallbacks.count)",
                 footer: "Shown below every search as “Use … with”. Includes quicklinks with an {argument}."
             ) {
                 let fallbacks = fallbacks
@@ -36,7 +31,6 @@ struct FallbacksSettingsView: View {
                 }
             }
         }
-        .releasesFocusOnOutsideClick()
     }
 }
 

@@ -46,11 +46,11 @@ open /Applications/szcast.app
 
 | Area | Exclusive szcast Capabilities |
 |---|---|
-| **Settings & Design System** | Coral-rose (`#FF385C`) Settings and modal redesign (`DashboardPalette`), 6 dark palette theme presets (`szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, `fun us`), optional bundled **Plus Jakarta Sans** font (`Settings font`, `Custom font`, `Chat font` with System Default preserved), 4-section sorted sidebar (`AI`, `Core Features`, `Extended Features`, `Systems & About`), and Extended Features toggle hub |
-| **Dictation & Speech Analytics** | `Dictation Intelligence` analytics dashboard (WPM pace, time saved, fillers purged, neural polish counts, 14-day cadence, per-app breakdown, CSV/Markdown report), `Dictation Health Inspector`, **8 GB M1 tuning** (`20 ms` vDSP silence trimming, deferred `llama-server` launch, 5-min idle release, bounded KV cache), deterministic self-repairs, **Audio Intelligence** (`Silero VAD v6` + Speaker Diarization), Indic Core ML (`SraVaani 1.0`, `Hinglish Apex`, `Banglish Flex`), and Avro phonetic Romanization |
+| **Settings & Design System** | Coral-rose (`#FF385C`) Settings and modal redesign (`DashboardPalette`), dedicated **Appearance** tab under Core Features with 6 dark palette presets (`szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, `fun us` — *"the always inspired theme"*), optional bundled **Plus Jakarta Sans** font (`Settings font`, `Custom font`, `Chat font` with System Default preserved), **Launch szcast** hotkey at top of **Commands**, consolidated **General** (`Fallbacks`, `Navigation`, `Permissions`), and Extended Features toggle hub |
+| **Dictation & Speech Analytics** | `Dictation Intelligence` analytics dashboard (WPM pace, time saved, fillers purged, neural polish counts, 14-day cadence, per-app breakdown, CSV/Markdown report), `Dictation Health Inspector`, **8 GB M1 tuning** (`20 ms` vDSP silence trimming, deferred `llama-server` launch, 5-min idle release, bounded KV cache), deterministic self-repairs, **Audio Intelligence** (`Silero VAD v6` + Speaker Diarization), Indic Core ML (`SraVaani 1.0`, `Hinglish Apex`, `Banglish Apex`), and Avro phonetic Romanization |
 | **Meeting Notetaker & CLI** | Isolated Flow-style workspace (`Past notes`, `Media & URLs`, `Templates`, `Ask All`), CoreAudio live call detection (`Zoom`, `Meet`, `Teams`, `FaceTime`, browsers), dual-track mic + system audio capture, `My Thoughts` scratchpad blending (`Strict`, `Balanced`, `Comprehensive`), clickable `[MM:SS]` audio seek links, 8-format export (`.txt`, `.md`, `.srt`, `.vtt`, `.json`, `.dapt`, `.pdf`, `.docx`), and companion `szcast-cli` |
-| **Model Library & Routing** | Unified 3-tab library: **Voice** (7 Core ML engines + Groq/Deepgram BYOK + `Hyper+P` switcher), **Text Models** (6 local GGUF models with mirror fallback + automatic BYOK model mirroring), and **BYOK & Routing** (OpenAI, Gemini, Groq, local Ollama discovery & `/api/pull`, Custom OpenAI-Compatible) with independent routing dropdowns for **Default AI**, **Quick Actions**, and **Dictation Cleanup** |
-| **AI Chat, Agents & Web Grounding** | Automatic external `Selected Text` capture across Launcher, Quick AI, and AI Chat; Native **Agent Mode** (`Read`, `Write`, `Edit`, `Bash`, `ListFiles`, `AskUserQuestion`, `spawn_subagent`); interactive `WKWebView` **Artifact Previews** (`html`, `svg`, `mermaid`) & `:::collapsible` blocks; 6 **Web Search** providers (`DuckDuckGo` free default, `Brave`, `Tavily`, `Exa`, `Jina`, `Ollama`); `@{{variable}}` reusable prompts, 9 presets, `szcast://chat` links, and FTS5 message search (`⌘⇧F`) |
+| **Model Library & Routing** | Unified 3-tab library: **Voice** (7 Core ML engines + compact **Groq · Whisper Large v3** & **Deepgram · nova-3** cards with modal API key setup + `Hyper+P` switcher), **Text Models** (6 local GGUF models with mirror fallback + clean mirrored BYOK cards with editable display names), and **BYOK & Routing** (OpenAI, Gemini, Groq, local Ollama discovery & `/api/pull`, Custom OpenAI-Compatible) with independent routing dropdowns for **Default AI**, **Quick Actions**, and **Dictation Cleanup** |
+| **AI Chat, Agents & Emoji AI** | Automatic external `Selected Text` capture across Launcher, Quick AI, and AI Chat; Native **Agent Mode** (`Read`, `Write`, `Edit`, `Bash`, `ListFiles`, `AskUserQuestion`, `spawn_subagent`); **AI-backed Emoji Search** (`Tab` / `AI ⇥` anytime or automatic fallback using your selected AI model); interactive `WKWebView` **Artifact Previews** (`html`, `svg`, `mermaid`) & `:::collapsible` blocks; 6 **Web Search** providers (`DuckDuckGo` default, `Brave`, `Tavily`, `Exa`, `Jina`, `Ollama`); `@{{variable}}` prompts, 9 presets, `szcast://chat` links, and FTS5 search (`⌘⇧F`) |
 | **Extended Power Utilities** | **Display Tweaks** (hardware gamma LUT calibration, optical test strips, `.gammaset` import), **System Stats** (Mach/IOKit CPU/RAM/Disk/Battery/Network telemetry & menu bar monitors), **KeeSZ** (KeePassXC vault with Touch ID unlock & Recycle Bin exclusion), **Ente Auth** (RFC 6238/4226 TOTP 2FA), **DuckDuckGo Email** (`@duck.com` aliases), **Clean Keyboard Mode**, **Focus Timer**, **Screen OCR & QR Scanner**, **Flights**, **Travel**, **Weather**, and **Hardware Controls** |
 | **Security & Launcher Polish** | Device-bound **SealedSecretVault** (`CryptoKit.AES.GCM` + `HKDF<SHA256>`) for zero-prompt Keychain behavior on self-signed builds, **3-level Snippet Folders** (`.szcast-folder.json`) + full-body search, and **In-Palette Searchable Open With** (`⌘K` / `⌘O`) |
 
@@ -60,13 +60,19 @@ open /Applications/szcast.app
 
 Every Settings pane, editor modal, and dashboard card in **szcast 2.0** uses calibrated `DashboardPalette` surfaces, hairline dividers, coral-rose (`#FF385C`) active controls, and an A–Z 4-section sidebar (`AI`, `Core Features`, `Extended Features`, `Systems & About`).
 
-- **6 Dark Palette Presets**: Choose `szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, or `fun us` (`#141416` warm charcoal chrome, `#FF385C` highlights, and dark search orb) in **General → Appearance**.
+- **Dedicated Appearance & 6 Dark Palette Presets**: Switch seamlessly between `szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, and `fun us` (*"the always inspired theme"* — `#141416` warm charcoal chrome, `#FF385C` highlights, and dark search orb) from **Appearance** under **Core Features**.
+- **Consolidated General & Commands**: **Fallbacks**, **Navigation**, and **Permissions** live together inside **General**, while the **Launch szcast** global hotkey sits right at the top of **Commands**.
 - **Optional Bundled Plus Jakarta Sans**: **System Default (SF Pro)** remains the default typography; optionally switch **Settings font**, **Custom font**, or **AI Chat font** to the bundled variable **Plus Jakarta Sans** typeface with live preview.
 - **Zero-Prompt Sealed Secret Vault**: On self-signed builds without an Apple Team ID, API tokens and credentials are stored in a device-bound `CryptoKit.AES.GCM` sealed vault (`0600` POSIX permissions, backup-excluded) instead of triggering repeated macOS Keychain prompts after rebuilds.
 - **Extended Features Hub**: Enable or keep dormant built-in modules (`Apple Shortcuts`, `Calendar`, `Clean Keyboard`, `Display Tweaks`, `DuckDuckGo Email`, `Ente Auth`, `KeeSZ`, `System Stats`) from one card grid.
 
 <p align="center">
-  <img src="docs/images/general.png" alt="General settings with global shortcuts and appearance controls" width="415">
+  <img src="docs/images/appearance.png" alt="Appearance settings with 6 dark palette presets including fun us and Studio Dark, typography controls, and live preview" width="415">
+  <img src="docs/images/general.png" alt="Consolidated General settings combining Startup, Hyper Key, Fallbacks, Navigation, and Permissions" width="415">
+</p>
+
+<p align="center">
+  <img src="docs/images/commands.png" alt="Commands settings with Launch szcast global shortcut at the top above Enable Commands" width="415">
   <img src="docs/images/extended-features.png" alt="Extended Features toggle grid for Clean Keyboard, Display Tweaks, DuckDuckGo Email, Ente Auth, KeeSZ, and System Stats" width="415">
 </p>
 
@@ -116,8 +122,8 @@ Track speaking speed (`WPM` vs 45 WPM baseline), time saved, fillers purged, pun
 
 A three-tab library centralizes local Core ML voice models, local `.gguf` text models, local Ollama discovery, and BYOK cloud providers:
 
-- **Voice (7 Local Core ML + 2 Cloud)**: Switch cleanly between `Parakeet · Ultra` (632 MB), `Parakeet · Redux` (220 MB), `Parakeet · CTC 110M (Tiny)` (102 MB), `Qwen · 0.6B` (30 languages + 22 dialects), `SraVaani · 1.0 (Indic TDT)` (65 Indian languages + English), `Specialized · Hinglish Apex` (Whisper Large-v3-Turbo phonetic Hinglish), and `Specialized · Banglish Flex` (Canary-1B phonetic Banglish via Avro rules) — or route to **Groq · Whisper Large v3** / **Deepgram · nova-3**. Press `Hyper+P` anywhere to switch active models via floating HUD.
-- **Text Models (BYOK + Local GGUF)**: Any configured BYOK text model is automatically mirrored alongside `6` downloadable/importable local `.gguf` models (`S1-mini 1.0`, `SmolLM2 360M Instruct`, `Qwen 2.5 0.5B Instruct`, `Qwen 3 0.6B`, `Llama 3.2 1B Instruct`, `Gemma 3 1B IT`) with HuggingFace commit-pinned mirrors and fallback routes.
+- **Voice (7 Local Core ML + 2 Cloud)**: Switch cleanly between `Parakeet · Ultra` (632 MB), `Parakeet · Redux` (220 MB), `Parakeet · CTC 110M (Tiny)` (102 MB), `Qwen · 0.6B` (30 languages + 22 dialects), `SraVaani · 1.0 (Indic TDT)` (893 MB), `Hinglish Apex` (Whisper Large-v3-Turbo phonetic Hinglish), and `Banglish Apex` (Canary-1B phonetic Banglish via Avro rules) — or route via compact **Groq · Whisper Large v3** / **Deepgram · nova-3** cards with modal API key setup on click. Press `Hyper+P` anywhere to switch active models via floating HUD.
+- **Text Models (BYOK + Local GGUF)**: Any configured BYOK text model is automatically mirrored cleanly alongside `6` downloadable/importable local `.gguf` models (`S1-mini 1.0`, `SmolLM2 360M Instruct`, `Qwen 2.5 0.5B Instruct`, `Qwen 3 0.6B`, `Llama 3.2 1B Instruct`, `Gemma 3 1B IT`) with HuggingFace commit-pinned mirrors and editable custom BYOK display names that keep API model IDs intact.
 - **BYOK & Routing**: Built-in presets for **OpenAI**, **Gemini**, **Groq**, **Ollama** (`localhost:11434` model discovery & `/api/pull`), and **Custom OpenAI-Compatible** endpoints, with independent model & reasoning-effort dropdowns for **Default AI**, **Quick Actions**, and **Dictation Cleanup**.
 
 <p align="center">
@@ -177,15 +183,15 @@ A three-tab library centralizes local Core ML voice models, local `.gguf` text m
 - **Window Management & Project Rooms**: Keyboard halves, thirds (vertical stacking on portrait displays), quarters, custom sizes, multi-display **Window Layouts**, and switchable project **Rooms** (`WindowManagement`).
 - **Clipboard & Snippets**: SQLite FTS5 clipboard history (text, images, links, files, syntax highlighting, color swatches, OCR search, sequential paste) and **3-level Snippet Folders** (`.szcast-folder.json`) with folder keyword prefixes and dynamic placeholders.
 - **Raycast Extension Compatibility**: Embedded JavaScriptCore runtime (`@raycast/api`) running on a dedicated 8 MB stack execution queue with bundle/manifest caching, **Store browser**, **GitHub URL builder**, and `.rayconfig` AES-256-GCM import.
-- **Emoji Picker, Notes & Calculators**: Semantic emoji/symbol picker with `⌘E` custom keywords, inline `:` autocomplete, and zoomable grids; plain `.md` TextKit 2 Notes; inline calculator, unit/date/timezone math, and live fiat + crypto currency conversions.
+- **AI Emoji Search, Notes & Calculators**: Emoji/symbol picker enhanced with **AI-backed search** via your configured `AI → Model` (`Tab` / `AI ⇥` on demand or automatic fallback when local hits are sparse, blended cleanly into the unified Results grid), `⌘E` custom keywords, inline `:` autocomplete, and zoomable grids; plain `.md` TextKit 2 Notes; inline calculator, unit/date/timezone math, and live fiat + crypto currency conversions.
 
 <p align="center">
   <img src="docs/images/window-management.png" alt="Window Management settings with layouts, rooms, and tiling options" width="415">
-  <img src="docs/images/extensions.png" alt="Extensions Settings showing Store, GitHub URL builder, Raycast Import, and installed extensions" width="415">
+  <img src="docs/images/extensions.png" alt="Extensions Settings showing Store, GitHub URL builder, Raycast .rayconfig Import, and installed extensions" width="415">
 </p>
 
 <p align="center">
-  <img src="docs/images/emoji-picker.png" alt="Searchable Emoji and Symbols picker in the command palette" width="600">
+  <img src="docs/images/emoji-picker.png" alt="Searchable Emoji and Symbols picker with AI search toggle (AI ⇥) and blended Results grid" width="600">
 </p>
 
 ---

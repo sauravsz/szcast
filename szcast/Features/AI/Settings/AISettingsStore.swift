@@ -563,6 +563,14 @@ final class AISettingsStore {
         if connection.reasoningOptions?.isEmpty == true { connection.reasoningOptions = nil }
         connection.outputLimits = connection.outputLimits?.filter { seen.contains($0.key) }
         if connection.outputLimits?.isEmpty == true { connection.outputLimits = nil }
+        if let names = connection.modelDisplayNames {
+            let cleaned = names.reduce(into: [String: String]()) { result, entry in
+                let trimmed = entry.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard seen.contains(entry.key), !trimmed.isEmpty, trimmed != entry.key else { return }
+                result[entry.key] = trimmed
+            }
+            connection.modelDisplayNames = cleaned.isEmpty ? nil : cleaned
+        }
         return connection
     }
 

@@ -15,7 +15,7 @@ enum EmojiGrid {
     static func sections(
         query: String, index: EmojiIndex, frequent: FrequentEmojiStore,
         pinned: PinnedEmojiStore, filter: EmojiCategoryFilter, columns: EmojiGridColumns,
-        isShowingAI: Bool = false
+        isShowingAI: Bool = false, aiEntries: [EmojiEntry] = []
     ) -> [EmojiGridSection] {
         var sections: [EmojiGridSection] = []
         var start = 0
@@ -48,9 +48,17 @@ enum EmojiGrid {
                 }
             }
         } else {
-            let results = isShowingAI
-                ? index.searchAIResults(query, frequent: frequent)
-                : index.search(query, frequent: frequent)
+            let local = index.localTextResults(query, frequent: frequent)
+            let usesAI = isShowingAI || local.count < EmojiSemanticSearchEngine.weakLocalMatchThreshold
+            let fallback = usesAI ? EmojiSemanticSearchEngine.search(query, in: index, frequent: frequent) : []
+            let activeAI = usesAI ? aiEntries : []
+            let results = EmojiSemanticSearchEngine.blendResults(
+                local: local,
+                ai: activeAI,
+                semanticFallback: fallback,
+                preferAI: isShowingAI,
+                limit: 320
+            )
             let filtered: [EmojiEntry]
             switch filter {
             case .all:
@@ -64,7 +72,7 @@ enum EmojiGrid {
             case .category(let category):
                 filtered = results.filter { $0.category == category }
             }
-            append(isShowingAI ? String(localized: "AI Results") : String(localized: "Results"), filtered)
+            append(String(localized: "Results"), filtered)
         }
         return sections
     }

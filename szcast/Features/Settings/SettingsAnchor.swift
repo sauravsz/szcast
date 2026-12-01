@@ -15,14 +15,23 @@ struct SettingsAnchor: Hashable, Sendable {
 
 // Named `<pane><Section>` throughout, so the constant for a section is always guessable from it.
 extension SettingsAnchor {
-    static let generalGlobalShortcuts = Self(tab: .general, title: "Global Shortcuts")
     static let generalSearch = Self(tab: .general, title: "Search")
     static let generalHyperKey = Self(tab: .general, title: "Hyper Key")
-    static let generalAppearance = Self(tab: .general, title: "Appearance")
-    static let generalCompactShortcuts = Self(tab: .general, title: "Compact Shortcuts")
     static let generalCalculator = Self(tab: .general, title: "Calculator")
     static let generalGeneral = Self(tab: .general, title: "General")
+    static let generalFallbacks = Self(tab: .general, title: "Fallbacks")
+    static let generalNavigation = Self(tab: .general, title: "Navigation")
+    static let generalNavigationCommands = Self(tab: .general, title: "Navigation Commands")
+    static let generalMenuSearch = Self(tab: .general, title: "Search Menu Bar Items")
+    static let generalPermissions = Self(tab: .general, title: "Permissions")
+    static let generalPermissionsAccessibility = Self(tab: .general, title: "Accessibility")
+    static let generalPermissionsFullDiskAccess = Self(tab: .general, title: "Full Disk Access")
+    static let generalPermissionsCalendars = Self(tab: .general, title: "Calendars")
+    static let generalPermissionsMicrophone = Self(tab: .general, title: "Microphone")
     static let generalDeepLinks = Self(tab: .general, title: "Deeplinks")
+
+    static let appearanceAppearance = Self(tab: .appearance, title: "Appearance")
+    static let appearanceCompactShortcuts = Self(tab: .appearance, title: "Compact Shortcuts")
 
     static let applicationsSearchScopes = Self(tab: .applications, title: "Search Scopes")
     static let applicationsApplications = Self(tab: .applications, title: "Applications")
@@ -31,6 +40,7 @@ extension SettingsAnchor {
 
     static let systemActionsSystemActions = Self(tab: .systemActions, title: "System Actions")
 
+    static let commandsLaunchShortcut = Self(tab: .commands, title: "Launch szcast")
     static let commandsCommands = Self(tab: .commands, title: "Commands")
     static let commandsCustomCommands = Self(tab: .commands, title: "Custom Commands")
 
@@ -43,8 +53,6 @@ extension SettingsAnchor {
     static let appleShortcutsShortcuts = Self(
         tab: .appleShortcuts,
         title: LocalizedStringResource("apple-shortcuts-section", defaultValue: "Shortcuts"))
-
-    static let fallbacksFallbacks = Self(tab: .fallbacks, title: "Fallbacks")
 
     static let aiAI = Self(tab: .ai, title: "AI")
     static let aiChat = Self(tab: .ai, title: "Chat")
@@ -90,10 +98,6 @@ extension SettingsAnchor {
     static let snippetsCommands = Self(tab: .snippets, title: "Commands")
     static let snippetsLibrary = Self(tab: .snippets, title: "Library")
 
-    static let navigationNavigation = Self(tab: .navigation, title: "Navigation")
-    static let navigationCommands = Self(tab: .navigation, title: "Commands")
-    static let navigationMenuSearch = Self(tab: .navigation, title: "Search Menu Bar Items")
-
     static let windowManagementWindowManagement = Self(
         tab: .windowManagement, title: "Window Management")
     static let windowManagementLayouts = Self(tab: .windowManagement, title: "Window Layouts")
@@ -127,11 +131,6 @@ extension SettingsAnchor {
         tab: .extensions,
         title: LocalizedStringResource("extensions-install-section", defaultValue: "Install"))
     static let extensionsStorage = Self(tab: .extensions, title: "Storage")
-
-    static let permissionsAccessibility = Self(tab: .permissions, title: "Accessibility")
-    static let permissionsFullDiskAccess = Self(tab: .permissions, title: "Full Disk Access")
-    static let permissionsCalendars = Self(tab: .permissions, title: "Calendars")
-    static let permissionsMicrophone = Self(tab: .permissions, title: "Microphone")
 
     static let backupExport = Self(tab: .backup, title: "Export")
     static let backupImport = Self(tab: .backup, title: "Import")

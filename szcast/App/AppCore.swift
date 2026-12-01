@@ -154,6 +154,19 @@ final class AppCore {
         guard let selection else {
             throw AIProviderError.unavailable(String(localized: "No default text model configured."))
         }
+        return try await runSingleTurnTextCompletion(
+            selection: selection,
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt
+        )
+    }
+
+    private func runSingleTurnTextCompletion(
+        selection: AIModelSelection,
+        systemPrompt: String,
+        userPrompt: String,
+        maxOutputTokens: Int = AIRequest.defaultMaxOutputTokens
+    ) async throws -> String {
         let provider = try AIProviderFactory.make(
             selection: selection,
             settings: aiSettings,
@@ -161,15 +174,93 @@ final class AppCore {
             installedAI: installedAI,
             guardrails: .permissiveContentTransformations
         )
+        return try await Self.collectText(
+            from: provider,
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            maxOutputTokens: maxOutputTokens
+        )
+    }
+
+    private nonisolated static func collectText(
+        from provider: any AIProvider,
+        systemPrompt: String,
+        userPrompt: String,
+        maxOutputTokens: Int
+    ) async throws -> String {
         let req = AIRequest(
             instructions: systemPrompt,
-            messages: [AIMessage(role: .user, text: userPrompt)]
+            messages: [AIMessage(role: .user, text: userPrompt)],
+            maxOutputTokens: maxOutputTokens
         )
         var text = ""
         for try await event in provider.stream(req) {
             if case .text(let chunk) = event { text += chunk }
         }
         return text
+    }
+
+    private static func emojiModelCacheKey(for selection: AIModelSelection) -> String {
+        switch selection {
+        case .appleIntelligence: return "appleIntelligence"
+        case .localText(let model): return "localText:\(model)"
+        case .codex(let model, let effort): return "codex:\(model):\(effort ?? "")"
+        case .claude(let model, let effort): return "claude:\(model):\(effort ?? "")"
+        case .grok(let model, let effort): return "grok:\(model):\(effort ?? "")"
+        case .openCode(let model, let effort): return "openCode:\(model):\(effort ?? "")"
+        case .cursor(let model, let effort): return "cursor:\(model):\(effort ?? "")"
+        case .api(let connection, let model, let effort):
+            return "api:\(connection.uuidString):\(model):\(effort ?? "")"
+        }
+    }
+
+    private func makeEmojiAISearchService() -> EmojiAISearchService {
+        EmojiAISearchService(
+            index: emojiIndex,
+            activeModelKeyProvider: { [weak self] in
+                guard let self, self.settings.aiEnabled, let selection = self.aiSettings.defaultModel else {
+                    return nil
+                }
+                return Self.emojiModelCacheKey(for: selection)
+            },
+            routeProvider: { [weak self] in
+                guard let self, self.settings.aiEnabled else { return nil }
+                self.aiSettings.resolveDefaultModel()
+                guard let selection = self.aiSettings.defaultModel else { return nil }
+                let modelKey = Self.emojiModelCacheKey(for: selection)
+                let displayName = self.aiChatCoordinator.modelTitle(
+                    of: selection,
+                    among: self.aiChatCoordinator.modelOptions
+                )
+                do {
+                    let provider = try AIProviderFactory.make(
+                        selection: selection,
+                        settings: self.aiSettings,
+                        subscription: self.chatGPTSubscription,
+                        installedAI: self.installedAI,
+                        guardrails: .permissiveContentTransformations
+                    )
+                    return EmojiAISearchService.Route(
+                        modelKey: modelKey,
+                        displayName: displayName,
+                        run: { systemPrompt, userPrompt in
+                            try await Self.collectText(
+                                from: provider,
+                                systemPrompt: systemPrompt,
+                                userPrompt: userPrompt,
+                                maxOutputTokens: 1_024
+                            )
+                        }
+                    )
+                } catch {
+                    return EmojiAISearchService.Route(
+                        modelKey: modelKey,
+                        displayName: displayName,
+                        run: { _, _ in throw error }
+                    )
+                }
+            }
+        )
     }
     @ObservationIgnored private(set) lazy var meetingNotetaker = MeetingNotetakerCoordinator(
         settings: settings,
@@ -286,6 +377,7 @@ final class AppCore {
         clipboardStore: clipboardStore, clipboardManager: clipboardManager, settings: settings,
         appIndex: appIndex, palette: palette, windowController: windowController,
         paletteCoordinator: paletteCoordinator, core: self)
+    @ObservationIgnored private(set) lazy var emojiAISearch = makeEmojiAISearchService()
     @ObservationIgnored private(set) lazy var emojiCoordinator = EmojiCoordinator(
         frequentEmoji: frequentEmoji, settings: settings, windowController: windowController,
         paletteCoordinator: paletteCoordinator, core: self)

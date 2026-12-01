@@ -17,6 +17,13 @@ private struct BYOKTextModelEntry: Identifiable {
     var id: String { "\(connection.id.uuidString):\(model)" }
 }
 
+private enum CloudVoiceProviderTarget: String, Identifiable {
+    case groq
+    case deepgram
+
+    var id: String { rawValue }
+}
+
 struct ModelLibrarySettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
@@ -35,6 +42,8 @@ struct ModelLibrarySettingsView: View {
     @State private var textModelSizes: [DictationTextModel: Int64] = [:]
     @State private var providersPresented = false
     @State private var byokEditor: AIConnectionEditorTarget?
+    @State private var cloudVoiceEditor: CloudVoiceProviderTarget?
+    @State private var byokModelEditor: BYOKTextModelEntry?
     @State private var pendingRemoval: AIConnection?
     @State private var byokKeyStatuses: [UUID: Bool] = [:]
     @State private var byokErrorMessage: String?
@@ -97,6 +106,38 @@ struct ModelLibrarySettingsView: View {
                 target: target,
                 onSave: saveBYOKConnection,
                 onCancel: { byokEditor = nil }
+            )
+        }
+        .settingsEditorPanel(item: $cloudVoiceEditor) { target in
+            CloudVoiceSetupPanel(
+                target: target,
+                hasBYOKGroqKey: hasEnabledBYOKGroqConnection,
+                onActivate: {
+                    switch target {
+                    case .groq:
+                        settings.dictationCloudSpeechProvider = .groq
+                        settings.dictationTranscriptionProvider = .cloud
+                    case .deepgram:
+                        settings.dictationCloudSpeechProvider = .deepgram
+                        settings.dictationTranscriptionProvider = .cloud
+                    }
+                    cloudVoiceEditor = nil
+                },
+                onClose: { cloudVoiceEditor = nil }
+            )
+        }
+        .settingsEditorPanel(item: $byokModelEditor) { entry in
+            BYOKModelNameEditorPanel(
+                connection: entry.connection,
+                modelID: entry.model,
+                onSave: { displayName in
+                    saveBYOKModelDisplayName(displayName, model: entry.model, connectionID: entry.connection.id)
+                },
+                onEditConnection: {
+                    byokModelEditor = nil
+                    openBYOKEditor(for: entry.connection)
+                },
+                onCancel: { byokModelEditor = nil }
             )
         }
         .confirmationDialog(
@@ -321,180 +362,112 @@ struct ModelLibrarySettingsView: View {
     private func groqVoiceCard(bSettings: Bindable<AppSettings>) -> some View {
         let isActive = settings.dictationTranscriptionProvider == .cloud
             && settings.dictationCloudSpeechProvider == .groq
-        let hasKey = !settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || hasEnabledBYOKGroqConnection
-
-        SettingsInteractiveCard(isActive: isActive) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    guard hasKey else { return }
-                    settings.dictationCloudSpeechProvider = .groq
-                    settings.dictationTranscriptionProvider = .cloud
-                } label: {
-                    HStack(alignment: .top, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Groq · Whisper Large v3")
-                                .dashboardFont(size: 14, weight: .semibold)
-                                .foregroundStyle(DashboardPalette.ink)
-                            Text("Cloud BYOK · ~250ms · 100+ langs")
-                                .dashboardFont(size: 12)
-                                .foregroundStyle(DashboardPalette.muted)
-                        }
-                        Spacer(minLength: 6)
-                        if isActive {
-                            DashboardStatusBadge(text: "Active", style: .rausch)
-                        } else if hasKey {
-                            DashboardStatusBadge(text: "Click to use", style: .neutral)
-                        } else {
-                            DashboardStatusBadge(text: "Cloud", style: .neutral)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Divider().overlay(DashboardPalette.hairline)
-
-                groqKeyInputBlock(bSettings: bSettings) {
-                    SettingsRowTitle(.modelLibrarySpeech, "Groq API key")
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func groqKeyInputBlock<TitleView: View>(
-        bSettings: Bindable<AppSettings>,
-        @ViewBuilder titleView: () -> TitleView
-    ) -> some View {
         let directKey = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasBYOK = hasEnabledBYOKGroqConnection
+        let hasKey = !directKey.isEmpty || hasBYOK
 
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                titleView()
-                    .dashboardFont(size: 11, weight: .medium)
-                    .foregroundStyle(DashboardPalette.muted)
-                Circle()
-                    .fill(!directKey.isEmpty || hasBYOK ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
-                    .frame(width: 6, height: 6)
-                if directKey.isEmpty, hasBYOK {
-                    Text("Using BYOK Groq key")
-                        .dashboardFont(size: 11)
-                        .foregroundStyle(DashboardPalette.liveGreen)
+        cloudVoiceCard(
+            title: "Groq · Whisper Large v3",
+            subtitle: "Cloud BYOK · ~250ms · 100+ langs",
+            isActive: isActive,
+            hasKey: hasKey,
+            statusNote: (directKey.isEmpty && hasBYOK) ? "Using BYOK key" : nil,
+            keyHelpText: "Configure Groq API key…",
+            onPrimaryTap: {
+                if hasKey {
+                    settings.dictationCloudSpeechProvider = .groq
+                    settings.dictationTranscriptionProvider = .cloud
+                } else {
+                    cloudVoiceEditor = .groq
                 }
-                Spacer()
-                Button {
-                    if let url = URL(string: "https://console.groq.com/keys") {
-                        NSWorkspace.shared.open(url)
-                    }
-                } label: {
-                    Label("Key", systemImage: "arrow.up.right")
-                        .dashboardFont(size: 11, weight: .medium)
-                        .foregroundStyle(DashboardPalette.muted)
-                }
-                .buttonStyle(.plain)
+            },
+            onConfigureKey: {
+                cloudVoiceEditor = .groq
             }
-
-            SecureField("gsk_...", text: bSettings.groqAPIKey)
-                .textFieldStyle(.plain)
-                .dashboardFont(size: 12)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(DashboardPalette.surfaceSoft)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                )
-        }
+        )
     }
 
     @ViewBuilder
     private func deepgramVoiceCard(bSettings: Bindable<AppSettings>) -> some View {
         let isActive = settings.dictationTranscriptionProvider == .cloud
             && settings.dictationCloudSpeechProvider == .deepgram
-        let key = settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasKey = !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        SettingsInteractiveCard(isActive: isActive) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    guard !key.isEmpty else { return }
+        cloudVoiceCard(
+            title: "Deepgram · \(settings.dictationDeepgramModel)",
+            subtitle: "Cloud BYOK · 23× speed",
+            isActive: isActive,
+            hasKey: hasKey,
+            statusNote: nil,
+            keyHelpText: "Configure Deepgram API key & model…",
+            onPrimaryTap: {
+                if hasKey {
                     settings.dictationCloudSpeechProvider = .deepgram
                     settings.dictationTranscriptionProvider = .cloud
-                } label: {
-                    HStack(alignment: .top, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Deepgram · \(settings.dictationDeepgramModel)")
+                } else {
+                    cloudVoiceEditor = .deepgram
+                }
+            },
+            onConfigureKey: {
+                cloudVoiceEditor = .deepgram
+            }
+        )
+    }
+
+    @ViewBuilder
+    private func cloudVoiceCard(
+        title: String,
+        subtitle: String,
+        isActive: Bool,
+        hasKey: Bool,
+        statusNote: String?,
+        keyHelpText: String,
+        onPrimaryTap: @escaping () -> Void,
+        onConfigureKey: @escaping () -> Void
+    ) -> some View {
+        SettingsInteractiveCard(isActive: isActive) {
+            VStack(alignment: .leading, spacing: 10) {
+                Button(action: onPrimaryTap) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .center, spacing: 6) {
+                            Text(title)
                                 .dashboardFont(size: 14, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
-                            Text("Cloud BYOK · 23× speed")
-                                .dashboardFont(size: 12)
-                                .foregroundStyle(DashboardPalette.muted)
+                                .lineLimit(1)
+
+                            Spacer(minLength: 4)
+
+                            if isActive {
+                                DashboardStatusBadge(text: "Active", style: .rausch)
+                            } else if hasKey {
+                                Circle().fill(DashboardPalette.liveGreen).frame(width: 7, height: 7)
+                            } else {
+                                DashboardStatusBadge(text: "Cloud", style: .neutral)
+                            }
                         }
-                        Spacer(minLength: 6)
-                        if isActive {
-                            DashboardStatusBadge(text: "Active", style: .rausch)
-                        } else if !key.isEmpty {
-                            DashboardStatusBadge(text: "Click to use", style: .neutral)
-                        } else {
-                            DashboardStatusBadge(text: "Cloud", style: .neutral)
-                        }
+
+                        Text(subtitle)
+                            .dashboardFont(size: 12)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .lineLimit(1)
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
 
-                Divider().overlay(DashboardPalette.hairline)
+                HStack(spacing: 8) {
+                    DashboardCircleIconButton(systemImage: "key", helpText: keyHelpText, action: onConfigureKey)
 
-                HStack {
-                    SettingsRowTitle(.modelLibrarySpeech, "Deepgram model")
-                        .dashboardFont(size: 11, weight: .medium)
-                        .foregroundStyle(DashboardPalette.muted)
-                    Spacer()
-                    Picker("", selection: bSettings.dictationDeepgramModel) {
-                        Text("nova-3").tag("nova-3")
-                        Text("nova-3-medical").tag("nova-3-medical")
-                        Text("nova-2").tag("nova-2")
-                        Text("whisper-large").tag("whisper-large")
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.small)
-                }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        SettingsRowTitle(.modelLibrarySpeech, "Deepgram API key")
-                            .dashboardFont(size: 11, weight: .medium)
-                            .foregroundStyle(DashboardPalette.muted)
-                        Circle()
-                            .fill(key.isEmpty ? DashboardPalette.rawAmber : DashboardPalette.liveGreen)
-                            .frame(width: 6, height: 6)
-                        Spacer()
-                        Button {
-                            if let url = URL(string: "https://console.deepgram.com/") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        } label: {
-                            Label("Key", systemImage: "arrow.up.right")
+                    if let statusNote {
+                        HStack(spacing: 4) {
+                            Circle().fill(DashboardPalette.liveGreen).frame(width: 6, height: 6)
+                            Text(statusNote)
                                 .dashboardFont(size: 11, weight: .medium)
-                                .foregroundStyle(DashboardPalette.muted)
+                                .foregroundStyle(DashboardPalette.liveGreen)
                         }
-                        .buttonStyle(.plain)
                     }
 
-                    SecureField("Deepgram API key", text: bSettings.deepgramAPIKey)
-                        .textFieldStyle(.plain)
-                        .dashboardFont(size: 12)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(DashboardPalette.surfaceSoft)
-                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                        )
+                    Spacer(minLength: 0)
                 }
             }
         }
@@ -538,7 +511,7 @@ struct ModelLibrarySettingsView: View {
                             }
                         }
 
-                        Text("\(sizeText) · \(model.coverage) · \(model.superwhisperSpeedBadge)")
+                        Text(voiceCardSubtitle(for: model, sizeText: sizeText))
                             .dashboardFont(size: 12)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -568,11 +541,7 @@ struct ModelLibrarySettingsView: View {
                             } else {
                                 DashboardSecondaryPillButton("Prewarm") { coordinator.models.prewarm(model) }
                             }
-                        } else if isInstalled {
-                            Text("Click card to activate")
-                                .dashboardFont(size: 11)
-                                .foregroundStyle(DashboardPalette.muted)
-                        } else {
+                        } else if !isInstalled {
                             DashboardCircleIconButton(
                                 systemImage: "icloud.and.arrow.down",
                                 helpText: "Download \(model.title)",
@@ -640,7 +609,7 @@ struct ModelLibrarySettingsView: View {
 
     @ViewBuilder
     private func byokTextModelCard(_ entry: BYOKTextModelEntry) -> some View {
-        let host = connectionHostLabel(entry.connection.baseURL)
+        let displayTitle = entry.connection.displayName(for: entry.model)
         let hasKey = byokKeyStatuses[entry.connection.id] == true
         let isReady = hasKey || AIEndpointPolicy.isLoopback(entry.connection.baseURL)
         let icon = AIModelOption.icon(for: entry.connection.provider, model: entry.model)
@@ -648,7 +617,7 @@ struct ModelLibrarySettingsView: View {
         SettingsInteractiveCard(isActive: false) {
             HStack(alignment: .center, spacing: 10) {
                 Button {
-                    openBYOKEditor(for: entry.connection)
+                    byokModelEditor = entry
                 } label: {
                     HStack(alignment: .center, spacing: 10) {
                         MenuIconImage(icon: icon, edge: 16)
@@ -656,12 +625,12 @@ struct ModelLibrarySettingsView: View {
                             .frame(width: 22, height: 22)
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.model)
+                            Text(displayTitle)
                                 .dashboardFont(size: 13, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .lineLimit(1)
 
-                            Text("\(entry.connection.title) · \(host)")
+                            Text(entry.connection.title)
                                 .dashboardFont(size: 11)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .lineLimit(1)
@@ -679,13 +648,13 @@ struct ModelLibrarySettingsView: View {
 
                 DashboardCircleIconButton(
                     systemImage: "pencil",
-                    helpText: "Edit \(entry.connection.title)…"
+                    helpText: "Edit \(displayTitle) name…"
                 ) {
-                    openBYOKEditor(for: entry.connection)
+                    byokModelEditor = entry
                 }
                 DashboardCircleIconButton(
                     systemImage: "trash",
-                    helpText: "Remove \(entry.model)"
+                    helpText: "Remove \(displayTitle)"
                 ) {
                     removeBYOKModel(entry.model, from: entry.connection)
                 }
@@ -764,9 +733,6 @@ struct ModelLibrarySettingsView: View {
                 } else {
                     HStack(spacing: 8) {
                         if isInstalled {
-                            Text(isSelected ? "Active local model" : "Click card to activate")
-                                .dashboardFont(size: 11)
-                                .foregroundStyle(DashboardPalette.muted)
                             Spacer(minLength: 0)
                             DashboardCircleIconButton(
                                 systemImage: "trash",
@@ -1046,6 +1012,7 @@ struct ModelLibrarySettingsView: View {
             if installedOnly && !isReady { return false }
             return matchesSearch(
                 entry.model,
+                entry.connection.displayName(for: entry.model),
                 entry.connection.title,
                 entry.connection.baseURL,
                 "byok",
@@ -1065,8 +1032,8 @@ struct ModelLibrarySettingsView: View {
     private var textModelsBentoTitle: String {
         if settings.dictationS1Enabled,
            settings.dictationPolishProvider == .aiDefault,
-           case .api(_, let model, _) = aiSettings.cleanupModel {
-            return model
+           case .api(let connID, let model, _) = aiSettings.cleanupModel {
+            return aiSettings.connection(id: connID)?.displayName(for: model) ?? model
         }
         return settings.dictationLocalTextModel.title
     }
@@ -1282,8 +1249,28 @@ struct ModelLibrarySettingsView: View {
     private func removeBYOKModel(_ model: String, from connection: AIConnection) {
         var updated = connection
         updated.models.removeAll { $0 == model }
+        updated.setDisplayName(nil, for: model)
         aiSettings.save(updated)
         aiSettings.reconcile(subscription: subscription, installedAI: installedAI)
+    }
+
+    private func saveBYOKModelDisplayName(_ displayName: String, model: String, connectionID: UUID) {
+        guard var connection = aiSettings.connection(id: connectionID) else {
+            byokModelEditor = nil
+            return
+        }
+        connection.setDisplayName(displayName, for: model)
+        aiSettings.save(connection)
+        byokModelEditor = nil
+    }
+
+    private func voiceCardSubtitle(for model: DictationModel, sizeText: String) -> String {
+        switch model {
+        case .sravaani, .whisperApex, .indicFlex:
+            return sizeText
+        default:
+            return "\(sizeText) · \(model.coverage) · \(model.superwhisperSpeedBadge)"
+        }
     }
 
     private func activateSpeechModel(_ model: DictationModel) {
@@ -1392,5 +1379,211 @@ private extension DictationTextModel {
         case .qwen3Small, .llama32OneB: 4
         case .gemma3OneB: 5
         }
+    }
+}
+
+private struct CloudVoiceSetupPanel: View {
+    @Environment(AppSettings.self) private var settings
+    let target: CloudVoiceProviderTarget
+    let hasBYOKGroqKey: Bool
+    let onActivate: () -> Void
+    let onClose: () -> Void
+
+    private var title: LocalizedStringResource {
+        switch target {
+        case .groq: "Groq Speech API"
+        case .deepgram: "Deepgram Speech API"
+        }
+    }
+
+    private var hasKey: Bool {
+        switch target {
+        case .groq:
+            return !settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasBYOKGroqKey
+        case .deepgram:
+            return !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+    }
+
+    private var consoleURL: URL? {
+        switch target {
+        case .groq: URL(string: "https://console.groq.com/keys")
+        case .deepgram: URL(string: "https://console.deepgram.com/")
+        }
+    }
+
+    var body: some View {
+        @Bindable var bSettings = settings
+        VStack(spacing: 0) {
+            SettingsEditorHeader(title: title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 22)
+                .padding(.bottom, 16)
+
+            DashboardDivider()
+
+            VStack(alignment: .leading, spacing: 14) {
+                DashboardSettingsCard {
+                    if target == .deepgram {
+                        SettingsEditorField("Model") {
+                            Picker("Deepgram model", selection: $bSettings.dictationDeepgramModel) {
+                                Text("nova-3").tag("nova-3")
+                                Text("nova-3-medical").tag("nova-3-medical")
+                                Text("nova-2").tag("nova-2")
+                                Text("whisper-large").tag("whisper-large")
+                            }
+                            .labelsHidden()
+                        }
+                        DashboardDivider()
+                    }
+
+                    SettingsEditorField("API Key") {
+                        RevealableSecureField(
+                            title: String(localized: "API Key"),
+                            text: target == .groq ? $bSettings.groqAPIKey : $bSettings.deepgramAPIKey,
+                            prompt: Text(target == .groq ? "gsk_..." : "Deepgram API key")
+                        )
+                        .settingsEditorTextField()
+                    }
+
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(hasKey ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
+                            .frame(width: 6, height: 6)
+                        if target == .groq,
+                           settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                           hasBYOKGroqKey
+                        {
+                            Text("Using BYOK Groq key")
+                                .dashboardFont(size: 11, weight: .medium)
+                                .foregroundStyle(DashboardPalette.liveGreen)
+                        } else {
+                            Text(hasKey ? "API key ready" : "Enter an API key to use this provider")
+                                .dashboardFont(size: 11)
+                                .foregroundStyle(DashboardPalette.muted)
+                        }
+                        Spacer()
+                        if let consoleURL {
+                            Button {
+                                NSWorkspace.shared.open(consoleURL)
+                            } label: {
+                                Label("Get API Key", systemImage: "arrow.up.right")
+                                    .dashboardFont(size: 11, weight: .medium)
+                                    .foregroundStyle(DashboardPalette.ink)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+
+            DashboardDivider()
+
+            HStack(spacing: Theme.Spacing.md) {
+                Button("Done", action: onClose)
+                    .buttonStyle(.brandSecondary(fillsWidth: true))
+                    .keyboardShortcut(.cancelAction)
+                Button("Use Provider", action: onActivate)
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
+                    .disabled(!hasKey)
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+        }
+        .frame(width: 460)
+        .settingsEditorPanelSurface()
+    }
+}
+
+private struct BYOKModelNameEditorPanel: View {
+    let connection: AIConnection
+    let modelID: String
+    let onSave: (String) -> Void
+    let onEditConnection: () -> Void
+    let onCancel: () -> Void
+
+    @State private var displayName: String
+
+    init(
+        connection: AIConnection,
+        modelID: String,
+        onSave: @escaping (String) -> Void,
+        onEditConnection: @escaping () -> Void,
+        onCancel: @escaping () -> Void
+    ) {
+        self.connection = connection
+        self.modelID = modelID
+        self.onSave = onSave
+        self.onEditConnection = onEditConnection
+        self.onCancel = onCancel
+        let current = connection.modelDisplayNames?[modelID] ?? ""
+        _displayName = State(initialValue: current)
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingsEditorHeader(title: "Edit Model Name")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.top, 22)
+                .padding(.bottom, 16)
+
+            DashboardDivider()
+
+            VStack(alignment: .leading, spacing: 14) {
+                DashboardSettingsCard {
+                    SettingsEditorField("Display Name") {
+                        TextField("Display Name", text: $displayName, prompt: Text(modelID))
+                            .settingsEditorTextField()
+                    }
+
+                    DashboardDivider()
+
+                    SettingsEditorField("Model ID") {
+                        Text(verbatim: modelID)
+                            .font(.callout.monospaced())
+                            .foregroundStyle(DashboardPalette.muted)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    DashboardDivider()
+
+                    HStack {
+                        Button("Reset Name") {
+                            displayName = ""
+                        }
+                        .buttonStyle(.brandSecondary(compact: true))
+                        .disabled(displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                        Spacer()
+
+                        Button("Edit Connection…", action: onEditConnection)
+                            .buttonStyle(.brandSecondary(compact: true))
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+
+            DashboardDivider()
+
+            HStack(spacing: Theme.Spacing.md) {
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(.brandSecondary(fillsWidth: true))
+                    .keyboardShortcut(.cancelAction)
+                Button("Save") { onSave(displayName) }
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
+                    .keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+        }
+        .frame(width: 480)
+        .settingsEditorPanelSurface()
     }
 }

@@ -403,6 +403,11 @@ struct DictationTest {
             DictationModel.recommended(forLanguage: "Hinglish", physicalMemoryBytes: 8 * 1_073_741_824) == .whisperApex,
             "Hinglish recommends Whisper Apex"
         )
+        assertTrue(
+            DictationModel.whisperApex.title == "Hinglish Apex"
+                && DictationModel.indicFlex.title == "Banglish Apex",
+            "Indic phonetic models use direct Hinglish Apex and Banglish Apex titles"
+        )
 
         // Whisper hallucination & repetition loop suppression
         check(DictationTextFormatter.stripHallucinations("Thank you for watching."), "")

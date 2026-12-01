@@ -767,16 +767,16 @@
     <div class="split">
       <div class="split-copy">
         <span class="split-tag">Editorial Design Language &amp; Typography</span>
-        <h3>Clean surfaces, coral focus, optional Plus Jakarta Sans</h3>
-        <p>All Settings panes and modals now share calibrated <code>DashboardPalette</code> cards, hairline dividers, 6 dark palette presets (including <b>fun us</b> and <b>Studio Dark</b>), a sorted 4-section sidebar, and device-bound sealed secrets that eliminate rebuild Keychain prompts.</p>
+        <h3>Clean surfaces, coral focus, dedicated Appearance</h3>
+        <p>All Settings panes and modals share calibrated <code>DashboardPalette</code> cards, hairline dividers, a dedicated <b>Appearance</b> section under Core Features with 6 dark palette presets (including <b>fun us</b> — <em>&ldquo;the always inspired theme&rdquo;</em> — and <b>Studio Dark</b>), consolidated <b>General</b> settings (Fallbacks, Navigation &amp; Permissions), <b>Launch szcast</b> in Commands, and device-bound sealed secrets that eliminate rebuild Keychain prompts.</p>
         <ul class="ticks">
           <li><b>6 Dark Palette Presets</b>: switch cleanly across szcast Dark, OLED Black, Nordic Slate, Warm Espresso, Studio Dark, and fun us</li>
           <li><b>Plus Jakarta Sans</b>: bundled OFL 1.1 variable typeface available optionally across Settings, Custom Typography, and AI Chat (System Default preserved)</li>
-          <li><b>Extended Features Hub</b>: toggle Clean Keyboard, Display Tweaks, KeeSZ, Ente Auth, DuckDuckGo Email, and System Stats in one grid</li>
+          <li><b>Streamlined Navigation</b>: dedicated Appearance controls alongside consolidated Fallbacks, Navigation, and Permissions inside General</li>
         </ul>
       </div>
       <div class="split-shot" style="--ratio: 1920 / 1640">
-        <img src="assets/extended-features.webp" width="1920" height="1640" loading="lazy" alt="Extended Features card grid with Clean Keyboard Mode, Display Tweaks, DuckDuckGo Email, Ente Auth, KeeSZ, and System Stats" />
+        <img src="assets/appearance.webp" width="1920" height="1640" loading="lazy" alt="Appearance settings tab with 6 dark palette presets including fun us and Studio Dark, typography scaling, and bundled Plus Jakarta Sans font controls" />
       </div>
     </div>
 
@@ -786,7 +786,7 @@
         <h3>Dictation built for 8 GB Apple silicon Macs</h3>
         <p>Press your dictation shortcut to capture with 350 ms mic pre-roll, strip silence via 20 ms vDSP frames, resolve spoken self-repairs locally, and track real speaking metrics inside <b>Dictation Insights</b>.</p>
         <ul class="ticks">
-          <li><b>7 Local Core ML Engines</b>: Parakeet Ultra/Redux/CTC 110M, Qwen 0.6B, <b>SraVaani 1.0</b> (65+ Indian languages), plus Hinglish Apex &amp; Banglish Flex Avro Romanization</li>
+          <li><b>7 Local Core ML Engines</b>: Parakeet Ultra/Redux/CTC 110M, Qwen 0.6B, <b>SraVaani 1.0</b>, plus Hinglish Apex &amp; Banglish Apex Avro Romanization</li>
           <li><b>Audio Intelligence</b>: built-in <b>Silero VAD v6</b> and local Speaker Diarization</li>
           <li><b>Smart Formatting &amp; Safety</b>: spoken emoji/punctuation, per-app tone, code syntax &amp; <code>[[wikilinks]]</code>, 5 domain vocabulary packs, and automatic pause in password fields</li>
         </ul>
@@ -824,9 +824,9 @@
       <div class="split-copy">
         <span class="split-tag">Model Library &amp; Independent Routing</span>
         <h3>Voice, Local GGUF, Ollama &amp; BYOK under one roof</h3>
-        <p>Manage Core ML voice models, 6 downloadable GGUF text models, mirrored BYOK keys (OpenAI, Gemini, Groq, Ollama <code>localhost:11434</code>, Custom URL), and separate routing dropdowns for AI Chat, Quick Actions, and Dictation Cleanup.</p>
+        <p>Manage Core ML voice models, modal Groq/Deepgram speech setup, 6 downloadable GGUF text models, mirrored BYOK models with editable display names (OpenAI, Gemini, Groq, Ollama <code>localhost:11434</code>, Custom URL), and separate routing dropdowns for AI Chat, Quick Actions, and Dictation Cleanup.</p>
         <ul class="ticks">
-          <li><b>Automatic Selected Text</b>: highlighted text in your frontmost app stages into Quick AI, Launcher, and AI Chat without extra copying</li>
+          <li><b>Automatic Selected Text &amp; AI Emoji Search</b>: highlighted text stages into Quick AI, Launcher, and AI Chat, while your selected AI model boosts Emoji Search on <code>Tab</code> or sparse local hits</li>
           <li><b>Native Agent Mode &amp; Artifacts</b>: workspace file/shell tools scoped to your folder plus sandboxed <code>WKWebView</code> HTML/SVG/Mermaid previews</li>
           <li><b>6 Web Search Grounders</b>: zero-key DuckDuckGo default plus Brave, Tavily, Exa, Jina, and Ollama Web Search with <code>excluding</code> filters</li>
         </ul>
@@ -866,6 +866,7 @@
       <button class="cat-btn" data-cat="hw-cat" role="tab" aria-selected="false">Telemetry &amp; Windows</button>
       <button class="cat-btn" data-cat="core-cat" role="tab" aria-selected="false">Clipboard, Files &amp; Extensions</button>
       <button class="cat-btn" data-cat="tools-cat" role="tab" aria-selected="false">Notes, Emoji &amp; Focus</button>
+      <button class="cat-btn" data-cat="settings-cat" role="tab" aria-selected="false">Commands &amp; Extended Hub</button>
     </div>
 
     <div class="cat-panel is-active" data-cat-panel="ai-cat">
@@ -936,10 +937,29 @@
         </div>
         <div class="gal-item">
           <div class="gal-shot" style="--ratio: 1650 / 1046">
-            <img src="assets/emoji.webp" width="1650" height="1046" loading="lazy" alt="Emoji and Symbols picker with semantic search and grid zoom" />
+            <img src="assets/emoji.webp" width="1650" height="1046" loading="lazy" alt="Emoji and Symbols picker with AI search toggle (AI ⇥) and blended Results grid" />
           </div>
-          <h4>Emoji Picker, File Search &amp; Focus Timer</h4>
-          <p>Emoji search with <code>⌘E</code> custom keywords and inline <code>:</code> autocomplete, Quick Look file search (<code>⌘Y</code>) with in-palette Open With (<code>⌘K</code>/<code>⌘O</code>), inline math, and Focus Timer.</p>
+          <h4>AI Emoji Search, File Search &amp; Focus Timer</h4>
+          <p>AI-backed Emoji search powered by your selected AI model (auto-fallback or <code>Tab</code> anytime) plus <code>⌘E</code> custom keywords and inline <code>:</code> autocomplete, Quick Look file search (<code>⌘Y</code>) with Open With (<code>⌘K</code>/<code>⌘O</code>), inline math, and Focus Timer.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="cat-panel" data-cat-panel="settings-cat">
+      <div class="gallery-grid">
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1920 / 1640">
+            <img src="assets/commands.webp" width="1920" height="1640" loading="lazy" alt="Commands settings showing Launch szcast global shortcut at the top above Enable Commands" />
+          </div>
+          <h4>Commands &amp; Launch szcast</h4>
+          <p>Configure the <b>Launch szcast</b> global hotkey directly above built-in commands alongside consolidated <b>General</b> settings (Fallbacks, Navigation, and Permissions).</p>
+        </div>
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1920 / 1640">
+            <img src="assets/extended-features.webp" width="1920" height="1640" loading="lazy" alt="Extended Features toggle grid for Clean Keyboard, Display Tweaks, DuckDuckGo Email, Ente Auth, KeeSZ, and System Stats" />
+          </div>
+          <h4>Extended Features Toggle Hub</h4>
+          <p>Keep specialized utilities like Clean Keyboard Mode, Display Tweaks, DuckDuckGo Email, Ente Auth, KeeSZ, and System Stats enabled or completely dormant in one grid.</p>
         </div>
       </div>
     </div>
@@ -1017,13 +1037,13 @@
 git clone https://github.com/sauravsz/szcast.git
 cd szcast
 
-<span class="c"># Run all 140 automated test harnesses</span>
+<span class="c"># Run all 141 automated test harnesses</span>
 ./Scripts/run-tests.sh
 
 <span class="c"># Package a signed Release DMG (Szcast Self-Signed)</span>
 ./Scripts/build-dmg.sh</pre>
         <div class="callout-note">
-          <b>0</b> third-party SwiftPM packages, <b>140</b> self-contained test harnesses, and clean separation between local dev (<code>szcast Dev.app</code>) and stable (<code>szcast.app</code>).
+          <b>0</b> third-party SwiftPM packages, <b>141</b> self-contained test harnesses, and clean separation between local dev (<code>szcast Dev.app</code>) and stable (<code>szcast.app</code>).
         </div>
       </div>
     </div>

@@ -42,26 +42,28 @@ enum ChangelogData {
         ChangelogRelease(
             id: "2.0.0",
             version: "2.0.0",
-            date: "December 1, 2026",
+            date: "December 2, 2026",
             isLatest: true,
-            summary: "Major 2.0 release: redesigned Settings & modals with dark fun us & Studio Dark themes, optional Plus Jakarta Sans typography, 3-tab Model Library, Flow Meeting Notetaker, Native AI Agent Mode & automatic Selected Text, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
+            summary: "Major 2.0 release: redesigned Settings & modals with dark fun us & Studio Dark themes, dedicated Appearance pane & consolidated General settings, optional Plus Jakarta Sans typography, 3-tab Model Library with editable BYOK names & modal setup, AI-powered Emoji Search, Flow Meeting Notetaker, Native AI Agent Mode & automatic Selected Text, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
             categories: [
                 ChangelogCategory(
                     name: "Design System & Settings Overhaul",
                     icon: "paintbrush.pointed",
                     items: [
                         "Redesigned every Settings pane and editor modal around modern card surfaces, subtle hairlines, and coral-rose (#FF385C) primary controls.",
-                        "Added dark-mode fun us and Studio Dark palette presets alongside calibrated DashboardPalette tokens and a sorted 4-section sidebar (AI, Core Features, Extended Features, Systems & About).",
+                        "Added dark-mode fun us (\"the always inspired theme\") and Studio Dark palette presets alongside a dedicated Appearance section under Core Features.",
+                        "Consolidated Fallbacks, Navigation, and Permissions into General, and moved the Launch szcast global shortcut to the top of Commands.",
                         "Bundled Plus Jakarta Sans (OFL 1.1) as an optional font across Settings, Custom Typography, and AI Chat while keeping System Default as default."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "AI Workspace, Model Library & Agent Mode",
+                    name: "AI Workspace, Emoji Search & Model Library",
                     icon: "sparkles",
                     items: [
+                        "Added AI-backed Emoji Search powered by the selected AI model, blending instant AI results on Tab or automatically when local matches are sparse.",
                         "Reorganized Model Library into Voice, Text Models (local GGUF + mirrored BYOK), and BYOK & Routing with dedicated Default AI, Quick Actions, and Dictation Cleanup routing.",
-                        "Automatic Selected Text capture into Quick AI, Launcher, and AI Chat using non-activating AX read and pasteboard fallback.",
-                        "Added Native Agent Mode with sandboxed workspace tools, @{{variable}} reusable prompts, WKWebView Artifact previews, Ollama auto-discovery, and DuckDuckGo / Brave / Ollama web search."
+                        "Simplified Groq and Deepgram Voice cards with modal API key setup, streamlined Hinglish Apex & Banglish Apex cards, and added editable display names for BYOK text models.",
+                        "Automatic Selected Text capture into Quick AI, Launcher, and AI Chat plus Native Agent Mode with sandboxed tools, @{{variable}} prompts, WKWebView Artifact previews, Ollama auto-discovery, and live Web Search."
                     ]
                 ),
                 ChangelogCategory(
@@ -69,7 +71,7 @@ enum ChangelogData {
                     icon: "waveform.and.mic",
                     items: [
                         "Embedded Flow-style Meeting Notetaker (Past notes, Media & URLs, Templates, Ask All) with CoreAudio call detection, dual-track recording, and clickable [MM:SS] seeks.",
-                        "Added SraVaani 1.0 (65+ Indian languages), Hinglish Apex, Banglish Flex, and 8 GB M1 tuning (20 ms vDSP silence trimming, deferred llama-server wake, deterministic self-repairs)."
+                        "Added SraVaani 1.0 (65+ Indian languages), Hinglish Apex, Banglish Apex, and 8 GB M1 tuning (20 ms vDSP silence trimming, deferred llama-server wake, deterministic self-repairs)."
                     ]
                 ),
                 ChangelogCategory(

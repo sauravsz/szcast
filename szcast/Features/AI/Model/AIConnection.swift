@@ -87,11 +87,13 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     var visionModels: [String]
     var reasoningOptions: [String: ReasoningOptions]?
     var outputLimits: [String: Int]?
+    var modelDisplayNames: [String: String]?
 
     init(
         id: UUID = UUID(), name: String = "", provider: AIProviderKind = .openAI,
         baseURL: String? = nil, models: [String] = [], visionModels: [String] = [],
-        reasoningOptions: [String: ReasoningOptions]? = nil, outputLimits: [String: Int]? = nil
+        reasoningOptions: [String: ReasoningOptions]? = nil, outputLimits: [String: Int]? = nil,
+        modelDisplayNames: [String: String]? = nil
     ) {
         self.id = id
         self.name = name
@@ -101,6 +103,7 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         self.visionModels = visionModels
         self.reasoningOptions = reasoningOptions
         self.outputLimits = outputLimits
+        self.modelDisplayNames = modelDisplayNames
     }
 
     /// A preset pointed away from its own API is a gateway, and only a gateway takes a thinking field.
@@ -162,6 +165,26 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
     var title: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? provider.title : trimmed
+    }
+
+    func displayName(for model: String) -> String {
+        if let custom = modelDisplayNames?[model]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !custom.isEmpty
+        {
+            return custom
+        }
+        return model
+    }
+
+    mutating func setDisplayName(_ name: String?, for model: String) {
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmed.isEmpty || trimmed == model {
+            modelDisplayNames?[model] = nil
+            if modelDisplayNames?.isEmpty == true { modelDisplayNames = nil }
+        } else {
+            if modelDisplayNames == nil { modelDisplayNames = [:] }
+            modelDisplayNames?[model] = trimmed
+        }
     }
 
     func capabilities(for model: String) -> AIModelCapabilities {

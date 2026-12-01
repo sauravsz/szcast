@@ -110,16 +110,14 @@ enum SettingsSearchCatalog {
     }
 
     static let entries: [SettingsSearchEntry] =
-        general + applications + systemSettings + systemActions + commands + quicklinks
-        + appleShortcuts + fallbacks + clipboard + snippets + fileSearch + windowManagement
-        + cleanKeyboard + navigation + notes + calendar + emoji + ai + quickActions + dictation + notetaker + modelLibrary + extensions + permissions
-        + backup + displayTweaks + enteAuth + duckDuckGoEmail + keepassxc + stats + extendedFeatures + changelog + about
+        general + appearance + applications + systemSettings + systemActions + commands + quicklinks
+        + appleShortcuts + clipboard + snippets + fileSearch + windowManagement
+        + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
+        + modelLibrary + extensions + backup + displayTweaks + enteAuth + duckDuckGoEmail
+        + keepassxc + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
-        .init(pane: .general, keywords: ["preferences", "settings"]),
-        .init(
-            .generalGlobalShortcuts, "Show Launcher",
-            keywords: ["hotkey", "shortcut", "summon", "palette"]),
+        .init(pane: .general, keywords: ["preferences", "settings", "fallbacks", "navigation", "permissions"]),
         .init(
             .generalGeneral, "Language",
             keywords: ["localization", "translation", "locale", "region"]),
@@ -141,45 +139,6 @@ enum SettingsSearchCatalog {
         .init(
             .generalGeneral, "Auto-switch input source",
             keywords: ["keyboard", "layout", "language", "abc"]),
-        .init(
-            .generalAppearance, "Appearance",
-            keywords: ["dark", "light", "mode", "theme", "fun us", "studio dark"]),
-        .init(
-            .generalAppearance, "Show animations",
-            keywords: ["motion", "transitions", "reduce motion", "effects", "instant"]),
-        .init(
-            .generalAppearance, "Interface size",
-            keywords: ["text size", "font size", "scale", "zoom", "bigger", "larger", "legible"]),
-        .init(
-            .generalAppearance, "Result title font size",
-            keywords: ["font", "size", "text", "launcher", "result", "title", "typography"]),
-        .init(
-            .generalAppearance, "Subtitle font size",
-            keywords: ["font", "size", "text", "launcher", "subtitle", "typography"]),
-        .init(
-            .generalAppearance, "Custom font",
-            keywords: ["font", "family", "launcher", "typeface", "typography"]),
-        .init(
-            .generalAppearance, "Settings font",
-            keywords: ["font", "family", "settings", "plus jakarta sans", "typeface", "typography"]),
-        .init(
-            .generalAppearance, "Settings title font size",
-            keywords: ["font", "size", "text", "settings", "title", "larger", "bigger", "typography"]),
-        .init(
-            .generalAppearance, "Settings subtitle font size",
-            keywords: ["font", "size", "text", "settings", "subtitle", "description", "caption", "typography"]),
-        .init(
-            .generalAppearance, "Window mode",
-            keywords: ["compact", "expanded", "slim", "search bar", "small"]),
-        .init(
-            group: .generalCompactShortcuts, "Compact Shortcuts",
-            keywords: ["slots", "buttons", "reorder", "clipboard", "emoji", "notes", "schedule", "quick ai"]),
-        .init(
-            .generalAppearance, "Follow the cursor across displays",
-            keywords: ["monitor", "screen", "pointer", "multi display"]),
-        .init(
-            .generalAppearance, "Drag to move the launcher",
-            keywords: ["move", "position", "window"]),
         .init(
             .generalHyperKey, "Hyper Key",
             keywords: ["modifier", "remap", "caps lock", "capslock"]),
@@ -205,8 +164,95 @@ enum SettingsSearchCatalog {
             .generalSearch, "Learned ranking",
             keywords: ["reset", "history", "order", "privacy"]),
         .init(
+            group: .generalFallbacks, "Fallbacks",
+            keywords: ["no results", "empty", "search web", "order"]),
+        .init(
+            group: .generalNavigation, "Navigation",
+            keywords: ["window", "switch", "menu bar", "focus", "raise"]),
+        .init(
+            .generalNavigation, "Enable navigation",
+            keywords: ["window switcher", "menu bar", "accessibility"]),
+        .init(
+            group: .generalNavigationCommands, "Navigation commands",
+            keywords: ["shortcut", "hotkey", "alias", "launcher"]),
+        .init(
+            .generalMenuSearch, "Show Apple menu items",
+            keywords: ["apple menu", "about this mac", "recent items", "sleep", "logo"]),
+        .init(
+            .generalMenuSearch, "Excluded Applications",
+            keywords: ["exclude", "password manager", "ignore", "privacy", "menu bar"]),
+        .init(
+            group: .generalPermissions, "Permissions",
+            keywords: ["privacy", "tcc", "access", "grant"]),
+        .init(
+            .generalPermissionsAccessibility, "Accessibility",
+            keywords: ["paste", "keystrokes", "privacy", "grant"]),
+        .init(
+            .generalPermissionsFullDiskAccess, "Full Disk Access",
+            keywords: ["files", "folders", "uninstall", "leftovers", "privacy", "grant", "fda"]),
+        .init(
+            .generalPermissionsCalendars, "Calendars",
+            keywords: ["events", "privacy", "grant", "eventkit"]),
+        .init(
+            .generalPermissionsMicrophone, "Microphone",
+            keywords: ["dictation", "recording", "privacy", "grant"]),
+        .init(
             group: .generalDeepLinks, "Deeplinks",
             keywords: ["link", "url", "szcast://", "allow", "karabiner", "shortcuts", "automation"])
+    ]
+
+    private static let appearance: [SettingsSearchEntry] = [
+        .init(
+            pane: .appearance,
+            keywords: [
+                "theme", "dark", "light", "font", "typography", "window mode",
+                "size", "fun us", "studio dark", "plus jakarta sans"
+            ]),
+        .init(
+            .appearanceAppearance, "Appearance",
+            keywords: ["dark", "light", "mode", "theme", "fun us", "studio dark"]),
+        .init(
+            .appearanceAppearance, "Icon style",
+            keywords: ["icon", "theme", "dark", "tinted", "clear"]),
+        .init(
+            .appearanceAppearance, "Theme preset",
+            keywords: ["theme", "palette", "fun us", "studio dark", "oled", "nordic", "espresso"]),
+        .init(
+            .appearanceAppearance, "Show animations",
+            keywords: ["motion", "transitions", "reduce motion", "effects", "instant"]),
+        .init(
+            .appearanceAppearance, "Interface size",
+            keywords: ["text size", "font size", "scale", "zoom", "bigger", "larger", "legible"]),
+        .init(
+            .appearanceAppearance, "Result title font size",
+            keywords: ["font", "size", "text", "launcher", "result", "title", "typography"]),
+        .init(
+            .appearanceAppearance, "Subtitle font size",
+            keywords: ["font", "size", "text", "launcher", "subtitle", "typography"]),
+        .init(
+            .appearanceAppearance, "Custom font",
+            keywords: ["font", "family", "launcher", "typeface", "typography"]),
+        .init(
+            .appearanceAppearance, "Settings font",
+            keywords: ["font", "family", "settings", "plus jakarta sans", "typeface", "typography"]),
+        .init(
+            .appearanceAppearance, "Settings title font size",
+            keywords: ["font", "size", "text", "settings", "title", "larger", "bigger", "typography"]),
+        .init(
+            .appearanceAppearance, "Settings subtitle font size",
+            keywords: ["font", "size", "text", "settings", "subtitle", "description", "caption", "typography"]),
+        .init(
+            .appearanceAppearance, "Window mode",
+            keywords: ["compact", "expanded", "slim", "search bar", "small"]),
+        .init(
+            group: .appearanceCompactShortcuts, "Compact Shortcuts",
+            keywords: ["slots", "buttons", "reorder", "clipboard", "emoji", "notes", "schedule", "quick ai"]),
+        .init(
+            .appearanceAppearance, "Follow the cursor across displays",
+            keywords: ["monitor", "screen", "pointer", "multi display"]),
+        .init(
+            .appearanceAppearance, "Drag to move the launcher",
+            keywords: ["move", "position", "window"])
     ]
 
     private static let applications: [SettingsSearchEntry] = [
@@ -243,7 +289,10 @@ enum SettingsSearchCatalog {
     private static let commands: [SettingsSearchEntry] = [
         .init(
             pane: .commands,
-            keywords: ["custom", "script", "shell", "terminal"]),
+            keywords: ["custom", "script", "shell", "terminal", "hotkey", "launch"]),
+        .init(
+            .commandsLaunchShortcut, "Launch szcast",
+            keywords: ["show launcher", "global shortcut", "hotkey", "shortcut", "summon", "palette"]),
         .init(
             .commandsCommands, "Enable Commands",
             keywords: ["hide", "visibility"]),
@@ -294,12 +343,6 @@ enum SettingsSearchCatalog {
         .init(
             group: .appleShortcutsShortcuts, "Aliases and shortcuts",
             keywords: ["alias", "hotkey", "hide"])
-    ]
-
-    private static let fallbacks: [SettingsSearchEntry] = [
-        .init(
-            pane: .fallbacks,
-            keywords: ["no results", "empty", "search web", "order"])
     ]
 
     private static let ai: [SettingsSearchEntry] = [
@@ -409,9 +452,9 @@ enum SettingsSearchCatalog {
                 "whisper", "s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "text models",
                 "deepgram", "groq", "byok", "api key", "cloud", "offline"
             ]),
-        .init(.modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
-        .init(.modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
-        .init(.modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
+        .init(group: .modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
+        .init(group: .modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
+        .init(group: .modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
         .init(
             .modelLibraryTextModels, "Local text models",
             keywords: ["text models", "s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "download", "import", "offline"]),
@@ -521,24 +564,6 @@ enum SettingsSearchCatalog {
         .init(
             .snippetsLibrary, "Snippets Folder",
             keywords: ["reveal", "finder", "markdown", "files", "location", "path", "dotfiles"])
-    ]
-
-    private static let navigation: [SettingsSearchEntry] = [
-        .init(
-            pane: .navigation,
-            keywords: ["window", "switch", "menu bar", "focus", "raise"]),
-        .init(
-            .navigationNavigation, "Enable navigation",
-            keywords: ["window switcher", "menu bar", "accessibility"]),
-        .init(
-            group: .navigationCommands, "Navigation commands",
-            keywords: ["shortcut", "hotkey", "alias", "launcher"]),
-        .init(
-            .navigationMenuSearch, "Show Apple menu items",
-            keywords: ["apple menu", "about this mac", "recent items", "sleep", "logo"]),
-        .init(
-            .navigationMenuSearch, "Excluded Applications",
-            keywords: ["exclude", "password manager", "ignore", "privacy", "menu bar"])
     ]
 
     private static let windowManagement: [SettingsSearchEntry] = [
@@ -738,24 +763,6 @@ enum SettingsSearchCatalog {
         .init(
             .extensionsStorage, "Leftover files",
             keywords: ["clean up", "disk", "reclaim", "cache"])
-    ]
-
-    private static let permissions: [SettingsSearchEntry] = [
-        .init(
-            pane: .permissions,
-            keywords: ["privacy", "tcc", "access", "grant"]),
-        .init(
-            .permissionsAccessibility, "Accessibility",
-            keywords: ["paste", "keystrokes", "privacy", "grant"]),
-        .init(
-            .permissionsFullDiskAccess, "Full Disk Access",
-            keywords: ["files", "folders", "uninstall", "leftovers", "privacy", "grant", "fda"]),
-        .init(
-            .permissionsCalendars, "Calendars",
-            keywords: ["events", "privacy", "grant", "eventkit"]),
-        .init(
-            .permissionsMicrophone, "Microphone",
-            keywords: ["dictation", "recording", "privacy", "grant"])
     ]
 
     private static let backup: [SettingsSearchEntry] = [

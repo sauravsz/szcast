@@ -127,7 +127,7 @@ struct AIModelOption: Identifiable {
             connection.models.map { model in
                 AIModelOption(
                     selection: .api(connection: connection.id, model: model, effort: nil),
-                    title: model,
+                    title: connection.displayName(for: model),
                     sourceTitle: connection.title,
                     menuIcon: icon(for: connection.provider, model: model))
             }
