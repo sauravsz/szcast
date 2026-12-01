@@ -12,7 +12,7 @@ struct AboutView: View {
     }
 
     private var currentShortVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.1.6"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.0"
     }
 
     // Cached, and read from the bundle: the app icon is generic until LaunchServices registers.
@@ -142,8 +142,8 @@ private struct AboutLink: Identifiable {
     static let all: [AboutLink] = [
         AboutLink(
             id: "website", glyph: .symbol("globe"), title: String(localized: "Website"),
-            detail: "github.com/sauravsz/szcast",
-            url: URL(string: "https://github.com/sauravsz/szcast")!),
+            detail: "szcast.vercel.app",
+            url: URL(string: "https://szcast.vercel.app")!),
         AboutLink(
             id: "github", glyph: .brand("BrandGitHub"), title: "GitHub",
             detail: "github.com/sauravsz/szcast",

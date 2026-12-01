@@ -14,7 +14,7 @@ enum SzcastCLI {
             case "-h", "--help", "help":
                 printUsage()
             case "-v", "--version", "version":
-                print("szcast-cli 1.0")
+                print("szcast-cli 2.0.0")
             case "transcribe":
                 try await runTranscribe(Array(args.dropFirst()))
             case "podcast":

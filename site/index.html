@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>szcast — native macOS launcher, meeting notetaker &amp; offline dictation</title>
-<meta name="description" content="szcast is a native, keyboard-first macOS launcher: file and menu search, clipboard history, 3-level snippet folders, window management, offline M1-tuned dictation, Ollama + local AI chat, and Meeting Notetaker — plus your Raycast extensions. Zero Electron, zero telemetry." />
-<meta name="theme-color" content="#08080b" />
-<meta property="og:title" content="szcast — native macOS launcher, notetaker &amp; offline dictation" />
-<meta property="og:description" content="Keyboard-first launcher for macOS with M1-tuned offline dictation, Meeting Notetaker, Ollama RAM recommendations, and Raycast extensions. No Electron, no telemetry." />
+<title>szcast 2.0 — native macOS launcher, offline dictation, Flow notetaker &amp; local AI</title>
+<meta name="description" content="szcast 2.0 is a native Swift 6 macOS command launcher, Apple Silicon offline Core ML dictation engine, Flow meeting notetaker, local AI workspace, hardware gamma calibrator, and system telemetry suite. Zero Electron, zero telemetry." />
+<meta name="theme-color" content="#ffffff" />
+<meta property="og:title" content="szcast 2.0 — native macOS launcher, notetaker &amp; offline dictation" />
+<meta property="og:description" content="Native Swift 6 launcher with offline Core ML dictation, Flow Meeting Notetaker, 3-tab Model Library, AI Agent Mode, hardware telemetry, Display Tweaks, KeeSZ Touch ID, and Raycast extensions." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://szcast.vercel.app/" />
 <meta property="og:site_name" content="szcast" />
@@ -15,842 +15,1113 @@
 <meta property="og:image:type" content="image/jpeg" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
-<meta property="og:image:alt" content="szcast — a native, keyboard-first macOS launcher that runs Raycast extensions." />
+<meta property="og:image:alt" content="szcast 2.0 — native macOS launcher, offline dictation, and AI workspace." />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="szcast — native macOS launcher" />
-<meta name="twitter:description" content="Keyboard-first launcher for macOS. Runs Raycast extensions. No Electron, no telemetry." />
+<meta name="twitter:title" content="szcast 2.0 — native macOS launcher" />
+<meta name="twitter:description" content="Offline Core ML dictation, Flow notetaker, local AI workspace, and Raycast extensions in Swift 6." />
 <meta name="twitter:image" content="https://szcast.vercel.app/assets/og-card.jpg" />
-<meta name="twitter:image:alt" content="szcast — a native, keyboard-first macOS launcher that runs Raycast extensions." />
+<meta name="twitter:image:alt" content="szcast 2.0 — native macOS launcher, offline dictation, and AI workspace." />
 <link rel="icon" type="image/png" href="favicon.png" />
 <link rel="shortcut icon" href="favicon.ico" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 <style>
   :root {
-    color-scheme: dark;
-    --bg: #08080b;
-    --bg-raised: #0d0d12;
-    --panel: #111117;
-    --panel-2: #16161d;
-    --fg: #f4f4f7;
-    --muted: #9aa1ad;
-    --muted-2: #6c7382;
-    --line: #22222c;
-    --line-soft: #1a1a22;
-    --accent: #8b5cf6;
-    --accent-2: #a78bfa;
-    --accent-dim: #6d28d9;
-    --radius: 18px;
+    --rausch: #ff385c;
+    --rausch-hover: #e00b41;
+    --rausch-soft: #fff0f3;
+    --ink: #222222;
+    --body: #3f3f3f;
+    --muted: #6a6a6a;
+    --muted-soft: #929292;
+    --canvas: #ffffff;
+    --surface-soft: #f7f7f7;
+    --surface-strong: #f2f2f2;
+    --hairline: #dddddd;
+    --hairline-soft: #ebebeb;
+    --border-strong: #c1c1c1;
+    --legal: #428bff;
+    --radius-sm: 8px;
+    --radius-md: 14px;
+    --radius-lg: 20px;
+    --radius-xl: 32px;
     --max: 1120px;
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+    --shadow-card: 0 6px 24px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+    --shadow-window: 0 28px 72px -18px rgba(34, 34, 34, 0.24), 0 8px 24px -8px rgba(34, 34, 34, 0.12);
+    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
   }
+
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  html { scroll-behavior: smooth; overflow-x: clip; }
   body {
     margin: 0;
-    background: var(--bg);
-    color: var(--fg);
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    line-height: 1.6;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip;
   }
-  a { color: var(--accent-2); text-decoration: none; }
-  a:hover { text-decoration: underline; }
+  a { color: var(--ink); text-decoration: none; }
   img { max-width: 100%; display: block; }
+  code:not(.kbd) {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: var(--surface-soft);
+    border: 1px solid var(--hairline-soft);
+    padding: 1px 6px;
+    border-radius: 5px;
+    overflow-wrap: anywhere;
+  }
   .wrap { max-width: var(--max); margin: 0 auto; padding: 0 24px; }
+  .hero > *, .wrap > *, .split > *, .install-grid > *, .gallery-grid > *, .pill-states > *, .ledger > *, .foot-top > * { min-width: 0; }
+  header, section, footer { overflow-x: clip; }
 
-  /* ── nav ─────────────────────────────────────── */
+  /* ── Top Navigation ────────────────────────────── */
   .nav {
-    position: sticky; top: 0; z-index: 50;
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    height: 76px;
+    display: flex;
+    align-items: center;
+    background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(16px) saturate(180%);
-    background: color-mix(in srgb, var(--bg) 78%, transparent);
-    border-bottom: 1px solid var(--line-soft);
+    -webkit-backdrop-filter: blur(16px) saturate(180%);
+    border-bottom: 1px solid var(--hairline-soft);
   }
   .nav-in {
-    max-width: var(--max); margin: 0 auto; padding: 14px 24px;
-    display: flex; align-items: center; gap: 28px;
+    width: 100%;
+    max-width: var(--max);
+    margin: 0 auto;
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    gap: 24px;
   }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: -.01em; color: var(--fg); }
-  .brand img { width: 26px; height: 26px; border-radius: 7px; }
-  .nav-links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; }
-  .nav-links a { color: var(--muted); }
-  .nav-links a:hover { color: var(--fg); text-decoration: none; }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .brand img {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  }
+  .brand-tag {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--rausch);
+    background: var(--rausch-soft);
+    padding: 3px 8px;
+    border-radius: 9999px;
+  }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 26px;
+    margin: 0 auto;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .nav-links a {
+    color: var(--muted);
+    transition: color 0.15s ease;
+  }
+  .nav-links a:hover { color: var(--ink); }
+  .nav-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+
   .btn {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 9px 16px; border-radius: 9px; font-size: 14px; font-weight: 550;
-    background: var(--fg); color: #0a0a0c; border: 1px solid transparent;
-    transition: transform .12s ease, opacity .12s ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 22px;
+    border-radius: 9999px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
   }
-  .btn:hover { text-decoration: none; opacity: .88; }
-  .btn:active { transform: scale(.985); }
-  .btn-ghost { background: transparent; color: var(--fg); border-color: var(--line); }
-  .btn-ghost:hover { background: var(--panel); }
-  @media (max-width: 860px) { .nav-links { display: none; } }
+  .btn:active { transform: scale(0.985); }
+  .btn-primary {
+    background: var(--rausch);
+    color: #ffffff;
+  }
+  .btn-primary:hover { background: var(--rausch-hover); }
+  .btn-secondary {
+    background: var(--canvas);
+    color: var(--ink);
+    border-color: var(--ink);
+  }
+  .btn-secondary:hover { background: var(--surface-soft); }
+  .btn-subtle {
+    height: 38px;
+    padding: 0 16px;
+    background: var(--surface-strong);
+    color: var(--ink);
+    font-size: 13.5px;
+  }
+  .btn-subtle:hover { background: var(--hairline); }
+  @media (max-width: 860px) {
+    .nav-links { display: none; }
+    .btn-subtle.hide-sm { display: none; }
+  }
 
-  /* ── hero ────────────────────────────────────── */
-  .hero { position: relative; padding: 84px 0 40px; text-align: center; overflow: hidden; }
-  .hero::before {
-    content: ""; position: absolute; left: 50%; top: -260px; width: 900px; height: 620px;
-    transform: translateX(-50%);
-    background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 26%, transparent), transparent 72%);
-    pointer-events: none; filter: blur(10px);
+  /* ── Hero ──────────────────────────────────────── */
+  .hero {
+    padding: 44px 0 40px;
+    background: linear-gradient(180deg, #ffffff 0%, #f9f9fa 100%);
+    border-bottom: 1px solid var(--hairline-soft);
   }
-  .hero > * { position: relative; }
-  .pill {
-    display: inline-flex; align-items: center; gap: 8px;
-    padding: 5px 12px 5px 8px; border-radius: 999px; font-size: 12.5px;
-    background: var(--panel); border: 1px solid var(--line); color: var(--muted);
+  .hero-copy {
+    max-width: 760px;
+    margin: 0 auto;
+    text-align: center;
   }
-  .pill b { color: var(--fg); font-weight: 550; }
-  .dot { width: 6px; height: 6px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px #34d399; }
+  .hero-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 9999px;
+    background: var(--surface-soft);
+    border: 1px solid var(--hairline);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--body);
+  }
+  .hero-badge .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--rausch);
+  }
   h1 {
-    font-size: clamp(38px, 6.4vw, 68px); line-height: 1.04; letter-spacing: -.035em;
-    margin: 22px auto 0; max-width: 15ch; font-weight: 640;
+    margin: 20px auto 0;
+    font-size: clamp(36px, 5.4vw, 60px);
+    font-weight: 700;
+    line-height: 1.07;
+    letter-spacing: -0.03em;
+    color: var(--ink);
   }
-  h1 em { font-style: normal; color: var(--accent-2); }
-  .lede {
-    font-size: clamp(16px, 2.1vw, 19px); color: var(--muted);
-    max-width: 62ch; margin: 20px auto 0;
+  h1 span { color: var(--rausch); }
+  .hero-lede {
+    margin: 18px auto 0;
+    max-width: 58ch;
+    font-size: clamp(16px, 1.9vw, 18.5px);
+    font-weight: 400;
+    color: var(--muted);
+    line-height: 1.55;
   }
-  .cta { display: flex; gap: 12px; justify-content: center; margin-top: 30px; flex-wrap: wrap; }
-  .cta .btn { padding: 12px 22px; font-size: 15px; }
-  .meta { margin-top: 16px; font-size: 13px; color: var(--muted-2); }
+  .hero-cta {
+    margin-top: 28px;
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .hero-cta .btn { height: 48px; padding: 0 26px; font-size: 15.5px; }
+  .hero-meta {
+    margin-top: 16px;
+    font-size: 13px;
+    color: var(--muted-soft);
+  }
+  kbd, code.kbd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--ink);
+    background: var(--surface-soft);
+    border: 1px solid var(--hairline);
+    border-radius: 6px;
+    padding: 2px 7px;
+  }
 
-  /* ── screenshot frame ────────────────────────── */
-  .frame {
-    position: relative; margin: 46px auto 0; max-width: 940px;
-    border-radius: var(--radius); overflow: hidden;
-    border: 1px solid var(--line);
-    background: var(--panel);
-    box-shadow: 0 40px 120px -40px rgba(0,0,0,.9), 0 0 0 1px rgba(255,255,255,.03);
+  /* Dominant Visual Stage with Clean Surface Switcher */
+  .hero-stage {
+    margin: 34px auto 0;
+    max-width: 900px;
   }
-  .frame img { width: 100%; height: auto; }
-  .frame-cap {
-    display: flex; align-items: center; gap: 8px; padding: 10px 14px;
-    border-bottom: 1px solid var(--line-soft); background: var(--panel-2);
-    font-size: 12px; color: var(--muted-2);
+  .stage-tabs {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
   }
-  .frame-cap .dot { box-shadow: none; background: var(--line); width: 8px; height: 8px; }
+  .stage-tab {
+    appearance: none;
+    background: var(--canvas);
+    border: 1px solid var(--hairline);
+    color: var(--muted);
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 9999px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .stage-tab:hover { border-color: var(--ink); color: var(--ink); }
+  .stage-tab.is-active {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: #ffffff;
+  }
+  .stage-frame {
+    position: relative;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    background: #141416;
+    box-shadow: var(--shadow-window);
+    border: 1px solid rgba(34, 34, 34, 0.14);
+  }
+  .stage-frame img {
+    width: 100%;
+    height: auto;
+    display: none;
+  }
+  .stage-frame img.is-active {
+    display: block;
+    animation: fadeFrame 0.2s ease;
+  }
+  @keyframes fadeFrame {
+    from { opacity: 0.7; transform: scale(0.994); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .stage-frame img.is-active { animation: none; }
+  }
 
-  /* ── sections ────────────────────────────────── */
+  /* ── Sections ──────────────────────────────────── */
   section { padding: 76px 0; }
-  .sec-head { text-align: center; margin-bottom: 48px; }
+  .band-soft {
+    background: var(--surface-soft);
+    border-top: 1px solid var(--hairline-soft);
+    border-bottom: 1px solid var(--hairline-soft);
+  }
+  .sec-head {
+    max-width: 680px;
+    margin: 0 auto 48px;
+    text-align: center;
+  }
   .eyebrow {
-    font-size: 12.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase;
-    color: var(--accent-2); margin: 0 0 12px;
+    margin: 0 0 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--rausch);
   }
-  h2 { font-size: clamp(27px, 3.6vw, 40px); letter-spacing: -.025em; margin: 0; font-weight: 620; line-height: 1.15; }
-  .sec-head p { color: var(--muted); max-width: 58ch; margin: 14px auto 0; font-size: 16.5px; }
-
-  /* feature rows */
-  .row {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center;
-    margin-bottom: 92px;
+  h2 {
+    margin: 0;
+    font-size: clamp(26px, 3.3vw, 38px);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+    color: var(--ink);
   }
-  .row:last-child { margin-bottom: 0; }
-  .row.flip .row-copy { order: 2; }
-  .row.flip .row-shot { order: 1; }
-  .row-copy h3 { font-size: 26px; letter-spacing: -.02em; margin: 0 0 12px; font-weight: 620; }
-  .row-copy p { color: var(--muted); margin: 0 0 18px; font-size: 15.5px; }
-  .row-shot {
-    border-radius: 14px; overflow: hidden; border: 1px solid var(--line);
-    background: var(--panel); box-shadow: 0 24px 60px -30px rgba(0,0,0,.85);
+  .sec-head p {
+    margin: 14px auto 0;
+    font-size: 16px;
+    color: var(--muted);
+    line-height: 1.55;
   }
-  .row-shot img { width: 100%; height: auto; }
 
-  /* A slot reserves its image's aspect ratio so nothing reflows while it loads. */
-  .row-shot { aspect-ratio: var(--ratio, 1650 / 1046); }
+  /* ── Editorial Split Showcases (Cardless by default) ── */
+  .split {
+    display: grid;
+    grid-template-columns: 1fr 1.12fr;
+    gap: 56px;
+    align-items: center;
+    padding: 40px 0;
+    border-bottom: 1px solid var(--hairline-soft);
+  }
+  .split:first-of-type { padding-top: 0; }
+  .split:last-of-type { border-bottom: none; padding-bottom: 0; }
+  .split.flip .split-copy { order: 2; }
+  .split.flip .split-shot { order: 1; }
+  .split-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--rausch);
+    margin-bottom: 10px;
+  }
+  .split-copy h3 {
+    margin: 0 0 12px;
+    font-size: clamp(22px, 2.3vw, 28px);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    color: var(--ink);
+  }
+  .split-copy p {
+    margin: 0 0 18px;
+    color: var(--body);
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
+  .split-shot {
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    aspect-ratio: var(--ratio, 1920 / 1640);
+    box-shadow: var(--shadow-window);
+    border: 1px solid rgba(34, 34, 34, 0.12);
+    background: #161618;
+  }
+  .split-shot img { width: 100%; height: 100%; object-fit: cover; }
 
-  /* ── dictation pill ──────────────────────────── */
+  .ticks {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: 10px;
+  }
+  .ticks li {
+    position: relative;
+    padding-left: 22px;
+    font-size: 14.5px;
+    color: var(--body);
+    line-height: 1.48;
+  }
+  .ticks li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--rausch);
+  }
+  .ticks li b { color: var(--ink); font-weight: 600; }
+
+  @media (max-width: 900px) {
+    .split { grid-template-columns: 1fr; gap: 28px; padding: 36px 0; }
+    .split.flip .split-copy, .split.flip .split-shot { order: initial; }
+  }
+
+  /* ── Dictation Pill Interactive Stage ──────────── */
   .pill-stage {
-    position: relative; border-radius: var(--radius); overflow: hidden;
-    border: 1px solid var(--line); background: #0b0b10;
-    padding: 46px 0 104px; text-align: center;
+    position: relative;
+    margin-top: 48px;
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--hairline);
+    background: #18181b;
+    padding: 46px 28px 104px;
+    text-align: center;
+    box-shadow: var(--shadow-window);
   }
-  .pill-stage::before {
-    content: ""; position: absolute; inset: 0;
-    background:
-      radial-gradient(520px 300px at 50% 78%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 72%),
-      linear-gradient(to bottom, #0d0d13, #08080c);
-  }
-  .pill-stage > * { position: relative; }
   .pill-doc {
-    max-width: 620px; margin: 0 auto; text-align: left;
-    font-size: 15px; line-height: 1.85; color: #8e93a0;
+    max-width: 620px;
+    margin: 0 auto;
+    text-align: left;
+    font-size: 15px;
+    line-height: 1.85;
+    color: #9ca3af;
   }
-  .pill-doc b { color: var(--fg); font-weight: 560; }
+  .pill-doc b { color: #f9fafb; font-weight: 600; }
   .pill-caret {
-    display: inline-block; width: 2px; height: 17px; vertical-align: -3px;
-    background: var(--accent-2); margin-left: 1px;
+    display: inline-block;
+    width: 2px;
+    height: 17px;
+    vertical-align: -3px;
+    background: var(--rausch);
+    margin-left: 2px;
     animation: blink 1.15s steps(1) infinite;
   }
   @keyframes blink { 0%,49% { opacity: 1 } 50%,100% { opacity: 0 } }
-  @media (prefers-reduced-motion: reduce) { .pill-caret { animation: none } }
-
-  /* The real capsule is a fixed height and only grows sideways, so both states share one height. */
+  @media (prefers-reduced-motion: reduce) { .pill-caret { animation: none; } }
   .pill-float {
-    position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%);
-    filter: drop-shadow(0 16px 34px rgba(0,0,0,.75));
+    position: absolute;
+    left: 50%;
+    bottom: 32px;
+    transform: translateX(-50%);
+    filter: drop-shadow(0 16px 34px rgba(0, 0, 0, 0.72));
   }
   .pill-float img { display: block; height: 46px; width: auto; max-width: none; }
 
-  .pill-states { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 18px; }
-  @media (max-width: 760px) {
-    .pill-states { grid-template-columns: 1fr; }
-    .pill-stage { padding: 30px 18px 76px; }
-    .pill-float img { height: 36px; }
-    .pill-doc { font-size: 13.5px; line-height: 1.7; }
+  .pill-states {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+    margin-top: 20px;
   }
   .pill-card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
-    padding: 18px; display: flex; flex-direction: column; gap: 12px;
+    background: var(--canvas);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-md);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
-  .pill-card img { width: 100%; height: auto; }
-  .pill-card span { font-size: 12.5px; color: var(--muted-2); }
-  .pill-card b { color: var(--muted); font-weight: 560; }
-  .ticks { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
-  .ticks li { position: relative; padding-left: 24px; color: var(--muted); font-size: 14.5px; }
-  .ticks li::before {
-    content: ""; position: absolute; left: 0; top: 8px; width: 13px; height: 13px;
-    border-radius: 4px; background: color-mix(in srgb, var(--accent) 22%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  .pill-card-shot {
+    background: #18181b;
+    border-radius: var(--radius-sm);
+    padding: 12px 14px;
+    display: grid;
+    place-items: center;
   }
-  .ticks li b { color: var(--fg); font-weight: 560; }
-  code.kbd {
-    font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; border-radius: 5px;
-    background: var(--panel-2); border: 1px solid var(--line); color: var(--fg); white-space: nowrap;
-  }
-  /* Long paths in prose must wrap rather than push the layout wider than the viewport. */
-  .steps code, .card code, .row-copy code { white-space: normal; overflow-wrap: anywhere; }
-  /* Grid and flex children default to min-width:auto and refuse to shrink below their content. */
-  .install-grid > *, .row > *, .grid > *, .foot > * { min-width: 0; }
-  pre { max-width: 100%; }
-  @media (max-width: 880px) {
-    .row { grid-template-columns: 1fr; gap: 26px; margin-bottom: 64px; }
-    .row.flip .row-copy, .row.flip .row-shot { order: initial; }
+  .pill-card-shot img { height: 34px; width: auto; }
+  .pill-card span { font-size: 13px; color: var(--muted); }
+  .pill-card b { color: var(--ink); font-weight: 600; }
+  @media (max-width: 760px) {
+    .pill-states { grid-template-columns: 1fr; }
+    .pill-float img { height: 36px; }
   }
 
-  /* grid of small features */
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-  @media (max-width: 880px) { .grid { grid-template-columns: 1fr; } }
-  .card {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
-    padding: 22px;
+  /* ── Category Explorer Strip (Airbnb Style) ─────── */
+  .cat-bar {
+    display: flex;
+    justify-content: center;
+    gap: 12px 28px;
+    border-bottom: 1px solid var(--hairline-soft);
+    margin-bottom: 40px;
+    flex-wrap: wrap;
   }
-  .card h4 { margin: 0 0 8px; font-size: 15.5px; font-weight: 600; letter-spacing: -.01em; }
-  .card p { margin: 0; color: var(--muted); font-size: 14px; }
-  .card .ico {
-    width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-    margin-bottom: 14px; font-size: 15px;
+  @media (max-width: 640px) {
+    .cat-bar { justify-content: flex-start; gap: 8px 20px; }
+    .hero-cta .btn { width: 100%; }
+    .nav-in { padding: 0 16px; gap: 12px; }
+    .wrap { padding: 0 16px; }
+    .nav .btn-primary { height: 36px; padding: 0 14px; font-size: 13px; }
+    pre { font-size: 11.5px; padding: 14px; }
+  }
+  .cat-btn {
+    appearance: none;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 12px 4px 14px;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: color 0.15s ease, border-color 0.15s ease;
+  }
+  .cat-btn:hover { color: var(--ink); }
+  .cat-btn.is-active {
+    color: var(--ink);
+    border-bottom-color: var(--ink);
+  }
+  .cat-panel { display: none; }
+  .cat-panel.is-active { display: block; animation: fadeFrame 0.2s ease; }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 32px;
+  }
+  @media (max-width: 820px) { .gallery-grid { grid-template-columns: 1fr; } }
+  .gal-item { display: flex; flex-direction: column; gap: 14px; }
+  .gal-shot {
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    aspect-ratio: var(--ratio, 1650 / 1046);
+    border: 1px solid rgba(34, 34, 34, 0.12);
+    box-shadow: var(--shadow-card);
+    background: #161618;
+  }
+  .gal-shot img { width: 100%; height: 100%; object-fit: cover; }
+  .gal-item h4 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  .gal-item p { margin: 0; font-size: 14.5px; color: var(--muted); line-height: 1.55; }
+
+  /* ── Exclusive Module Matrix (2-Column Ledger) ──── */
+  .ledger {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1px;
+    background: var(--hairline-soft);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  @media (max-width: 860px) { .ledger { grid-template-columns: 1fr; } }
+  .ledger-cell {
+    background: var(--canvas);
+    padding: 24px 26px;
+  }
+  .ledger-cell h4 {
+    margin: 0 0 6px;
+    font-size: 15.5px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .ledger-cell p {
+    margin: 0;
+    font-size: 14px;
+    color: var(--muted);
+    line-height: 1.55;
   }
 
-  /* install */
-  .install { background: var(--bg-raised); border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); }
-  .install-grid { display: grid; grid-template-columns: 1.05fr .95fr; gap: 40px; align-items: start; }
-  @media (max-width: 880px) { .install-grid { grid-template-columns: 1fr; } }
-  .steps { list-style: none; padding: 0; margin: 0; counter-reset: s; }
-  .steps li { position: relative; padding-left: 42px; margin-bottom: 22px; counter-increment: s; }
+  /* ── Facts & Install ───────────────────────────── */
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--canvas);
+  }
+  .facts div {
+    padding: 24px 18px;
+    text-align: center;
+    border-right: 1px solid var(--hairline-soft);
+  }
+  .facts div:last-child { border-right: none; }
+  .facts b {
+    display: block;
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+  .facts span { font-size: 13px; color: var(--muted); }
+  @media (max-width: 720px) {
+    .facts { grid-template-columns: 1fr 1fr; }
+    .facts div { border-bottom: 1px solid var(--hairline-soft); }
+  }
+
+  .install-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 48px;
+    align-items: start;
+  }
+  @media (max-width: 860px) { .install-grid { grid-template-columns: 1fr; } }
+  .steps { list-style: none; padding: 0; margin: 0; counter-reset: step; }
+  .steps li {
+    position: relative;
+    padding-left: 44px;
+    margin-bottom: 22px;
+    counter-increment: step;
+  }
   .steps li::before {
-    content: counter(s); position: absolute; left: 0; top: 0;
-    width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
-    background: var(--panel-2); border: 1px solid var(--line);
-    font-size: 12.5px; font-weight: 600; color: var(--muted);
+    content: counter(step);
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--rausch-soft);
+    color: var(--rausch);
+    font-size: 13px;
+    font-weight: 700;
   }
-  .steps h4 { margin: 2px 0 6px; font-size: 15px; font-weight: 600; }
-  .steps p { margin: 0; color: var(--muted); font-size: 14px; }
+  .steps h4 { margin: 2px 0 4px; font-size: 15.5px; font-weight: 600; }
+  .steps p { margin: 0; font-size: 14.5px; color: var(--muted); }
+  .steps a { color: var(--rausch); font-weight: 600; }
+  .steps a:hover { text-decoration: underline; }
+
   pre {
-    margin: 0; padding: 16px 18px; overflow: auto; border-radius: 12px;
-    background: #0a0a0e; border: 1px solid var(--line);
-    font-family: var(--mono); font-size: 12.5px; line-height: 1.75; color: #cfd3dc;
+    margin: 0;
+    padding: 18px 20px;
+    overflow: auto;
+    border-radius: var(--radius-md);
+    background: #161618;
+    color: #f3f4f6;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.75;
+    box-shadow: var(--shadow-card);
   }
-  pre .c { color: var(--muted-2); }
-  .note {
-    margin-top: 16px; padding: 12px 14px; border-radius: 10px; font-size: 13.5px;
-    background: color-mix(in srgb, #f59e0b 9%, transparent);
-    border: 1px solid color-mix(in srgb, #f59e0b 26%, transparent);
-    color: #e5c588;
+  pre .c { color: #9ca3af; }
+  .callout-note {
+    margin-top: 16px;
+    padding: 14px 16px;
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
+    border: 1px solid var(--hairline);
+    font-size: 13.5px;
+    color: var(--body);
   }
 
-  /* facts strip */
-  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line-soft); border-radius: 14px; overflow: hidden; }
-  .facts div { background: var(--bg-raised); padding: 24px 20px; text-align: center; }
-  .facts b { display: block; font-size: 24px; letter-spacing: -.02em; font-weight: 620; }
-  .facts span { font-size: 12.5px; color: var(--muted-2); }
-  @media (max-width: 720px) { .facts { grid-template-columns: 1fr 1fr; } }
-
-  footer { border-top: 1px solid var(--line-soft); padding: 48px 0 64px; }
-  .foot { display: flex; justify-content: space-between; gap: 32px; flex-wrap: wrap; }
-  .foot-links { display: grid; grid-template-columns: repeat(2, auto); gap: 8px 44px; font-size: 14px; }
+  /* ── Footer & Acknowledgements ─────────────────── */
+  footer {
+    border-top: 1px solid var(--hairline-soft);
+    background: var(--surface-soft);
+    padding: 56px 0 64px;
+  }
+  .foot-top {
+    display: flex;
+    justify-content: space-between;
+    gap: 32px;
+    flex-wrap: wrap;
+    padding-bottom: 36px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .foot-links {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    gap: 10px 44px;
+    font-size: 14px;
+    font-weight: 500;
+  }
   .foot-links a { color: var(--muted); }
-  .foot-note { color: var(--muted-2); font-size: 12.5px; margin-top: 32px; max-width: 76ch; }
-  .foot-note a { color: var(--muted); }
-
-  /* ── what szcast adds ─────────── */
-  .yours { background: var(--bg-raised); border-top: 1px solid var(--line-soft); }
-  .yours .sec-head { margin-bottom: 40px; }
-  .badge {
-    display: inline-block; font-size: 11px; font-weight: 650; letter-spacing: .07em;
-    text-transform: uppercase; padding: 3px 8px; border-radius: 5px; margin-bottom: 12px;
-    color: #34d399; background: color-mix(in srgb, #34d399 12%, transparent);
-    border: 1px solid color-mix(in srgb, #34d399 30%, transparent);
+  .foot-links a:hover { color: var(--ink); text-decoration: underline; }
+  .foot-ack {
+    padding-top: 28px;
+    font-size: 13.5px;
+    color: var(--muted);
+    line-height: 1.65;
   }
-  .badge.plus { color: var(--accent-2); background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); }
-  .yours .grid { grid-template-columns: repeat(2, 1fr); }
-  @media (max-width: 880px) { .yours .grid { grid-template-columns: 1fr; } }
-  .yours .card { padding: 26px; }
-  .yours .card h4 { font-size: 17px; margin-bottom: 10px; }
-  .yours .card p { font-size: 14.5px; line-height: 1.62; }
-  .yours .card p + p { margin-top: 10px; }
-  .yours .card em { font-style: normal; color: var(--fg); font-weight: 550; }
-  .yours .card .detail {
-    margin-top: 14px; padding-top: 13px; border-top: 1px solid var(--line-soft);
-    font-family: var(--mono); font-size: 12px; color: var(--muted-2); line-height: 1.7;
-  }
+  .foot-ack strong { color: var(--ink); font-weight: 600; }
+  .foot-ack a { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 2px; }
+  .foot-ack a:hover { text-decoration-color: var(--rausch); color: var(--rausch); }
 </style>
 </head>
 <body>
 
 <nav class="nav">
   <div class="nav-in">
-    <a class="brand" href="#top"><img src="docs-images/icon.png" alt="" />szcast</a>
+    <a class="brand" href="#top">
+      <img src="docs-images/icon.png" alt="szcast icon" />
+      <span>szcast</span>
+      <span class="brand-tag">2.0</span>
+    </a>
     <div class="nav-links">
-      <a href="#features">Features</a>
-      <a href="#beyond">Highlights</a>
-      <a href="#extensions">Extensions</a>
+      <a href="#exclusive">Exclusive to 2.0</a>
+      <a href="#dictation">Dictation</a>
+      <a href="#ai">AI &amp; Notetaker</a>
+      <a href="#explorer">More surfaces</a>
       <a href="#install">Install</a>
       <a href="https://github.com/sauravsz/szcast/tree/main/docs">Docs</a>
-      <a href="https://github.com/sauravsz/szcast">GitHub</a>
     </div>
-    <a class="btn" href="https://github.com/sauravsz/szcast/releases/latest">Download</a>
+    <div class="nav-actions">
+      <a class="btn btn-subtle hide-sm" href="https://github.com/sauravsz/szcast">GitHub</a>
+      <a class="btn btn-primary" href="https://github.com/sauravsz/szcast/releases">Releases</a>
+    </div>
   </div>
 </nav>
 
 <header class="hero" id="top">
   <div class="wrap">
-    <span class="pill"><span class="dot"></span><b>v1.1.6</b> · macOS 26+ · Apple silicon</span>
-    <h1>The launcher that <em>stays native</em>.</h1>
-    <p class="lede">
-      A fast, keyboard-first macOS launcher and offline dictation system.
-      Universal search, Raycast extension runtime, M1-tuned offline dictation, Meeting Notetaker, Ollama RAM-matched AI, and system telemetry — zero Electron, zero telemetry.
-    </p>
-    <div class="cta">
-      <a class="btn" href="https://github.com/sauravsz/szcast/releases/latest">Download for macOS</a>
-      <a class="btn btn-ghost" href="#beyond">What szcast adds</a>
+    <div class="hero-copy">
+      <span class="hero-badge"><span class="dot"></span><b>szcast 2.0</b> · macOS 26+ · Apple silicon</span>
+      <h1>Native speed, <span>designed with warmth</span>.</h1>
+      <p class="hero-lede">
+        A Swift 6 command launcher built around an Airbnb-inspired Settings workspace, offline Core ML dictation with WPM analytics, Flow Meeting Notetaker, a 3-tab Model Library, local AI Agents, hardware telemetry, and Raycast extension support.
+      </p>
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="https://github.com/sauravsz/szcast/releases">View Releases</a>
+        <a class="btn btn-secondary" href="#exclusive">See what is exclusive to 2.0</a>
+      </div>
+      <p class="hero-meta"><code class="kbd">⌘ Space</code> to summon · Zero Electron · Zero telemetry · AGPL-3.0</p>
     </div>
-    <p class="meta"><code class="kbd">⌘ Space</code> to open · AGPL-3.0 · 0 telemetry</p>
 
-    <div class="frame">
-      <div class="frame-cap"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
-      <img src="assets/hero.webp" width="1650" height="1046"
-           alt="szcast command palette filtering as you type, showing Clipboard History, applications and system settings" />
+    <div class="hero-stage">
+      <div class="stage-tabs" role="tablist" aria-label="szcast 2.0 flagship views">
+        <button class="stage-tab is-active" data-stage="hero" role="tab" aria-selected="true">Command Palette</button>
+        <button class="stage-tab" data-stage="insights" role="tab" aria-selected="false">Dictation Insights</button>
+        <button class="stage-tab" data-stage="models" role="tab" aria-selected="false">Model Library</button>
+        <button class="stage-tab" data-stage="notetaker" role="tab" aria-selected="false">Flow Notetaker</button>
+        <button class="stage-tab" data-stage="aichat" role="tab" aria-selected="false">AI Workspace</button>
+      </div>
+      <div class="stage-frame">
+        <img class="is-active" data-shot="hero" src="assets/hero.webp" width="1650" height="1046" alt="szcast command palette filtering commands, apps, and settings as you type" />
+        <img data-shot="insights" src="assets/dictation.webp" width="1920" height="1640" alt="Dictation Intelligence analytics dashboard showing WPM, neural polish, 14-day cadence, and app breakdown" />
+        <img data-shot="models" src="assets/model-library.webp" width="1920" height="1640" alt="Model Library Voice tab showing 7 local Core ML models and Groq/Deepgram cloud speech routing" />
+        <img data-shot="notetaker" src="assets/notetaker.webp" width="1920" height="1640" alt="Flow Meeting Notetaker showing Upcoming call detection and structured summary templates" />
+        <img data-shot="aichat" src="assets/aichat.webp" width="1600" height="1252" alt="Standalone AI Chat window with Presets, @Prompts, model selector, and Find in Chat" />
+      </div>
     </div>
   </div>
 </header>
 
-<section id="features">
+<section id="exclusive">
   <div class="wrap">
     <div class="sec-head">
-      <p class="eyebrow">Everything in one palette</p>
-      <h2>One keystroke, the whole Mac</h2>
-      <p>Every surface below is the real app, running on a clean install. No mockups.</p>
+      <p class="eyebrow">Engineered exclusively in szcast</p>
+      <h2>What sets 2.0 apart</h2>
+      <p>Every surface below runs natively in AppKit and SwiftUI with local SQLite FTS5 storage and zero runtime bloat.</p>
     </div>
 
-    <div class="row">
-      <div class="row-copy">
-        <h3>Clipboard history with developer previews</h3>
-        <p>Every copy is indexed in local SQLite FTS5 for instant search. Syntax highlighting with line numbers for code, plus interactive color swatches with one-click Hex, RGB, and HSL copy pills.</p>
+    <div class="split">
+      <div class="split-copy">
+        <span class="split-tag">Airbnb Design Language &amp; Typography</span>
+        <h3>Clean surfaces, Rausch focus, optional Plus Jakarta Sans</h3>
+        <p>All Settings panes and modals now share calibrated <code>DashboardPalette</code> cards, hairline dividers, 6 palette presets (including <b>Airbnb</b>), a sorted 4-section sidebar, and device-bound sealed secrets that eliminate rebuild Keychain prompts.</p>
         <ul class="ticks">
-          <li><b>Full-text search</b> across text, links, images, and files</li>
-          <li><b>Syntax highlighting</b> with line numbers for code snippets</li>
-          <li><b>Interactive color swatches</b> with one-click conversion pills</li>
-          <li><b>Pinned clippings</b> that never age out of the buffer</li>
+          <li><b>6 Palette Presets</b>: switch cleanly across szcast Dark, OLED Black, Nordic Slate, Warm Espresso, Studio Light, and Airbnb</li>
+          <li><b>Plus Jakarta Sans</b>: bundled OFL 1.1 variable typeface available optionally across Settings, Custom Typography, and AI Chat (System Default preserved)</li>
+          <li><b>Extended Features Hub</b>: toggle Clean Keyboard, Display Tweaks, KeeSZ, Ente Auth, DuckDuckGo Email, and System Stats in one grid</li>
         </ul>
       </div>
-      <div class="row-shot">
-        <img src="assets/clipboard.webp" width="1650" height="1046" loading="lazy"
-             alt="szcast clipboard history with searchable entries grouped by day" />
+      <div class="split-shot" style="--ratio: 1920 / 1640">
+        <img src="assets/extended-features.webp" width="1920" height="1640" loading="lazy" alt="Extended Features card grid with Clean Keyboard Mode, Display Tweaks, DuckDuckGo Email, Ente Auth, KeeSZ, and System Stats" />
       </div>
     </div>
 
-    <div class="row flip">
-      <div class="row-copy">
-        <h3>Quicklinks with real favicons</h3>
-        <p>Turn any URL into a search target with parameter placeholders. szcast resolves and caches favicons from Google, DuckDuckGo, and the origin for instant, offline recognition.</p>
+    <div class="split flip" id="dictation">
+      <div class="split-copy">
+        <span class="split-tag">Offline Core ML Speech &amp; Telemetry</span>
+        <h3>Dictation built for 8 GB Apple silicon Macs</h3>
+        <p>Press your dictation shortcut to capture with 350 ms mic pre-roll, strip silence via 20 ms vDSP frames, resolve spoken self-repairs locally, and track real speaking metrics inside <b>Dictation Insights</b>.</p>
         <ul class="ticks">
-          <li>Parameterized links with named arguments</li>
-          <li>Three-tier favicon cache with disk persistence</li>
-          <li>One-step migration from Raycast exports</li>
+          <li><b>7 Local Core ML Engines</b>: Parakeet Ultra/Redux/CTC 110M, Qwen 0.6B, <b>SraVaani 1.0</b> (65+ Indian languages), plus Hinglish Apex &amp; Banglish Flex Avro Romanization</li>
+          <li><b>Audio Intelligence</b>: built-in <b>Silero VAD v6</b> and local Speaker Diarization</li>
+          <li><b>Smart Formatting &amp; Safety</b>: spoken emoji/punctuation, per-app tone, code syntax &amp; <code>[[wikilinks]]</code>, 5 domain vocabulary packs, and automatic pause in password fields</li>
         </ul>
       </div>
-      <div class="row-shot">
-        <img src="assets/quicklinks.webp" width="1650" height="1046" loading="lazy"
-             alt="szcast quicklinks browser listing parameterised web searches with favicons" />
+      <div class="split-shot" style="--ratio: 1920 / 1640">
+        <img src="assets/dictation-formatting.webp" width="1920" height="1640" loading="lazy" alt="Dictation Format and AI rules showing spoken emoji, punctuation, filler removal, command mode, and code syntax" />
       </div>
     </div>
 
-    <div class="row">
-      <div class="row-copy">
-        <h3>Emoji and symbols, Raycast parity</h3>
-        <p>Search emojis by name, category, or semantic intent. Assign custom keywords, trigger inline autocomplete, and adjust grid zoom density without breaking focus.</p>
-        <ul class="ticks">
-          <li><b>Inline autocomplete (<code>:</code>)</b> across Notes, AI Chat, and Snippets</li>
-          <li><b>Custom keywords (<code>⌘E</code>)</b> for personal recall</li>
-          <li><b>Tone modifiers</b> and 6–10 column grid zoom (<code>⌘-</code>/<code>⌘+</code>)</li>
-          <li>Single-key paste directly into the active application</li>
-        </ul>
-      </div>
-      <div class="row-shot">
-        <img src="assets/emoji.webp" width="1650" height="1046" loading="lazy"
-             alt="szcast emoji picker showing frequently used and category filters" />
-      </div>
-    </div>
-
-    <div class="row flip">
-      <div class="row-copy">
-        <h3>Notes that hold actual media</h3>
-        <p>A TextKit 2 editor with inline image attachments, drag and drop, and Markdown that
-           reveals itself at the cursor. Files land on disk as plain <code>.md</code> — yours to
-           read, sync or grep.</p>
-        <ul class="ticks">
-          <li>YAML frontmatter for tags and folders</li>
-          <li>Paste screenshots straight into a note</li>
-          <li>Plain Markdown in <code>~/Library/Application Support</code></li>
-        </ul>
-      </div>
-      <div class="row-shot" style="--ratio: 1291 / 1046">
-        <img src="assets/notes.webp" alt="Notes window" loading="lazy" />
-      </div>
-    </div>
-
-    <div class="row">
-      <div class="row-copy">
-        <h3>A calculator you never had to open</h3>
-        <p>Type the expression into the palette and the answer is already there, above your other
-           results. Units, dates and currency conversions use the same engine.</p>
-        <ul class="ticks">
-          <li>Inline result — no separate window, no Return</li>
-          <li>Units, time spans and date arithmetic</li>
-          <li>Currency via an injectable rate table</li>
-          <li>History, searchable from the launcher</li>
-        </ul>
-      </div>
-      <div class="row-shot">
-        <img src="assets/calc.webp" width="1650" height="1046" loading="lazy"
-             alt="szcast inline calculator showing the evaluated expression above search results" />
-      </div>
-    </div>
-
-    <div class="row flip">
-      <div class="row-copy">
-        <h3>Local AI chat &amp; Ollama</h3>
-        <p>Chat against local GGUF models, Ollama on <code>localhost:11434</code> with MacBook RAM suggestions, or your own API keys — conversations stay on this Mac in SQLite.</p>
-        <ul class="ticks">
-          <li>Shared Model Library engines for AI Chat, Quick Actions &amp; Dictation</li>
-          <li>Web search grounding via Tavily, Exa or Jina</li>
-          <li>MCP servers expose their tools directly to the model</li>
-        </ul>
-      </div>
-      <div class="row-shot">
-        <img src="assets/aichat.webp" width="1920" height="1320" loading="lazy"
-             alt="szcast AI chat window with a model picker and message composer" />
-      </div>
-    </div>
-
-    <div class="row">
-      <div class="row-copy">
-        <h3>Focus timer that stays out of the way</h3>
-        <p>Pomodoro cycles with a menu bar countdown and non-blocking audio cues. Start it from the
-           palette, forget about it, get told when to stop.</p>
-        <ul class="ticks">
-          <li>Work, short break and long break cycles</li>
-          <li>Countdown lives in the menu bar</li>
-          <li>Cues never steal focus</li>
-        </ul>
-      </div>
-      <div class="row-shot">
-        <img src="assets/focus.webp" width="1650" height="1046" loading="lazy"
-             alt="szcast focus timer screen with work and break durations" />
-      </div>
-    </div>
-
-    <div class="row flip">
-      <div class="row-copy">
-        <h3>File search across the whole disk</h3>
-        <p>A SQLite-backed index of your files, filtered by type and previewed with native
-           Quick Look. Selection changes update the preview without a keystroke.</p>
-        <ul class="ticks">
-          <li><code class="kbd">⌘Y</code> opens Quick Look on the highlighted file</li>
-          <li>Type filters for documents, images, code and folders</li>
-          <li>Scope to specific roots instead of indexing everything</li>
-        </ul>
-      </div>
-      <div class="row-shot" style="--ratio: 1664 / 1063">
-        <img src="assets/file-search.webp" alt="File search results" loading="lazy" />
-      </div>
-    </div>
-
-    <div class="row">
-      <div class="row-copy">
-        <h3>Windows where you want them</h3>
-        <p>Halves, quarters, maximise and reasonable-size, all on global shortcuts. Save a
-           multi-display arrangement as a Layout and rebuild it in one action.</p>
-        <ul class="ticks">
-          <li>Saved layouts across multiple displays</li>
-          <li>Rooms: switch a whole desk setup at once</li>
-          <li>Sizes stored as fractions, so they survive a monitor change</li>
-        </ul>
-      </div>
-      <div class="row-shot" style="--ratio: 2212 / 1620">
-        <img src="assets/window-management.webp" alt="Window management" loading="lazy" />
-      </div>
-    </div>
-
-    <div class="row flip">
-      <div class="row-copy">
-        <h3>Dictation, tuned for Apple silicon</h3>
-        <p>A global shortcut records from your chosen microphone, trims silence with vDSP, resolves spoken self-repairs locally, and pastes once. Download Core ML speech and GGUF text models in Model Library or route cleanup through Ollama and Groq.</p>
-        <ul class="ticks">
-          <li><b>Parakeet, Nemotron, Qwen3-ASR &amp; SraVaani</b> with 20 ms vDSP silence trimming and zero-speech skip</li>
-          <li><b>8 GB M1 Air tuned</b>: deferred <code>llama-server</code> launch, 5-minute idle release, and password-field pause</li>
-          <li><b>Instant self-repairs</b> cancel mid-sentence backtracks (<em>"no wait"</em>, <em>"scratch that"</em>), stutters, and fillers locally</li>
-          <li><b>Live preview</b> in a floating glass capsule while you speak</li>
-          <li><a href="#beyond">5 bundled domain vocabulary packs</a> and custom phonetic word lists</li>
-        </ul>
-      </div>
-      <div class="row-shot" style="--ratio: 2212 / 1620">
-        <img src="assets/dictation.webp" alt="Dictation settings" loading="lazy" />
-      </div>
-    </div>
-
-    <div class="sec-head" style="margin:96px 0 34px;">
-      <h2 style="max-width:24ch; margin:0 auto;">It listens in a pill, not a window</h2>
-      <p>Press the dictation shortcut and a glass capsule drops over whatever you are doing.
-         It shows a level meter, then your words as they are recognised, then the transcription
-         pass — and disappears when the text is pasted.</p>
-    </div>
-
-    <div class="pill-stage">
+    <div class="pill-stage" aria-label="Interactive Dictation HUD capsule states">
       <p class="pill-doc">
-        The migration ran clean on the staging cluster this morning. I have attached the timing
-        breakdown to the ticket, along with the <b>slowest three queries</b> and what I changed
-        in each one. Nothing needs a second pass before Thursday.<span class="pill-caret"></span>
+        The migration ran clean on the staging cluster this morning. I attached the timing breakdown to the ticket along with the <b>slowest three queries</b> and verified zero lock contention.<span class="pill-caret"></span>
       </p>
       <div class="pill-float">
-        <img id="pill-live" src="assets/pill-preview.webp" width="720" height="72"
-             alt="szcast dictation pill showing live speech preview" />
+        <img id="pill-live" src="assets/pill-preview.webp" width="720" height="72" alt="Floating dictation pill showing live transcription preview" />
       </div>
     </div>
-    <p style="text-align:center; color:var(--muted-2); font-size:12.5px; margin:12px 0 0;">
-      The pill above cycles through its three real states — hover to hold one.
-    </p>
 
     <div class="pill-states">
       <div class="pill-card">
-        <img src="assets/pill-listening.webp" width="384" height="72"
-             alt="Dictation pill in the listening state with an input level meter" />
-        <span><b>Listening</b> — level meter, before a word is recognised.</span>
+        <div class="pill-card-shot"><img src="assets/pill-listening.webp" width="384" height="72" alt="Listening state" /></div>
+        <span><b>Listening</b> — live input level meter before words resolve.</span>
       </div>
       <div class="pill-card">
-        <img src="assets/pill-preview.webp" width="720" height="72"
-             alt="Dictation pill showing recognised text as a live preview" />
-        <span><b>Live preview</b> — text appears as it is transcribed.</span>
+        <div class="pill-card-shot"><img src="assets/pill-preview.webp" width="720" height="72" alt="Live preview state" /></div>
+        <span><b>Live preview</b> — capsule expands horizontally as speech streams.</span>
       </div>
       <div class="pill-card">
-        <img src="assets/pill-transcribing.webp" width="384" height="72"
-             alt="Dictation pill in the transcribing state with an animated indicator" />
-        <span><b>Transcribing</b> — cleanup runs, then one paste.</span>
+        <div class="pill-card-shot"><img src="assets/pill-transcribing.webp" width="384" height="72" alt="Transcribing state" /></div>
+        <span><b>Normalizing</b> — runs deterministic self-repairs and inserts once.</span>
+      </div>
+    </div>
+
+    <div class="split" id="ai" style="margin-top:48px;">
+      <div class="split-copy">
+        <span class="split-tag">Model Library &amp; Independent Routing</span>
+        <h3>Voice, Local GGUF, Ollama &amp; BYOK under one roof</h3>
+        <p>Manage Core ML voice models, 6 downloadable GGUF text models, mirrored BYOK keys (OpenAI, Gemini, Groq, Ollama <code>localhost:11434</code>, Custom URL), and separate routing dropdowns for AI Chat, Quick Actions, and Dictation Cleanup.</p>
+        <ul class="ticks">
+          <li><b>Automatic Selected Text</b>: highlighted text in your frontmost app stages into Quick AI, Launcher, and AI Chat without extra copying</li>
+          <li><b>Native Agent Mode &amp; Artifacts</b>: workspace file/shell tools scoped to your folder plus sandboxed <code>WKWebView</code> HTML/SVG/Mermaid previews</li>
+          <li><b>6 Web Search Grounders</b>: zero-key DuckDuckGo default plus Brave, Tavily, Exa, Jina, and Ollama Web Search with <code>excluding</code> filters</li>
+        </ul>
+      </div>
+      <div class="split-shot" style="--ratio: 1920 / 1640">
+        <img src="assets/model-routing.webp" width="1920" height="1640" loading="lazy" alt="Model Library BYOK and Routing tab showing OpenAI, Gemini, Groq, Custom URL presets and separate Default, Quick Actions, and Dictation Cleanup dropdowns" />
+      </div>
+    </div>
+
+    <div class="split flip">
+      <div class="split-copy">
+        <span class="split-tag">Display Tweaks &amp; Hardware Telemetry</span>
+        <h3>Per-display gamma curves &amp; live system monitors</h3>
+        <p>Adjust per-display Black, Middle, and White RGB transfer curves directly in hardware LUT tables via CoreGraphics, alongside Mach/IOKit CPU, memory pressure, disk, battery, and network telemetry in your menu bar.</p>
+        <ul class="ticks">
+          <li><b>Hardware Gamma</b>: optical reference contrast bars, interactive transfer graph, built-in presets, and <code>.gammaset</code> profile import</li>
+          <li><b>System Stats</b>: CPU per-core load, wired/compressed/swap RAM breakdown, disk volumes, battery health, and live throughput</li>
+        </ul>
+      </div>
+      <div class="split-shot" style="--ratio: 1920 / 1640">
+        <img src="assets/display-tweaks.webp" width="1920" height="1640" loading="lazy" alt="Display Tweaks hardware LUT sliders, optical contrast reference bars, and transfer curve preview" />
       </div>
     </div>
   </div>
 </section>
 
-<section class="yours" id="beyond">
+<section class="band-soft" id="explorer">
   <div class="wrap">
     <div class="sec-head">
-      <p class="eyebrow">Extended Architecture</p>
-      <h2>Engineered beyond the basics</h2>
-      <p>Independent native modules designed specifically for deep macOS integration.</p>
+      <p class="eyebrow">Explore every surface</p>
+      <h2>Built-in tools without extensions — plus your extensions</h2>
+      <p>Browse actual screenshots across AI, Dictation, Hardware, and Core Launcher workflows.</p>
     </div>
 
-    <div class="grid">
-      <div class="card">
-        <span class="badge plus">New</span>
-        <h4>Meeting Notetaker (separate from Dictation)</h4>
-        <p>Browse past notes, URL/podcast transcripts, reusable templates, and cross-meeting Ask All Q&amp;A with CoreAudio call detection, <code>My Thoughts</code> blending, and clickable <code>[MM:SS]</code> seeks.</p>
-        <div class="detail">Groq primary · szcast AI / Ollama fallbacks · Zero dictation clutter</div>
-      </div>
+    <div class="cat-bar" role="tablist" aria-label="Surface categories">
+      <button class="cat-btn is-active" data-cat="ai-cat" role="tab" aria-selected="true">AI &amp; Quick Actions</button>
+      <button class="cat-btn" data-cat="hw-cat" role="tab" aria-selected="false">Telemetry &amp; Windows</button>
+      <button class="cat-btn" data-cat="core-cat" role="tab" aria-selected="false">Clipboard, Files &amp; Extensions</button>
+      <button class="cat-btn" data-cat="tools-cat" role="tab" aria-selected="false">Notes, Emoji &amp; Focus</button>
+    </div>
 
-      <div class="card">
-        <span class="badge plus">New</span>
-        <h4>Ollama &amp; MacBook RAM model catalog</h4>
-        <p>One-click <code>localhost:11434</code> setup, in-app <code>/api/pull</code>, and local model suggestions ranked to your Mac's installed memory, shared across AI Chat, Quick Actions, and Dictation cleanup.</p>
-        <div class="detail">Model Library · Shared Text Models · OpenAI / Anthropic / Gemini / CLIs</div>
+    <div class="cat-panel is-active" data-cat-panel="ai-cat">
+      <div class="gallery-grid">
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1920 / 1640">
+            <img src="assets/ai-settings.webp" width="1920" height="1640" loading="lazy" alt="AI Settings view showing model routing, commands, and web search configuration" />
+          </div>
+          <h4>Centralized AI Settings &amp; MCP</h4>
+          <p>Bind global hotkeys to Quick AI, AI Chat, and Screen Area AI, manage MCP servers and local CLIs (Codex, Claude, Grok, OpenCode, Cursor), and organize <code>@{{variable}}</code> prompts.</p>
+        </div>
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1920 / 1640">
+            <img src="assets/quick-actions.webp" width="1920" height="1640" loading="lazy" alt="Quick Actions settings with 19 built-in and custom writing transforms" />
+          </div>
+          <h4>19 Built-in &amp; Custom Quick Actions</h4>
+          <p>Act on highlighted text in any macOS app with Preview or direct Replace modes, per-action hotkeys, and custom translation/editing prompts.</p>
+        </div>
       </div>
+    </div>
 
-      <div class="card">
-        <span class="badge plus">Extended</span>
-        <h4>Offline dictation built for 8 GB M1 Macs</h4>
-        <p>20 ms vDSP silence trimming skips dead takes, deterministic backtrack rules fix <em>"no wait"</em> / <em>"scratch that"</em> without an LLM round-trip, and password fields automatically pause recording.</p>
-        <div class="detail">Deferred daemon wake · Bounded Metal KV cache · 5 domain vocab packs</div>
+    <div class="cat-panel" data-cat-panel="hw-cat">
+      <div class="gallery-grid">
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1920 / 1640">
+            <img src="assets/stats.webp" width="1920" height="1640" loading="lazy" alt="System Stats telemetry settings showing CPU, Memory, Disk, Battery, and Network modules" />
+          </div>
+          <h4>System Stats Telemetry</h4>
+          <p>Real-time Mach and IOKit resource monitoring across CPU, Memory, Disk, Battery, and Network with configurable menu bar readouts.</p>
+        </div>
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1920 / 1640">
+            <img src="assets/window-management.webp" width="1920" height="1640" loading="lazy" alt="Window Management settings with cycling, display wrap, layouts, and Rooms" />
+          </div>
+          <h4>Window Management, Layouts &amp; Rooms</h4>
+          <p>Tile halves, thirds, and quarters (plus vertical thirds on portrait monitors), snapshot multi-display Layouts, and switch whole workspace Rooms on one shortcut.</p>
+        </div>
       </div>
+    </div>
 
-      <div class="card">
-        <span class="badge">New module</span>
-        <h4>System telemetry &amp; hardware monitors</h4>
-        <p>Pure Mach and IOKit hardware telemetry dashboard tracking CPU load, RAM pressure, Disk space, Battery health, and Network throughput with rolling Bezier sparkline graphs.</p>
-        <div class="detail">Stats integration · Modular menu bar monitors · 1s–10s polling cadences</div>
+    <div class="cat-panel" data-cat-panel="core-cat">
+      <div class="gallery-grid">
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1650 / 1046">
+            <img src="assets/clipboard.webp" width="1650" height="1046" loading="lazy" alt="SQLite FTS5 Clipboard History with type filter menu and metadata" />
+          </div>
+          <h4>SQLite FTS5 Clipboard &amp; OCR</h4>
+          <p>Full-text search across copied text, files, links, code snippets (with line-numbered highlighting), color swatches, and Vision-extracted image text.</p>
+        </div>
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1920 / 1640">
+            <img src="assets/extensions.webp" width="1920" height="1640" loading="lazy" alt="Extensions Settings with Browse Store, GitHub URL builder, and Raycast .rayconfig Import" />
+          </div>
+          <h4>Native Raycast Extension Host</h4>
+          <p>JavaScriptCore runtime on a dedicated 8 MB stack queue supporting Store links, GitHub extension builds, AES-256-GCM <code>.rayconfig</code> imports, and custom aliases.</p>
+        </div>
       </div>
+    </div>
 
-      <div class="card">
-        <span class="badge">New module</span>
-        <h4>Focus timer &amp; 3-level snippet folders</h4>
-        <p>Pomodoro cycles with sensory audio cues alongside hierarchical <code>.szcast-folder.json</code> snippet collections, folder keyword prefixes, and full-body snippet search.</p>
-        <div class="detail">FocusTimerEngine · 3-level Snippet Folders · Non-blocking HUD</div>
-      </div>
-
-      <div class="card">
-        <span class="badge plus">Extended</span>
-        <h4>Live web search &amp; Settings polish</h4>
-        <p>Ground local, Ollama, or cloud models with Tavily, Exa, or Jina citations in local SQLite chat, inside a 4-section Settings sidebar (AI, Core Features, Extended Features, Systems &amp; About).</p>
-        <div class="detail">WebSearchService · Unified Rausch accent · KeePassXC Touch ID unlock</div>
+    <div class="cat-panel" data-cat-panel="tools-cat">
+      <div class="gallery-grid">
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1291 / 1046">
+            <img src="assets/notes.webp" width="1291" height="1046" loading="lazy" alt="Plain Markdown Notes window with inline image attachment support" />
+          </div>
+          <h4>Plain Markdown Notes &amp; Quicklinks</h4>
+          <p>TextKit 2 Markdown scratchpad saved locally as <code>.md</code> files with inline screenshot paste, alongside cached-favicon parameterized Quicklinks and 3-level Snippet folders.</p>
+        </div>
+        <div class="gal-item">
+          <div class="gal-shot" style="--ratio: 1650 / 1046">
+            <img src="assets/emoji.webp" width="1650" height="1046" loading="lazy" alt="Emoji and Symbols picker with semantic search and grid zoom" />
+          </div>
+          <h4>Emoji Picker, File Search &amp; Focus Timer</h4>
+          <p>Emoji search with <code>⌘E</code> custom keywords and inline <code>:</code> autocomplete, Quick Look file search (<code>⌘Y</code>) with in-palette Open With (<code>⌘K</code>/<code>⌘O</code>), inline math, and Focus Timer.</p>
+        </div>
       </div>
     </div>
   </div>
 </section>
 
-<section id="extensions" style="background:var(--bg-raised); border-top:1px solid var(--line-soft); border-bottom:1px solid var(--line-soft);">
+<section>
   <div class="wrap">
     <div class="sec-head">
-      <p class="eyebrow">Raycast compatibility</p>
-      <h2>Your extensions already work here</h2>
-      <p>szcast runs community Raycast extensions through an embedded JavaScriptCore runtime.
-         Install from a store link, keep them updated, and import your existing export.</p>
+      <p class="eyebrow">Built-in exclusive toolkit</p>
+      <h2>Privacy &amp; system power without plugins</h2>
+      <p>Optional Extended Features compile cleanly into the binary and stay completely dormant until switched on.</p>
     </div>
 
-    <div class="grid">
-      <div class="card">
-        <div class="ico">▦</div>
-        <h4>Install from a link</h4>
-        <p>Paste any Raycast store URL to resolve, verify, and install packages directly from the trusted CDN.</p>
+    <div class="ledger">
+      <div class="ledger-cell">
+        <h4>KeeSZ Vault (Touch ID)</h4>
+        <p>KeePassXC database browser unlocked with Touch ID for fast password/TOTP copy, auto-type, and automatic Recycle Bin exclusion.</p>
       </div>
-      <div class="card">
-        <div class="ico">↻</div>
-        <h4>In-place updates</h4>
-        <p>Extensions update seamlessly in the background without restarting or keeping companion processes alive.</p>
+      <div class="ledger-cell">
+        <h4>Ente Auth (Hyper + T)</h4>
+        <p>Offline RFC 6238/4226 TOTP 2FA authenticator codes with urgency countdown rings and fast clipboard copy.</p>
       </div>
-      <div class="card">
-        <div class="ico">⇪</div>
-        <h4>Import your export</h4>
-        <p>Import authenticated <code>.rayconfig</code> archives (AES-256-GCM) to restore quicklinks, snippets, and settings in one pass.</p>
-      </div>
-      <div class="card">
-        <div class="ico">⌘</div>
-        <h4>Native hotkeys</h4>
-        <p>Carbon hotkey engine supporting key combinations, double-taps, sided modifiers, and custom Hyper keys.</p>
-      </div>
-      <div class="card">
-        <div class="ico">⌥</div>
-        <h4>Custom shell commands</h4>
-        <p>Turn any terminal command or script into a searchable launcher row with its own dedicated shortcut.</p>
-      </div>
-      <div class="card">
-        <div class="ico">◫</div>
-        <h4>Window management</h4>
-        <p>Keyboard-driven halves, quarters, maximize, and fractional multi-display layout persistence.</p>
-      </div>
-      <div class="card">
-        <div class="ico">⚿</div>
-        <h4>Ente Auth 2FA (Hyper + T)</h4>
-        <p>Instant TOTP calculation, visual urgency indicators, and automatic <code>ente_auth.txt</code> discovery.</p>
-      </div>
-      <div class="card">
-        <div class="ico">@</div>
+      <div class="ledger-cell">
         <h4>DuckDuckGo Email (Hyper + D)</h4>
-        <p>Generate private <code>@duck.com</code> forwarding aliases on demand and copy straight to clipboard.</p>
+        <p>Generate disposable <code>@duck.com</code> forwarding addresses from anywhere with sealed bearer token storage.</p>
       </div>
-      <div class="card">
-        <div class="ico">⌗</div>
-        <h4>KeePassXC Vault</h4>
-        <p>Fast password and TOTP lookup via <code>keepassxc-cli</code> with seamless window focus resumption.</p>
+      <div class="ledger-cell">
+        <h4>Screen OCR &amp; QR Scanner</h4>
+        <p>Crosshair region capture powered by Apple Vision that copies recognized text or scanned QR URLs straight to the clipboard.</p>
       </div>
-      <div class="card">
-        <div class="ico">␣</div>
+      <div class="ledger-cell">
         <h4>Clean Keyboard Mode</h4>
-        <p>Low-level event suppression with a countdown HUD for safely cleaning physical keyboards.</p>
+        <p>Low-level <code>CGEventTap</code> input suspension with a minimal HUD overlay for safely wiping down physical keyboards.</p>
       </div>
-      <div class="card">
-        <div class="ico">◐</div>
-        <h4>Display Tweaks &amp; Gamma</h4>
-        <p>Hardware LUT calibration via <code>CGSetDisplayTransferByTable</code> with 3-point luminance sliders and contrast presets.</p>
-      </div>
-      <div class="card">
-        <div class="ico">⚡</div>
-        <h4>Dictation Analytics</h4>
-        <p>Real-time speech analytics dashboard tracking Words Per Minute, cadence tiers, and an interactive 16-week streak calendar.</p>
-      </div>
-      <div class="card">
-        <div class="ico">⌨</div>
-        <h4>Command Aliases</h4>
-        <p>Assign custom aliases and global shortcuts to any installed Raycast extension command from a single Settings view.</p>
-      </div>
-      <div class="card">
-        <div class="ico">☊</div>
-        <h4>Media Transcription</h4>
-        <p>Transcribe audio and video files directly from the menu bar using local Core ML or Groq models.</p>
-      </div>
-      <div class="card">
-        <div class="ico">文</div>
-        <h4>Indic Romanization</h4>
-        <p>Dictate in Bengali or Hindi and receive clean phonetic Latin text (Banglish &amp; Hinglish) with zero latency.</p>
-      </div>
-      <div class="card">
-        <div class="ico">✦</div>
-        <h4>4-Section Settings Architecture</h4>
-        <p>Organized cleanly into AI, Core Features, Extended Features, and Systems &amp; About (A–Z) with consistent Rausch accent tokens.</p>
-      </div>
-      <div class="card">
-        <div class="ico">¶</div>
-        <h4>Deep Snippet Search</h4>
-        <p>Instant exact-match and multi-term search across snippet bodies, keywords, and folders with single-line row excerpt previews.</p>
+      <div class="ledger-cell">
+        <h4>Flights, Travel &amp; Weather</h4>
+        <p>Native palette cards for live flight status lookup, cross-timezone travel planning, local forecasts, and hardware brightness/audio controls.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section class="install" id="install">
+<section class="band-soft" id="install">
   <div class="wrap">
-    <div class="sec-head" style="text-align:left; margin-bottom:36px;">
-      <p class="eyebrow">Get started</p>
-      <h2>Install in about a minute</h2>
+    <div class="sec-head" style="text-align:left; max-width:none; margin-bottom:36px;">
+      <p class="eyebrow">Get szcast 2.0</p>
+      <h2>Install from Releases or build locally in Swift 6</h2>
     </div>
+
     <div class="install-grid">
       <div>
         <ol class="steps">
           <li>
-            <h4>Download the DMG</h4>
-            <p>Grab the latest build from <a href="https://github.com/sauravsz/szcast/releases/latest">Releases</a>.</p>
+            <h4>Grab the DMG from GitHub Releases</h4>
+            <p>Download the latest macOS archive from <a href="https://github.com/sauravsz/szcast/releases">Releases</a> once 2.0 is published, or package your own local DMG with <code>./Scripts/build-dmg.sh</code>.</p>
           </li>
           <li>
-            <h4>Drag szcast to Applications</h4>
-            <p>Open the DMG and move <strong>szcast</strong> into <code>/Applications</code>.</p>
+            <h4>Move szcast.app into Applications</h4>
+            <p>Mount the disk image and copy <b>szcast</b> into <code>/Applications</code>.</p>
           </li>
           <li>
-            <h4>Open it once, manually</h4>
-            <p>Right-click → <strong>Open</strong> the first time. The build is self-signed, so
-               macOS asks once and then remembers.</p>
+            <h4>Allow self-signed launch once</h4>
+            <p>Local releases are self-signed (no Apple Developer ID gatekeeper notarization). Right-click → <b>Open</b> on first launch or clear quarantine with <code>xattr -cr</code>.</p>
           </li>
           <li>
-            <h4>Press ⌘ Space</h4>
-            <p>Grant Accessibility when asked — window management and menu search need it.</p>
+            <h4>Press <code class="kbd">⌘ Space</code></h4>
+            <p>Grant Accessibility and Microphone access when prompted for window tiling, menu search, and local dictation.</p>
           </li>
         </ol>
-        <div class="note">
-          Requires macOS 26 or newer on Apple silicon. There is no Homebrew cask yet.
-        </div>
       </div>
+
       <div>
-        <p style="margin:0 0 10px; font-size:13px; color:var(--muted-2); text-transform:uppercase; letter-spacing:.08em; font-weight:600;">Or build from source</p>
-        <pre><span class="c"># requires Xcode 27 and the macOS 26 SDK</span>
+        <pre><span class="c"># Requires macOS 26+ on Apple silicon &amp; Xcode 27+</span>
 git clone https://github.com/sauravsz/szcast.git
 cd szcast
-open Szcast.xcodeproj
 
-<span class="c"># scheme: Szcast, then ⌘R
-# debug builds install as "szcast Dev", side by side</span>
-./Scripts/run-tests.sh</pre>
-        <div style="margin-top:20px;">
-          <a class="btn" href="https://github.com/sauravsz/szcast/releases/latest">Download</a>
-          <a class="btn btn-ghost" href="https://github.com/sauravsz/szcast/tree/main/docs" style="margin-left:8px;">Read the docs</a>
+<span class="c"># Run all 140 automated test harnesses</span>
+./Scripts/run-tests.sh
+
+<span class="c"># Package a signed Release DMG (Szcast Self-Signed)</span>
+./Scripts/build-dmg.sh</pre>
+        <div class="callout-note">
+          <b>0</b> third-party SwiftPM packages, <b>140</b> self-contained test harnesses, and clean separation between local dev (<code>szcast Dev.app</code>) and stable (<code>szcast.app</code>).
         </div>
       </div>
     </div>
-  </div>
-</section>
 
-<section style="padding:64px 0;">
-  <div class="wrap">
-    <div class="facts">
-      <div><b>0</b><span>runtime dependencies</span></div>
-      <div><b>Swift 6</b><span>SwiftUI + AppKit</span></div>
-      <div><b>SQLite FTS5</b><span>local search index</span></div>
-      <div><b>AGPL-3.0</b><span>free and open</span></div>
-    </div>
-  </div>
-</section>
-
-<section style="padding:20px 0 84px; text-align:center;">
-  <div class="wrap">
-    <h2 style="max-width:20ch; margin:0 auto;">Everything above, one download, no account.</h2>
-    <p style="color:var(--muted); max-width:52ch; margin:16px auto 0;">
-      szcast is AGPL-3.0 and self-signed — no notarization, no licensing server, no sign-in.
-    </p>
-    <div class="cta" style="margin-top:26px;">
-      <a class="btn" href="https://github.com/sauravsz/szcast/releases/latest">Download for macOS</a>
-      <a class="btn btn-ghost" href="https://github.com/sauravsz/szcast">Star on GitHub</a>
+    <div class="facts" style="margin-top:44px;">
+      <div><b>Swift 6</b><span>Strict concurrency</span></div>
+      <div><b>SQLite FTS5</b><span>Local full-text indexes</span></div>
+      <div><b>0 Electron</b><span>Pure AppKit + SwiftUI</span></div>
+      <div><b>AGPL-3.0</b><span>Free and open source</span></div>
     </div>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <div class="foot">
+    <div class="foot-top">
       <div>
-        <a class="brand" href="#top" style="margin-bottom:12px;"><img src="docs-images/icon.png" alt="" />szcast</a>
-        <p style="color:var(--muted); font-size:14px; max-width:34ch; margin:10px 0 0;">
-          A native, keyboard-first macOS launcher. Free and stays free.
+        <a class="brand" href="#top"><img src="docs-images/icon.png" alt="szcast icon" /><span>szcast 2.0</span></a>
+        <p style="margin:10px 0 0; font-size:14px; color:var(--muted); max-width:36ch;">
+          Native macOS launcher, offline speech engine, notetaker, and AI workspace.
         </p>
       </div>
       <div class="foot-links">
-        <a href="https://github.com/sauravsz/szcast/releases/latest">Releases</a>
+        <a href="https://github.com/sauravsz/szcast/releases">Releases</a>
         <a href="https://github.com/sauravsz/szcast/tree/main/docs">Documentation</a>
         <a href="https://github.com/sauravsz/szcast/issues">Issues</a>
         <a href="https://github.com/sauravsz/szcast">GitHub</a>
-        <a href="https://github.com/sauravsz/szcast/blob/main/LICENSE">License</a>
-        <a href="https://github.com/sauravsz/szcast/blob/main/NOTICE.md">Notices</a>
+        <a href="https://github.com/sauravsz/szcast/blob/main/LICENSE">License (AGPL-3.0)</a>
+        <a href="https://github.com/sauravsz/szcast/blob/main/NOTICE.md">Third-Party Notices</a>
       </div>
     </div>
-    <p class="foot-note">
-      szcast is distributed under the GNU AGPL v3. Dictation architecture, vocabulary packs, and speech
-      normalization were inspired by <a href="https://github.com/saurabhav88/EnviousWispr">EnviousWispr</a>
-      by saurabhav88. Telemetry and hardware monitors adapt architecture from <a href="https://github.com/exelban/stats">Stats</a> by Serhiy Mytrovtsiy (exelban). Display tweaks adapt techniques from <a href="https://github.com/Qiueyed/gamma-control">gamma-control</a> and <a href="https://github.com/huberdf/FreeDisplay">FreeDisplay</a>. Built-in productivity features draw from <a href="https://github.com/raycast/extensions">Raycast community extensions</a> and Alfred workflows for Ente Auth, DuckDuckGo Email, Clean Keyboard, and KeePassXC. Full third-party attribution lives in <a href="https://github.com/sauravsz/szcast/blob/main/NOTICE.md">NOTICE.md</a>.
-    </p>
+
+    <div class="foot-ack">
+      <strong>Acknowledgements:</strong> szcast builds upon <a href="https://github.com/abue-ammar/tinycast">Tinycast</a> (AGPL-3.0) and incorporates or adapts architecture from <a href="https://github.com/saurabhav88/EnviousWispr">EnviousWispr</a> (dictation pipeline &amp; vocabulary packs), <a href="https://github.com/moona3k/macparakeet">MacParakeet</a> (transcript storage, Silero VAD, speaker diarization &amp; dual-track meeting audio), <a href="https://github.com/saragordic/rooms">Rooms</a> (MIT, window rooms &amp; layout previews), <a href="https://github.com/noahdunnagan/fsearch">fsearch</a> (MIT, out-of-process file crawl &amp; FSEvents index), <a href="https://github.com/exelban/stats">Stats</a> (system telemetry monitors), <a href="https://github.com/huberdf/FreeDisplay">FreeDisplay</a> &amp; <a href="https://github.com/Qiueyed/gamma-control">gamma-control</a> (display &amp; LUT calibration), <a href="https://github.com/raycast/extensions">Raycast Extensions</a> (extension runtime parity &amp; community utility patterns for Ente Auth, DuckDuckGo Email, Clean Keyboard, and KeePassXC), <a href="https://github.com/omicronlab/avro-pad">Avro Keyboard</a> (phonetic Banglish rules), <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, and <a href="https://github.com/tokotype/PlusJakartaSans">Plus Jakarta Sans</a> (OFL 1.1). Full attributions and license texts live in <a href="https://github.com/sauravsz/szcast/blob/main/NOTICE.md">NOTICE.md</a>.
+    </div>
   </div>
 </footer>
 
 <script>
 (function () {
+  // Hero interactive surface switcher
+  var stageBtns = document.querySelectorAll('.stage-tab[data-stage]');
+  var stageShots = document.querySelectorAll('.stage-frame img[data-shot]');
+  stageBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-stage');
+      stageBtns.forEach(function (b) {
+        var active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      stageShots.forEach(function (img) {
+        img.classList.toggle('is-active', img.getAttribute('data-shot') === target);
+      });
+    });
+  });
+
+  // Airbnb-style category strip switcher
+  var catBtns = document.querySelectorAll('.cat-btn[data-cat]');
+  var catPanels = document.querySelectorAll('.cat-panel[data-cat-panel]');
+  catBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-cat');
+      catBtns.forEach(function (b) {
+        var active = b === btn;
+        b.classList.toggle('is-active', active);
+        b.setAttribute('aria-selected', active ? 'true' : 'false');
+      });
+      catPanels.forEach(function (panel) {
+        panel.classList.toggle('is-active', panel.getAttribute('data-cat-panel') === target);
+      });
+    });
+  });
+
+  // Live Dictation capsule state cycler (hover pauses, reduced-motion disables)
   var live = document.getElementById('pill-live');
   var stage = document.querySelector('.pill-stage');
   if (!live || !stage) return;
-
-  // The same three assets shown in the state cards below, in the order the app shows them.
   var frames = [
     { src: 'assets/pill-listening.webp', w: 384 },
     { src: 'assets/pill-preview.webp', w: 720 },
     { src: 'assets/pill-transcribing.webp', w: 384 }
   ];
   frames.forEach(function (f) { new Image().src = f.src; });
-
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-  var i = 1, timer = null;
+  var idx = 1, timer = null;
   function show(n) {
-    var f = frames[n];
-    live.src = f.src;
-    live.setAttribute('width', f.w);
+    live.src = frames[n].src;
+    live.setAttribute('width', frames[n].w);
   }
   function start() {
     stop();
-    timer = setInterval(function () { i = (i + 1) % frames.length; show(i); }, 2600);
+    timer = setInterval(function () { idx = (idx + 1) % frames.length; show(idx); }, 2500);
   }
   function stop() { if (timer) { clearInterval(timer); timer = null; } }
-
   stage.addEventListener('mouseenter', stop);
   stage.addEventListener('mouseleave', start);
-  document.addEventListener('visibilitychange', function () {
-    document.hidden ? stop() : start();
-  });
+  document.addEventListener('visibilitychange', function () { document.hidden ? stop() : start(); });
   start();
 })();
 </script>

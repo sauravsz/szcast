@@ -40,10 +40,53 @@ struct ChangelogRelease: Identifiable, Sendable {
 enum ChangelogData {
     static let releases: [ChangelogRelease] = [
         ChangelogRelease(
+            id: "2.0.0",
+            version: "2.0.0",
+            date: "December 1, 2026",
+            isLatest: true,
+            summary: "Major 2.0 release: Airbnb-styled Settings & modals with optional Plus Jakarta Sans typography, 3-tab Model Library, Flow Meeting Notetaker, Native AI Agent Mode & automatic Selected Text, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
+            categories: [
+                ChangelogCategory(
+                    name: "Design System & Airbnb Settings Overhaul",
+                    icon: "paintbrush.pointed",
+                    items: [
+                        "Redesigned every Settings pane and editor modal around warm white/surface cards, subtle hairlines, and Airbnb Rausch (#FF385C) primary controls.",
+                        "Added PaletteThemePreset.airbnb alongside calibrated DashboardPalette light and dark tokens and a sorted 4-section sidebar (AI, Core Features, Extended Features, Systems & About).",
+                        "Bundled Plus Jakarta Sans (OFL 1.1) as an optional font across Settings, Custom Typography, and AI Chat while keeping System Default as default."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "AI Workspace, Model Library & Agent Mode",
+                    icon: "sparkles",
+                    items: [
+                        "Reorganized Model Library into Voice, Text Models (local GGUF + mirrored BYOK), and BYOK & Routing with dedicated Default AI, Quick Actions, and Dictation Cleanup routing.",
+                        "Automatic Selected Text capture into Quick AI, Launcher, and AI Chat using non-activating AX read and pasteboard fallback.",
+                        "Added Native Agent Mode with sandboxed workspace tools, @{{variable}} reusable prompts, WKWebView Artifact previews, Ollama auto-discovery, and DuckDuckGo / Brave / Ollama web search."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Meeting Notetaker & Offline Speech",
+                    icon: "waveform.and.mic",
+                    items: [
+                        "Embedded Flow-style Meeting Notetaker (Past notes, Media & URLs, Templates, Ask All) with CoreAudio call detection, dual-track recording, and clickable [MM:SS] seeks.",
+                        "Added SraVaani 1.0 (65+ Indian languages), Hinglish Apex, Banglish Flex, and 8 GB M1 tuning (20 ms vDSP silence trimming, deferred llama-server wake, deterministic self-repairs)."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Security, KeeSZ Vault & Launcher Polish",
+                    icon: "lock.shield",
+                    items: [
+                        "Added device-bound SealedSecretVault (AES-GCM + HKDF) eliminating legacy Keychain ACL prompts across rebuilds on self-signed installations.",
+                        "Updated KeeSZ (KeePassXC) with Touch ID unlock and automatic Recycle Bin exclusion, plus in-palette searchable Open With (⌘K / ⌘O)."
+                    ]
+                )
+            ]
+        ),
+        ChangelogRelease(
             id: "1.1.6",
             version: "1.1.6",
             date: "November 23, 2026",
-            isLatest: true,
+            isLatest: false,
             summary: "Exhaustive 4-phase design system audit and layout padding remediation across 491 presentation files, dynamic dictation pill frame expansion, and unified Retina hairline dividers.",
             categories: [
                 ChangelogCategory(
@@ -535,15 +578,18 @@ struct ChangelogSettingsView: View {
     @State private var selectedFilter = "All"
     @State private var copiedNotice: String?
 
-    private let filterOptions = ["All", "v1.1", "v1.0"]
+    private let filterOptions = ["All", "v2.0", "v1.1", "v1.0"]
 
     private var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "1.1.6"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "2.0.0"
     }
 
     private var filteredReleases: [ChangelogRelease] {
         ChangelogData.releases.filter { release in
             // Filter by prefix
+            if selectedFilter == "v2.0" && !release.version.hasPrefix("2.0") {
+                return false
+            }
             if selectedFilter == "v1.1" && !release.version.hasPrefix("1.1") {
                 return false
             }
@@ -681,7 +727,7 @@ struct ChangelogSettingsView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 160)
+            .frame(width: 220)
             .labelsHidden()
         }
     }
