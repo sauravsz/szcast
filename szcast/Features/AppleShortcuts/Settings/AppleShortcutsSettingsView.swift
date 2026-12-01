@@ -66,7 +66,7 @@ struct AppleShortcutsSettingsView: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Open Shortcuts") { core.appleShortcutCoordinator.openShortcutsApp() }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
             }
         }
     }

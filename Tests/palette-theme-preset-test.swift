@@ -42,15 +42,22 @@ struct PaletteThemePresetTest {
         Theme.activePreset = .warmEspresso
         assert(Theme.activePreset == .warmEspresso, "activePreset should be warmEspresso")
 
-        Theme.activePreset = .studioLight
-        assert(Theme.activePreset == .studioLight, "activePreset should be studioLight")
-
-        Theme.activePreset = .airbnb
-        assert(Theme.activePreset == .airbnb, "activePreset should be airbnb")
-        assert(Theme.activePreset.isAirbnb, "airbnb preset should report isAirbnb")
+        Theme.activePreset = .studioDark
+        assert(Theme.activePreset == .studioDark, "activePreset should be studioDark")
         assert(
-            Theme.activePreset.panelOpaqueBackground.light == .srgbInk(1.0, alpha: 1.0),
-            "airbnb light panelOpaqueBackground should be pure white")
+            Theme.activePreset.panelOpaqueBackground.light == Theme.activePreset.panelOpaqueBackground.dark,
+            "studioDark must stay dark in both appearance variants")
+
+        Theme.activePreset = .funUs
+        assert(Theme.activePreset == .funUs, "activePreset should be funUs")
+        assert(Theme.activePreset.title == "fun us", "funUs title should be 'fun us'")
+        assert(Theme.activePreset.isFunUs, "funUs preset should report isFunUs")
+        assert(
+            Theme.activePreset.panelOpaqueBackground.light == Theme.activePreset.panelOpaqueBackground.dark,
+            "funUs must stay dark in both appearance variants")
+        assert(
+            Theme.activePreset.panelOpaqueBackground.dark == NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0),
+            "funUs panelOpaqueBackground should be warm charcoal dark")
 
         Theme.activePreset = .szcastDark
         assert(Theme.activePreset == .szcastDark, "activePreset should be szcastDark")

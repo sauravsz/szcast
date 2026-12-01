@@ -208,7 +208,7 @@ struct WindowManagementSettingsView: View {
                         guard let chosenPreset else { return }
                         Task { await core.windowShortcutPresetCoordinator.apply(chosenPreset) }
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     // Live bindings decide, so one edit to an applied preset re-enables it.
                     .disabled(
                         chosenPreset == nil

@@ -153,12 +153,12 @@ struct HyperKeySettingsSection: View {
                     Text(title).foregroundStyle(DashboardPalette.muted)
                     if status == .needsAccessibility {
                         Button("Grant Access…") { Permissions.openAccessibilitySettings() }
-                            .buttonStyle(.airbnbPrimary(compact: true))
+                            .buttonStyle(.brandPrimary(compact: true))
                     }
                     Button(
                         isShowingDiagnostics ? "Hide Diagnostics" : "Diagnostics…", action: toggleDiagnostics
                     )
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
         }

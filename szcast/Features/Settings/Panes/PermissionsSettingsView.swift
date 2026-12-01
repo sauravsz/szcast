@@ -209,11 +209,11 @@ private struct PermissionCard<Icon: View>: View {
                 Spacer(minLength: 0)
                 if isGranted {
                     Button(actionTitle, action: action)
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .help(helpText)
                 } else {
                     Button(actionTitle, action: action)
-                        .buttonStyle(.airbnbPrimary(compact: true))
+                        .buttonStyle(.brandPrimary(compact: true))
                         .help(helpText)
                 }
             }

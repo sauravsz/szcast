@@ -72,7 +72,7 @@ enum DashboardTimeWindow: String, CaseIterable, Identifiable {
 
 // MARK: - Main Dashboard View
 
-/// Dictation Intelligence Dashboard uniting Airbnb's tactile editorial clarity with szcast's
+/// Dictation Intelligence Dashboard uniting tactile editorial clarity with szcast's
 /// adaptive desktop chrome, scoped leaf hover states, and precomputed metrics.
 struct DictationInsightsDashboardView: View {
     @Environment(DictationCoordinator.self) private var coordinator
@@ -195,7 +195,7 @@ struct DictationInsightsDashboardView: View {
 
             Spacer(minLength: 8)
 
-            // Airbnb Search-Bar-Pill inspired unified toolbar + Rausch orb CTA
+            // Unified search-bar-pill toolbar + coral-rose orb CTA
             HStack(spacing: 5) {
                 EngineStatusChip(
                     isEnabled: settings.dictationEnabled,
@@ -306,7 +306,7 @@ struct DictationInsightsDashboardView: View {
 
 // MARK: - Interactive Leaf Chrome Components
 
-/// Shared Airbnb card shell: flat baseline, 14pt radius, hairline border, and low-cost single-tier hover pop.
+/// Shared card shell: flat baseline, 14pt radius, hairline border, and single-tier hover elevation.
 private struct DashboardInteractiveCard<Content: View>: View {
     var highlightBorderOnHover: Bool = false
     @ViewBuilder let content: () -> Content
@@ -459,7 +459,7 @@ private struct CircleOverflowMenuButton: View {
     }
 }
 
-/// Interactive Airbnb-style amenity row that lifts and highlights cleanly on pointer hover.
+/// Interactive telemetry row that lifts and highlights cleanly on pointer hover.
 private struct HoverableStatRow<Trailing: View>: View {
     let icon: String
     let iconColor: Color
@@ -559,7 +559,7 @@ private struct VelocityHeroCard: View {
                     .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
                 }
 
-                // Airbnb Rating-Display centerpiece flanked by laurel ornaments
+                // Rating centerpiece flanked by laurel ornaments
                 HStack(alignment: .center, spacing: 5) {
                     Image(systemName: "laurel.leading")
                         .dashboardFont(size: 20, weight: .light)
@@ -902,7 +902,7 @@ private struct SpeechCadenceSectionCard: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
 
-                // Airy Airbnb bar stage with headroom above tallest bar for hover pill
+                // Bar chart stage with headroom above tallest bar for hover pill
                 ZStack(alignment: .bottomLeading) {
                     let barMaxHeight: CGFloat = 62
                     let barSlotHeight: CGFloat = 84

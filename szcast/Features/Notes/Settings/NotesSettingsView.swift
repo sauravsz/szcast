@@ -81,10 +81,10 @@ struct NotesSettingsView: View {
                                 String(localized: "notes-use-default-folder", defaultValue: "Use Default"),
                                 action: core.notesCoordinator.resetNotesFolder
                             )
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                         }
                         Button("Choose…", action: core.notesCoordinator.chooseNotesFolder)
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                     }
                 }
             }

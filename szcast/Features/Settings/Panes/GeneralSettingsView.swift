@@ -300,7 +300,7 @@ struct GeneralSettingsView: View {
                     Button("Reset…", role: .destructive) {
                         confirmingRankingReset = true
                     }
-                    .buttonStyle(.airbnbDestructive(compact: true))
+                    .buttonStyle(.brandDestructive(compact: true))
                     .disabled(launcherRanking.isEmpty)
                 }
             }
@@ -628,7 +628,6 @@ private struct SettingsTypographyRows: View {
 
 private struct ThemePresetSelectorRow: View {
     @Environment(AppSettings.self) private var settings
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         @Bindable var settings = settings
@@ -659,30 +658,6 @@ private struct ThemePresetSelectorRow: View {
                 }
             }
             .padding(.top, 2)
-
-            if settings.appThemePreset.isAirbnb && colorScheme == .dark {
-                HStack(spacing: 12) {
-                    Image(systemName: "sun.max.fill")
-                        .foregroundStyle(DashboardPalette.rausch)
-                    Text("Airbnb is designed for a pure white canvas (#FFFFFF).")
-                        .dashboardFont(size: 12, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Spacer(minLength: 8)
-                    Button("Switch to Light Appearance") {
-                        settings.appearance = .light
-                    }
-                    .buttonStyle(.airbnbPrimary(compact: true))
-                }
-                .padding(12)
-                .background(
-                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
-                        .fill(DashboardPalette.rauschSoft)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
-                        .strokeBorder(DashboardPalette.rauschGlowStroke, lineWidth: 1)
-                )
-            }
         }
         .padding(.vertical, 2)
     }
@@ -725,7 +700,7 @@ private struct ThemePresetTile: View {
             .background(
                 tileShape.fill(isSelected ? DashboardPalette.surfaceSoft : DashboardPalette.surfaceCard)
             )
-            .airbnbElevation(
+            .cardElevation(
                 isHovered: isHovered,
                 isSelected: isSelected,
                 cornerRadius: DashboardPalette.subcardCornerRadius

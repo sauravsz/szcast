@@ -107,7 +107,7 @@ struct ClipboardSettingsView: View {
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Button("Clear…", role: .destructive) { confirmingClear = true }
-                        .buttonStyle(.airbnbDestructive(compact: true))
+                        .buttonStyle(.brandDestructive(compact: true))
                 }
             }
         }

@@ -235,7 +235,7 @@ struct DictationSettingsView: View {
                         Permissions.openMicrophoneSettings()
                     }
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
             }
             .dashboardSurfaceCard(
                 padding: 14,
@@ -770,17 +770,17 @@ struct DictationSettingsView: View {
                     Button("Open Notetaker…") {
                         navigation.select(.notetaker)
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     if CLIToolInstaller.installedURL == nil {
                         Button("Install CLI") {
                             _ = try? CLIToolInstaller.install()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     } else {
                         Button("Uninstall CLI") {
                             CLIToolInstaller.uninstall()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     }
                 }
             }
@@ -799,7 +799,7 @@ struct DictationSettingsView: View {
                         .foregroundStyle(DashboardPalette.muted)
                     Spacer()
                     Button("Dismiss") { self.supportErrorMessage = nil }
-                        .buttonStyle(.airbnbTertiaryLink)
+                        .buttonStyle(.brandTertiaryLink)
                 }
                 DashboardDivider()
             }
@@ -1030,7 +1030,7 @@ struct DictationSettingsView: View {
                         Button("Copy Redacted Diagnostics") {
                             Paster.copyPlainText(coordinator.redactedDiagnosticBundleJSON(), plainTextOnly: true)
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .accessibilityLabel("Copy redacted dictation diagnostics JSON")
                         Spacer()
                     }
@@ -1068,7 +1068,7 @@ struct DictationSettingsView: View {
 
             if let actionTitle {
                 Button(actionTitle, action: action)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .accessibilityLabel("\(title): \(actionTitle)")
             }
         }
@@ -1416,7 +1416,7 @@ struct DictationSettingsView: View {
                     Button("Manage in Model Library…") {
                         navigation.select(.modelLibrary, revealing: .section(.modelLibraryAIModels))
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
         }
@@ -1439,7 +1439,7 @@ struct DictationSettingsView: View {
                 } label: {
                     Label("Add word", systemImage: "plus")
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
 
                 Button {
                     importPasteText = ""
@@ -1447,21 +1447,21 @@ struct DictationSettingsView: View {
                 } label: {
                     Label("Import", systemImage: "square.and.arrow.down")
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
 
                 Button {
                     exportWords()
                 } label: {
                     Label("Export JSON", systemImage: "square.and.arrow.up")
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
 
                 Button {
                     exportWordsPlainText()
                 } label: {
                     Label("Export .txt", systemImage: "doc.plaintext")
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
 
                 Spacer()
             }
@@ -1587,7 +1587,7 @@ struct DictationSettingsView: View {
                 } label: {
                     Label("Add Snippet", systemImage: "plus")
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
                 Spacer()
             }
         }
@@ -1671,7 +1671,7 @@ struct DictationSettingsView: View {
                     Button("Clear All", role: .destructive) {
                         coordinator.historyStore.clearAll()
                     }
-                    .buttonStyle(.airbnbTertiaryLink)
+                    .buttonStyle(.brandTertiaryLink)
                     .foregroundStyle(DashboardPalette.errorText)
                 }
 
@@ -1711,7 +1711,7 @@ struct DictationSettingsView: View {
                                         Button("Retry") {
                                             coordinator.retranscribeHistoryItem(item)
                                         }
-                                        .buttonStyle(.airbnbPrimary(compact: true))
+                                        .buttonStyle(.brandPrimary(compact: true))
                                     } else {
                                         Menu {
                                             ForEach(DictationModel.allCases.filter { coordinator.models.isInstalled($0) }) { m in
@@ -1769,7 +1769,7 @@ struct DictationSettingsView: View {
                             Button("Load Older Dictations") {
                                 coordinator.historyStore.loadMore()
                             }
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                             Spacer()
                         }
                     }
@@ -1809,7 +1809,7 @@ struct DictationSettingsView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { showingAddWordSheet = false }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                 Button("Save") {
                     let aliases = newWordAliases
                         .components(separatedBy: ",")
@@ -1818,7 +1818,7 @@ struct DictationSettingsView: View {
                         canonical: newWordCanonical, aliases: aliases, category: newWordCategory)
                     showingAddWordSheet = false
                 }
-                .buttonStyle(.airbnbPrimary)
+                .buttonStyle(.brandPrimary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(newWordCanonical.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -1859,15 +1859,15 @@ struct DictationSettingsView: View {
                         showingImportSheet = false
                     }
                 }
-                .buttonStyle(.airbnbSecondary)
+                .buttonStyle(.brandSecondary)
                 Spacer()
                 Button("Cancel") { showingImportSheet = false }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                 Button("Import") {
                     _ = coordinator.dictionaryStore.importFromText(importPasteText)
                     showingImportSheet = false
                 }
-                .buttonStyle(.airbnbPrimary)
+                .buttonStyle(.brandPrimary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(importPasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -1901,12 +1901,12 @@ struct DictationSettingsView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { showingAddSnippetSheet = false }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                 Button("Save") {
                     addSnippet(keyword: newSnippetKeyword, expansion: newSnippetExpansion)
                     showingAddSnippetSheet = false
                 }
-                .buttonStyle(.airbnbPrimary)
+                .buttonStyle(.brandPrimary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(newSnippetKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }

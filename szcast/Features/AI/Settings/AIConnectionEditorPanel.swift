@@ -152,10 +152,10 @@ struct AIConnectionEditorPanel: View {
             DashboardDivider()
             HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel", action: onCancel)
-                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
+                    .buttonStyle(.brandSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
-                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 24)
@@ -200,7 +200,7 @@ struct AIConnectionEditorPanel: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Add Header", action: addHeader)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             }
             ForEach($headers) { $header in
                 DashboardDivider()
@@ -271,7 +271,7 @@ struct AIConnectionEditorPanel: View {
         case .failed(let message, let allowsManualEntry):
             LabeledContent {
                 Button("Try Again") { discoveryRevision += 1 }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             } label: {
                 Label(message, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(DashboardPalette.rawAmber)
@@ -329,7 +329,7 @@ struct AIConnectionEditorPanel: View {
         }
         if offersTypedID {
             Button("Use “\(query)” anyway") { addModel(query) }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
         }
     }
 
@@ -623,14 +623,14 @@ struct OllamaRAMRecommendationsGroup: View {
                 Button("Refresh") {
                     Task { await refreshTags() }
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
                 if !isOnline {
                     Button("Download Ollama") {
                         if let url = URL(string: "https://ollama.com/download") {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
 
@@ -696,19 +696,19 @@ struct OllamaRAMRecommendationsGroup: View {
                 Button("Add Model") {
                     onAddOrActivate(rec.id)
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
             } else if isOnline {
                 Button("Pull & Add") {
                     pull(rec.id)
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
                 .disabled(pullingModelID != nil)
             } else {
                 Button("Copy Command") {
                     Paster.copyPlainText("ollama pull \(rec.id)")
                     statusMessage = "Copied: ollama pull \(rec.id)"
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
             }
         }
         .padding(.vertical, 2)

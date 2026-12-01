@@ -78,7 +78,7 @@ struct AboutView: View {
                 } label: {
                     SettingsRowTitle(.aboutAbout, "Check for Updates")
                 }
-                .buttonStyle(.airbnbPrimary)
+                .buttonStyle(.brandPrimary)
                 .padding(.top, 4)
             }
         }

@@ -45,7 +45,7 @@ struct QuickActionsSettingsView: View {
                     }
                     Spacer(minLength: 12)
                     Button("Open System Settings") { Permissions.openAccessibilitySettings() }
-                        .buttonStyle(.airbnbPrimary(compact: true))
+                        .buttonStyle(.brandPrimary(compact: true))
                 }
                 .dashboardSurfaceCard(
                     padding: 14,
@@ -136,7 +136,7 @@ struct QuickActionsSettingsView: View {
                     Image(systemName: "plus")
                 }
             }
-            .buttonStyle(.airbnbPrimary(compact: true))
+            .buttonStyle(.brandPrimary(compact: true))
         }
     }
 
@@ -324,17 +324,17 @@ struct QuickActionsSettingsView: View {
 
                 HStack(spacing: Theme.Spacing.md) {
                     Button("Use Default") { instructions = builtIn }
-                        .buttonStyle(.airbnbSecondary)
+                        .buttonStyle(.brandSecondary)
                         .disabled(instructions == builtIn)
                     Spacer()
                     Button("Cancel") { dismiss() }
-                        .buttonStyle(.airbnbSecondary(fillsWidth: true))
+                        .buttonStyle(.brandSecondary(fillsWidth: true))
                         .keyboardShortcut(.cancelAction)
                     Button("Save") {
                         onSave(instructions == builtIn ? nil : instructions, model)
                         dismiss()
                     }
-                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
                 }
             }

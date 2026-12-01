@@ -68,10 +68,10 @@ struct CustomWindowSizeEditorPanel: View {
 
             HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
+                    .buttonStyle(.brandSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
-                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSave)
             }

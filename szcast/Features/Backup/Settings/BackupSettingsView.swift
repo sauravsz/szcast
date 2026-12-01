@@ -67,7 +67,7 @@ struct BackupSettingsView: View {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("Export…") { runExport() }
-                            .buttonStyle(.airbnbPrimary(compact: true))
+                            .buttonStyle(.brandPrimary(compact: true))
                             .disabled(exportSelection.isEmpty)
                     }
                 }
@@ -92,7 +92,7 @@ struct BackupSettingsView: View {
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Button("Choose…") { chooseBackupFile() }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                 }
 
                 if let manifest = openedManifest {
@@ -109,7 +109,7 @@ struct BackupSettingsView: View {
                             ProgressView().controlSize(.small)
                         } else {
                             Button("Import") { runBackupImport() }
-                                .buttonStyle(.airbnbPrimary(compact: true))
+                                .buttonStyle(.brandPrimary(compact: true))
                                 .disabled(importSelection.isEmpty)
                         }
                     }
@@ -126,7 +126,7 @@ struct BackupSettingsView: View {
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Button("Choose…") { chooseRaycastFile() }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                 }
 
                 DashboardDivider()
@@ -166,7 +166,7 @@ struct BackupSettingsView: View {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("Import") { runRaycastImport() }
-                            .buttonStyle(.airbnbPrimary(compact: true))
+                            .buttonStyle(.brandPrimary(compact: true))
                             .disabled(!isRaycastExport || passphrase.isEmpty || selection.isEmpty)
                     }
                 }
@@ -199,7 +199,7 @@ struct BackupSettingsView: View {
                             .foregroundStyle(DashboardPalette.muted)
                     } control: {
                         Button("Show in Finder", action: BackupActions.revealSettingsFile)
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                     }
                 }
             }
@@ -219,7 +219,7 @@ struct BackupSettingsView: View {
                 .foregroundStyle(DashboardPalette.errorText)
             } control: {
                 Button("Quit Raycast") { BackupActions.quitRaycast() }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             }
         } else {
             Label(

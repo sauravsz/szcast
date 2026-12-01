@@ -67,14 +67,14 @@ struct CustomQuickActionEditorPanel: View {
                         dismiss()
                         Task { await core.quickActionCoordinator.deleteCustomQuickAction(id: existing.id) }
                     }
-                    .buttonStyle(.airbnbDestructive)
+                    .buttonStyle(.brandDestructive)
                 }
                 Spacer()
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
+                    .buttonStyle(.brandSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
-                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSave)
             }
@@ -110,7 +110,7 @@ struct CustomQuickActionEditorPanel: View {
                 }
                 .frame(width: 108)
             }
-            .buttonStyle(.airbnbSecondary)
+            .buttonStyle(.brandSecondary)
             .popover(isPresented: $showingIconPicker, arrowEdge: .bottom) {
                 SymbolPicker(
                     selection: $iconSymbol, fallback: CustomQuickAction.sfSymbol,

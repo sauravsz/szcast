@@ -26,7 +26,7 @@ struct CleanKeyboardSettingsView: View {
                     Button("Start Cleaning Mode") {
                         cleanService.startCleaning(duration: defaultDuration)
                     }
-                    .buttonStyle(.airbnbPrimary)
+                    .buttonStyle(.brandPrimary)
                 }
 
                 DashboardDivider()

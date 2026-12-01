@@ -13,9 +13,9 @@ struct HyperKeyDiagnosticsSection: View {
                     .foregroundStyle(DashboardPalette.ink)
                 Spacer(minLength: 8)
                 Button("Restart Hyper Key", action: restart)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 Button("Refresh", action: refresh)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             }
 
             VStack(alignment: .leading, spacing: 10) {
@@ -105,7 +105,7 @@ struct HyperKeyDiagnosticsSection: View {
                             Button("Open Keyboard Settings…") {
                                 AppLauncher.openSettingsPane(bundleID: "com.apple.Keyboard-Settings.extension")
                             }
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                         }
                     }
                 }

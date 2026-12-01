@@ -64,14 +64,14 @@ struct WindowLayoutsSection: View {
                 } label: {
                     SettingsRowTitle(.windowManagementLayouts, "New Layout")
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
 
                 Button {
                     core.windowLayoutCoordinator.captureWindowLayout()
                 } label: {
                     SettingsRowTitle(.windowManagementLayouts, "Create Layout from Current Windows")
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
             }
         }
     }

@@ -44,14 +44,14 @@ enum ChangelogData {
             version: "2.0.0",
             date: "December 1, 2026",
             isLatest: true,
-            summary: "Major 2.0 release: Airbnb-styled Settings & modals with optional Plus Jakarta Sans typography, 3-tab Model Library, Flow Meeting Notetaker, Native AI Agent Mode & automatic Selected Text, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
+            summary: "Major 2.0 release: redesigned Settings & modals with dark fun us & Studio Dark themes, optional Plus Jakarta Sans typography, 3-tab Model Library, Flow Meeting Notetaker, Native AI Agent Mode & automatic Selected Text, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
             categories: [
                 ChangelogCategory(
-                    name: "Design System & Airbnb Settings Overhaul",
+                    name: "Design System & Settings Overhaul",
                     icon: "paintbrush.pointed",
                     items: [
-                        "Redesigned every Settings pane and editor modal around warm white/surface cards, subtle hairlines, and Airbnb Rausch (#FF385C) primary controls.",
-                        "Added PaletteThemePreset.airbnb alongside calibrated DashboardPalette light and dark tokens and a sorted 4-section sidebar (AI, Core Features, Extended Features, Systems & About).",
+                        "Redesigned every Settings pane and editor modal around modern card surfaces, subtle hairlines, and coral-rose (#FF385C) primary controls.",
+                        "Added dark-mode fun us and Studio Dark palette presets alongside calibrated DashboardPalette tokens and a sorted 4-section sidebar (AI, Core Features, Extended Features, Systems & About).",
                         "Bundled Plus Jakarta Sans (OFL 1.1) as an optional font across Settings, Custom Typography, and AI Chat while keeping System Default as default."
                     ]
                 ),
@@ -770,7 +770,7 @@ struct ChangelogSettingsView: View {
                                 .font(.caption.weight(.medium))
                         }
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .controlSize(.small)
                     .foregroundStyle(DashboardPalette.ink)
 
@@ -785,7 +785,7 @@ struct ChangelogSettingsView: View {
                                     .dashboardFont(size: 9, weight: .semibold)
                             }
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .controlSize(.small)
                         .foregroundStyle(DashboardPalette.ink)
                     }

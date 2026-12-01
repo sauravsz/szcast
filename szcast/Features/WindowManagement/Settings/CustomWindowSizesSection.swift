@@ -36,7 +36,7 @@ struct CustomWindowSizesSection: View {
             } label: {
                 SettingsRowTitle(.windowManagementCustomSizes, "New Custom Size")
             }
-            .buttonStyle(.airbnbPrimary(compact: true))
+            .buttonStyle(.brandPrimary(compact: true))
         }
     }
 

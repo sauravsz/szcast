@@ -521,7 +521,7 @@ enum Theme {
                 ? NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 1.0)
                 : NSColor(srgbRed: 1.0, green: 0.22, blue: 0.36, alpha: 1.0)
         }
-        /// Airbnb Rausch (#FF385C light, coral-rose dark) used for Settings accents.
+        /// Coral-rose accent (#FF385C light, coral-rose dark) used for Settings accents.
         static let settingsAccent = Color(nsColor: settingsAccentNS)
         static let settingsAccentPressed = adaptive(
             dark: NSColor(srgbRed: 0.90, green: 0.14, blue: 0.29, alpha: 1.0),
@@ -539,7 +539,7 @@ enum Theme {
         /// The palette's drop guides while dragging, and once a release would snap it home.
         static let dropGuide = ramp(dark: 0.35, light: 0.35)
         static let dropGuideArmed = settingsAccent
-        /// A dialog's standard default action; uses Airbnb Rausch consistently across dialogs & Settings.
+        /// A dialog's standard default action; uses coral-rose consistently across dialogs & Settings.
         static let primaryAction = settingsAccent
         static let destructive = Color.red
         static let success = Color.green
@@ -586,7 +586,7 @@ extension View {
         glassEffect(.regular.interactive(), in: shape)
     }
 
-    /// Static Airbnb-style card shell matching ``DashboardPalette`` tokens without hover elevation.
+    /// Static card shell matching ``DashboardPalette`` tokens without hover elevation.
     func dashboardSurfaceCard(
         cornerRadius: CGFloat = DashboardPalette.cardCornerRadius,
         padding: CGFloat = 16,
@@ -605,8 +605,8 @@ extension View {
             )
     }
 
-    /// Airbnb single-tier hover elevation (`rgba(0,0,0,0.02)` hairline + `2px/6px` & `4px/8px` soft lift).
-    func airbnbElevation(
+    /// Single-tier hover elevation (hairline stroke + `2px/6px` & `4px/8px` soft lift).
+    func cardElevation(
         isHovered: Bool,
         isSelected: Bool = false,
         cornerRadius: CGFloat = DashboardPalette.cardCornerRadius
@@ -636,16 +636,16 @@ extension View {
     }
 }
 
-// MARK: - Airbnb x szcast Adaptive Dashboard Tokens
+// MARK: - Adaptive Dashboard Palette Tokens
 
-/// Shared adaptive Rausch/ink/surface palette calibrated for uniform macOS Settings and dashboards.
+/// Shared adaptive coral-rose/ink/surface palette calibrated for uniform macOS Settings and dashboards.
 enum DashboardPalette {
     static let cardCornerRadius: CGFloat = 14
     static let subcardCornerRadius: CGFloat = 12
     static let controlCornerRadius: CGFloat = 8
     static let modalCornerRadius: CGFloat = 20
 
-    /// Single brand voltage: Airbnb Rausch (#FF385C light, coral-rose dark).
+    /// Single brand accent: coral-rose (#FF385C light, bright coral-rose dark).
     static let rausch = Theme.Colors.settingsAccent
     static let rauschPressed = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 0.90, green: 0.14, blue: 0.29, alpha: 1.0),

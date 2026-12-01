@@ -53,7 +53,7 @@ struct KeePassXCSettingsView: View {
                     Button("Browse…") {
                         browseForDatabase()
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
 
                 DashboardDivider()
@@ -66,14 +66,14 @@ struct KeePassXCSettingsView: View {
                         Button("Browse…") {
                             browseForKeyfile()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
 
                         if !keyfilePath.isEmpty {
                             Button("Clear") {
                                 keyfilePath = ""
                                 service.keyfilePath = ""
                             }
-                            .buttonStyle(.airbnbTertiaryLink)
+                            .buttonStyle(.brandTertiaryLink)
                             .foregroundStyle(DashboardPalette.errorText)
                         }
                     }
@@ -231,7 +231,7 @@ struct KeePassXCSettingsView: View {
                     service.masterPassword = passwordInput
                     statusMessage = "Saved to Keychain."
                 }
-                .buttonStyle(.airbnbInk(compact: true))
+                .buttonStyle(.brandInk(compact: true))
                 .disabled(passwordInput.isEmpty)
 
                 if service.hasStoredPassword {
@@ -240,7 +240,7 @@ struct KeePassXCSettingsView: View {
                         passwordInput = ""
                         statusMessage = "Removed."
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
         }
@@ -280,7 +280,7 @@ struct KeePassXCSettingsView: View {
                 Button("Apply") {
                     service.customCliPath = customCliPath
                 }
-                .buttonStyle(.airbnbInk(compact: true))
+                .buttonStyle(.brandInk(compact: true))
             }
         }
     }

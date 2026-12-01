@@ -160,7 +160,7 @@ private struct EmojiColumnCountPreview: View {
             )
             .aspectRatio(1, contentMode: .fit)
             .frame(maxWidth: Theme.Size.emojiSettingsGridPreview)
-            .airbnbElevation(
+            .cardElevation(
                 isHovered: isHovered,
                 isSelected: isSelected,
                 cornerRadius: DashboardPalette.subcardCornerRadius

@@ -27,7 +27,7 @@
 
 ## Overview
 
-**szcast 2.0** combines a keyboard-first macOS launcher and Raycast extension host with an entire suite of built-in native subsystems engineered specifically for szcast: an Apple Silicon offline dictation stack with WPM analytics and Indic models, an isolated Flow meeting notetaker, a 3-tab Model Library, an Agent-capable AI Chat workspace with automatic selection capture, real-time Mach/IOKit hardware stats, CoreGraphics gamma LUT calibration, Touch ID KeePassXC access, offline 2FA, and an Airbnb-inspired Settings system.
+**szcast 2.0** combines a keyboard-first macOS launcher and Raycast extension host with an entire suite of built-in native subsystems engineered specifically for szcast: an Apple Silicon offline dictation stack with WPM analytics and Indic models, an isolated Flow meeting notetaker, a 3-tab Model Library, an Agent-capable AI Chat workspace with automatic selection capture, real-time Mach/IOKit hardware stats, CoreGraphics gamma LUT calibration, Touch ID KeePassXC access, offline 2FA, and an editorial Settings system.
 
 All storage stays local (SQLite FTS5 databases, encrypted device-bound secrets, and plain Markdown/JSON) with zero telemetry and zero Electron.
 
@@ -46,7 +46,7 @@ open /Applications/szcast.app
 
 | Area | Exclusive szcast Capabilities |
 |---|---|
-| **Settings & Design System** | Full Airbnb Rausch (`#FF385C`) Settings and modal redesign (`DashboardPalette`), 6 palette theme presets (`szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Light`, `Airbnb`), optional bundled **Plus Jakarta Sans** font (`Settings font`, `Custom font`, `Chat font` with System Default preserved), 4-section sorted sidebar (`AI`, `Core Features`, `Extended Features`, `Systems & About`), and Extended Features toggle hub |
+| **Settings & Design System** | Coral-rose (`#FF385C`) Settings and modal redesign (`DashboardPalette`), 6 dark palette theme presets (`szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, `fun us`), optional bundled **Plus Jakarta Sans** font (`Settings font`, `Custom font`, `Chat font` with System Default preserved), 4-section sorted sidebar (`AI`, `Core Features`, `Extended Features`, `Systems & About`), and Extended Features toggle hub |
 | **Dictation & Speech Analytics** | `Dictation Intelligence` analytics dashboard (WPM pace, time saved, fillers purged, neural polish counts, 14-day cadence, per-app breakdown, CSV/Markdown report), `Dictation Health Inspector`, **8 GB M1 tuning** (`20 ms` vDSP silence trimming, deferred `llama-server` launch, 5-min idle release, bounded KV cache), deterministic self-repairs, **Audio Intelligence** (`Silero VAD v6` + Speaker Diarization), Indic Core ML (`SraVaani 1.0`, `Hinglish Apex`, `Banglish Flex`), and Avro phonetic Romanization |
 | **Meeting Notetaker & CLI** | Isolated Flow-style workspace (`Past notes`, `Media & URLs`, `Templates`, `Ask All`), CoreAudio live call detection (`Zoom`, `Meet`, `Teams`, `FaceTime`, browsers), dual-track mic + system audio capture, `My Thoughts` scratchpad blending (`Strict`, `Balanced`, `Comprehensive`), clickable `[MM:SS]` audio seek links, 8-format export (`.txt`, `.md`, `.srt`, `.vtt`, `.json`, `.dapt`, `.pdf`, `.docx`), and companion `szcast-cli` |
 | **Model Library & Routing** | Unified 3-tab library: **Voice** (7 Core ML engines + Groq/Deepgram BYOK + `Hyper+P` switcher), **Text Models** (6 local GGUF models with mirror fallback + automatic BYOK model mirroring), and **BYOK & Routing** (OpenAI, Gemini, Groq, local Ollama discovery & `/api/pull`, Custom OpenAI-Compatible) with independent routing dropdowns for **Default AI**, **Quick Actions**, and **Dictation Cleanup** |
@@ -58,9 +58,9 @@ open /Applications/szcast.app
 
 ## Design System, Settings & Typography
 
-Every Settings pane, editor modal, and dashboard card in **szcast 2.0** uses calibrated `DashboardPalette` surfaces, hairline dividers, Rausch (`#FF385C`) active controls, and an A–Z 4-section sidebar (`AI`, `Core Features`, `Extended Features`, `Systems & About`).
+Every Settings pane, editor modal, and dashboard card in **szcast 2.0** uses calibrated `DashboardPalette` surfaces, hairline dividers, coral-rose (`#FF385C`) active controls, and an A–Z 4-section sidebar (`AI`, `Core Features`, `Extended Features`, `Systems & About`).
 
-- **6 Palette Theme Presets**: Choose `szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Light`, or `Airbnb` (`#FFFFFF` canvas, `#222222` ink, `#FF385C` highlights) in **General → Appearance**.
+- **6 Dark Palette Presets**: Choose `szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, or `fun us` (`#141416` warm charcoal chrome, `#FF385C` highlights, and dark search orb) in **General → Appearance**.
 - **Optional Bundled Plus Jakarta Sans**: **System Default (SF Pro)** remains the default typography; optionally switch **Settings font**, **Custom font**, or **AI Chat font** to the bundled variable **Plus Jakarta Sans** typeface with live preview.
 - **Zero-Prompt Sealed Secret Vault**: On self-signed builds without an Apple Team ID, API tokens and credentials are stored in a device-bound `CryptoKit.AES.GCM` sealed vault (`0600` POSIX permissions, backup-excluded) instead of triggering repeated macOS Keychain prompts after rebuilds.
 - **Extended Features Hub**: Enable or keep dormant built-in modules (`Apple Shortcuts`, `Calendar`, `Clean Keyboard`, `Display Tweaks`, `DuckDuckGo Email`, `Ente Auth`, `KeeSZ`, `System Stats`) from one card grid.

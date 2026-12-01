@@ -91,7 +91,7 @@ struct WindowLayoutEditorPanel: View {
             }
             Spacer(minLength: 0)
             Button("Cancel") { dismiss() }
-                .buttonStyle(.airbnbSecondary)
+                .buttonStyle(.brandSecondary)
                 .keyboardShortcut(.cancelAction)
             Button(action: save) {
                 HStack(spacing: Theme.Spacing.sm) {
@@ -102,7 +102,7 @@ struct WindowLayoutEditorPanel: View {
                     }
                 }
             }
-            .buttonStyle(.airbnbPrimary)
+            .buttonStyle(.brandPrimary)
             // Not `.defaultAction`: plain ↵ belongs to whichever field has focus.
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!draft.canSave)

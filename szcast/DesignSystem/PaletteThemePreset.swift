@@ -6,8 +6,8 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
     case oledBlack = "oled-black"
     case nordicSlate = "nordic-slate"
     case warmEspresso = "warm-espresso"
-    case studioLight = "studio-light"
-    case airbnb = "airbnb"
+    case studioDark = "studio-dark"
+    case funUs = "fun-us"
 
     var id: String { rawValue }
 
@@ -17,8 +17,8 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .oledBlack: return String(localized: "OLED Black")
         case .nordicSlate: return String(localized: "Nordic Slate")
         case .warmEspresso: return String(localized: "Warm Espresso")
-        case .studioLight: return String(localized: "Studio Light")
-        case .airbnb: return String(localized: "Airbnb")
+        case .studioDark: return String(localized: "Studio Dark")
+        case .funUs: return "fun us"
         }
     }
 
@@ -28,8 +28,8 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .oledBlack: return String(localized: "True pitch-black background with high contrast for OLED displays.")
         case .nordicSlate: return String(localized: "Cool deep slate blue tones with frosty accents.")
         case .warmEspresso: return String(localized: "Warm earthy charcoal with subtle amber highlights.")
-        case .studioLight: return String(localized: "Crisp, airy light mode with dark ink typography.")
-        case .airbnb: return String(localized: "Pure white canvas, #222222 ink typography & Rausch (#FF385C) highlights.")
+        case .studioDark: return String(localized: "Balanced slate-graphite dark chrome with crisp contrast.")
+        case .funUs: return String(localized: "Deep warm charcoal chrome (#141416), coral-rose (#FF385C) highlights & dark search orb.")
         }
     }
 
@@ -43,13 +43,12 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: NSColor(srgbRed: 0.07, green: 0.10, blue: 0.15, alpha: 1.0), light: .srgbInk(0.96, alpha: 1.0))
         case .warmEspresso:
             return (dark: NSColor(srgbRed: 0.11, green: 0.09, blue: 0.08, alpha: 1.0), light: .srgbInk(0.96, alpha: 1.0))
-        case .studioLight:
-            return (dark: .srgbInk(0.12, alpha: 1.0), light: NSColor(srgbRed: 0.97, green: 0.97, blue: 0.98, alpha: 1.0))
-        case .airbnb:
-            return (
-                dark: NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0),
-                light: .srgbInk(1.0, alpha: 1.0)
-            )
+        case .studioDark:
+            let bg = NSColor(srgbRed: 0.145, green: 0.150, blue: 0.165, alpha: 1.0)
+            return (dark: bg, light: bg)
+        case .funUs:
+            let bg = NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0)
+            return (dark: bg, light: bg)
         }
     }
 
@@ -63,13 +62,11 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: NSColor(srgbRed: 0.04, green: 0.06, blue: 0.09, alpha: 0.50), light: .srgbInk(1, alpha: 0.55))
         case .warmEspresso:
             return (dark: NSColor(srgbRed: 0.06, green: 0.04, blue: 0.03, alpha: 0.50), light: .srgbInk(1, alpha: 0.55))
-        case .studioLight:
-            return (dark: .srgbInk(0, alpha: 0.40), light: .srgbInk(1, alpha: 0.65))
-        case .airbnb:
-            return (
-                dark: NSColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 0.72),
-                light: .srgbInk(1.0, alpha: 0.92)
-            )
+        case .studioDark:
+            return (dark: .srgbInk(0, alpha: 0.45), light: .srgbInk(0, alpha: 0.45))
+        case .funUs:
+            let scrim = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 0.72)
+            return (dark: scrim, light: scrim)
         }
     }
 
@@ -83,10 +80,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: 0.13, light: 0.09)
         case .warmEspresso:
             return (dark: 0.13, light: 0.09)
-        case .studioLight:
-            return (dark: 0.10, light: 0.08)
-        case .airbnb:
-            return (dark: 0.11, light: 0.047)
+        case .studioDark:
+            return (dark: 0.13, light: 0.13)
+        case .funUs:
+            return (dark: 0.11, light: 0.11)
         }
     }
 
@@ -100,10 +97,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: 0.07, light: 0.045)
         case .warmEspresso:
             return (dark: 0.07, light: 0.045)
-        case .studioLight:
-            return (dark: 0.05, light: 0.04)
-        case .airbnb:
-            return (dark: 0.06, light: 0.031)
+        case .studioDark:
+            return (dark: 0.07, light: 0.07)
+        case .funUs:
+            return (dark: 0.06, light: 0.06)
         }
     }
 
@@ -117,10 +114,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: 0.24, light: 0.18)
         case .warmEspresso:
             return (dark: 0.24, light: 0.18)
-        case .studioLight:
-            return (dark: 0.20, light: 0.16)
-        case .airbnb:
-            return (dark: 0.20, light: 0.133)
+        case .studioDark:
+            return (dark: 0.24, light: 0.24)
+        case .funUs:
+            return (dark: 0.20, light: 0.20)
         }
     }
 
@@ -134,10 +131,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: 0.14, light: 0.12)
         case .warmEspresso:
             return (dark: 0.14, light: 0.12)
-        case .studioLight:
+        case .studioDark:
+            return (dark: 0.13, light: 0.13)
+        case .funUs:
             return (dark: 0.10, light: 0.10)
-        case .airbnb:
-            return (dark: 0.10, light: 0.08)
         }
     }
 
@@ -151,10 +148,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: 0.07, light: 0.04)
         case .warmEspresso:
             return (dark: 0.07, light: 0.04)
-        case .studioLight:
-            return (dark: 0.05, light: 0.035)
-        case .airbnb:
-            return (dark: 0.07, light: 0.031)
+        case .studioDark:
+            return (dark: 0.07, light: 0.07)
+        case .funUs:
+            return (dark: 0.07, light: 0.07)
         }
     }
 
@@ -168,10 +165,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             return (dark: 0.12, light: 0.08)
         case .warmEspresso:
             return (dark: 0.12, light: 0.08)
-        case .studioLight:
-            return (dark: 0.10, light: 0.07)
-        case .airbnb:
-            return (dark: 0.12, light: 0.051)
+        case .studioDark:
+            return (dark: 0.12, light: 0.12)
+        case .funUs:
+            return (dark: 0.12, light: 0.12)
         }
     }
 
@@ -181,8 +178,8 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .oledBlack: return Color.black
         case .nordicSlate: return Color(red: 0.07, green: 0.10, blue: 0.15)
         case .warmEspresso: return Color(red: 0.11, green: 0.09, blue: 0.08)
-        case .studioLight: return Color(red: 0.97, green: 0.97, blue: 0.98)
-        case .airbnb: return Color.white
+        case .studioDark: return Color(red: 0.145, green: 0.150, blue: 0.165)
+        case .funUs: return Color(red: 0.078, green: 0.078, blue: 0.086)
         }
     }
 
@@ -192,10 +189,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .oledBlack: return Color.white
         case .nordicSlate: return Color(red: 0.22, green: 0.74, blue: 0.97)
         case .warmEspresso: return Color(red: 0.96, green: 0.62, blue: 0.04)
-        case .studioLight: return Theme.Colors.settingsAccent
-        case .airbnb: return Color(red: 1.0, green: 0.22, blue: 0.36)
+        case .studioDark: return Color(red: 0.78, green: 0.82, blue: 0.90)
+        case .funUs: return Color(red: 1.0, green: 0.22, blue: 0.36)
         }
     }
 
-    var isAirbnb: Bool { self == .airbnb }
+    var isFunUs: Bool { self == .funUs }
 }

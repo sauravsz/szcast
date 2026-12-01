@@ -178,7 +178,7 @@ struct AIProvidersPanel: View {
             HStack {
                 Spacer(minLength: 0)
                 Button("Done", action: onDone)
-                    .buttonStyle(.airbnbPrimary)
+                    .buttonStyle(.brandPrimary)
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 24)
@@ -385,12 +385,12 @@ struct AIProvidersPanel: View {
             case .api(let id):
                 if let connection = settings.connection(id: id) {
                     Button("Edit…") { edit(connection) }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                 }
             case .ollama:
                 if let existing = ollamaConnection {
                     Button("Edit…") { edit(existing) }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                 }
             case .appleIntelligence, .localText:
                 EmptyView()
@@ -427,7 +427,7 @@ struct AIProvidersPanel: View {
                 DashboardDivider()
                 HStack {
                     Button("Open in Connection Editor…") { edit(existing) }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     Spacer()
                 }
             }
@@ -445,7 +445,7 @@ struct AIProvidersPanel: View {
                         let created = settings.connectOrSyncOllama(discoveredModels: [])
                         selection = .api(created.id)
                     }
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
                 }
             }
         }
@@ -527,7 +527,7 @@ struct AIProvidersPanel: View {
                     Button("Open System Settings…") {
                         NSWorkspace.shared.open(AppleIntelligence.settingsURL)
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
         }
@@ -600,7 +600,7 @@ struct AIProvidersPanel: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Refresh") { subscription.refresh() }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             }
             if let account = subscription.account {
                 DashboardDivider()
@@ -647,9 +647,9 @@ struct AIProvidersPanel: View {
             } control: {
                 HStack(spacing: Theme.Spacing.sm) {
                     Button("Install Codex CLI…") { NSWorkspace.shared.open(InstalledAIKind.codex.installURL) }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     Button("Check Again") { subscription.refresh() }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                 }
                 .fixedSize()
             }
@@ -674,7 +674,7 @@ struct AIProvidersPanel: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Refresh") { installedAI.refresh(kind: kind) }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             }
             if let account = status.account {
                 DashboardDivider()
@@ -693,9 +693,9 @@ struct AIProvidersPanel: View {
             } control: {
                 HStack(spacing: Theme.Spacing.sm) {
                     Button("Install…") { NSWorkspace.shared.open(kind.installURL) }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     Button("Check Again") { installedAI.refresh(kind: kind) }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                 }
                 .fixedSize()
             }
@@ -759,9 +759,9 @@ struct AIProvidersPanel: View {
         } control: {
             HStack(spacing: Theme.Spacing.sm) {
                 Button("Copy Sign-In Command") { copySignInCommand(kind) }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 Button("Check Again", action: check)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             }
             .fixedSize()
         }
@@ -777,7 +777,7 @@ struct AIProvidersPanel: View {
                 .foregroundStyle(DashboardPalette.muted)
         } control: {
             Button("Try Again", action: retry)
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
         }
     }
 
@@ -910,10 +910,10 @@ struct AIProvidersPanel: View {
                 LabeledContent {
                     HStack(spacing: Theme.Spacing.sm) {
                         Button("Show All") { settings.showAllModels(in: source) }
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                             .disabled(shownCount == models.count)
                         Button("Hide All") { settings.hideAllModels(in: source) }
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                     }
                     .fixedSize()
                 } label: {

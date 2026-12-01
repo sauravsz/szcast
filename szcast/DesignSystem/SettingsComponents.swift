@@ -328,7 +328,7 @@ private struct SettingsEditorPanelSurface: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: DashboardPalette.modalCornerRadius, style: .continuous)
         content
-            .labeledContentStyle(AirbnbLabeledContentStyle())
+            .labeledContentStyle(DashboardLabeledContentStyle())
             .background(WindowDragBackground())
             .background(DashboardPalette.surfaceCard, in: shape)
             .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
@@ -590,7 +590,7 @@ extension AliasField {
     }
 }
 
-// MARK: - Airbnb Dashboard Components
+// MARK: - Unified Dashboard Components
 
 enum DashboardCardMotion {
     static let pop = Animation.spring(response: 0.22, dampingFraction: 0.80)
@@ -1014,9 +1014,9 @@ struct DashboardLabeledRow<Label: View, Control: View>: View {
     }
 }
 
-// MARK: - Unified Airbnb Settings Card & Form Primitives
+// MARK: - Unified Settings Card & Form Primitives
 
-/// Soft horizontal rule separating rows inside an Airbnb Settings card (`1px #EBEBEB` light).
+/// Soft horizontal rule separating rows inside a Settings card (`1px #EBEBEB` light).
 struct DashboardDivider: View {
     var body: some View {
         Rectangle()
@@ -1044,12 +1044,12 @@ struct DashboardSettingsPage<Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(DashboardPalette.canvas)
-        .labeledContentStyle(AirbnbLabeledContentStyle())
+        .labeledContentStyle(DashboardLabeledContentStyle())
         .settingsScrollTarget(tab)
     }
 }
 
-private struct AirbnbLabeledContentStyle: LabeledContentStyle {
+private struct DashboardLabeledContentStyle: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .center, spacing: 12) {
             configuration.label
@@ -1059,7 +1059,7 @@ private struct AirbnbLabeledContentStyle: LabeledContentStyle {
     }
 }
 
-/// Editorial Airbnb page header (`display-lg` 22pt medium, `-0.44` tracking, calm muted subtitle).
+/// Editorial page header (`display-lg` 22pt medium, `-0.44` tracking, calm muted subtitle).
 struct DashboardPageHeader<Trailing: View>: View {
     let title: LocalizedStringResource
     var subtitle: LocalizedStringResource?
@@ -1238,7 +1238,7 @@ struct DashboardFeatureSwitchCard: View {
     }
 }
 
-/// Airbnb card replacement for `LauncherCategorySwitchSection`.
+/// Card replacement for `LauncherCategorySwitchSection`.
 struct LauncherCategorySwitchCard: View {
     let anchor: SettingsAnchor
     let title: LocalizedStringResource
@@ -1269,7 +1269,7 @@ struct LauncherCategorySwitchCard: View {
     }
 }
 
-/// Airbnb card replacement for `FeatureCommandsSection`.
+/// Card replacement for `FeatureCommandsSection`.
 struct FeatureCommandsCard: View {
     let owner: SettingsTab
     let anchor: SettingsAnchor
@@ -1298,7 +1298,7 @@ struct FeatureCommandsCard: View {
     }
 }
 
-/// Desktop-scaled Airbnb button styles (`8pt` radius, crisp Ink/Rausch/Outline states).
+/// Desktop-scaled brand button styles (`8pt` radius, crisp Ink/Coral-Rose/Outline states).
 enum DashboardButtonKind {
     case primary
     case secondary
@@ -1423,60 +1423,60 @@ private struct DashboardButtonBody: View {
 }
 
 extension ButtonStyle where Self == DashboardActionButtonStyle {
-    static var airbnbPrimary: DashboardActionButtonStyle {
+    static var brandPrimary: DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .primary)
     }
 
-    static var airbnbSecondary: DashboardActionButtonStyle {
+    static var brandSecondary: DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .secondary)
     }
 
-    static var airbnbInk: DashboardActionButtonStyle {
+    static var brandInk: DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .ink)
     }
 
-    static var airbnbDestructive: DashboardActionButtonStyle {
+    static var brandDestructive: DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .destructive)
     }
 
-    static var airbnbTertiaryLink: DashboardActionButtonStyle {
+    static var brandTertiaryLink: DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .tertiaryLink)
     }
 
-    static func airbnbPrimary(compact: Bool) -> DashboardActionButtonStyle {
+    static func brandPrimary(compact: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .primary, compact: compact)
     }
 
-    static func airbnbSecondary(compact: Bool) -> DashboardActionButtonStyle {
+    static func brandSecondary(compact: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .secondary, compact: compact)
     }
 
-    static func airbnbInk(compact: Bool) -> DashboardActionButtonStyle {
+    static func brandInk(compact: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .ink, compact: compact)
     }
 
-    static func airbnbDestructive(compact: Bool) -> DashboardActionButtonStyle {
+    static func brandDestructive(compact: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .destructive, compact: compact)
     }
 
-    static func airbnbPrimary(fillsWidth: Bool) -> DashboardActionButtonStyle {
+    static func brandPrimary(fillsWidth: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .primary, fillsWidth: fillsWidth)
     }
 
-    static func airbnbSecondary(fillsWidth: Bool) -> DashboardActionButtonStyle {
+    static func brandSecondary(fillsWidth: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .secondary, fillsWidth: fillsWidth)
     }
 
-    static func airbnbInk(fillsWidth: Bool) -> DashboardActionButtonStyle {
+    static func brandInk(fillsWidth: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .ink, fillsWidth: fillsWidth)
     }
 
-    static func airbnbDestructive(fillsWidth: Bool) -> DashboardActionButtonStyle {
+    static func brandDestructive(fillsWidth: Bool) -> DashboardActionButtonStyle {
         DashboardActionButtonStyle(kind: .destructive, fillsWidth: fillsWidth)
     }
 }
 
-/// Airbnb input chrome: `8pt` radius, `1px #DDDDDD` resting stroke, `2px #222222` ink focus border.
+/// Clean input chrome: `8pt` radius, `1px` resting stroke, `2px` ink focus border.
 private struct DashboardTextInputModifier: ViewModifier {
     let isFocused: Bool
     let height: CGFloat

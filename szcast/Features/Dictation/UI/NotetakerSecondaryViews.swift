@@ -18,12 +18,12 @@ struct NoAIProvidersBanner: View {
                 Button("Configure Providers…") {
                     onManageProviders()
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
 
                 Button("AI Settings") {
                     onOpenAISettings()
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
             }
             Text(
                 """
@@ -45,7 +45,7 @@ struct NoAIProvidersBanner: View {
                 Button("Save Key") {
                     saveGroqKey()
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
                 .disabled(groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button {
                     if let url = URL(string: "https://console.groq.com/keys") {
@@ -54,7 +54,7 @@ struct NoAIProvidersBanner: View {
                 } label: {
                     Label("Get Key", systemImage: "arrow.up.right.square")
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
             }
 
             Toggle("Allow fallback to szcast AI providers", isOn: $useFallbacks)
@@ -87,7 +87,7 @@ struct FlowPromptChips: View {
                     Button(prompt) {
                         onSelect(prompt)
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
         }
@@ -170,7 +170,7 @@ struct NotetakerAskAllView: View {
                                                     Label(rec.title, systemImage: rec.kind.symbol)
                                                         .font(.caption2)
                                                 }
-                                                .buttonStyle(.airbnbSecondary(compact: true))
+                                                .buttonStyle(.brandSecondary(compact: true))
                                             }
                                         }
                                         if let provider = msg.providerLabel {
@@ -206,7 +206,7 @@ struct NotetakerAskAllView: View {
                     query = ""
                     coordinator.askAcrossAllMeetings(q)
                 }
-                .buttonStyle(.airbnbPrimary)
+                .buttonStyle(.brandPrimary)
                 .disabled(
                     query.trimmingCharacters(in: .whitespaces).isEmpty
                         || coordinator.isAnsweringCrossMeeting
@@ -243,7 +243,7 @@ struct NotetakerTemplatesView: View {
                     } label: {
                         Label("New Template", systemImage: "plus")
                     }
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
                 }
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
@@ -306,13 +306,13 @@ struct NotetakerTemplatesView: View {
                                 if isDefault { settings.notetakerDefaultTemplateID = "default" }
                                 templateStore.deleteCustom(id: template.id)
                             }
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                         }
 
                         Button(isDefault ? "Selected" : "Set Default") {
                             settings.notetakerDefaultTemplateID = template.id
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .disabled(isDefault)
                     }
                     .dashboardSurfaceCard(padding: Theme.Spacing.xl)
@@ -350,7 +350,7 @@ struct CustomTemplateEditorSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                 Button("Save Template") {
                     let sections = sectionsText
                         .split(separator: ",")
@@ -368,7 +368,7 @@ struct CustomTemplateEditorSheet: View {
                     templateStore.saveCustom(template)
                     dismiss()
                 }
-                .buttonStyle(.airbnbPrimary)
+                .buttonStyle(.brandPrimary)
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
@@ -422,11 +422,11 @@ struct NotetakerPreferencesForm: View {
                         Button("Manage Providers…") {
                             onManageProviders()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         Button("AI Settings…") {
                             navigation.select(.ai)
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     }
 
                     DashboardDivider()
@@ -612,11 +612,11 @@ struct NotetakerPreferencesForm: View {
                         Button("Import Transcript…") {
                             meetingNotetaker.promptImportTranscript()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         Button("Import Media…") {
                             coordinator.pickMediaFilesAndFolders()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     }
                 }
             }
@@ -685,13 +685,13 @@ struct NotetakerTutorialSheet: View {
             HStack(spacing: Theme.Spacing.md) {
                 if !hasAIProvider {
                     Button("Configure AI…", action: onConfigureAI)
-                        .buttonStyle(.airbnbSecondary)
+                        .buttonStyle(.brandSecondary)
                 }
                 Button("Import Meetings…", action: onImportTranscript)
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                 Spacer()
                 Button("Start Notetaker", action: onStartRecording)
-                    .buttonStyle(.airbnbPrimary)
+                    .buttonStyle(.brandPrimary)
             }
         }
         .padding(24)

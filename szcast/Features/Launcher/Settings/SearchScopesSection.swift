@@ -30,11 +30,11 @@ struct SearchScopesSection: View {
 
             HStack(spacing: 10) {
                 Button("Add…", action: addScopes)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .help("Add a folder or application to search.")
                 if !isDefault {
                     Button("Restore Defaults") { settings.searchScopes = SearchScopes.defaults }
-                        .buttonStyle(.airbnbTertiaryLink)
+                        .buttonStyle(.brandTertiaryLink)
                 }
             }
         }

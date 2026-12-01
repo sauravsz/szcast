@@ -19,7 +19,7 @@ struct DisabledApplicationsList: View {
             }
 
             Button("Add Application…") { picking = true }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
                 .popover(isPresented: $picking, arrowEdge: .bottom) {
                     AppPickerPopover(excluded: Set(bundleIDs)) { bundleID in
                         bundleIDs.append(bundleID)

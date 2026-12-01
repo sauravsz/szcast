@@ -72,7 +72,7 @@ struct AISettingsView: View {
         .onChange(of: appSettings.aiEnabled) { core.applyInstalledAILifecycle() }
     }
 
-    // MARK: - Airbnb Header & Clickable Bento Strip
+    // MARK: - Header & Clickable Bento Strip
 
     private var headerAndBentoStrip: some View {
         VStack(alignment: .leading, spacing: 14) {

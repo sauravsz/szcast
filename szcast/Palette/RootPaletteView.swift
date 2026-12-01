@@ -390,10 +390,10 @@ struct RootPaletteView: View {
                 )
                 // Also the window's shape: without it, macOS shadows the default window outline.
                 .overlay {
-                    if !isCollapsed, settings.appThemePreset.isAirbnb {
+                    if !isCollapsed, settings.appThemePreset.isFunUs {
                         RoundedRectangle(cornerRadius: metrics.radius.panel, style: .continuous)
                             .inset(by: -renderingOutset)
-                            .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                             .allowsHitTesting(false)
                     }
                 }
@@ -824,22 +824,22 @@ struct RootPaletteView: View {
                         .padding(.vertical, metrics.spacing.xxs)
                         .background(
                             Capsule().fill(
-                                settings.appThemePreset.isAirbnb
-                                    ? (isSelected ? DashboardPalette.selectedSegmentBg : DashboardPalette.surfaceSoft)
+                                settings.appThemePreset.isFunUs
+                                    ? (isSelected ? DashboardPalette.rausch : Color.white.opacity(0.08))
                                     : (isSelected ? Color.accentColor.opacity(0.18) : Theme.Colors.controlSurface)
                             )
                         )
                         .overlay(
                             Capsule().strokeBorder(
-                                settings.appThemePreset.isAirbnb
-                                    ? (isSelected ? DashboardPalette.selectedSegmentBg : DashboardPalette.hairline)
+                                settings.appThemePreset.isFunUs
+                                    ? (isSelected ? DashboardPalette.rausch : Color.white.opacity(0.16))
                                     : (isSelected ? Color.accentColor.opacity(0.55) : Theme.Colors.border.opacity(0.4)),
-                                lineWidth: settings.appThemePreset.isAirbnb ? 1 : 0.5
+                                lineWidth: settings.appThemePreset.isFunUs ? 1 : 0.5
                             )
                         )
                         .foregroundStyle(
-                            settings.appThemePreset.isAirbnb
-                                ? (isSelected ? DashboardPalette.selectedSegmentInk : DashboardPalette.body)
+                            settings.appThemePreset.isFunUs
+                                ? (isSelected ? Color.white : Color.white.opacity(0.82))
                                 : (isSelected ? Color.accentColor : Theme.Colors.textSecondary)
                         )
                     }
@@ -894,7 +894,7 @@ struct RootPaletteView: View {
             // Every sub-screen leaves the same way, so the slot reads the same on all of them.
             if vm.mode != .launcher {
                 HeaderBackButton(help: backHelp, action: goBack)
-            } else if settings.appThemePreset.isAirbnb {
+            } else if settings.appThemePreset.isFunUs {
                 ZStack {
                     Circle()
                         .fill(DashboardPalette.rausch)
@@ -925,10 +925,6 @@ struct RootPaletteView: View {
                 Spacer(minLength: 0).layoutPriority(-1)
             }
             if tabOpensChat {
-                if let selection = quickAI.stagedSelection, vm.mode == .launcher {
-                    headerGutter(width: metrics.spacing.sm)
-                    launcherSelectionChip(selection)
-                }
                 headerGutter(width: metrics.spacing.md)
                 quickAITabHint
             }
@@ -1036,34 +1032,6 @@ struct RootPaletteView: View {
         return PaletteTabAction.resolve(
             mode: vm.mode, aiEnabled: settings.aiEnabled,
             clipboardEnabled: settings.clipboardEnabled) == .ask
-    }
-
-    private func launcherSelectionChip(_ attachment: ChatAttachment) -> some View {
-        HStack(spacing: metrics.spacing.xs) {
-            Image(systemName: "text.quote")
-                .font(metrics.typography.chip)
-                .foregroundStyle(Theme.Colors.textSecondary)
-            Text("Selected Text")
-                .font(metrics.typography.chip)
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .lineLimit(1)
-            Button {
-                core.quickAICoordinator.removeSelectedText()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .semibold))
-                    .foregroundStyle(Theme.Colors.textTertiary)
-            }
-            .buttonStyle(.plain)
-            .help("Dismiss selected text")
-        }
-        .padding(.horizontal, metrics.spacing.sm)
-        .padding(.vertical, metrics.spacing.xxs)
-        .background(
-            RoundedRectangle(cornerRadius: metrics.radius.attachmentChip, style: .continuous)
-                .fill(Theme.Colors.controlSurface)
-        )
-        .help(attachment.name)
     }
 
     private var hidesSearchField: Bool { !isCollapsed && screen.hidesSearchField }

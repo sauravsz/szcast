@@ -80,14 +80,14 @@ struct CommandsSettingsView: View {
                     } label: {
                         SettingsRowTitle(.commandsCustomCommands, "Add Custom Command")
                     }
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
 
                     Button {
                         Task { await coordinator.importScriptDirectory() }
                     } label: {
                         SettingsRowTitle(.commandsCustomCommands, "Import Raycast Scripts")
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
             .settingsEnabled(settings.customCommandsEnabled)

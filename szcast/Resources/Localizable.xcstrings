@@ -159379,54 +159379,54 @@
         }
       }
     },
-    "Studio Light" : {
+    "Studio Dark" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Studio Hell"
+            "value" : "Studio Dunkel"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estudio claro"
+            "value" : "Estudio oscuro"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Studio clair"
+            "value" : "Studio sombre"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スタジオライト"
+            "value" : "スタジオダーク"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "스튜디오 라이트"
+            "value" : "스튜디오 다크"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Studio Claro"
+            "value" : "Studio Escuro"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Студийная светлая"
+            "value" : "Студийная тёмная"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "工作室浅色"
+            "value" : "工作室深色"
           }
         }
       }

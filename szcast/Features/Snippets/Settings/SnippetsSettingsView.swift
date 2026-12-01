@@ -54,7 +54,7 @@ struct SnippetsSettingsView: View {
                     }
                     Spacer(minLength: 12)
                     Button("Grant Access…") { Permissions.openAccessibilitySettings() }
-                        .buttonStyle(.airbnbPrimary(compact: true))
+                        .buttonStyle(.brandPrimary(compact: true))
                 }
                 .dashboardSurfaceCard(
                     padding: 14,
@@ -119,12 +119,12 @@ struct SnippetsSettingsView: View {
                             }
                         }
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
 
                     Button("Add…") {
                         coordinator.editSnippet(nil, initialFolder: selection.folderPath)
                     }
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
                 }
             }
 
@@ -146,12 +146,12 @@ struct SnippetsSettingsView: View {
                             String(localized: "snippets-use-default-folder", defaultValue: "Use Default"),
                             action: coordinator.resetSnippetsFolder
                         )
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     }
                     Button("Choose…", action: coordinator.chooseSnippetsFolder)
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     Button("Open Folder", action: coordinator.revealSnippetsInFinder)
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .accessibilityHint("Reveals the snippets folder in Finder.")
                 }
             }
@@ -193,7 +193,7 @@ struct SnippetsSettingsView: View {
             } control: {
                 if let retryHint {
                     Button("Retry", action: snippetsStore.retry)
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .accessibilityHint(retryHint)
                 }
             }
@@ -570,7 +570,7 @@ private struct SnippetsLibraryBrowser: View {
                 Button(String(localized: "New Snippet")) {
                     coordinator.editSnippet(nil, initialFolder: selection.folderPath)
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
             }
             Spacer()
         }

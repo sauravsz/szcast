@@ -33,7 +33,7 @@ struct DuckDuckGoEmailSettingsView: View {
                     Button(isGenerating ? "Generating…" : "Generate Test") {
                         generateTestAlias()
                     }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                     .disabled(!service.hasToken || isGenerating)
                 }
 
@@ -57,7 +57,7 @@ struct DuckDuckGoEmailSettingsView: View {
                             isSaved = true
                             statusMessage = "Saved to Keychain."
                         }
-                        .buttonStyle(.airbnbPrimary(compact: true))
+                        .buttonStyle(.brandPrimary(compact: true))
                         .disabled(tokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                         if service.hasToken {
@@ -66,7 +66,7 @@ struct DuckDuckGoEmailSettingsView: View {
                                 tokenInput = ""
                                 statusMessage = "Removed."
                             }
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                         }
                     }
                 }

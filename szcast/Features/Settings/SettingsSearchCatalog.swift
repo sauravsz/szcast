@@ -143,7 +143,7 @@ enum SettingsSearchCatalog {
             keywords: ["keyboard", "layout", "language", "abc"]),
         .init(
             .generalAppearance, "Appearance",
-            keywords: ["dark", "light", "mode", "theme"]),
+            keywords: ["dark", "light", "mode", "theme", "fun us", "studio dark"]),
         .init(
             .generalAppearance, "Show animations",
             keywords: ["motion", "transitions", "reduce motion", "effects", "instant"]),
@@ -161,7 +161,7 @@ enum SettingsSearchCatalog {
             keywords: ["font", "family", "launcher", "typeface", "typography"]),
         .init(
             .generalAppearance, "Settings font",
-            keywords: ["font", "family", "settings", "airbnb", "plus jakarta sans", "typeface", "typography"]),
+            keywords: ["font", "family", "settings", "plus jakarta sans", "typeface", "typography"]),
         .init(
             .generalAppearance, "Settings title font size",
             keywords: ["font", "size", "text", "settings", "title", "larger", "bigger", "typography"]),

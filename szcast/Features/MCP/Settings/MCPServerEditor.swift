@@ -187,7 +187,7 @@ struct MCPServerEditor: View {
                         DashboardDivider()
                         HStack(spacing: Theme.Spacing.lg) {
                             Button("Test Connection", action: test)
-                                .buttonStyle(.airbnbSecondary(compact: true))
+                                .buttonStyle(.brandSecondary(compact: true))
                                 .disabled(operation != nil)
                             probeLabel
                             Spacer(minLength: 0)
@@ -207,11 +207,11 @@ struct MCPServerEditor: View {
             DashboardDivider()
             HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel", action: onCancel)
-                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
+                    .buttonStyle(.brandSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
                     .disabled(operation != nil)
-                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 24)
@@ -268,14 +268,14 @@ struct MCPServerEditor: View {
                     switch authenticationStatus {
                     case .signedIn:
                         Button("Sign Out", action: signOut)
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                             .disabled(operation != nil)
                     case .signingIn:
                         Button("Cancel", action: cancelOperation)
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                     default:
                         Button("Sign In", action: signIn)
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                             .disabled(operation != nil)
                     }
                     Text(authenticationStatus.label)

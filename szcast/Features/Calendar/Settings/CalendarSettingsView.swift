@@ -49,7 +49,7 @@ struct CalendarSettingsView: View {
                         Button("Allow Calendar Access…") {
                             core.calendarCoordinator.setCalendarEnabled(true)
                         }
-                        .buttonStyle(.airbnbPrimary(compact: true))
+                        .buttonStyle(.brandPrimary(compact: true))
                     }
                 }
             } else if store.access == .denied {
@@ -59,7 +59,7 @@ struct CalendarSettingsView: View {
                         subtitle: String(localized: "Allow it in Privacy & Security ▸ Calendars.")
                     ) {
                         Button("Open System Settings…") { Permissions.openCalendarSettings() }
-                            .buttonStyle(.airbnbPrimary(compact: true))
+                            .buttonStyle(.brandPrimary(compact: true))
                     }
                 }
             }

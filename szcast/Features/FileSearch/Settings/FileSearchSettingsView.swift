@@ -75,11 +75,11 @@ private struct FileSearchAccessSection: View {
                     )
                     if granted {
                         Button("Open…") { Permissions.openFullDiskAccessSettings() }
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                             .help("Opens Privacy & Security › Full Disk Access.")
                     } else {
                         Button("Open Privacy Settings…") { Permissions.openFullDiskAccessSettings() }
-                            .buttonStyle(.airbnbPrimary(compact: true))
+                            .buttonStyle(.brandPrimary(compact: true))
                             .help("Opens Privacy & Security › Full Disk Access.")
                     }
                 }
@@ -120,7 +120,7 @@ private struct FileSearchIndexSection: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Rebuild Index") { core.fileSearchCoordinator.rebuildIndex() }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .disabled(!canRebuild)
                     .help("Crawls every scope again from scratch.")
             }
@@ -207,13 +207,13 @@ private struct FileSearchScopesSection: View {
 
             HStack(spacing: 10) {
                 Button("Add…", action: addScopes)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .help("Add a folder to index and search.")
                 if !isDefault {
                     Button("Restore Defaults") {
                         settings.fileSearchScopes = FileSearchScope.defaultScopes
                     }
-                    .buttonStyle(.airbnbTertiaryLink)
+                    .buttonStyle(.brandTertiaryLink)
                 }
             }
         }
@@ -278,14 +278,14 @@ private struct FileSearchIgnoreSection: View {
                     .focused($draftFocused)
                     .onSubmit { add(draft) }
                 Button("Add") { add(draft) }
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
                     .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
                 Button("Add Folder…", action: addFolders)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .help("Skip a folder and everything in it.")
                 if patterns != FileSearchIgnoreList.defaults {
                     Button("Restore Defaults", action: restoreDefaults)
-                        .buttonStyle(.airbnbTertiaryLink)
+                        .buttonStyle(.brandTertiaryLink)
                 }
             }
         }

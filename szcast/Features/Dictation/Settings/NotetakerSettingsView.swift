@@ -224,7 +224,7 @@ struct NotetakerSettingsView: View {
                 )
                 .dashboardFont(size: 12.5, weight: .medium)
             }
-            .buttonStyle(.airbnbSecondary(compact: true))
+            .buttonStyle(.brandSecondary(compact: true))
 
             if coordinator.activeSection == .settings {
                 Text("Notetaker Settings")
@@ -245,7 +245,7 @@ struct NotetakerSettingsView: View {
                 } label: {
                     Image(systemName: "gearshape")
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
                 .help("Notetaker Settings")
             }
 
@@ -261,7 +261,7 @@ struct NotetakerSettingsView: View {
                     systemImage: meetingNotetaker.isRecording ? "stop.fill" : "record.circle"
                 )
             }
-            .buttonStyle(.airbnbPrimary(compact: true))
+            .buttonStyle(.brandPrimary(compact: true))
         }
         .padding(.horizontal, Theme.Spacing.xxl)
         .padding(.vertical, Theme.Spacing.md)
@@ -347,7 +347,7 @@ struct NotetakerSettingsView: View {
                     coordinator.ingestURLString(urlInput)
                     urlInput = ""
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
                 .disabled(urlInput.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
@@ -362,7 +362,7 @@ struct NotetakerSettingsView: View {
                     .dashboardTextInput(compact: true)
                     .onSubmit { coordinator.runPodcastSearch() }
                 Button("Search") { coordinator.runPodcastSearch() }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .disabled(coordinator.isSearchingPodcasts)
             }
 
@@ -380,7 +380,7 @@ struct NotetakerSettingsView: View {
                     Button("Transcribe") {
                         coordinator.transcribePodcastEpisode(episode)
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
             }
             .frame(height: 220)
@@ -390,7 +390,7 @@ struct NotetakerSettingsView: View {
             HStack {
                 Spacer()
                 Button("Close", role: .cancel) { coordinator.isURLSheetPresented = false }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
             }
         }
         .padding(24)
@@ -407,12 +407,12 @@ struct NotetakerSettingsView: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { renamingSpeaker = nil }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                 Button("Rename") {
                     coordinator.renameSpeaker(oldName: oldName, to: speakerNewName, in: record)
                     renamingSpeaker = nil
                 }
-                .buttonStyle(.airbnbPrimary)
+                .buttonStyle(.brandPrimary)
             }
         }
         .padding(24)
@@ -535,11 +535,11 @@ private struct FlowUpcomingCard: View {
         if meetingNotetaker.isRecording {
             HStack(spacing: Theme.Spacing.sm) {
                 Button("Live Notes", action: onOpenLiveNotes)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 Button("Stop") {
                     meetingNotetaker.stopRecording()
                 }
-                .buttonStyle(.airbnbDestructive(compact: true))
+                .buttonStyle(.brandDestructive(compact: true))
             }
         } else if meetingNotetaker.callDetector.activeCall != nil {
             whitePillButton("Start Notetaker", action: onStartNotetaker)
@@ -688,12 +688,12 @@ private struct LiveMeetingStatusBar: View {
                 Button("Cancel", role: .cancel) {
                     meetingNotetaker.cancelRecording()
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
 
                 Button("Stop & Summarize") {
                     meetingNotetaker.stopRecording()
                 }
-                .buttonStyle(.airbnbDestructive(compact: true))
+                .buttonStyle(.brandDestructive(compact: true))
             }
 
             if showCatchUp || !meetingNotetaker.liveCatchUpText.isEmpty || meetingNotetaker.isCatchingUp {

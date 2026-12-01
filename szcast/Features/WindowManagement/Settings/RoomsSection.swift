@@ -44,7 +44,7 @@ struct RoomsSection: View {
             } label: {
                 SettingsRowTitle(.windowManagementRooms, "New Room")
             }
-            .buttonStyle(.airbnbPrimary(compact: true))
+            .buttonStyle(.brandPrimary(compact: true))
         }
     }
 }

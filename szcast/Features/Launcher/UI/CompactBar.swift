@@ -48,15 +48,15 @@ struct CompactBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isRevealed = false
 
-    private var isAirbnb: Bool { settings.appThemePreset.isAirbnb }
+    private var isFunUs: Bool { settings.appThemePreset.isFunUs }
 
     var body: some View {
         let geometry = CompactBarGeometry(metrics: metrics, count: commands.count)
         let revealed = isRevealed
-        let airbnb = isAirbnb
+        let funUs = isFunUs
         Group {
-            if airbnb {
-                airbnbPillBar(geometry: geometry, revealed: revealed)
+            if funUs {
+                funUsPillBar(geometry: geometry, revealed: revealed)
             } else {
                 // Glass casting its own shadow would give the window's shadow that soft halo to trace.
                 Group {
@@ -79,12 +79,14 @@ struct CompactBar: View {
         .task(id: palette.isVisible) { await followVisibility() }
     }
 
-    private func airbnbPillBar(geometry: CompactBarGeometry, revealed: Bool) -> some View {
+    private func funUsPillBar(geometry: CompactBarGeometry, revealed: Bool) -> some View {
         let capsule = Capsule(style: .continuous)
+        let darkFill = Color(red: 0.078, green: 0.078, blue: 0.086)
+        let darkHairline = Color.white.opacity(0.16)
         return ZStack(alignment: .topLeading) {
             capsule
-                .fill(DashboardPalette.canvas)
-                .overlay(capsule.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
+                .fill(darkFill)
+                .overlay(capsule.strokeBorder(darkHairline, lineWidth: 1))
                 .frame(width: geometry.capsuleWidth(revealed: revealed), height: geometry.height)
                 .animation(
                     reduceMotion ? nil : BarMotion.capsule.delay(BarMotion.revealDelay),
@@ -95,10 +97,10 @@ struct CompactBar: View {
                     onRun(command)
                 } label: {
                     Circle()
-                        .fill(isSelected ? DashboardPalette.rausch : DashboardPalette.canvas)
+                        .fill(isSelected ? DashboardPalette.rausch : darkFill)
                         .overlay(
                             Circle().strokeBorder(
-                                isSelected ? DashboardPalette.rausch : DashboardPalette.hairline,
+                                isSelected ? DashboardPalette.rausch : darkHairline,
                                 lineWidth: 1)
                         )
                         .frame(width: geometry.diameter, height: geometry.diameter)
@@ -204,8 +206,8 @@ struct CompactBar: View {
         )
         .environment(\.symbolVariants, .none)
         .foregroundStyle(
-            isAirbnb
-                ? (selection == command ? Color.white : DashboardPalette.ink)
+            isFunUs
+                ? Color.white
                 : (selection == command ? Theme.Colors.compactShortcutSelectedInk : Theme.Colors.textSecondary)
         )
         .animation(fade(index)) {

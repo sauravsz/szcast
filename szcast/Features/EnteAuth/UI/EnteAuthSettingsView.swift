@@ -30,7 +30,7 @@ struct EnteAuthSettingsView: View {
                     Button("Paste URI…") {
                         showingManualInputSheet = true
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
 
                 DashboardDivider()
@@ -42,7 +42,7 @@ struct EnteAuthSettingsView: View {
                     Button("Browse…") {
                         browseForExport()
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                 }
 
                 DashboardDivider()
@@ -57,7 +57,7 @@ struct EnteAuthSettingsView: View {
                         importStatus = res.message
                         store.loadAccounts()
                     }
-                    .buttonStyle(.airbnbInk(compact: true))
+                    .buttonStyle(.brandInk(compact: true))
                 }
             }
 
@@ -136,7 +136,7 @@ struct EnteAuthSettingsView: View {
                         showingManualInputSheet = false
                         manualText = ""
                     }
-                    .buttonStyle(.airbnbSecondary)
+                    .buttonStyle(.brandSecondary)
                     Button("Import") {
                         let lines = manualText.components(separatedBy: .newlines)
                         var count = 0
@@ -151,7 +151,7 @@ struct EnteAuthSettingsView: View {
                         showingManualInputSheet = false
                         manualText = ""
                     }
-                    .buttonStyle(.airbnbInk)
+                    .buttonStyle(.brandInk)
                 }
             }
             .padding(Theme.Spacing.xl)

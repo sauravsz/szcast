@@ -18,7 +18,7 @@ struct QuicklinksSettingsView: View {
                 } label: {
                     Label("Add Quicklink", systemImage: "plus")
                 }
-                .buttonStyle(.airbnbPrimary(compact: true))
+                .buttonStyle(.brandPrimary(compact: true))
                 .disabled(!settings.quicklinksEnabled)
             }
 
@@ -106,7 +106,7 @@ struct QuicklinksSettingsView: View {
             } label: {
                 SettingsRowTitle(.quicklinksQuicklinks, "Add Quicklink")
             }
-            .buttonStyle(.airbnbPrimary(compact: true))
+            .buttonStyle(.brandPrimary(compact: true))
         }
     }
 
@@ -184,7 +184,7 @@ struct QuicklinksSettingsView: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Import…") { Task { await coordinator.importQuicklinks() } }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
             }
 
             DashboardDivider()
@@ -198,7 +198,7 @@ struct QuicklinksSettingsView: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Export…") { Task { await coordinator.exportQuicklinks() } }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .disabled(store.quicklinks.isEmpty)
             }
 
@@ -213,7 +213,7 @@ struct QuicklinksSettingsView: View {
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Fetch All Favicons") { coordinator.fetchAllFavicons() }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .disabled(store.quicklinks.isEmpty)
             }
         }

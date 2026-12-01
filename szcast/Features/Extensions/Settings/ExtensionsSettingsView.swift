@@ -144,7 +144,7 @@ struct ExtensionsSettingsView: View {
                         .foregroundStyle(DashboardPalette.ink)
                     Spacer(minLength: 0)
                     Button("Browse Store…") { browsingStore = true }
-                        .buttonStyle(.airbnbPrimary(compact: true))
+                        .buttonStyle(.brandPrimary(compact: true))
                 }
             }
 
@@ -159,7 +159,7 @@ struct ExtensionsSettingsView: View {
                         .foregroundStyle(DashboardPalette.ink)
                     Spacer(minLength: 0)
                     Button("GitHub…") { installingFromGitHub = true }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .disabled(storeOnly)
                 }
             }
@@ -175,7 +175,7 @@ struct ExtensionsSettingsView: View {
                         .foregroundStyle(DashboardPalette.ink)
                     Spacer(minLength: 0)
                     Button("Import…", action: openImport)
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .disabled(!raycastAvailable || storeOnly)
                 }
             }
@@ -293,7 +293,7 @@ struct ExtensionsSettingsView: View {
         } trailing: {
             if core.extensions.updating.isEmpty {
                 Button("Update All") { update(core.extensions.updates.keys.sorted()) }
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -334,7 +334,7 @@ struct ExtensionsSettingsView: View {
                 ExtensionSettingsIcon(systemName: "magnifyingglass")
             } trailing: {
                 Button("Search…") { browsingStore = true }
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
             }
 
             DashboardDivider()
@@ -347,7 +347,7 @@ struct ExtensionsSettingsView: View {
                 ExtensionSettingsIcon(systemName: "hammer")
             } trailing: {
                 Button("Install…") { installingFromGitHub = true }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .disabled(storeOnly)
             }
 
@@ -365,11 +365,11 @@ struct ExtensionsSettingsView: View {
                 } else {
                     HStack(spacing: 8) {
                         Button("Import…", action: openImport)
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                             .disabled(!raycastAvailable || storeOnly)
                         if !pending.isEmpty {
                             Button("Import All") { Task { await importAll(pending.map(\.installed)) } }
-                                .buttonStyle(.airbnbSecondary(compact: true))
+                                .buttonStyle(.brandSecondary(compact: true))
                         }
                     }
                 }
@@ -385,7 +385,7 @@ struct ExtensionsSettingsView: View {
                 ExtensionSettingsIcon(systemName: "folder")
             } trailing: {
                 Button("Choose…", action: addFolder)
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .disabled(storeOnly)
             }
 
@@ -426,7 +426,7 @@ struct ExtensionsSettingsView: View {
                         await measureReclaimable()
                     }
                 }
-                .buttonStyle(.airbnbSecondary(compact: true))
+                .buttonStyle(.brandSecondary(compact: true))
                 .disabled(reclaimable.isEmpty)
             }
         }
@@ -572,7 +572,7 @@ private struct ExtensionDisclosure: View {
                 ProgressView().controlSize(.small)
             } else if let onUpdate {
                 Button("Update", action: onUpdate)
-                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .buttonStyle(.brandPrimary(compact: true))
             }
             Button(action: onUninstall) {
                 Image(systemName: "trash")

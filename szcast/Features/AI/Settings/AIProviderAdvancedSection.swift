@@ -47,7 +47,7 @@ struct AIProviderAdvancedSection: View {
                             .focused($focus, equals: .path)
                             .onSubmit(save)
                         Button("Choose…", action: choose)
-                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .buttonStyle(.brandSecondary(compact: true))
                             .fixedSize()
                     }
                 }
@@ -67,7 +67,7 @@ struct AIProviderAdvancedSection: View {
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Button("Add Variable", action: addVariable)
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                         .fixedSize()
                         .disabled(readFailed)
                 }

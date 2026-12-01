@@ -175,7 +175,7 @@ private struct ChatPromptEditorPanel: View {
                         Image(systemName: iconSymbol ?? ChatPrompt.sfSymbol)
                             .frame(width: 24, height: 24)
                     }
-                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .buttonStyle(.brandSecondary(compact: true))
                     .popover(isPresented: $showingIconPicker, arrowEdge: .bottom) {
                         SymbolPicker(
                             selection: $iconSymbol,
@@ -220,10 +220,10 @@ private struct ChatPromptEditorPanel: View {
 
             HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
+                    .buttonStyle(.brandSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
-                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
+                    .buttonStyle(.brandPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(
                         name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

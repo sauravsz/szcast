@@ -72,17 +72,17 @@ struct DisplayTweaksSettingsView: View {
                                 service.restoreGamma()
                             }
                         }
-                        .buttonStyle(.airbnbInk(compact: true))
+                        .buttonStyle(.brandInk(compact: true))
 
                         Button("Reset") {
                             resetToDefaults()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
 
                         Button("Import .gammaset…") {
                             importGammaSetFile()
                         }
-                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .buttonStyle(.brandSecondary(compact: true))
                     }
                 }
 
