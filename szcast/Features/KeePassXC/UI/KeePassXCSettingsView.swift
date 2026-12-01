@@ -3,38 +3,48 @@ import SwiftUI
 
 struct KeePassXCSettingsView: View {
     @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var settings
     @State private var databasePath: String = ""
     @State private var keyfilePath: String = ""
     @State private var customCliPath: String = ""
     @State private var passwordInput: String = ""
     @State private var statusMessage: String?
+    @FocusState private var passwordFocused: Bool
+    @FocusState private var cliFocused: Bool
     @AppStorage("keepassxc.windowResumption") private var windowResumptionEnabled: Bool = true
 
     private var service: KeePassXCService { core.keepassXCService }
 
-    private var vaultStatusBadge: (title: String, fill: Color, ink: Color) {
+    private var vaultStatusBadge: (title: String, style: DashboardStatusBadge.Style) {
         if !service.isConfigured {
-            return ("Needs Setup", VaultPalette.graphite, VaultPalette.silver)
+            return ("Needs Setup", .neutral)
         }
         if let err = service.errorMessage, !err.isEmpty {
-            return ("Error", Color.orange.opacity(0.22), Color.orange)
+            return ("Error", .amberSoft)
         }
         if !service.entries.isEmpty {
-            return ("Unlocked • \(service.entries.count) items", VaultPalette.amber, VaultPalette.onAmber)
+            return ("Unlocked · \(service.entries.count) items", .greenSoft)
         }
         if service.requiresTouchIDUnlock {
-            return ("Locked (Touch ID)", VaultPalette.graphite, VaultPalette.amber)
+            return ("Locked (Touch ID)", .amberSoft)
         }
         if service.isUnlocked {
-            return ("Ready", VaultPalette.amber, VaultPalette.onAmber)
+            return ("Ready", .greenSoft)
         }
-        return ("Locked", VaultPalette.graphite, VaultPalette.silver)
+        return ("Locked", .neutral)
     }
 
     var body: some View {
-        Form {
-            Section {
+        DashboardSettingsPage(tab: .keepassxc) {
+            DashboardPageHeader(
+                "KeeSZ Vault",
+                subtitle: "Offline KeePass database search, TOTP retrieval, and Touch ID unlock."
+            )
+
+            DashboardSettingsCard(anchor: .keepassxcDatabase) {
                 vaultHeroBanner
+
+                DashboardDivider()
 
                 SettingsRow(
                     title: "Database (.kdbx)",
@@ -43,8 +53,10 @@ struct KeePassXCSettingsView: View {
                     Button("Browse…") {
                         browseForDatabase()
                     }
-                    .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
+
+                DashboardDivider()
 
                 SettingsRow(
                     title: "Keyfile (optional)",
@@ -54,87 +66,101 @@ struct KeePassXCSettingsView: View {
                         Button("Browse…") {
                             browseForKeyfile()
                         }
-                        .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+                        .buttonStyle(.airbnbSecondary(compact: true))
 
                         if !keyfilePath.isEmpty {
                             Button("Clear") {
                                 keyfilePath = ""
                                 service.keyfilePath = ""
                             }
-                            .buttonStyle(.plain)
-                            .foregroundStyle(.red)
+                            .buttonStyle(.airbnbTertiaryLink)
+                            .foregroundStyle(DashboardPalette.errorText)
                         }
                     }
                 }
 
+                DashboardDivider()
+
                 vaultPasswordBlock
 
-                Toggle(
-                    isOn: Binding(
-                        get: { service.touchIDEnabled },
-                        set: { service.touchIDEnabled = $0 }
-                    )
-                ) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     Text("Unlock with Touch ID")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(
                         service.isTouchIDAvailable
                             ? "Authenticate once per session with Touch ID instead of typing your password."
                             : "Touch ID is unavailable on this Mac; stored Keychain password unlocks automatically."
                     )
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { service.touchIDEnabled },
+                            set: { service.touchIDEnabled = $0 }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
                 }
                 .disabled(!service.isTouchIDAvailable)
 
-                Toggle(isOn: $windowResumptionEnabled) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.keepassxcDatabase, "Window resumption")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Reopening szcast (⌥Space) immediately restores your open entry.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $windowResumptionEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-            } header: {
-                SettingsSectionHeader(.keepassxcDatabase)
             }
 
-            FeatureCommandsSection(owner: .keepassxc, anchor: .keepassxcCommands)
+            FeatureCommandsCard(owner: .keepassxc, anchor: .keepassxcCommands)
 
-            Section {
+            DashboardSettingsCard(anchor: .keepassxcKeePassXC) {
                 shortcutRow(
                     title: "Copy Password",
                     subtitle: "Copies secret to clipboard and dismisses launcher.",
                     symbol: "key.fill",
-                    tint: VaultPalette.vividBlue,
                     shortcut: "⌘C"
                 )
+                DashboardDivider()
                 shortcutRow(
                     title: "Copy TOTP",
                     subtitle: "Copies 2FA digits and dismisses launcher.",
                     symbol: "clock.badge.checkmark",
-                    tint: VaultPalette.amber,
                     shortcut: "⌘T"
                 )
+                DashboardDivider()
                 shortcutRow(
                     title: "Copy Username",
                     subtitle: "Copies account username or email.",
                     symbol: "person.fill",
-                    tint: VaultPalette.silver,
                     shortcut: "⌘B"
                 )
+                DashboardDivider()
                 shortcutRow(
                     title: "Open URL",
                     subtitle: "Opens website in your default browser.",
                     symbol: "safari",
-                    tint: VaultPalette.vividBlue,
                     shortcut: "⌘U"
                 )
-            } header: {
-                SettingsSectionHeader(.keepassxcKeePassXC)
             }
 
-            Section {
+            DashboardSettingsCard(title: "CLI Integration") {
                 cliBinaryBlock
-            } header: {
-                Text("CLI Integration")
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.keepassxc)
         .task {
             databasePath = service.databasePath
             keyfilePath = service.keyfilePath
@@ -145,34 +171,27 @@ struct KeePassXCSettingsView: View {
     private var vaultHeroBanner: some View {
         let badge = vaultStatusBadge
         return HStack(spacing: 14) {
-            VaultEmblem(size: 40)
+            VaultEmblem(size: 38)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text("KeeSZ Password Manager")
-                    .font(.headline.weight(.semibold))
-                    .tracking(-0.2)
-                    .foregroundStyle(VaultPalette.strongWhite)
+                    .dashboardFont(size: 14, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Offline credentials and TOTP retrieval via keepassxc-cli with macOS Keychain storage.")
-                    .font(.caption)
-                    .foregroundStyle(VaultPalette.silver)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
             }
 
             Spacer(minLength: 10)
 
-            Text(badge.title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(badge.ink)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(badge.fill)
-                .clipShape(Capsule())
+            DashboardStatusBadge(text: badge.title, style: badge.style)
         }
-        .padding(14)
-        .background(VaultPalette.charcoal)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .padding(12)
+        .background(DashboardPalette.surfaceSoft)
+        .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(VaultPalette.amber.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous)
+                .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
         )
     }
 
@@ -185,22 +204,17 @@ struct KeePassXCSettingsView: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Master password")
-                        .font(.body.weight(.medium))
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
 
                 Spacer()
 
                 if service.hasStoredPassword {
-                    Text("Keychain Active")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(VaultPalette.onAmber)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 3)
-                        .background(VaultPalette.amber)
-                        .clipShape(Capsule())
+                    DashboardStatusBadge(text: String(localized: "Keychain Active"), style: .greenSoft)
                 }
             }
 
@@ -209,22 +223,15 @@ struct KeePassXCSettingsView: View {
                     service.hasStoredPassword ? "Saved in Keychain (enter new to update)…" : "Enter master password…",
                     text: $passwordInput
                 )
-                    .textFieldStyle(.plain)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity)
-                    .background(VaultPalette.charcoal)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(VaultPalette.strongHairline, lineWidth: 1)
-                    )
+                .dashboardTextInput(isFocused: passwordFocused, compact: true)
+                .focused($passwordFocused)
+                .frame(maxWidth: .infinity)
 
                 Button(service.hasStoredPassword ? "Update" : "Save") {
                     service.masterPassword = passwordInput
                     statusMessage = "Saved to Keychain."
                 }
-                .buttonStyle(VaultPillButtonStyle(variant: .primary))
+                .buttonStyle(.airbnbInk(compact: true))
                 .disabled(passwordInput.isEmpty)
 
                 if service.hasStoredPassword {
@@ -233,11 +240,10 @@ struct KeePassXCSettingsView: View {
                         passwordInput = ""
                         statusMessage = "Removed."
                     }
-                    .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
             }
         }
-        .padding(.vertical, 4)
     }
 
     private var cliBinaryBlock: some View {
@@ -247,64 +253,67 @@ struct KeePassXCSettingsView: View {
             HStack(alignment: .center, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("CLI Binary Path")
-                        .font(.body.weight(.medium))
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(resolved ?? "Not found (brew install keepassxc)")
                         .font(.caption.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
 
                 Spacer()
 
-                Text(resolved != nil ? "Ready" : "Missing")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(resolved != nil ? VaultPalette.onAmber : VaultPalette.silver)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(resolved != nil ? VaultPalette.amber : VaultPalette.graphite)
-                    .clipShape(Capsule())
+                DashboardStatusBadge(
+                    text: resolved != nil ? String(localized: "Ready") : String(localized: "Missing"),
+                    style: resolved != nil ? .greenSoft : .amberSoft
+                )
             }
 
             HStack(spacing: 8) {
                 TextField("/Applications/KeePassXC.app/Contents/MacOS/keepassxc-cli", text: $customCliPath)
-                    .textFieldStyle(.plain)
                     .font(.caption.monospaced())
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .dashboardTextInput(isFocused: cliFocused, compact: true)
+                    .focused($cliFocused)
                     .frame(maxWidth: .infinity)
-                    .background(VaultPalette.charcoal)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .stroke(VaultPalette.strongHairline, lineWidth: 1)
-                    )
 
                 Button("Apply") {
                     service.customCliPath = customCliPath
                 }
-                .buttonStyle(VaultPillButtonStyle(variant: .primary))
+                .buttonStyle(.airbnbInk(compact: true))
             }
         }
-        .padding(.vertical, 4)
     }
 
     private func shortcutRow(
         title: String,
         subtitle: String,
         symbol: String,
-        tint: Color,
         shortcut: String
     ) -> some View {
         SettingsRow(title: title, subtitle: subtitle) {
             Image(systemName: symbol)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
-                .frame(width: 24, height: 24)
-                .background(VaultPalette.graphite)
+                .foregroundStyle(DashboardPalette.ink)
+                .frame(width: 26, height: 26)
+                .background(DashboardPalette.surfaceSoft)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
         } trailing: {
-            VaultKeyCap(text: shortcut)
+            Text(shortcut)
+                .font(.caption.weight(.semibold).monospaced())
+                .foregroundStyle(DashboardPalette.ink)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(DashboardPalette.surfaceSoft)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
         }
     }
 

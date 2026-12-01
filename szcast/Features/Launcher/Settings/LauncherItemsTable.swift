@@ -240,7 +240,7 @@ private struct LauncherItemCell: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Divider().opacity(showsDivider ? 1 : 0)
+            DashboardDivider().opacity(showsDivider ? 1 : 0)
             LauncherItemRow(entry: entry)
                 // Rows are separate hosting views; the key view loop doesn't run from one to the next.
                 .onKeyPress(.tab, phases: .down) { press in

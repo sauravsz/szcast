@@ -7,6 +7,7 @@ import SwiftUI
 final class AIChatCoordinator {
     let chats: AIChatSurfacesState
     private let settings: AppSettings
+    var appSettings: AppSettings { settings }
     private let appIndex: AppIndex
     private let paletteCoordinator: PaletteCoordinator
     private let settingsCoordinator: SettingsCoordinator
@@ -17,8 +18,10 @@ final class AIChatCoordinator {
     /// Last external application active before szcast opened Quick AI or AI Chat.
     @ObservationIgnored private var lastExternalApp: NSRunningApplication?
     @ObservationIgnored private var workspaceActivationToken: NotificationToken?
+    @ObservationIgnored private var appActivationToken: NotificationToken?
     @ObservationIgnored private var selectionCaptureTask: Task<Void, Never>?
     @ObservationIgnored private var selectionCaptureGeneration = 0
+    @ObservationIgnored private var lastExplicitWindowShowAt: ContinuousClock.Instant?
     var sidebarSearchFocusRequest = 0
     var pendingFindQuery: String?
     var pendingPromptRequest: PendingPromptRequest?
@@ -50,6 +53,15 @@ final class AIChatCoordinator {
                 MainActor.assumeIsolated { self?.recordExternalAppIfActive() }
             },
             center: workspaceCenter)
+        appActivationToken = NotificationToken(
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.captureSelectionOnWindowActivation() }
+            },
+            center: NotificationCenter.default)
         AgenticToolService.shared.externalAppProvider = { [weak self] in
             self?.resolvedExternalTargetApp()
         }
@@ -58,6 +70,9 @@ final class AIChatCoordinator {
     func applyEnabled() {
         appIndex.setCommandsVisible([.aiChat, .quickAI], settings.aiEnabled)
         guard settings.aiEnabled else {
+            selectionCaptureTask?.cancel()
+            selectionCaptureTask = nil
+            selectionCaptureGeneration += 1
             for request in naming.values { request.cancel() }
             naming = [:]
             // Before the handle closes: cancelling an open reply saves the conversation it ends.
@@ -91,24 +106,38 @@ final class AIChatCoordinator {
     /// Reopens on whatever it last showed: the conversation is `AppCore`'s, not the window's.
     func showWindow(
         applyingOpenPolicy: Bool = false, captureSelection: Bool = true,
-        capturingSelectionFrom preferredApp: NSRunningApplication? = nil
+        capturingSelectionFrom preferredApp: NSRunningApplication? = nil,
+        adoptingLauncherSelection: Bool = false
     ) {
         guard settings.aiEnabled else { return }
         let targetApp = captureSelection ? resolvedExternalTargetApp(preferred: preferredApp) : nil
+        let launcherSelection =
+            captureSelection && adoptingLauncherSelection
+            ? chats.quickAI.takeAutoCapturedSelection()
+            : nil
         prepareForChat()
-        if window.focus() {
-            if captureSelection {
-                captureSelectionByDefault(into: chats.window, from: targetApp, allowCopyFallback: false)
-            }
-            return
-        }
         if applyingOpenPolicy {
             chats.applyWindowOpenPolicy(
                 opensTo: core.aiSettings.opensTo, newAfter: core.aiSettings.newChatAfter)
         }
-        if captureSelection {
-            captureSelectionByDefault(into: chats.window, from: targetApp, allowCopyFallback: false)
+        guard captureSelection else {
+            presentOrFocusWindow()
+            return
         }
+        captureSelectionByDefault(
+            into: chats.window,
+            from: targetApp,
+            allowCopyFallback: true,
+            fallbackSelection: launcherSelection
+        ) { [weak self] in
+            self?.presentOrFocusWindow()
+        }
+    }
+
+    private func presentOrFocusWindow() {
+        guard settings.aiEnabled else { return }
+        lastExplicitWindowShowAt = ContinuousClock.now
+        if window.focus() { return }
         // One find per window: the chrome's search field writes it, the transcript reads it.
         let find = ChatFindState()
         window.show(chrome: AIChatWindowChrome(coordinator: self, chats: chats, find: find)) {
@@ -118,9 +147,15 @@ final class AIChatCoordinator {
         }
     }
 
-    func toggleWindow(capturingSelectionFrom preferredApp: NSRunningApplication? = nil) {
+    func toggleWindow(
+        capturingSelectionFrom preferredApp: NSRunningApplication? = nil,
+        adoptingLauncherSelection: Bool = false
+    ) {
         guard !closeWindowIfKey() else { return }
-        showWindow(applyingOpenPolicy: true, capturingSelectionFrom: preferredApp)
+        showWindow(
+            applyingOpenPolicy: true,
+            capturingSelectionFrom: preferredApp,
+            adoptingLauncherSelection: adoptingLauncherSelection)
     }
 
     /// A link to one saved chat opens the window on it, whatever the open policy would pick.
@@ -561,15 +596,23 @@ final class AIChatCoordinator {
     func captureSelectionByDefault(
         into chat: AIChatState,
         from preferredApp: NSRunningApplication? = nil,
-        allowCopyFallback: Bool = true
+        allowCopyFallback: Bool = true,
+        fallbackSelection: ChatAttachment? = nil,
+        onReady: (@MainActor () -> Void)? = nil
     ) {
         selectionCaptureTask?.cancel()
+        selectionCaptureTask = nil
         selectionCaptureGeneration += 1
         let generation = selectionCaptureGeneration
 
-        guard settings.aiEnabled, !chat.isStreaming else { return }
+        guard settings.aiEnabled else { return }
+        guard !chat.isStreaming else {
+            onReady?()
+            return
+        }
         guard let target = resolvedExternalTargetApp(preferred: preferredApp) else {
-            chat.replaceAutoSelection(nil)
+            chat.replaceAutoSelection(with: fallbackSelection)
+            onReady?()
             return
         }
 
@@ -578,44 +621,105 @@ final class AIChatCoordinator {
             let bounded = AIAttachmentPolicy.boundedSelection(extracted)
         {
             chat.replaceAutoSelection(bounded, sourceAppName: target.localizedName)
+            onReady?()
+            return
+        }
+        if let fallbackSelection {
+            chat.replaceAutoSelection(with: fallbackSelection)
+            onReady?()
             return
         }
         if detailed.isExplicitlyEmpty {
             chat.replaceAutoSelection(nil)
+            onReady?()
+            return
+        }
+
+        let canPeekCopy = allowCopyFallback
+            && Permissions.isAccessibilityTrusted()
+            && target.bundleIdentifier != "com.apple.finder"
+            && NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
+        if onReady != nil && !canPeekCopy {
+            chat.replaceAutoSelection(nil)
+            onReady?()
             return
         }
 
         // Clear stale selection first while briefly probing unwarmed Electron/web views.
         chat.replaceAutoSelection(nil)
+        let delay: Duration = onReady == nil ? .milliseconds(50) : .milliseconds(35)
+        let peekAttempts = onReady == nil ? 8 : 4
         selectionCaptureTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            try? await Task.sleep(for: .milliseconds(50))
-            guard !Task.isCancelled, self.selectionCaptureGeneration == generation,
-                !chat.isStreaming, !target.isTerminated
-            else { return }
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, self.selectionCaptureGeneration == generation else { return }
+            guard !chat.isStreaming, !target.isTerminated else {
+                if self.settings.aiEnabled { onReady?() }
+                return
+            }
 
             let retried = AccessibilityText.readDetailed(in: target)
             if case .text(let extracted) = retried.selection,
                 let bounded = AIAttachmentPolicy.boundedSelection(extracted)
             {
                 chat.replaceAutoSelection(bounded, sourceAppName: target.localizedName)
+                if self.settings.aiEnabled { onReady?() }
                 return
             }
-            if retried.isExplicitlyEmpty { return }
+            if retried.isExplicitlyEmpty {
+                if self.settings.aiEnabled { onReady?() }
+                return
+            }
 
-            guard allowCopyFallback,
-                Permissions.isAccessibilityTrusted(),
-                target.bundleIdentifier != "com.apple.finder",
+            guard canPeekCopy,
                 NSWorkspace.shared.frontmostApplication?.processIdentifier == target.processIdentifier
-            else { return }
+            else {
+                if self.settings.aiEnabled { onReady?() }
+                return
+            }
 
-            guard let copied = await self.core.textInjector.peekSelectionWithoutActivating(from: target),
+            if let copied = await self.core.textInjector.peekSelectionWithoutActivating(
+                from: target, attempts: peekAttempts),
                 !Task.isCancelled,
                 self.selectionCaptureGeneration == generation,
                 !chat.isStreaming,
                 let bounded = AIAttachmentPolicy.boundedSelection(copied)
+            {
+                chat.replaceAutoSelection(bounded, sourceAppName: target.localizedName)
+            }
+            if !Task.isCancelled, self.selectionCaptureGeneration == generation, self.settings.aiEnabled {
+                onReady?()
+            }
+        }
+    }
+
+    private func captureSelectionOnWindowActivation() {
+        guard settings.aiEnabled, !core.isCapturingSelection else { return }
+        if let lastShow = lastExplicitWindowShowAt,
+            ContinuousClock.now - lastShow < .seconds(1)
+        {
+            return
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(25))
+            guard let self,
+                self.settings.aiEnabled,
+                !self.core.isCapturingSelection,
+                NSApp.isActive,
+                NSApp.modalWindow == nil,
+                NSApp.keyWindow?.identifier == AIChatWindowChrome.windowIdentifier,
+                !self.chats.window.isStreaming,
+                !self.chats.window.hasPersistentStaging
             else { return }
-            chat.replaceAutoSelection(bounded, sourceAppName: target.localizedName)
+            if let lastShow = self.lastExplicitWindowShowAt,
+                ContinuousClock.now - lastShow < .seconds(1)
+            {
+                return
+            }
+            self.captureSelectionByDefault(
+                into: self.chats.window,
+                from: self.lastExternalApp,
+                allowCopyFallback: false)
         }
     }
 

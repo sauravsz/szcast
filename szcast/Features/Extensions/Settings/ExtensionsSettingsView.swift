@@ -1,8 +1,18 @@
 import SwiftUI
 
+private enum ExtensionsTab: String, CaseIterable, Identifiable {
+    case installed = "Installed"
+    case discoverAndImport = "Discover & Import"
+    case storageAndCompat = "Storage & Compatibility"
+
+    var id: Self { self }
+}
+
 struct ExtensionsSettingsView: View {
     @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var appSettings
     @Environment(SettingsNavigationState.self) private var navigation
+    @State private var selectedTab: ExtensionsTab = .installed
     @State private var expanded: String?
     @State private var filter = ""
     @State private var importCandidates: ImportCandidates?
@@ -33,8 +43,13 @@ struct ExtensionsSettingsView: View {
 
     var body: some View {
         @Bindable var settings = core.settings
-        return Form {
-            FeatureSwitchSection(
+        DashboardSettingsPage(tab: .extensions) {
+            DashboardPageHeader(
+                "Extensions",
+                subtitle: "Run Raycast extensions natively from the Store, GitHub, or local folders."
+            )
+
+            DashboardFeatureSwitchCard(
                 anchor: .extensionsExtensions,
                 enableTitle: "Enable extensions",
                 enableSubtitle: "Run Raycast extensions natively.",
@@ -43,20 +58,28 @@ struct ExtensionsSettingsView: View {
                     get: { settings.extensionsEnabled },
                     set: { core.extensionCoordinator.setExtensionsEnabled($0) }),
                 showsInLauncher: $settings.extensionsShowInLauncher,
-                showsIcon: true)
+                showsIcon: true
+            )
 
-            Group {
-                install
-                library
-                compatibility
+            if settings.extensionsEnabled {
+                marketplaceStrip
+
+                tabBar
+
+                switch selectedTab {
+                case .installed:
+                    library
+                case .discoverAndImport:
+                    install
+                case .storageAndCompat:
+                    compatibility
+                    storage
+                }
+            } else {
+                // Outside the enabled group: leftovers are on disk whether or not extensions are on.
+                storage
             }
-            .settingsEnabled(settings.extensionsEnabled)
-
-            // Outside the enabled group: leftovers are on disk whether or not extensions are on.
-            storage
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.extensions)
         .releasesFocusOnOutsideClick()
         .onExitCommand { NSApp.keyWindow?.makeFirstResponder(nil) }
         .onSubmit { NSApp.keyWindow?.makeFirstResponder(nil) }
@@ -80,8 +103,18 @@ struct ExtensionsSettingsView: View {
             ExtensionGitHubPanel(onClose: { installingFromGitHub = false })
         }
         .onChange(of: navigation.scrollRequest, initial: true) {
-            if case .row(.extensionsInstalled, let name)? = navigation.scrollRequest?.target {
+            guard let request = navigation.scrollRequest else { return }
+            switch request.target {
+            case .row(.extensionsInstalled, let name):
+                selectedTab = .installed
                 (expanded, filter) = (name, "")
+            case .section(let anchor), .row(let anchor, _):
+                switch anchor {
+                case .extensionsInstall: selectedTab = .discoverAndImport
+                case .extensionsInstalled: selectedTab = .installed
+                case .extensionsCompatibility, .extensionsStorage: selectedTab = .storageAndCompat
+                default: break
+                }
             }
         }
         .onChange(of: core.pendingExtensionStoreInstall, initial: true) { _, request in
@@ -98,10 +131,80 @@ struct ExtensionsSettingsView: View {
         }
     }
 
+    private var marketplaceStrip: some View {
+        HStack(spacing: 12) {
+            SettingsInteractiveCard(isActive: false) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("EXTENSION STORE")
+                        .dashboardFont(size: 10, weight: .bold)
+                        .tracking(0.4)
+                        .foregroundStyle(DashboardPalette.muted)
+                    Text("Browse & Install")
+                        .dashboardFont(size: 14, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Spacer(minLength: 0)
+                    Button("Browse Store…") { browsingStore = true }
+                        .buttonStyle(.airbnbPrimary(compact: true))
+                }
+            }
+
+            SettingsInteractiveCard(isActive: false) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("GITHUB SOURCE")
+                        .dashboardFont(size: 10, weight: .bold)
+                        .tracking(0.4)
+                        .foregroundStyle(DashboardPalette.muted)
+                    Text("Build from URL")
+                        .dashboardFont(size: 14, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Spacer(minLength: 0)
+                    Button("GitHub…") { installingFromGitHub = true }
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .disabled(storeOnly)
+                }
+            }
+
+            SettingsInteractiveCard(isActive: !pending.isEmpty) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("RAYCAST IMPORT")
+                        .dashboardFont(size: 10, weight: .bold)
+                        .tracking(0.4)
+                        .foregroundStyle(DashboardPalette.muted)
+                    Text(pending.isEmpty ? "Sync Extensions" : "\(pending.count) Ready")
+                        .dashboardFont(size: 14, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Spacer(minLength: 0)
+                    Button("Import…", action: openImport)
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .disabled(!raycastAvailable || storeOnly)
+                }
+            }
+        }
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 20) {
+            ForEach(ExtensionsTab.allCases) { tab in
+                DashboardUnderlineTab(
+                    title: tab.rawValue,
+                    isSelected: selectedTab == tab
+                ) {
+                    withAnimation(DashboardCardMotion.gentle) {
+                        selectedTab = tab
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .overlay(alignment: .bottom) {
+            DashboardDivider()
+        }
+    }
+
     // MARK: - Compatibility
 
     private var compatibility: some View {
-        Section {
+        DashboardSettingsCard(anchor: .extensionsCompatibility) {
             SettingsRow(
                 title: String(localized: "What works"),
                 subtitle: String(
@@ -113,8 +216,9 @@ struct ExtensionsSettingsView: View {
             ) {
                 ExtensionSettingsIcon(systemName: "checkmark.circle")
             } trailing: {
-                EmptyView()
+                DashboardStatusBadge(text: String(localized: "Supported"), style: .greenSoft)
             }
+            DashboardDivider()
             SettingsRow(
                 title: String(localized: "What doesn't, yet"),
                 subtitle: String(localized: "Raycast's AI, browser and window services."),
@@ -122,33 +226,47 @@ struct ExtensionsSettingsView: View {
             ) {
                 ExtensionSettingsIcon(systemName: "xmark.circle")
             } trailing: {
-                EmptyView()
+                DashboardStatusBadge(text: String(localized: "Pending"), style: .neutral)
             }
-        } header: {
-            SettingsSectionHeader(.extensionsCompatibility)
         }
     }
 
     // MARK: - The library
 
     private var library: some View {
-        Section {
+        DashboardSettingsCard(
+            anchor: .extensionsInstalled,
+            trailingText: core.extensions.installed.isEmpty ? nil : "\(core.extensions.installed.count)",
+            footer: updateError.map { LocalizedStringResource(stringLiteral: $0) }
+        ) {
             if !core.extensions.updates.isEmpty {
                 updatesRow
+                DashboardDivider()
             }
             if core.extensions.installed.isEmpty {
                 Text("Nothing installed yet.")
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.muted)
             } else {
                 if core.extensions.installed.count > 3 {
-                    SettingsFilterField(prompt: "Filter extensions…", query: $filter)
+                    DashboardSearchPill(
+                        "Filter extensions…",
+                        text: $filter,
+                        clearAccessibilityLabel: String(localized: "Clear extension filter")
+                    )
+                    DashboardDivider()
                 }
                 if matching.isEmpty {
                     Text("No extension matches \u{201C}\(filter)\u{201D}.")
-                        .foregroundStyle(.secondary)
+                        .dashboardFont(size: 13)
+                        .foregroundStyle(DashboardPalette.muted)
                         .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 10)
                 } else {
-                    ForEach(matching) { installed in
+                    ForEach(Array(matching.enumerated()), id: \.element.id) { index, installed in
+                        if index > 0 {
+                            DashboardDivider()
+                        }
                         let name = installed.manifest.name
                         ExtensionDisclosure(
                             installed: installed,
@@ -161,19 +279,6 @@ struct ExtensionsSettingsView: View {
                             })
                     }
                 }
-            }
-        } header: {
-            SettingsSectionHeader(anchor: .extensionsInstalled) {
-                Text(
-                    core.extensions.installed.isEmpty
-                        ? LocalizedStringResource("extensions-installed-section", defaultValue: "Installed")
-                        : "Installed (\(core.extensions.installed.count))")
-            }
-        } footer: {
-            if let updateError {
-                Label(updateError, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
             }
         }
     }
@@ -188,6 +293,7 @@ struct ExtensionsSettingsView: View {
         } trailing: {
             if core.extensions.updating.isEmpty {
                 Button("Update All") { update(core.extensions.updates.keys.sorted()) }
+                    .buttonStyle(.airbnbPrimary(compact: true))
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -216,7 +322,10 @@ struct ExtensionsSettingsView: View {
 
     /// Rows rather than a menu: each route installs differently.
     private var install: some View {
-        Section {
+        DashboardSettingsCard(
+            anchor: .extensionsInstall,
+            footer: error.map { LocalizedStringResource(stringLiteral: $0) }
+        ) {
             SettingsRow(
                 title: "Search extensions",
                 subtitle: String(localized: "Ready-built from the Raycast Store."),
@@ -225,7 +334,11 @@ struct ExtensionsSettingsView: View {
                 ExtensionSettingsIcon(systemName: "magnifyingglass")
             } trailing: {
                 Button("Search…") { browsingStore = true }
+                    .buttonStyle(.airbnbPrimary(compact: true))
             }
+
+            DashboardDivider()
+
             SettingsRow(
                 title: "Install from GitHub",
                 subtitle: String(localized: "Builds from source with your package manager."),
@@ -234,8 +347,12 @@ struct ExtensionsSettingsView: View {
                 ExtensionSettingsIcon(systemName: "hammer")
             } trailing: {
                 Button("Install…") { installingFromGitHub = true }
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .disabled(storeOnly)
             }
+
+            DashboardDivider()
+
             // A state of this row, not a card: the same job as the button beside it.
             SettingsRow(
                 title: "Import from Raycast", subtitle: importSubtitle,
@@ -246,13 +363,20 @@ struct ExtensionsSettingsView: View {
                 if importProgress != nil {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button("Import…", action: openImport)
-                        .disabled(!raycastAvailable || storeOnly)
-                    if !pending.isEmpty {
-                        Button("Import All") { Task { await importAll(pending.map(\.installed)) } }
+                    HStack(spacing: 8) {
+                        Button("Import…", action: openImport)
+                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .disabled(!raycastAvailable || storeOnly)
+                        if !pending.isEmpty {
+                            Button("Import All") { Task { await importAll(pending.map(\.installed)) } }
+                                .buttonStyle(.airbnbSecondary(compact: true))
+                        }
                     }
                 }
             }
+
+            DashboardDivider()
+
             SettingsRow(
                 title: "Add from folder",
                 subtitle: String(localized: "A folder with package.json and built commands."),
@@ -261,8 +385,12 @@ struct ExtensionsSettingsView: View {
                 ExtensionSettingsIcon(systemName: "folder")
             } trailing: {
                 Button("Choose…", action: addFolder)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .disabled(storeOnly)
             }
+
+            DashboardDivider()
+
             // Visible rather than hidden, so it is clear the limit is a choice and where to undo it.
             SettingsRow(
                 title: "Install from the store only",
@@ -276,22 +404,16 @@ struct ExtensionsSettingsView: View {
             ) {
                 ExtensionSettingsIcon(systemName: "checkmark.shield")
             } trailing: {
-                Toggle("", isOn: storeOnlyBinding).labelsHidden()
-            }
-        } header: {
-            SettingsSectionHeader(.extensionsInstall)
-        } footer: {
-            if let error {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                Toggle("", isOn: storeOnlyBinding)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
         }
     }
 
     /// An install cleans up after itself, so in normal use this row has nothing to offer.
     private var storage: some View {
-        Section {
+        DashboardSettingsCard(anchor: .extensionsStorage) {
             SettingsRow(
                 title: "Leftover files", subtitle: reclaimableSubtitle,
                 anchor: .extensionsStorage
@@ -304,10 +426,9 @@ struct ExtensionsSettingsView: View {
                         await measureReclaimable()
                     }
                 }
+                .buttonStyle(.airbnbSecondary(compact: true))
                 .disabled(reclaimable.isEmpty)
             }
-        } header: {
-            SettingsSectionHeader(.extensionsStorage)
         }
     }
 
@@ -415,7 +536,7 @@ private struct ExtensionSettingsIcon: View {
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: Theme.Size.settingsRowIcon - Theme.Spacing.xs))
+            .dashboardFont(size: Theme.Size.settingsRowIcon - Theme.Spacing.xs)
             .foregroundStyle(.primary)
             .frame(width: iconSize, height: iconSize)
     }
@@ -451,6 +572,7 @@ private struct ExtensionDisclosure: View {
                 ProgressView().controlSize(.small)
             } else if let onUpdate {
                 Button("Update", action: onUpdate)
+                    .buttonStyle(.airbnbPrimary(compact: true))
             }
             Button(action: onUninstall) {
                 Image(systemName: "trash")
@@ -500,8 +622,7 @@ private struct ExtensionDisclosure: View {
             heading(
                 installed.manifest.commands.count == 1
                     ? String(localized: "Command") : String(localized: "Commands"))
-            ForEach(Array(installed.manifest.commands.enumerated()), id: \.element.id) {
-                index, command in
+            ForEach(Array(installed.manifest.commands.enumerated()), id: \.element.id) { index, command in
                 if index > 0 { rule }
                 CommandRows(installed: installed, command: command)
             }
@@ -557,7 +678,7 @@ private struct SettingsCardRow<Control: View>: View {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 HStack(spacing: Theme.Spacing.sm) {
                     Text(title)
-                        .font(.system(size: settings.settingsRowTitleFontSize))
+                        .dashboardFont(size: settings.settingsRowTitleFontSize)
                     if let badge {
                         Text(badge)
                             .font(.caption2)
@@ -569,7 +690,7 @@ private struct SettingsCardRow<Control: View>: View {
                 }
                 if let detail, !detail.isEmpty {
                     Text(detail)
-                        .font(.system(size: settings.settingsRowSubtitleFontSize))
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -899,6 +1020,7 @@ private struct ExtensionImportPanel: View {
 
             if candidates.count > 6 {
                 SettingsFilterField(prompt: "Filter…", query: $filter)
+                    .dashboardTextInput(compact: true)
             }
 
             ScrollView {
@@ -931,6 +1053,8 @@ private struct ExtensionImportPanel: View {
             .thinScrollbar()
             .frame(minHeight: 220, maxHeight: 360)
 
+            DashboardDivider()
+
             HStack {
                 // Reads against what is selected, so it is never a button that does nothing.
                 Button(allChosen ? "Deselect All" : "Select All") {
@@ -953,7 +1077,7 @@ private struct ExtensionImportPanel: View {
                 .disabled(chosen.isEmpty)
             }
         }
-        .padding(Theme.Spacing.dialogInset)
+        .padding(24)
         .frame(width: Theme.Size.editorSheetWidth)
         .extensionSettingsEditorPanelSurface()
         .onAppear {

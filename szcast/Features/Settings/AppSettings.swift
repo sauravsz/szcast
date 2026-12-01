@@ -366,6 +366,14 @@ final class AppSettings {
         didSet { defaults.set(launcherFontFamily, forKey: Key.launcherFontFamily.rawValue) }
     }
 
+    /// Custom font family for Settings UI; nil uses the system font.
+    var settingsFontFamily: String? {
+        didSet {
+            defaults.set(settingsFontFamily, forKey: Key.settingsFontFamily.rawValue)
+            Theme.settingsFontFamily = settingsFontFamily
+        }
+    }
+
     /// Summon the launcher as a slim search bar that expands into the full list on typing.
     var compactMode: Bool {
         didSet { defaults.set(compactMode, forKey: Key.compactMode.rawValue) }
@@ -1312,6 +1320,9 @@ final class AppSettings {
         let storedSettingsRowSubtitleSize = defaults.double(forKey: Key.settingsRowSubtitleFontSize.rawValue)
         settingsRowSubtitleFontSize = storedSettingsRowSubtitleSize > 0 ? CGFloat(storedSettingsRowSubtitleSize) : 11.0
         launcherFontFamily = defaults.string(forKey: Key.launcherFontFamily.rawValue)
+        let storedSettingsFontFamily = defaults.string(forKey: Key.settingsFontFamily.rawValue)
+        settingsFontFamily = storedSettingsFontFamily
+        Theme.settingsFontFamily = storedSettingsFontFamily
         compactMode =
             defaults.object(forKey: Key.compactMode.rawValue) == nil
             || defaults.bool(forKey: Key.compactMode.rawValue)

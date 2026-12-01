@@ -160,6 +160,9 @@ enum SettingsSearchCatalog {
             .generalAppearance, "Custom font",
             keywords: ["font", "family", "launcher", "typeface", "typography"]),
         .init(
+            .generalAppearance, "Settings font",
+            keywords: ["font", "family", "settings", "airbnb", "plus jakarta sans", "typeface", "typography"]),
+        .init(
             .generalAppearance, "Settings title font size",
             keywords: ["font", "size", "text", "settings", "title", "larger", "bigger", "typography"]),
         .init(

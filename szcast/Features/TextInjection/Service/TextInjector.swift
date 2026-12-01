@@ -276,7 +276,10 @@ final class TextInjector {
     }
 
     /// Fast non-activating ⌘C peek for Chromium/custom views; polls briefly without stealing focus.
-    func peekSelectionWithoutActivating(from targetApp: NSRunningApplication?) async -> String? {
+    func peekSelectionWithoutActivating(
+        from targetApp: NSRunningApplication?,
+        attempts: Int = TextInjector.fastPeekPollAttempts
+    ) async -> String? {
         await deliveryQueue.drain()
         guard finishPendingPasteboardOwnership(),
             deliveryIsAllowed(
@@ -284,7 +287,7 @@ final class TextInjector {
                 promptForInteractiveAccessibility: false)
         else { return nil }
         return await copySelection(
-            from: targetApp, pasteboard: NSPasteboard.general, attempts: Self.fastPeekPollAttempts)
+            from: targetApp, pasteboard: NSPasteboard.general, attempts: attempts)
     }
 
     /// Split for the harness, which drives a stub pasteboard rather than another app.

@@ -7,7 +7,12 @@ struct CommandsSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
+        DashboardSettingsPage(tab: .commands) {
+            DashboardPageHeader(
+                "Commands",
+                subtitle: "Assign hotkeys and aliases to built-in, extension, and custom shell commands."
+            )
+
             LauncherCategorySwitchSection(
                 kind: .command, anchor: .commandsCommands, title: "Enable Commands")
 
@@ -19,7 +24,7 @@ struct CommandsSettingsView: View {
 
             ExtensionCommandsSettingsSection()
 
-            FeatureSwitchSection(
+            DashboardFeatureSwitchCard(
                 anchor: .commandsCustomCommands,
                 enableTitle: "Enable custom commands",
                 enableSubtitle: """
@@ -27,17 +32,32 @@ struct CommandsSettingsView: View {
                     Use full executable paths.
                     """,
                 isEnabled: $settings.customCommandsEnabled,
-                showsInLauncher: $settings.customCommandsShowInLauncher)
+                showsInLauncher: $settings.customCommandsShowInLauncher
+            )
 
-            Section {
-                ForEach(CommandCatalog.entries(ownedBy: .commands)) { entry in
+            DashboardSettingsCard(
+                title: "Custom Script Commands",
+                trailingText: "\(store.commands.count)",
+                footer: "Import reads a folder of Raycast script commands."
+            ) {
+                ForEach(Array(CommandCatalog.entries(ownedBy: .commands).enumerated()), id: \.element.id) { index, entry in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
                     FeatureCommandRow(entry: entry)
                 }
+
+                DashboardDivider()
+
                 if store.commands.isEmpty {
                     Text("No custom commands yet.")
-                        .foregroundStyle(.secondary)
+                        .dashboardFont(size: 13)
+                        .foregroundStyle(DashboardPalette.muted)
                 } else {
-                    ForEach(sortedCommands) { command in
+                    ForEach(Array(sortedCommands.enumerated()), id: \.element.id) { index, command in
+                        if index > 0 {
+                            DashboardDivider()
+                        }
                         CustomCommandSettingsRow(
                             command: command,
                             showsInLauncher: settings.customCommandsShowInLauncher,
@@ -51,25 +71,27 @@ struct CommandsSettingsView: View {
                             onDelete: { Task { await coordinator.deleteCustomCommand(id: command.id) } })
                     }
                 }
-                Button {
-                    coordinator.editCustomCommand(nil)
-                } label: {
-                    SettingsRowTitle(.commandsCustomCommands, "Add Custom Command")
+
+                DashboardDivider()
+
+                HStack(spacing: 10) {
+                    Button {
+                        coordinator.editCustomCommand(nil)
+                    } label: {
+                        SettingsRowTitle(.commandsCustomCommands, "Add Custom Command")
+                    }
+                    .buttonStyle(.airbnbPrimary(compact: true))
+
+                    Button {
+                        Task { await coordinator.importScriptDirectory() }
+                    } label: {
+                        SettingsRowTitle(.commandsCustomCommands, "Import Raycast Scripts")
+                    }
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
-                Button {
-                    Task { await coordinator.importScriptDirectory() }
-                } label: {
-                    SettingsRowTitle(.commandsCustomCommands, "Import Raycast Scripts")
-                }
-            } footer: {
-                Text("Import reads a folder of Raycast script commands.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
             .settingsEnabled(settings.customCommandsEnabled)
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.commands)
         .releasesFocusOnOutsideClick()
     }
 
@@ -142,9 +164,18 @@ private struct ExtensionCommandsSettingsSection: View {
     }
 
     var body: some View {
-        Section {
+        DashboardSettingsCard(
+            title: "Extension Commands",
+            trailingText: entries.isEmpty ? nil : "\(entries.count)",
+            footer: "Assign aliases and hotkeys to commands from installed extensions in one central place."
+        ) {
             if appIndex.apps.contains(where: { $0.kind == .extensionCommand }) {
-                SettingsFilterField(prompt: "Search extension commands…", query: $query)
+                DashboardSearchPill(
+                    "Search extension commands…",
+                    text: $query,
+                    clearAccessibilityLabel: String(localized: "Clear extension command search")
+                )
+                DashboardDivider()
                 LauncherItemsList(
                     entries: entries,
                     query: query,
@@ -153,15 +184,9 @@ private struct ExtensionCommandsSettingsSection: View {
                 )
             } else {
                 Text("No extension commands installed yet. Install extensions from the Extensions tab.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
             }
-        } header: {
-            Text("Extension Commands")
-        } footer: {
-            Text("Assign aliases and hotkeys to commands from installed extensions in one central place.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 }

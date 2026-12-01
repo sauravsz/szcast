@@ -79,30 +79,34 @@ struct ChatPresetEditorPanel: View {
 
             if let failure {
                 Text(failure)
-                    .font(.callout)
-                    .foregroundStyle(Theme.Colors.destructive)
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.errorText)
             }
+
+            DashboardDivider()
 
             buttons
         }
-        .padding(Theme.Spacing.dialogInset)
+        .padding(24)
         .frame(width: Theme.Size.editorSheetWidth)
         .settingsEditorPanelSurface()
     }
 
     private var nameField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Name")
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             TextField("Writing Assistant", text: $name)
                 .settingsEditorTextField()
         }
     }
 
     private var iconField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Icon")
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             Button {
                 showingIconPicker = true
             } label: {
@@ -112,8 +116,9 @@ struct ChatPresetEditorPanel: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .frame(width: 120)
+                .frame(width: 108)
             }
+            .buttonStyle(.airbnbSecondary)
             .popover(isPresented: $showingIconPicker, arrowEdge: .bottom) {
                 SymbolPicker(
                     selection: $iconSymbol, fallback: ChatPreset.sfSymbol, symbols: Self.iconSymbols
@@ -125,9 +130,10 @@ struct ChatPresetEditorPanel: View {
     }
 
     private var instructionsField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Instructions")
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             TextEditor(text: $instructions)
                 .font(.body)
                 .settingsEditorTextArea(height: Theme.Size.editorTextHeight * 2)
@@ -141,14 +147,15 @@ struct ChatPresetEditorPanel: View {
                 }
             Text("Sent even when the system prompt is off, but never to Apple Intelligence.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DashboardPalette.muted)
         }
     }
 
     private var userContextField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("User Context & Guidelines (Optional)")
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             TextEditor(text: $userContext)
                 .font(.body)
                 .settingsEditorTextArea(height: Theme.Size.editorTextHeight)
@@ -162,14 +169,15 @@ struct ChatPresetEditorPanel: View {
                 }
             Text("Appended under ### User Context when using this preset.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DashboardPalette.muted)
         }
     }
 
     private var modelField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Model")
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             HStack(spacing: Theme.Spacing.lg) {
                 AIModelSelectionRows(
                     selection: model,
@@ -184,18 +192,20 @@ struct ChatPresetEditorPanel: View {
     }
 
     private var slugField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Slug (optional)")
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             TextField("writing-assistant (for szcast://chat?assistant=...)", text: $slug)
                 .settingsEditorTextField()
         }
     }
 
     private var assistantDefaultsField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text("Defaults")
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             Picker("Web Search", selection: $webSearchChoice) {
                 Text("Follow Global").tag(0)
                 Text("On").tag(1)
@@ -218,6 +228,7 @@ struct ChatPresetEditorPanel: View {
                             preferredWorkDirectoryPath = url.path
                         }
                     }
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
             }
         }
@@ -242,10 +253,10 @@ struct ChatPresetEditorPanel: View {
     private var buttons: some View {
         HStack(spacing: Theme.Spacing.md) {
             Button("Cancel") { dismiss() }
-                .buttonStyle(.modalAction(.cancel))
+                .buttonStyle(.airbnbSecondary(fillsWidth: true))
                 .keyboardShortcut(.cancelAction)
             Button("Save", action: save)
-                .buttonStyle(.modalAction(.primary))
+                .buttonStyle(.airbnbPrimary(fillsWidth: true))
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
         }

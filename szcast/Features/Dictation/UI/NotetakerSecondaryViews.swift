@@ -18,14 +18,12 @@ struct NoAIProvidersBanner: View {
                 Button("Configure Providers…") {
                     onManageProviders()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DashboardPalette.rausch)
-                .controlSize(.small)
+                .buttonStyle(.airbnbPrimary(compact: true))
 
                 Button("AI Settings") {
                     onOpenAISettings()
                 }
-                .controlSize(.small)
+                .buttonStyle(.airbnbSecondary(compact: true))
             }
             Text(
                 """
@@ -34,20 +32,20 @@ struct NoAIProvidersBanner: View {
                 """
             )
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(DashboardPalette.muted)
 
             HStack(spacing: Theme.Spacing.md) {
                 Text("Groq API Key")
                     .font(.caption.weight(.semibold))
+                    .foregroundStyle(DashboardPalette.ink)
                 SecureField("gsk_...", text: $groqKeyDraft)
-                    .textFieldStyle(.roundedBorder)
+                    .dashboardTextInput(compact: true)
                     .frame(maxWidth: 240)
                     .onSubmit { saveGroqKey() }
                 Button("Save Key") {
                     saveGroqKey()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.airbnbPrimary(compact: true))
                 .disabled(groqKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button {
                     if let url = URL(string: "https://console.groq.com/keys") {
@@ -56,7 +54,7 @@ struct NoAIProvidersBanner: View {
                 } label: {
                     Label("Get Key", systemImage: "arrow.up.right.square")
                 }
-                .controlSize(.small)
+                .buttonStyle(.airbnbSecondary(compact: true))
             }
 
             Toggle("Allow fallback to szcast AI providers", isOn: $useFallbacks)
@@ -89,8 +87,7 @@ struct FlowPromptChips: View {
                     Button(prompt) {
                         onSelect(prompt)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
             }
         }
@@ -173,8 +170,7 @@ struct NotetakerAskAllView: View {
                                                     Label(rec.title, systemImage: rec.kind.symbol)
                                                         .font(.caption2)
                                                 }
-                                                .buttonStyle(.bordered)
-                                                .controlSize(.mini)
+                                                .buttonStyle(.airbnbSecondary(compact: true))
                                             }
                                         }
                                         if let provider = msg.providerLabel {
@@ -199,7 +195,7 @@ struct NotetakerAskAllView: View {
 
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Ask anything across your meeting history…", text: $query)
-                    .textFieldStyle(.roundedBorder)
+                    .dashboardTextInput()
                     .onSubmit {
                         let q = query
                         query = ""
@@ -210,8 +206,7 @@ struct NotetakerAskAllView: View {
                     query = ""
                     coordinator.askAcrossAllMeetings(q)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DashboardPalette.rausch)
+                .buttonStyle(.airbnbPrimary)
                 .disabled(
                     query.trimmingCharacters(in: .whitespaces).isEmpty
                         || coordinator.isAnsweringCrossMeeting
@@ -248,24 +243,30 @@ struct NotetakerTemplatesView: View {
                     } label: {
                         Label("New Template", systemImage: "plus")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(DashboardPalette.rausch)
-                    .controlSize(.small)
+                    .buttonStyle(.airbnbPrimary(compact: true))
                 }
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text("Default Summary Style")
                         .font(.subheadline.weight(.semibold))
-                    Picker("", selection: $settings.notetakerAutonomy) {
+                        .foregroundStyle(DashboardPalette.ink)
+                    HStack(spacing: 16) {
                         ForEach(MeetingAIAutonomy.allCases) { mode in
-                            Text(mode.title).tag(mode)
+                            DashboardUnderlineTab(
+                                title: mode.title,
+                                isSelected: settings.notetakerAutonomy == mode
+                            ) {
+                                settings.notetakerAutonomy = mode
+                            }
                         }
+                        Spacer(minLength: 0)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    .overlay(alignment: .bottom) {
+                        DashboardDivider()
+                    }
                     Text(settings.notetakerAutonomy.summary)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
                 .dashboardSurfaceCard(padding: Theme.Spacing.xl)
 
@@ -280,7 +281,7 @@ struct NotetakerTemplatesView: View {
                         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                             HStack(spacing: Theme.Spacing.sm) {
                                 Text(template.name)
-                                    .font(.system(size: 13, weight: .semibold))
+                                    .dashboardFont(size: 13, weight: .semibold)
                                 if isDefault {
                                     Text("Default")
                                         .font(.caption2.weight(.semibold))
@@ -305,13 +306,13 @@ struct NotetakerTemplatesView: View {
                                 if isDefault { settings.notetakerDefaultTemplateID = "default" }
                                 templateStore.deleteCustom(id: template.id)
                             }
-                            .controlSize(.small)
+                            .buttonStyle(.airbnbSecondary(compact: true))
                         }
 
                         Button(isDefault ? "Selected" : "Set Default") {
                             settings.notetakerDefaultTemplateID = template.id
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.airbnbSecondary(compact: true))
                         .disabled(isDefault)
                     }
                     .dashboardSurfaceCard(padding: Theme.Spacing.xl)
@@ -334,20 +335,22 @@ struct CustomTemplateEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             Text("New Notetaker Template")
-                .font(.headline)
+                .dashboardFont(size: 18, weight: .semibold)
+                .foregroundStyle(DashboardPalette.ink)
 
             TextField("Template name (e.g. Weekly Product Sync)", text: $name)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput()
             TextField("Short description", text: $summary)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput()
             TextField("Sections (comma-separated)", text: $sectionsText)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput()
             TextField("AI formatting instructions", text: $guidance)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput()
 
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
+                    .buttonStyle(.airbnbSecondary)
                 Button("Save Template") {
                     let sections = sectionsText
                         .split(separator: ",")
@@ -365,12 +368,12 @@ struct CustomTemplateEditorSheet: View {
                     templateStore.saveCustom(template)
                     dismiss()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(DashboardPalette.rausch)
+                .buttonStyle(.airbnbPrimary)
                 .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(Theme.Spacing.dialogInset)
+        .background(DashboardPalette.surfaceCard)
         .frame(width: 460)
     }
 }
@@ -388,19 +391,15 @@ struct NotetakerPreferencesForm: View {
         @Bindable var bSettings = settings
         let providers = coordinator.availableAIProviderLabels
 
-        Form {
-            Section {
-                Toggle(isOn: $bSettings.notetakerEnabled) {
-                    SettingsFeatureToggleLabel(
-                        anchor: .notetakerNotetaker,
-                        title: "Enable Notetaker",
-                        subtitle: "Record meetings locally without bots, capture system audio, and generate notes."
-                    )
-                }
-            }
-            .settingsAnchor(.notetakerNotetaker)
+        DashboardSettingsPage(tab: .notetaker) {
+            DashboardFeatureSwitchCard(
+                anchor: .notetakerNotetaker,
+                enableTitle: "Enable Notetaker",
+                enableSubtitle: "Record meetings locally without bots, capture system audio, and generate notes.",
+                isEnabled: $bSettings.notetakerEnabled
+            )
 
-            Section {
+            DashboardSettingsCard(anchor: .notetakerAI) {
                 if providers.isEmpty {
                     NoAIProvidersBanner(
                         onManageProviders: onManageProviders,
@@ -410,137 +409,220 @@ struct NotetakerPreferencesForm: View {
                 } else {
                     HStack(spacing: Theme.Spacing.md) {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(DashboardPalette.liveGreen)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Active AI chain (S1-mini excluded)")
-                                .font(.system(size: 13, weight: .medium))
+                                .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                                .foregroundStyle(DashboardPalette.ink)
                             Text(providers.joined(separator: " → "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                                .foregroundStyle(DashboardPalette.muted)
                         }
                         Spacer()
                         Button("Manage Providers…") {
                             onManageProviders()
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.airbnbSecondary(compact: true))
                         Button("AI Settings…") {
                             navigation.select(.ai)
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.airbnbSecondary(compact: true))
                     }
+
+                    DashboardDivider()
 
                     HStack(spacing: Theme.Spacing.md) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Groq API key (Primary)")
-                                .font(.system(size: 13, weight: .medium))
+                                .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                                .foregroundStyle(DashboardPalette.ink)
                             Text("Stored securely in macOS Keychain.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                                .foregroundStyle(DashboardPalette.muted)
                         }
                         Spacer()
                         SecureField("gsk_...", text: $bSettings.groqAPIKey)
-                            .textFieldStyle(.roundedBorder)
+                            .dashboardTextInput(compact: true)
                             .frame(maxWidth: 220)
                     }
                 }
 
-                Toggle(isOn: $bSettings.notetakerUseFallbackProviders) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerAI, "Use fallback AI providers")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Uses Groq as primary and falls back to enabled szcast AI providers if Groq is unset or fails.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.notetakerUseFallbackProviders)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Picker(selection: $bSettings.notetakerDefaultTemplateID) {
-                    ForEach(meetingNotetaker.templateStore.allTemplates) { template in
-                        Text(template.name).tag(template.id)
-                    }
-                } label: {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerAI, "Default template")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Template applied automatically after recording stops.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.notetakerDefaultTemplateID) {
+                        ForEach(meetingNotetaker.templateStore.allTemplates) { template in
+                            Text(template.name).tag(template.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 220)
                 }
 
-                Picker(selection: $bSettings.notetakerAutonomy) {
-                    ForEach(MeetingAIAutonomy.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                } label: {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerAI, "Summary synthesis style")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(settings.notetakerAutonomy.summary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.notetakerAutonomy) {
+                        ForEach(MeetingAIAutonomy.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 220)
                 }
-            } header: {
-                SettingsSectionHeader(.notetakerAI)
             }
 
-            Section {
-                Toggle(isOn: $bSettings.notetakerDetectCalls) {
+            DashboardSettingsCard(anchor: .notetakerDetection) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerDetection, "Automatically detect calls")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Detects active mic usage in Zoom, Meet, Teams, Slack, FaceTime, Discord, and browsers.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.notetakerDetectCalls)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Toggle(isOn: $bSettings.notetakerAutoStartOnCall) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerDetection, "Start Notetaker automatically")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Begins recording automatically as soon as an eligible call is detected.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.notetakerAutoStartOnCall)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                .disabled(!settings.notetakerDetectCalls)
+                .settingsEnabled(settings.notetakerDetectCalls)
 
-                Toggle(isOn: $bSettings.notetakerStopWhenCallEnds) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerDetection, "Stop Notetaker when call ends")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Automatically stops recording and summarizes when the external call closes.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.notetakerStopWhenCallEnds)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                .disabled(!settings.notetakerDetectCalls)
+                .settingsEnabled(settings.notetakerDetectCalls)
 
-                Picker(selection: $bSettings.notetakerMaxDuration) {
-                    ForEach(NotetakerMaxDuration.allCases) { duration in
-                        Text(duration.title).tag(duration)
-                    }
-                } label: {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerDetection, "Maximum recording length")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Caps forgotten background recordings automatically.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.notetakerMaxDuration) {
+                        ForEach(NotetakerMaxDuration.allCases) { duration in
+                            Text(duration.title).tag(duration)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
                 }
-            } header: {
-                SettingsSectionHeader(.notetakerDetection)
             }
             .settingsEnabled(settings.notetakerEnabled)
 
-            Section {
-                Toggle(isOn: $bSettings.dictationMeetingCapturesSystemAudio) {
+            DashboardSettingsCard(anchor: .notetakerRecording) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerRecording, "Capture system audio")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Uses macOS CoreAudio Process Tap (no Screen Recording permission) for remote \"Others\" track.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationMeetingCapturesSystemAudio)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Toggle(isOn: $bSettings.dictationMeetingStartMuted) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.notetakerRecording, "Start meetings muted")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Starts recording with microphone muted until you unmute.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationMeetingStartMuted)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-            } header: {
-                SettingsSectionHeader(.notetakerRecording)
             }
             .settingsEnabled(settings.notetakerEnabled)
 
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        SettingsRowTitle(.notetakerImport, "Import transcripts & media")
-                        Text("Import Otter, Granola, Markdown, SRT/VTT, audio/video files, or install szcast-cli.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            DashboardSettingsCard(anchor: .notetakerImport) {
+                DashboardLabeledRow {
+                    SettingsRowTitle(.notetakerImport, "Import transcripts & media")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Import Otter, Granola, Markdown, SRT/VTT, audio/video files, or install szcast-cli.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    HStack(spacing: 8) {
+                        Button("Import Transcript…") {
+                            meetingNotetaker.promptImportTranscript()
+                        }
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                        Button("Import Media…") {
+                            coordinator.pickMediaFilesAndFolders()
+                        }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                     }
-                    Spacer()
-                    Button("Import Transcript…") {
-                        meetingNotetaker.promptImportTranscript()
-                    }
-                    .controlSize(.small)
-                    Button("Import Media…") {
-                        coordinator.pickMediaFilesAndFolders()
-                    }
-                    .controlSize(.small)
                 }
-            } header: {
-                SettingsSectionHeader(.notetakerImport)
             }
 
-            FeatureCommandsSection(owner: .notetaker, anchor: .notetakerCommands)
+            FeatureCommandsCard(owner: .notetaker, anchor: .notetakerCommands)
         }
-        .formStyle(.grouped)
         .releasesFocusOnOutsideClick()
     }
 }
@@ -603,29 +685,31 @@ struct NotetakerTutorialSheet: View {
             HStack(spacing: Theme.Spacing.md) {
                 if !hasAIProvider {
                     Button("Configure AI…", action: onConfigureAI)
+                        .buttonStyle(.airbnbSecondary)
                 }
                 Button("Import Meetings…", action: onImportTranscript)
+                    .buttonStyle(.airbnbSecondary)
                 Spacer()
                 Button("Start Notetaker", action: onStartRecording)
-                    .buttonStyle(.borderedProminent)
-                    .tint(DashboardPalette.rausch)
+                    .buttonStyle(.airbnbPrimary)
             }
         }
-        .padding(Theme.Spacing.dialogInset)
+        .padding(24)
         .frame(width: 480)
+        .background(DashboardPalette.surfaceCard)
     }
 
     private func tutorialStep(icon: String, title: String, subtitle: String) -> some View {
         HStack(alignment: .top, spacing: Theme.Spacing.md) {
             Image(systemName: icon)
-                .font(.system(size: 16, weight: .semibold))
+                .dashboardFont(size: 16, weight: .semibold)
                 .foregroundStyle(DashboardPalette.rausch)
                 .frame(width: 28, height: 28)
                 .background(DashboardPalette.rauschSoft, in: RoundedRectangle(cornerRadius: 7))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
+                    .dashboardFont(size: 13, weight: .semibold)
                 Text(subtitle)
                     .font(.caption)
                     .foregroundStyle(.secondary)

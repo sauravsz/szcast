@@ -31,34 +31,34 @@ final class QuickAICoordinator {
             paletteCoordinator.hidePalette()
             return
         }
-        let target = captureSelection ? chatCoordinator.resolvedExternalTargetApp() : nil
-        let existingSelection = captureSelection ? chat.stagedSelection : nil
-        applyOpenPolicy()
-        if captureSelection {
-            // Preserve a selection already pre-captured while the palette was open at Launcher root.
-            if let existingSelection, chat.stagedSelection == nil, paletteCoordinator.isShowing(.launcher) {
-                chat.attach(existingSelection)
-            } else if chat.stagedSelection == nil || !paletteCoordinator.isShowing(.launcher) {
-                chatCoordinator.captureSelectionByDefault(into: chat, from: target)
-            }
-        }
+        stageOpenSelection(captureSelection: captureSelection)
         paletteCoordinator.showPalette(mode: .ai)
     }
 
     /// A link's text, typed but never sent: whether to ask is still the reader's call.
     func show(draft: String, captureSelection: Bool = true) {
         guard settings.aiEnabled else { return }
+        stageOpenSelection(captureSelection: captureSelection)
+        paletteCoordinator.showPalette(mode: .ai, seeding: draft)
+    }
+
+    private func stageOpenSelection(captureSelection: Bool) {
         let target = captureSelection ? chatCoordinator.resolvedExternalTargetApp() : nil
         let existingSelection = captureSelection ? chat.stagedSelection : nil
+        let wasAutoCaptured = chat.hasAutoCapturedSelection
+        let cameFromLauncher = paletteCoordinator.isShowing(.launcher)
         applyOpenPolicy()
-        if captureSelection {
-            if let existingSelection, chat.stagedSelection == nil, paletteCoordinator.isShowing(.launcher) {
-                chat.attach(existingSelection)
-            } else if chat.stagedSelection == nil || !paletteCoordinator.isShowing(.launcher) {
-                chatCoordinator.captureSelectionByDefault(into: chat, from: target)
+        guard captureSelection else { return }
+        // Preserve a selection already pre-captured while the palette was open at Launcher root.
+        if let existingSelection, chat.stagedSelection == nil, cameFromLauncher {
+            if wasAutoCaptured {
+                chat.replaceAutoSelection(with: existingSelection)
+            } else {
+                _ = chat.attach(existingSelection)
             }
+        } else if chat.stagedSelection == nil || !cameFromLauncher {
+            chatCoordinator.captureSelectionByDefault(into: chat, from: target)
         }
-        paletteCoordinator.showPalette(mode: .ai, seeding: draft)
     }
 
     /// ⇥ and the AI fallback: a fresh chat that carries the question, already asked.
@@ -71,9 +71,14 @@ final class QuickAICoordinator {
         }
         let target = chatCoordinator.resolvedExternalTargetApp()
         let preservedSelection = chat.stagedSelection
+        let wasAutoCaptured = chat.hasAutoCapturedSelection
         chat.startNewChat()
         if let preservedSelection {
-            chat.attach(preservedSelection)
+            if wasAutoCaptured {
+                chat.replaceAutoSelection(with: preservedSelection)
+            } else {
+                _ = chat.attach(preservedSelection)
+            }
         } else {
             chatCoordinator.captureSelectionByDefault(into: chat, from: target)
         }

@@ -2,7 +2,12 @@ import SwiftUI
 
 struct ApplicationsSettingsView: View {
     var body: some View {
-        Form {
+        DashboardSettingsPage(tab: .applications) {
+            DashboardPageHeader(
+                "Applications",
+                subtitle: "Choose search folders and assign aliases or hotkeys to installed apps."
+            )
+
             LauncherCategorySwitchSection(
                 kind: .application, anchor: .applicationsApplications,
                 title: "Enable Applications")
@@ -16,8 +21,6 @@ struct ApplicationsSettingsView: View {
                 emptyMessage: LocalizedStringResource("applications-empty", defaultValue: "Nothing here yet.")
             )
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.applications)
         .releasesFocusOnOutsideClick()
     }
 

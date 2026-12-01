@@ -199,6 +199,7 @@ enum AppSettingsKey: String, CaseIterable {
     case launcherFontFamily = "launcherFontFamily"
     case settingsRowTitleFontSize = "settingsRowTitleFontSize"
     case settingsRowSubtitleFontSize = "settingsRowSubtitleFontSize"
+    case settingsFontFamily = "settingsFontFamily"
     case chatFontSize = "chatFontSize"
     case chatFontFamily = "chatFontFamily"
     case chatCodeFontFamily = "chatCodeFontFamily"

@@ -182,12 +182,12 @@ struct DictationInsightsDashboardView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Dictation Intelligence")
-                    .font(.system(size: 21, weight: .semibold))
-                    .tracking(-0.4)
+                    .dashboardFont(size: 22, weight: .medium)
+                    .tracking(-0.44)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
                 Text("Velocity, neural polish & desktop flow.")
-                    .font(.system(size: 12))
+                    .dashboardFont(size: 12)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -306,7 +306,7 @@ struct DictationInsightsDashboardView: View {
 
 // MARK: - Interactive Leaf Chrome Components
 
-/// Shared Airbnb card shell: flat baseline, 16pt radius, hairline border, and low-cost single-tier hover pop.
+/// Shared Airbnb card shell: flat baseline, 14pt radius, hairline border, and low-cost single-tier hover pop.
 private struct DashboardInteractiveCard<Content: View>: View {
     var highlightBorderOnHover: Bool = false
     @ViewBuilder let content: () -> Content
@@ -318,9 +318,9 @@ private struct DashboardInteractiveCard<Content: View>: View {
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(DashboardPalette.surfaceCard)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous)
                     .stroke(
                         isHovered
                             ? (highlightBorderOnHover ? DashboardPalette.rauschGlowStroke : DashboardPalette.hairlineHover)
@@ -352,7 +352,7 @@ private struct EngineStatusChip: View {
                 .fill(isEnabled ? DashboardPalette.liveGreen : DashboardPalette.muted)
                 .frame(width: 7, height: 7)
             Text(summary)
-                .font(.system(size: 11, weight: .semibold))
+                .dashboardFont(size: 11, weight: .semibold)
                 .foregroundStyle(DashboardPalette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -376,7 +376,7 @@ private struct TimeWindowPillButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .dashboardFont(size: 11, weight: .semibold)
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(
@@ -411,9 +411,9 @@ private struct RauschActionOrbButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: copiedNotice ? "checkmark" : "square.and.arrow.up")
-                    .font(.system(size: 10.5, weight: .bold))
+                    .dashboardFont(size: 10.5, weight: .bold)
                 Text(copiedNotice ? "Copied" : "Report")
-                    .font(.system(size: 11, weight: .semibold))
+                    .dashboardFont(size: 11, weight: .semibold)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -443,7 +443,7 @@ private struct CircleOverflowMenuButton: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 12, weight: .semibold))
+                .dashboardFont(size: 12, weight: .semibold)
                 .foregroundStyle(isHovered ? DashboardPalette.ink : DashboardPalette.muted)
                 .frame(width: 30, height: 30)
                 .background(isHovered ? DashboardPalette.surfaceStrong : DashboardPalette.surfaceCard)
@@ -486,7 +486,7 @@ private struct HoverableStatRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .medium))
+                .dashboardFont(size: 12, weight: .medium)
                 .foregroundStyle(isHovered ? DashboardPalette.rausch : iconColor)
                 .frame(width: 24, height: 24)
                 .background(isHovered ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
@@ -494,12 +494,12 @@ private struct HoverableStatRow<Trailing: View>: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .dashboardFont(size: 12, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 10.5))
+                        .dashboardFont(size: 10.5)
                         .foregroundStyle(DashboardPalette.muted)
                 }
             }
@@ -535,7 +535,7 @@ private struct VelocityHeroCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 6) {
                     Text("VOICE PACE")
-                        .font(.system(size: 10, weight: .bold))
+                        .dashboardFont(size: 10, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(1)
@@ -544,10 +544,10 @@ private struct VelocityHeroCard: View {
 
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.fill")
-                            .font(.system(size: 8.5, weight: .bold))
+                            .dashboardFont(size: 8.5, weight: .bold)
                             .foregroundStyle(DashboardPalette.rausch)
                         Text(metrics.wordsPerMinute > 0 ? "\(metrics.speedMultiplier)x" : "Ready")
-                            .font(.system(size: 10, weight: .semibold))
+                            .dashboardFont(size: 10, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                             .lineLimit(1)
                             .fixedSize()
@@ -562,7 +562,7 @@ private struct VelocityHeroCard: View {
                 // Airbnb Rating-Display centerpiece flanked by laurel ornaments
                 HStack(alignment: .center, spacing: 5) {
                     Image(systemName: "laurel.leading")
-                        .font(.system(size: 20, weight: .light))
+                        .dashboardFont(size: 20, weight: .light)
                         .foregroundStyle(metrics.wordsPerMinute > 0 ? DashboardPalette.rausch.opacity(0.85) : DashboardPalette.muted.opacity(0.45))
 
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -574,12 +574,12 @@ private struct VelocityHeroCard: View {
                             .foregroundStyle(DashboardPalette.ink)
 
                         Text("WPM")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .dashboardFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(DashboardPalette.muted)
                     }
 
                     Image(systemName: "laurel.trailing")
-                        .font(.system(size: 20, weight: .light))
+                        .dashboardFont(size: 20, weight: .light)
                         .foregroundStyle(metrics.wordsPerMinute > 0 ? DashboardPalette.rausch.opacity(0.85) : DashboardPalette.muted.opacity(0.45))
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -589,7 +589,7 @@ private struct VelocityHeroCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("vs 45 WPM")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .dashboardFont(size: 10.5, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                         Spacer(minLength: 4)
@@ -667,7 +667,7 @@ private struct NeuralCraftCard: View {
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
                         Text("NEURAL EDITS")
-                            .font(.system(size: 10, weight: .bold))
+                            .dashboardFont(size: 10, weight: .bold)
                             .tracking(0.5)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -680,7 +680,7 @@ private struct NeuralCraftCard: View {
                             .fill(s1Enabled ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
                             .frame(width: 6, height: 6)
                         Text(daemonLabel)
-                            .font(.system(size: 10, weight: .semibold))
+                            .dashboardFont(size: 10, weight: .semibold)
                             .foregroundStyle(DashboardPalette.body)
                             .lineLimit(1)
                             .fixedSize()
@@ -733,7 +733,7 @@ private struct NeuralCraftCard: View {
                 Spacer(minLength: 0)
 
                 Text(s1Enabled ? "Local daemon ready" : "Deterministic fast-path")
-                    .font(.system(size: 10))
+                    .dashboardFont(size: 10)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
@@ -764,7 +764,7 @@ private struct VolumeMomentumCard: View {
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
                         Text("TOTAL WORDS")
-                            .font(.system(size: 10, weight: .bold))
+                            .dashboardFont(size: 10, weight: .bold)
                             .tracking(0.5)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -774,7 +774,7 @@ private struct VolumeMomentumCard: View {
 
                     HStack(spacing: 4) {
                         Image(systemName: "flame.fill")
-                            .font(.system(size: 9))
+                            .dashboardFont(size: 9)
                             .foregroundStyle(metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted)
                         Text("\(metrics.currentStreak)d")
                             .font(.system(size: 10, weight: .semibold, design: .rounded))
@@ -795,7 +795,7 @@ private struct VolumeMomentumCard: View {
                         label: "\(DashboardFormatters.duration(metrics.totalDuration))"
                     ) {
                         Text("\(metrics.totalItems) bursts")
-                            .font(.system(size: 11, weight: .semibold))
+                            .dashboardFont(size: 11, weight: .semibold)
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.muted)
                     }
@@ -827,7 +827,7 @@ private struct VolumeMomentumCard: View {
                 Spacer(minLength: 0)
 
                 Text(equivalentPagesText)
-                    .font(.system(size: 10))
+                    .dashboardFont(size: 10)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
@@ -860,7 +860,7 @@ private struct SpeechCadenceSectionCard: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Speech Cadence & Momentum")
-                            .font(.system(size: 15.5, weight: .semibold))
+                            .dashboardFont(size: 15.5, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                             .lineLimit(1)
 
@@ -870,14 +870,14 @@ private struct SpeechCadenceSectionCard: View {
                                     .fill(DashboardPalette.rausch)
                                     .frame(width: 6, height: 6)
                                 Text("\(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) words across \(day.sessionCount) session\(day.sessionCount == 1 ? "" : "s")")
-                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .dashboardFont(size: 11.5, weight: .semibold)
                                     .foregroundStyle(DashboardPalette.ink)
                                     .lineLimit(1)
                             }
                             .transition(.opacity)
                         } else {
                             Text(subtitle)
-                                .font(.system(size: 11.5))
+                                .dashboardFont(size: 11.5)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .lineLimit(1)
                                 .transition(.opacity)
@@ -913,7 +913,7 @@ private struct SpeechCadenceSectionCard: View {
                         Spacer()
                         HStack(spacing: 6) {
                             Text("AVG")
-                                .font(.system(size: 8.5, weight: .bold))
+                                .dashboardFont(size: 8.5, weight: .bold)
                                 .foregroundStyle(DashboardPalette.muted.opacity(0.8))
                             DashedHorizontalRule()
                                 .stroke(DashboardPalette.hairline, style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
@@ -961,7 +961,7 @@ private struct CadenceBadgePill: View {
                 .fixedSize()
                 .foregroundStyle(accent)
             Text(label)
-                .font(.system(size: 8, weight: .bold))
+                .dashboardFont(size: 8, weight: .bold)
                 .tracking(0.5)
                 .foregroundStyle(DashboardPalette.muted)
                 .lineLimit(1)
@@ -1055,11 +1055,11 @@ private struct DesktopWorkflowCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("Desktop Application Workflow")
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .dashboardFont(size: 15.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                     Spacer()
                     Text("\(entries.count) APPS")
-                        .font(.system(size: 9.5, weight: .bold))
+                        .dashboardFont(size: 9.5, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                         .padding(.horizontal, 8)
@@ -1071,13 +1071,13 @@ private struct DesktopWorkflowCard: View {
                 if entries.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "macwindow")
-                            .font(.system(size: 22))
+                            .dashboardFont(size: 22)
                             .foregroundStyle(DashboardPalette.muted)
                         Text("No application telemetry yet.")
-                            .font(.system(size: 12, weight: .medium))
+                            .dashboardFont(size: 12, weight: .medium)
                             .foregroundStyle(DashboardPalette.body)
                         Text("Dictate inside Obsidian, iTerm2, Xcode, or Slack to build your desktop map.")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .multilineTextAlignment(.center)
                     }
@@ -1111,7 +1111,7 @@ private struct WorkflowAppRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(entry.name)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .dashboardFont(size: 12.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                         .lineLimit(1)
 
@@ -1120,7 +1120,7 @@ private struct WorkflowAppRow: View {
                     HStack(spacing: 6) {
                         if isHovered {
                             Text("\(entry.sessionCount) session\(entry.sessionCount == 1 ? "" : "s")")
-                                .font(.system(size: 10.5, weight: .medium))
+                                .dashboardFont(size: 10.5, weight: .medium)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .transition(.opacity)
                         }
@@ -1129,7 +1129,7 @@ private struct WorkflowAppRow: View {
                             .monospacedDigit()
                             .foregroundStyle(DashboardPalette.ink)
                         Text("\(entry.percent)%")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .dashboardFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(isHovered || isTopApp ? DashboardPalette.rausch : DashboardPalette.muted)
                     }
                 }
@@ -1180,11 +1180,11 @@ private struct RecentTransformationsCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("Recent Normalizations")
-                        .font(.system(size: 15.5, weight: .semibold))
+                        .dashboardFont(size: 15.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                     Spacer()
                     Text("CLICK TO INSPECT")
-                        .font(.system(size: 9.5, weight: .bold))
+                        .dashboardFont(size: 9.5, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                         .padding(.horizontal, 8)
@@ -1196,13 +1196,13 @@ private struct RecentTransformationsCard: View {
                 if items.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "waveform.badge.magnifyingglass")
-                            .font(.system(size: 22))
+                            .dashboardFont(size: 22)
                             .foregroundStyle(DashboardPalette.muted)
                         Text("No recent captures yet.")
-                            .font(.system(size: 12, weight: .medium))
+                            .dashboardFont(size: 12, weight: .medium)
                             .foregroundStyle(DashboardPalette.body)
                         Text("Your raw voice transcripts and S1-mini polished prose will appear here.")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .multilineTextAlignment(.center)
                     }
@@ -1254,13 +1254,13 @@ private struct TransformationFeedRow: View {
                     .frame(width: 16, height: 16)
 
                 Text(item.appName ?? "System")
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .dashboardFont(size: 11.5, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
 
                 if showingRaw {
                     Text("RAW")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .dashboardFont(size: 8.5, weight: .bold)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(DashboardPalette.rawAmber.opacity(0.18))
@@ -1268,7 +1268,7 @@ private struct TransformationFeedRow: View {
                         .clipShape(Capsule())
                 } else if hasDiff {
                     Text("POLISHED")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .dashboardFont(size: 8.5, weight: .bold)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(DashboardPalette.rauschSoft)
@@ -1319,12 +1319,12 @@ private struct TransformationFeedRow: View {
                 .opacity(isHovered || isPlayingAudio || isExpanded ? 1.0 : 0.65)
 
                 Text(DashboardFormatters.relativeTime(from: item.timestamp))
-                    .font(.system(size: 10))
+                    .dashboardFont(size: 10)
                     .foregroundStyle(DashboardPalette.muted)
             }
 
             Text(displayText)
-                .font(.system(size: 12, weight: showingRaw ? .regular : .medium))
+                .dashboardFont(size: 12, weight: showingRaw ? .regular : .medium)
                 .foregroundStyle(showingRaw ? DashboardPalette.muted : DashboardPalette.body)
                 .lineLimit(isExpanded ? 6 : 2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1332,11 +1332,11 @@ private struct TransformationFeedRow: View {
             if isExpanded && hasDiff {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(showingRaw ? "POLISHED OUTPUT" : "RAW SPOKEN INPUT")
-                        .font(.system(size: 8.5, weight: .bold))
+                        .dashboardFont(size: 8.5, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                     Text(showingRaw ? item.text : item.rawText)
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(4)
                 }
@@ -1385,7 +1385,7 @@ private struct CircleMiniActionButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 9.5, weight: .semibold))
+                .dashboardFont(size: 9.5, weight: .semibold)
                 .foregroundStyle(isHovered ? DashboardPalette.rausch : tint)
                 .frame(width: 22, height: 22)
                 .background(
@@ -1438,7 +1438,7 @@ struct DictationAppIconView: View {
                 .aspectRatio(contentMode: .fit)
         } else {
             Image(systemName: Self.fallbackSymbol(for: fallbackName))
-                .font(.system(size: 12, weight: .medium))
+                .dashboardFont(size: 12, weight: .medium)
                 .foregroundStyle(DashboardPalette.muted)
         }
     }

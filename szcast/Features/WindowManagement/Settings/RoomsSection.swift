@@ -8,27 +8,43 @@ struct RoomsSection: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Section {
-            Toggle(isOn: $settings.windowRoomsShowInLauncher) {
+        DashboardSettingsCard(
+            anchor: .windowManagementRooms,
+            trailingText: store.rooms.isEmpty ? nil : "\(store.rooms.count)"
+        ) {
+            DashboardLabeledRow {
                 SettingsRowTitle(.windowManagementRooms, "Show rooms in launcher")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+            } control: {
+                Toggle("", isOn: $settings.windowRoomsShowInLauncher)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
+
+            DashboardDivider()
 
             if store.rooms.isEmpty {
                 Text("Save a project's windows as a room, then walk into it with one shortcut.")
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.muted)
             } else {
-                ForEach(store.rooms) { room in
+                ForEach(Array(store.rooms.enumerated()), id: \.element.id) { index, room in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
                     RoomSettingsRow(room: room, showsInLauncher: settings.windowRoomsShowInLauncher)
                 }
             }
+
+            DashboardDivider()
 
             Button {
                 coordinator.createRoom()
             } label: {
                 SettingsRowTitle(.windowManagementRooms, "New Room")
             }
-        } header: {
-            SettingsSectionHeader(.windowManagementRooms)
+            .buttonStyle(.airbnbPrimary(compact: true))
         }
     }
 }

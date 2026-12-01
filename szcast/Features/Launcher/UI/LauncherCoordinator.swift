@@ -175,8 +175,11 @@ final class LauncherCoordinator {
             }
         case .aiChat:
             let externalApp = paletteCoordinator.targetApp
+            let wasShowingLauncher = paletteCoordinator.isShowing(.launcher)
             dismissPalette()
-            core.aiChatCoordinator.toggleWindow(capturingSelectionFrom: externalApp)
+            core.aiChatCoordinator.toggleWindow(
+                capturingSelectionFrom: externalApp,
+                adoptingLauncherSelection: wasShowingLauncher)
         case .fixGrammar:
             core.quickActionCoordinator.run(.fixGrammar)
         case .rewrite:

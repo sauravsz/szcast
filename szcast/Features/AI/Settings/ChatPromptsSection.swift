@@ -12,7 +12,7 @@ struct ChatPromptsSection: View {
             DashboardAnchorHeader(anchor: .aiChatPrompts) {
                 HStack(spacing: 10) {
                     Text("\(store.prompts.count) templates")
-                        .font(.system(size: 12))
+                        .dashboardFont(size: 12)
                         .foregroundStyle(DashboardPalette.muted)
                     DashboardSecondaryPillButton("Reset Built-ins") {
                         coordinator.resetChatPrompts()
@@ -33,12 +33,12 @@ struct ChatPromptsSection: View {
                 DashboardPrimaryPillButton(action: { editing = .create }) {
                     HStack(spacing: 5) {
                         Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .bold))
+                            .dashboardFont(size: 11, weight: .bold)
                         SettingsRowTitle(.aiChatPrompts, "Add Prompt")
                     }
                 }
                 Text("Type /slug or pick Prompts in AI Chat. Supports @{{variable}}, @{{variable|default}}, and @{{TODAY}}.")
-                    .font(.system(size: 11))
+                    .dashboardFont(size: 11)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(2)
                 Spacer(minLength: 0)
@@ -78,7 +78,7 @@ struct ChatPromptsSection: View {
                     } label: {
                         HStack(alignment: .top, spacing: 10) {
                             Image(systemName: prompt.symbol)
-                                .font(.system(size: 13, weight: .medium))
+                                .dashboardFont(size: 13, weight: .medium)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .frame(width: 28, height: 28)
                                 .background(
@@ -88,13 +88,13 @@ struct ChatPromptsSection: View {
                             VStack(alignment: .leading, spacing: 3) {
                                 HStack(spacing: 6) {
                                     Text(prompt.name)
-                                        .font(.system(size: 14, weight: .semibold))
+                                        .dashboardFont(size: 14, weight: .semibold)
                                         .foregroundStyle(DashboardPalette.ink)
                                         .lineLimit(1)
                                     DashboardStatusBadge(text: "/\(prompt.slug)", style: .neutral)
                                 }
                                 Text(subtitle)
-                                    .font(.system(size: 11))
+                                    .dashboardFont(size: 11)
                                     .foregroundStyle(DashboardPalette.muted)
                                     .lineLimit(1)
                             }
@@ -162,9 +162,10 @@ private struct ChatPromptEditorPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-            Text(existing == nil ? "New Prompt Template" : "Edit Prompt Template")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsEditorHeader(
+                title: existing == nil ? "New Prompt Template" : "Edit Prompt Template"
+            )
 
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                 HStack(spacing: Theme.Spacing.sm) {
@@ -172,8 +173,9 @@ private struct ChatPromptEditorPanel: View {
                         showingIconPicker = true
                     } label: {
                         Image(systemName: iconSymbol ?? ChatPrompt.sfSymbol)
-                            .frame(width: 28, height: 28)
+                            .frame(width: 24, height: 24)
                     }
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .popover(isPresented: $showingIconPicker, arrowEdge: .bottom) {
                         SymbolPicker(
                             selection: $iconSymbol,
@@ -195,45 +197,42 @@ private struct ChatPromptEditorPanel: View {
                 TextField("Slash keyword (e.g. summarize)", text: $slug)
                     .settingsEditorTextField()
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Template Body")
-                        .font(.subheadline.weight(.medium))
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     TextEditor(text: $promptBody)
                         .font(.body)
-                        .scrollContentBackground(.hidden)
-                        .padding(Theme.Spacing.sm)
-                        .frame(minHeight: 130, maxHeight: 220)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.Radius.formField, style: .continuous)
-                                .fill(Color(nsColor: .textBackgroundColor))
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: Theme.Radius.formField, style: .continuous)
-                                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                        )
+                        .settingsEditorTextArea(height: 150)
                     Text("Placeholders: @{{name}}, @{{name|default}}, @{{TODAY}}.")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
             }
 
             if let failure {
                 Text(failure)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(DashboardPalette.errorText)
             }
 
-            HStack {
-                Spacer()
+            DashboardDivider()
+
+            HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel") { dismiss() }
+                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
+                    .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
+                    .keyboardShortcut(.defaultAction)
                     .disabled(
                         name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || promptBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     )
             }
         }
+        .padding(24)
+        .frame(width: Theme.Size.editorSheetWidth)
         .settingsEditorPanelSurface()
     }
 

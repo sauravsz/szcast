@@ -4,156 +4,116 @@ import SwiftUI
 
 struct PermissionsSettingsView: View {
     @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var settings
     @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted()
     @State private var fullDiskAccess = Permissions.hasFullDiskAccess()
     @State private var calendarAccess = Permissions.calendarAccess()
     @State private var microphoneAccess = Permissions.microphoneAccess()
     private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
+    private let columns = [
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14)
+    ]
+
     var body: some View {
-        Form {
-            Section {
-                LabeledContent {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            Image(systemName: accessibilityStatus.symbol)
-                                .accessibilityHidden(true)
-                            Text(accessibilityStatus.title)
-                        }
-                        .foregroundStyle(accessibilityStatus.tint)
-                        Button(accessibilityTrusted ? "Open…" : "Grant Access…") {
-                            Permissions.openAccessibilitySettings()
-                        }
-                        .help("Opens Privacy & Security › Accessibility.")
-                    }
-                } label: {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        PermissionSettingsIcon(
-                            path:
-                                "/System/Library/ExtensionKit/Extensions/AccessibilitySettingsExtension.appex"
-                        )
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            SettingsRowTitle(.permissionsAccessibility, "Accessibility")
-                            Text("Allows pasting and window management.")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            } header: {
-                SettingsSectionHeader(.permissionsAccessibility)
-            }
+        DashboardSettingsPage(tab: .permissions) {
+            DashboardPageHeader(
+                "Permissions",
+                subtitle: "Manage macOS Privacy & Security access used across szcast features."
+            )
 
-            Section {
-                LabeledContent {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            Image(systemName: fullDiskAccessStatus.symbol)
-                                .accessibilityHidden(true)
-                            Text(fullDiskAccessStatus.title)
-                        }
-                        .foregroundStyle(fullDiskAccessStatus.tint)
-                        Button(fullDiskAccess ? "Open…" : "Grant Access…") {
-                            Permissions.openFullDiskAccessSettings()
-                        }
-                        .help("Opens Privacy & Security › Full Disk Access.")
-                    }
-                } label: {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        Image(systemName: "internaldrive.fill")
-                            .font(.system(size: SettingsListMetrics.iconSize - Theme.Spacing.xs))
-                            .frame(width: SettingsListMetrics.iconSize)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            SettingsRowTitle(.permissionsFullDiskAccess, "Full Disk Access")
-                            Text("Allows File Search and finding protected app leftovers.")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                PermissionCard(
+                    anchor: .permissionsAccessibility,
+                    title: "Accessibility",
+                    subtitle: "Allows pasting and window management.",
+                    statusText: accessibilityStatus.title,
+                    statusStyle: accessibilityTrusted ? .greenSoft : .amberSoft,
+                    isGranted: accessibilityTrusted,
+                    actionTitle: accessibilityTrusted ? "Open…" : "Grant Access…",
+                    helpText: "Opens Privacy & Security › Accessibility.",
+                    action: { Permissions.openAccessibilitySettings() }
+                ) {
+                    PermissionSettingsIcon(
+                        path:
+                            "/System/Library/ExtensionKit/Extensions/AccessibilitySettingsExtension.appex"
+                    )
                 }
-            } header: {
-                SettingsSectionHeader(.permissionsFullDiskAccess)
-            }
 
-            Section {
-                LabeledContent {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            Image(systemName: calendarStatus.symbol)
-                                .accessibilityHidden(true)
-                            Text(calendarStatus.title)
+                PermissionCard(
+                    anchor: .permissionsFullDiskAccess,
+                    title: "Full Disk Access",
+                    subtitle: "Allows File Search and finding protected app leftovers.",
+                    statusText: fullDiskAccessStatus.title,
+                    statusStyle: fullDiskAccess ? .greenSoft : .amberSoft,
+                    isGranted: fullDiskAccess,
+                    actionTitle: fullDiskAccess ? "Open…" : "Grant Access…",
+                    helpText: "Opens Privacy & Security › Full Disk Access.",
+                    action: { Permissions.openFullDiskAccessSettings() }
+                ) {
+                    Image(systemName: "internaldrive.fill")
+                        .dashboardFont(size: 16, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                        .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
+                        .accessibilityHidden(true)
+                }
+
+                PermissionCard(
+                    anchor: .permissionsCalendars,
+                    title: "Calendars",
+                    subtitle: "Allows joining your next meeting.",
+                    statusText: calendarStatus.title,
+                    statusStyle: calendarAccess == .granted ? .greenSoft : (calendarNeedsPrompt ? .neutral : .amberSoft),
+                    isGranted: calendarAccess == .granted,
+                    actionTitle: calendarNeedsPrompt ? "Grant Access…" : "Open…",
+                    helpText: calendarNeedsPrompt
+                        ? "Turns the calendar on, then asks macOS for access."
+                        : "Opens Privacy & Security › Calendars.",
+                    action: {
+                        // Settings lists no app TCC was never asked about, so asking is the way in.
+                        if calendarNeedsPrompt {
+                            core.calendarCoordinator.setCalendarEnabled(true)
+                        } else {
+                            Permissions.openCalendarSettings()
                         }
-                        .foregroundStyle(calendarStatus.tint)
-                        Button(calendarNeedsPrompt ? "Grant Access…" : "Open…") {
-                            // Settings lists no app TCC was never asked about, so asking is the way in.
-                            if calendarNeedsPrompt {
-                                core.calendarCoordinator.setCalendarEnabled(true)
-                            } else {
-                                Permissions.openCalendarSettings()
+                    }
+                ) {
+                    PermissionSettingsIcon(path: "/System/Applications/Calendar.app")
+                }
+
+                PermissionCard(
+                    anchor: .permissionsMicrophone,
+                    title: "Microphone",
+                    subtitle: "Allows dictating text.",
+                    statusText: microphoneStatus.title,
+                    statusStyle: microphoneAccess == .authorized
+                        ? .greenSoft
+                        : (microphoneAccess == .notDetermined ? .neutral : .amberSoft),
+                    isGranted: microphoneAccess == .authorized,
+                    actionTitle: microphoneAccess == .notDetermined ? "Grant Access…" : "Open…",
+                    helpText: microphoneAccess == .notDetermined
+                        ? "Asks macOS for microphone access."
+                        : "Opens Privacy & Security › Microphone.",
+                    action: {
+                        if microphoneAccess == .notDetermined {
+                            Task {
+                                _ = await Permissions.requestMicrophoneAccess()
+                                refresh()
                             }
-                        }
-                        .help(
-                            calendarNeedsPrompt
-                                ? "Turns the calendar on, then asks macOS for access."
-                                : "Opens Privacy & Security › Calendars.")
-                    }
-                } label: {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        PermissionSettingsIcon(
-                            path: "/System/Applications/Calendar.app")
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            SettingsRowTitle(.permissionsCalendars, "Calendars")
-                            Text("Allows joining your next meeting.")
-                                .foregroundStyle(.secondary)
+                        } else {
+                            Permissions.openMicrophoneSettings()
                         }
                     }
+                ) {
+                    Image(systemName: "mic.fill")
+                        .dashboardFont(size: 16, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                        .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
+                        .accessibilityHidden(true)
                 }
-            } header: {
-                SettingsSectionHeader(.permissionsCalendars)
-            }
-
-            Section {
-                LabeledContent {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            Image(systemName: microphoneStatus.symbol)
-                                .accessibilityHidden(true)
-                            Text(microphoneStatus.title)
-                        }
-                        .foregroundStyle(microphoneStatus.tint)
-                        Button(microphoneAccess == .notDetermined ? "Grant Access…" : "Open…") {
-                            if microphoneAccess == .notDetermined {
-                                Task {
-                                    _ = await Permissions.requestMicrophoneAccess()
-                                    refresh()
-                                }
-                            } else {
-                                Permissions.openMicrophoneSettings()
-                            }
-                        }
-                        .help(
-                            microphoneAccess == .notDetermined
-                                ? "Asks macOS for microphone access."
-                                : "Opens Privacy & Security › Microphone.")
-                    }
-                } label: {
-                    HStack(spacing: Theme.Spacing.lg) {
-                        Image(systemName: "mic.fill")
-                            .font(.system(size: SettingsListMetrics.iconSize - Theme.Spacing.xs))
-                            .frame(width: SettingsListMetrics.iconSize)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            SettingsRowTitle(.permissionsMicrophone, "Microphone")
-                            Text("Allows dictating text.")
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-            } header: {
-                SettingsSectionHeader(.permissionsMicrophone)
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.permissions)
         .onAppear(perform: refresh)
         .onReceive(refreshTimer) { _ in refresh() }
     }
@@ -204,6 +164,60 @@ struct PermissionsSettingsView: View {
         if access != calendarAccess { calendarAccess = access }
         let microphone = Permissions.microphoneAccess()
         if microphone != microphoneAccess { microphoneAccess = microphone }
+    }
+}
+
+private struct PermissionCard<Icon: View>: View {
+    let anchor: SettingsAnchor
+    let title: LocalizedStringResource
+    let subtitle: LocalizedStringResource
+    let statusText: String
+    let statusStyle: DashboardStatusBadge.Style
+    let isGranted: Bool
+    let actionTitle: LocalizedStringResource
+    let helpText: LocalizedStringResource
+    let action: () -> Void
+    @ViewBuilder let icon: () -> Icon
+
+    @Environment(AppSettings.self) private var settings
+
+    var body: some View {
+        DashboardSettingsCard(anchor: anchor, padding: 16, spacing: 14) {
+            HStack(alignment: .top, spacing: 12) {
+                icon()
+                    .padding(6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(DashboardPalette.surfaceSoft)
+                    )
+                VStack(alignment: .leading, spacing: 3) {
+                    SettingsRowTitle(anchor, title)
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(subtitle)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+
+            DashboardDivider()
+
+            HStack(spacing: 10) {
+                DashboardStatusBadge(text: statusText, style: statusStyle)
+                Spacer(minLength: 0)
+                if isGranted {
+                    Button(actionTitle, action: action)
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .help(helpText)
+                } else {
+                    Button(actionTitle, action: action)
+                        .buttonStyle(.airbnbPrimary(compact: true))
+                        .help(helpText)
+                }
+            }
+        }
     }
 }
 

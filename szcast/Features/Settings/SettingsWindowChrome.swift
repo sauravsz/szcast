@@ -19,6 +19,6 @@ final class SettingsWindowChrome: WindowChrome {
         // Settings window header and body are always 100% opaque native macOS surfaces
         window.titlebarAppearsTransparent = false
         window.isOpaque = true
-        window.backgroundColor = .windowBackgroundColor
+        window.backgroundColor = DashboardPalette.canvasNS
     }
 }

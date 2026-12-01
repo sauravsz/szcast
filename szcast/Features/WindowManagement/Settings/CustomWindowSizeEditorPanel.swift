@@ -60,21 +60,23 @@ struct CustomWindowSizeEditorPanel: View {
 
             if let errorMessage {
                 Text(errorMessage)
-                    .font(.callout)
-                    .foregroundStyle(Theme.Colors.destructive)
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.errorText)
             }
+
+            DashboardDivider()
 
             HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel") { dismiss() }
-                    .buttonStyle(.modalAction(.cancel))
+                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
-                    .buttonStyle(.modalAction(.primary))
+                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canSave)
             }
         }
-        .padding(Theme.Spacing.dialogInset)
+        .padding(24)
         .frame(width: Theme.Size.editorSheetWidth)
         .settingsEditorPanelSurface()
     }
@@ -82,9 +84,10 @@ struct CustomWindowSizeEditorPanel: View {
     private func field(
         _ title: LocalizedStringResource, @ViewBuilder content: () -> some View
     ) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.callout.weight(.medium))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             content()
         }
     }

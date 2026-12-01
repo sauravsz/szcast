@@ -6,93 +6,111 @@ struct HyperKeyDiagnosticsSection: View {
     let restart: () -> Void
 
     var body: some View {
-        Section {
-            SettingsRow(title: String(localized: "Active")) { yesNo(diagnostics.isActive) }
-            SettingsRow(title: String(localized: "Active Key")) {
-                DiagnosticValue(
-                    text: diagnostics.activeKeyTitle ?? String(localized: "None"),
-                    tone: diagnostics.activeKeyTitle == nil ? .invalid : .valid)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Text("Hyper Key Diagnostics")
+                    .dashboardFont(size: 16, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
+                Spacer(minLength: 8)
+                Button("Restart Hyper Key", action: restart)
+                    .buttonStyle(.airbnbSecondary(compact: true))
+                Button("Refresh", action: refresh)
+                    .buttonStyle(.airbnbSecondary(compact: true))
             }
-            SettingsRow(title: String(localized: "Event Tap")) { optional(diagnostics.eventTapEnabled) }
-            SettingsRow(title: String(localized: "Run Loop Source")) {
-                optional(diagnostics.runLoopSourceValid)
-            }
-            if let secureInput = diagnostics.secureInput {
+
+            VStack(alignment: .leading, spacing: 10) {
+                SettingsRow(title: String(localized: "Active")) { yesNo(diagnostics.isActive) }
+                DashboardDivider()
+                SettingsRow(title: String(localized: "Active Key")) {
+                    DiagnosticValue(
+                        text: diagnostics.activeKeyTitle ?? String(localized: "None"),
+                        tone: diagnostics.activeKeyTitle == nil ? .invalid : .valid)
+                }
+                DashboardDivider()
+                SettingsRow(title: String(localized: "Event Tap")) { optional(diagnostics.eventTapEnabled) }
+                DashboardDivider()
+                SettingsRow(title: String(localized: "Run Loop Source")) {
+                    optional(diagnostics.runLoopSourceValid)
+                }
+                if let secureInput = diagnostics.secureInput {
+                    DashboardDivider()
+                    SettingsRow(
+                        title: String(localized: "Secure Input"), subtitle: describe(secureInput),
+                        subtitleLineLimit: 4
+                    ) {
+                        DiagnosticValue(
+                            text: String(localized: "Active"),
+                            tone: diagnostics.secureInputCompatibilityActive ? .valid : .invalid)
+                    }
+                }
+                if diagnostics.isActive {
+                    DashboardDivider()
+                    SettingsRow(title: String(localized: "Remapped Keyboards"), alignment: .top) {
+                        DiagnosticList(
+                            items: remappedItems, empty: (String(localized: "None"), DiagnosticTone.neutral))
+                    }
+                }
+                DashboardDivider()
                 SettingsRow(
-                    title: String(localized: "Secure Input"), subtitle: describe(secureInput),
-                    subtitleLineLimit: 4
+                    title: String(localized: "Conflicting Apps"),
+                    subtitle: String(localized: "Apps running now that also remap keys."),
+                    alignment: .top
+                ) {
+                    DiagnosticList(items: conflictItems, empty: (String(localized: "None"), DiagnosticTone.valid))
+                }
+                if let takeover = diagnostics.takeover {
+                    DashboardDivider()
+                    SettingsRow(
+                        title: String(localized: "Remapped by Another App"),
+                        subtitle: String(
+                            localized:
+                                "Caps Lock goes elsewhere on these keyboards, so another app's Hyper Key runs."),
+                        subtitleLineLimit: 2, alignment: .top
+                    ) {
+                        DiagnosticList(items: takeover.keyboards.map { ($0, DiagnosticTone.invalid) }, empty: nil)
+                    }
+                }
+                DashboardDivider()
+                SettingsRow(
+                    title: String(localized: "Apps Changing Keys"),
+                    subtitle: String(
+                        localized: "Other apps that rewrite keystrokes. A slow one delays all typing."),
+                    subtitleLineLimit: 2, alignment: .top
+                ) {
+                    DiagnosticList(
+                        items: keyboardTapItems, empty: (String(localized: "None"), DiagnosticTone.valid))
+                }
+                DashboardDivider()
+                SettingsRow(
+                    title: String(localized: "Karabiner Conflict"), subtitle: karabinerDetail,
+                    subtitleLineLimit: 2
                 ) {
                     DiagnosticValue(
-                        text: String(localized: "Active"),
-                        tone: diagnostics.secureInputCompatibilityActive ? .valid : .invalid)
+                        text: diagnostics.karabinerConflict
+                            ? String(localized: "Detected") : String(localized: "None"),
+                        tone: diagnostics.karabinerConflict ? .invalid : .valid)
                 }
-            }
-            if diagnostics.isActive {
-                SettingsRow(title: String(localized: "Remapped Keyboards"), alignment: .top) {
-                    DiagnosticList(
-                        items: remappedItems, empty: (String(localized: "None"), DiagnosticTone.neutral))
-                }
-            }
-            SettingsRow(
-                title: String(localized: "Conflicting Apps"),
-                subtitle: String(localized: "Apps running now that also remap keys."),
-                alignment: .top
-            ) {
-                DiagnosticList(items: conflictItems, empty: (String(localized: "None"), DiagnosticTone.valid))
-            }
-            if let takeover = diagnostics.takeover {
-                SettingsRow(
-                    title: String(localized: "Remapped by Another App"),
-                    subtitle: String(
-                        localized:
-                            "Caps Lock goes elsewhere on these keyboards, so another app's Hyper Key runs."),
-                    subtitleLineLimit: 2, alignment: .top
-                ) {
-                    DiagnosticList(items: takeover.keyboards.map { ($0, DiagnosticTone.invalid) }, empty: nil)
-                }
-            }
-            SettingsRow(
-                title: String(localized: "Apps Changing Keys"),
-                subtitle: String(
-                    localized: "Other apps that rewrite keystrokes. A slow one delays all typing."),
-                subtitleLineLimit: 2, alignment: .top
-            ) {
-                DiagnosticList(
-                    items: keyboardTapItems, empty: (String(localized: "None"), DiagnosticTone.valid))
-            }
-            SettingsRow(
-                title: String(localized: "Karabiner Conflict"), subtitle: karabinerDetail,
-                subtitleLineLimit: 2
-            ) {
-                DiagnosticValue(
-                    text: diagnostics.karabinerConflict
-                        ? String(localized: "Detected") : String(localized: "None"),
-                    tone: diagnostics.karabinerConflict ? .invalid : .valid)
-            }
-            if !diagnostics.capsLockMappingConflicts.isEmpty {
-                SettingsRow(
-                    title: String(localized: "Caps Lock Mapping Conflicts"),
-                    subtitle: String(
-                        localized: """
-                            Modifier Keys in System Settings remaps Caps Lock, which blocks the Hyper Key.
-                            """),
-                    subtitleLineLimit: 2, alignment: .top
-                ) {
-                    VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
-                        DiagnosticList(items: capsLockConflictItems, empty: nil)
-                        Button("Open Keyboard Settings…") {
-                            AppLauncher.openSettingsPane(bundleID: "com.apple.Keyboard-Settings.extension")
+                if !diagnostics.capsLockMappingConflicts.isEmpty {
+                    DashboardDivider()
+                    SettingsRow(
+                        title: String(localized: "Caps Lock Mapping Conflicts"),
+                        subtitle: String(
+                            localized: """
+                                Modifier Keys in System Settings remaps Caps Lock, which blocks the Hyper Key.
+                                """),
+                        subtitleLineLimit: 2, alignment: .top
+                    ) {
+                        VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
+                            DiagnosticList(items: capsLockConflictItems, empty: nil)
+                            Button("Open Keyboard Settings…") {
+                                AppLauncher.openSettingsPane(bundleID: "com.apple.Keyboard-Settings.extension")
+                            }
+                            .buttonStyle(.airbnbSecondary(compact: true))
                         }
                     }
                 }
             }
-        } header: {
-            HStack {
-                Text("Hyper Key Diagnostics")
-                Spacer()
-                Button("Restart Hyper Key", action: restart)
-                Button("Refresh", action: refresh)
-            }
+            .dashboardSurfaceCard(padding: 16, alignment: .leading)
         }
     }
 

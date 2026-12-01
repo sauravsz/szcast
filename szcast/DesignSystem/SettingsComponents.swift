@@ -42,7 +42,7 @@ struct SettingsFeatureToggleLabel: View {
                 SettingsRowTitle(anchor, title)
                     .fontWeight(.semibold)
                 Text(subtitle)
-                    .font(.system(size: settings.settingsRowSubtitleFontSize))
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(.secondary)
             }
         }
@@ -71,13 +71,13 @@ struct SettingsRow<Icon: View, Trailing: View>: View {
                         SettingsRowTitle(anchor, verbatim: title)
                     } else {
                         Text(title)
-                            .font(.system(size: settings.settingsRowTitleFontSize))
+                            .dashboardFont(size: settings.settingsRowTitleFontSize)
                     }
                 }
                 .lineLimit(1)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: settings.settingsRowSubtitleFontSize))
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(.secondary)
                         .lineLimit(subtitleLineLimit)
                         .fixedSize(horizontal: false, vertical: true)
@@ -209,12 +209,26 @@ extension View {
     }
 
     func settingsSidebarRowHighlight(isSelected: Bool, appearsActive: Bool) -> some View {
-        listRowBackground(
-            (appearsActive && isSelected)
-                ? RoundedRectangle(cornerRadius: Theme.Radius.barControl, style: .continuous)
-                    .fill(Theme.Colors.settingsAccent)
-                    .padding(.horizontal, Theme.Spacing.lg)
-                : nil
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+        return listRowBackground(
+            Group {
+                if isSelected {
+                    shape
+                        .fill(appearsActive ? DashboardPalette.surfaceStrong : DashboardPalette.surfaceSoft)
+                        .overlay(
+                            shape.strokeBorder(
+                                appearsActive ? DashboardPalette.hairline : DashboardPalette.hairlineSoft,
+                                lineWidth: 1)
+                        )
+                        .overlay(alignment: .leading) {
+                            Capsule()
+                                .fill(appearsActive ? DashboardPalette.rausch : DashboardPalette.mutedSoft)
+                                .frame(width: 3, height: 14)
+                                .padding(.leading, 4)
+                        }
+                        .padding(.horizontal, Theme.Spacing.lg)
+                }
+            }
         )
     }
 }
@@ -224,13 +238,15 @@ struct SettingsEditorHeader: View {
     var subtitle: LocalizedStringResource?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(Theme.Typography.panelTitle)
+                .dashboardFont(size: 20, weight: .semibold)
+                .tracking(-0.18)
+                .foregroundStyle(DashboardPalette.ink)
             if let subtitle {
                 Text(subtitle)
-                    .font(Theme.Typography.rowTitle)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .dashboardFont(size: 14)
+                    .foregroundStyle(DashboardPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -238,6 +254,7 @@ struct SettingsEditorHeader: View {
 }
 
 struct SettingsEditorField<Content: View>: View {
+    @Environment(\.settingsFontFamily) private var settingsFontFamily
     let title: LocalizedStringResource
     var labelFont: Font?
     @ViewBuilder var content: Content
@@ -252,26 +269,39 @@ struct SettingsEditorField<Content: View>: View {
     }
 
     var body: some View {
-        LabeledContent {
+        HStack(alignment: .center, spacing: 14) {
+            Text(title)
+                .font(
+                    labelFont
+                        ?? DashboardFonts.font(
+                            size: 13,
+                            weight: .medium,
+                            family: settingsFontFamily ?? Theme.settingsFontFamily
+                        )
+                )
+                .foregroundStyle(DashboardPalette.ink)
+                .frame(width: 122, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
             content
                 .labelsHidden()
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-        } label: {
-            Text(title).font(labelFont)
         }
     }
 }
 
 private struct SettingsEditorTextField: ViewModifier {
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
         content
             .textFieldStyle(.plain)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .frame(height: Theme.Size.dialogButtonHeight)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(Theme.Colors.controlSurface))
+            .focusEffectDisabled()
+            .dashboardFont(size: 14)
+            .foregroundStyle(DashboardPalette.ink)
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(shape.fill(DashboardPalette.surfaceCard))
+            .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
     }
 }
 
@@ -279,34 +309,29 @@ private struct SettingsEditorTextArea: ViewModifier {
     let height: CGFloat
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
         content
             .scrollContentBackground(.hidden)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .padding(.vertical, Theme.Spacing.sm)
+            .dashboardFont(size: 14)
+            .foregroundStyle(DashboardPalette.ink)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
             .frame(height: height)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(Theme.Colors.controlSurface))
+            .background(shape.fill(DashboardPalette.surfaceCard))
+            .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
     }
 }
 
 private struct SettingsEditorPanelSurface: ViewModifier {
     let controlsOnGlass: Bool
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
-        // In front of the glass: a glass fill is hit-testable and would hide a handle behind it.
-        let draggable = content.background(WindowDragBackground())
-        if controlsOnGlass {
-            draggable
-                .background(Theme.Colors.panelScrim, in: shape)
-                .glassEffect(.regular, in: shape)
-        } else {
-            draggable
-                .background(Theme.Colors.panelScrim, in: shape)
-                .background { Color.clear.glassEffect(.regular, in: shape) }
-        }
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.modalCornerRadius, style: .continuous)
+        content
+            .labeledContentStyle(AirbnbLabeledContentStyle())
+            .background(WindowDragBackground())
+            .background(DashboardPalette.surfaceCard, in: shape)
+            .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
     }
 }
 
@@ -587,7 +612,7 @@ struct DashboardBentoStatCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
                     Text(eyebrow)
-                        .font(.system(size: 10, weight: .bold))
+                        .dashboardFont(size: 10, weight: .bold)
                         .tracking(0.4)
                         .foregroundStyle(DashboardPalette.muted)
                     Spacer()
@@ -597,12 +622,12 @@ struct DashboardBentoStatCard: View {
                 }
 
                 Text(title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .dashboardFont(size: 14, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
 
                 Text(statusText)
-                    .font(.system(size: 11))
+                    .dashboardFont(size: 11)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
@@ -644,7 +669,7 @@ struct DashboardUnderlineTab: View {
         Button(action: action) {
             VStack(spacing: 8) {
                 Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                    .dashboardFont(size: 13, weight: isSelected ? .semibold : .medium)
                     .foregroundStyle(
                         isSelected ? DashboardPalette.ink : (isHovered ? DashboardPalette.body : DashboardPalette.muted)
                     )
@@ -708,7 +733,7 @@ struct DashboardSecondaryPillButton<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label()
-                .font(.system(size: 12, weight: .medium))
+                .dashboardFont(size: 12, weight: .medium)
                 .foregroundStyle(disabled ? DashboardPalette.muted : DashboardPalette.ink)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 5)
@@ -746,7 +771,7 @@ struct DashboardPrimaryPillButton<Label: View>: View {
     var body: some View {
         Button(action: action) {
             label()
-                .font(.system(size: 12, weight: .semibold))
+                .dashboardFont(size: 12, weight: .semibold)
                 .foregroundStyle(Color.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
@@ -813,7 +838,7 @@ struct DashboardStatusBadge: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 10, weight: .semibold))
+            .dashboardFont(size: 10, weight: .semibold)
             .foregroundStyle(foreground)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -848,7 +873,7 @@ struct DashboardAnchorHeader<Trailing: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             SettingsSectionHeader(anchor)
-                .font(.system(size: 18, weight: .semibold))
+                .dashboardFont(size: 18, weight: .semibold)
                 .foregroundStyle(DashboardPalette.ink)
             Spacer()
             trailing()
@@ -856,12 +881,22 @@ struct DashboardAnchorHeader<Trailing: View>: View {
     }
 }
 
-extension DashboardAnchorHeader where Trailing == Text {
-    init(anchor: SettingsAnchor, trailingText: String) {
-        self.init(anchor: anchor) {
-            Text(trailingText)
-                .font(.system(size: 12))
+struct DashboardAnchorTrailingText: View {
+    let text: String?
+
+    var body: some View {
+        if let text {
+            Text(text)
+                .dashboardFont(size: 12)
                 .foregroundStyle(DashboardPalette.muted)
+        }
+    }
+}
+
+extension DashboardAnchorHeader where Trailing == DashboardAnchorTrailingText {
+    init(anchor: SettingsAnchor, trailingText: String?) {
+        self.init(anchor: anchor) {
+            DashboardAnchorTrailingText(text: trailingText)
         }
     }
 }
@@ -892,7 +927,7 @@ struct DashboardSearchPill<Accessory: View>: View {
 
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .dashboardFont(size: 13)
                 .foregroundStyle(DashboardPalette.ink)
 
             accessory()
@@ -946,11 +981,11 @@ struct DashboardToggleRow<Title: View>: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 title()
-                    .font(.system(size: 13, weight: .medium))
+                    .dashboardFont(size: 13, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -975,6 +1010,553 @@ struct DashboardLabeledRow<Label: View, Control: View>: View {
             }
             Spacer(minLength: 12)
             control()
+        }
+    }
+}
+
+// MARK: - Unified Airbnb Settings Card & Form Primitives
+
+/// Soft horizontal rule separating rows inside an Airbnb Settings card (`1px #EBEBEB` light).
+struct DashboardDivider: View {
+    var body: some View {
+        Rectangle()
+            .fill(DashboardPalette.hairlineSoft)
+            .frame(height: 1)
+    }
+}
+
+/// Unified scrolling page shell replacing stock macOS `.formStyle(.grouped)` panes.
+struct DashboardSettingsPage<Content: View>: View {
+    let tab: SettingsTab
+    var spacing: CGFloat = 20
+    var maxContentWidth: CGFloat? = 960
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: spacing) {
+                content()
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+            .frame(maxWidth: maxContentWidth, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(DashboardPalette.canvas)
+        .labeledContentStyle(AirbnbLabeledContentStyle())
+        .settingsScrollTarget(tab)
+    }
+}
+
+private struct AirbnbLabeledContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            configuration.label
+            Spacer(minLength: 12)
+            configuration.content
+        }
+    }
+}
+
+/// Editorial Airbnb page header (`display-lg` 22pt medium, `-0.44` tracking, calm muted subtitle).
+struct DashboardPageHeader<Trailing: View>: View {
+    let title: LocalizedStringResource
+    var subtitle: LocalizedStringResource?
+    var badge: String?
+    @ViewBuilder let trailing: () -> Trailing
+
+    init(
+        _ title: LocalizedStringResource,
+        subtitle: LocalizedStringResource? = nil,
+        badge: String? = nil,
+        @ViewBuilder trailing: @escaping () -> Trailing
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.badge = badge
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .dashboardFont(size: 22, weight: .medium)
+                        .tracking(-0.44)
+                        .foregroundStyle(DashboardPalette.ink)
+                    if let badge {
+                        DashboardStatusBadge(text: badge, style: .neutral)
+                    }
+                }
+                if let subtitle {
+                    Text(subtitle)
+                        .dashboardFont(size: 13)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+            }
+            Spacer(minLength: 12)
+            trailing()
+        }
+    }
+}
+
+extension DashboardPageHeader where Trailing == EmptyView {
+    init(
+        _ title: LocalizedStringResource,
+        subtitle: LocalizedStringResource? = nil,
+        badge: String? = nil
+    ) {
+        self.init(title, subtitle: subtitle, badge: badge) { EmptyView() }
+    }
+}
+
+/// Rounded `14pt` white/dark-companion card container with optional Search/Anchor header and footer.
+struct DashboardSettingsCard<Content: View>: View {
+    var anchor: SettingsAnchor?
+    var title: LocalizedStringResource?
+    var trailingText: String?
+    var footer: LocalizedStringResource?
+    var padding: CGFloat = 16
+    var spacing: CGFloat = 12
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let anchor {
+                DashboardAnchorHeader(anchor: anchor, trailingText: trailingText)
+            } else if let title {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title)
+                        .dashboardFont(size: 16, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Spacer(minLength: 0)
+                    if let trailingText {
+                        Text(trailingText)
+                            .dashboardFont(size: 11, weight: .medium)
+                            .foregroundStyle(DashboardPalette.muted)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: spacing) {
+                content()
+            }
+            .dashboardSurfaceCard(padding: padding, alignment: .leading)
+
+            if let footer {
+                Text(footer)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            }
+        }
+        .modifier(OptionalSettingsAnchor(anchor: anchor))
+    }
+}
+
+private struct OptionalSettingsAnchor: ViewModifier {
+    let anchor: SettingsAnchor?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if let anchor {
+            content.settingsAnchor(anchor)
+        } else {
+            content
+        }
+    }
+}
+
+/// Card replacement for legacy `FeatureSwitchSection`: feature toggle + optional "Show in launcher" row.
+struct DashboardFeatureSwitchCard: View {
+    let anchor: SettingsAnchor
+    let enableTitle: LocalizedStringResource
+    var enableSubtitle: LocalizedStringResource?
+    @Binding var isEnabled: Bool
+    var showsInLauncher: Binding<Bool>?
+    var showsIcon = true
+    var showsHeader = true
+    var footer: LocalizedStringResource?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if showsHeader {
+                DashboardAnchorHeader(
+                    anchor: anchor,
+                    trailingText: isEnabled ? String(localized: "Enabled") : String(localized: "Disabled")
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    if showsIcon {
+                        SettingsTabIcon(
+                            systemImage: anchor.tab.systemImage,
+                            tint: isEnabled ? DashboardPalette.rausch : DashboardPalette.muted
+                        )
+                    }
+                    if let enableSubtitle {
+                        SettingsFeatureToggleLabel(
+                            anchor: anchor,
+                            title: enableTitle,
+                            subtitle: enableSubtitle
+                        )
+                    } else {
+                        SettingsRowTitle(anchor, enableTitle)
+                            .foregroundStyle(DashboardPalette.ink)
+                    }
+                    Spacer(minLength: 12)
+                    DashboardStatusBadge(
+                        text: isEnabled ? String(localized: "Active") : String(localized: "Off"),
+                        style: isEnabled ? .greenSoft : .neutral
+                    )
+                    Toggle("", isOn: $isEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+
+                if let showsInLauncher {
+                    DashboardDivider()
+                    SettingsRow(title: "Show in launcher", anchor: anchor) {
+                        Toggle("Show in launcher", isOn: showsInLauncher)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                    }
+                    .settingsEnabled(isEnabled)
+                }
+            }
+            .dashboardSurfaceCard(padding: 16, alignment: .leading)
+
+            if let footer {
+                Text(footer)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            }
+        }
+        .settingsAnchor(anchor)
+    }
+}
+
+/// Airbnb card replacement for `LauncherCategorySwitchSection`.
+struct LauncherCategorySwitchCard: View {
+    let anchor: SettingsAnchor
+    let title: LocalizedStringResource
+    let subtitle: LocalizedStringResource
+    @Binding var showsInLauncher: Bool
+
+    var body: some View {
+        DashboardSettingsCard(
+            anchor: anchor,
+            trailingText: showsInLauncher ? String(localized: "Shown") : String(localized: "Hidden")
+        ) {
+            HStack(spacing: 12) {
+                SettingsTabIcon(
+                    systemImage: anchor.tab.systemImage,
+                    tint: showsInLauncher ? DashboardPalette.rausch : DashboardPalette.muted
+                )
+                SettingsFeatureToggleLabel(
+                    anchor: anchor,
+                    title: title,
+                    subtitle: subtitle
+                )
+                Spacer(minLength: 12)
+                Toggle("", isOn: $showsInLauncher)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+        }
+    }
+}
+
+/// Airbnb card replacement for `FeatureCommandsSection`.
+struct FeatureCommandsCard: View {
+    let owner: SettingsTab
+    let anchor: SettingsAnchor
+    var excluding: Set<CommandID> = []
+    var footer: LocalizedStringResource?
+
+    var body: some View {
+        let entries = CommandCatalog.entries(ownedBy: owner).filter { entry in
+            !excluding.contains { $0.rawValue == entry.id }
+        }
+        DashboardSettingsCard(
+            anchor: anchor,
+            trailingText: "\(entries.count)",
+            footer: footer,
+            padding: 16,
+            spacing: 0
+        ) {
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                if index > 0 {
+                    DashboardDivider()
+                        .padding(.vertical, 8)
+                }
+                FeatureCommandRow(entry: entry)
+            }
+        }
+    }
+}
+
+/// Desktop-scaled Airbnb button styles (`8pt` radius, crisp Ink/Rausch/Outline states).
+enum DashboardButtonKind {
+    case primary
+    case secondary
+    case ink
+    case destructive
+    case tertiaryLink
+}
+
+struct DashboardActionButtonStyle: ButtonStyle {
+    let kind: DashboardButtonKind
+    var compact = false
+    var fillsWidth = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        DashboardButtonBody(
+            configuration: configuration,
+            kind: kind,
+            compact: compact,
+            fillsWidth: fillsWidth
+        )
+    }
+}
+
+private struct DashboardButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let kind: DashboardButtonKind
+    let compact: Bool
+    let fillsWidth: Bool
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.settingsFontFamily) private var settingsFontFamily
+    @State private var isHovered = false
+
+    var body: some View {
+        let height: CGFloat = compact ? 28 : (fillsWidth ? 38 : 34)
+        let horizontalPadding: CGFloat = kind == .tertiaryLink ? 4 : (compact ? 12 : 16)
+        configuration.label
+            .font(
+                DashboardFonts.font(
+                    size: compact ? 12 : (fillsWidth ? 14 : 13),
+                    weight: fontWeight,
+                    family: settingsFontFamily ?? Theme.settingsFontFamily
+                )
+            )
+            .foregroundStyle(foreground)
+            .underline(kind == .tertiaryLink && isHovered, color: DashboardPalette.ink)
+            .padding(.horizontal, horizontalPadding)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
+            .frame(height: kind == .tertiaryLink ? nil : height)
+            .background(background)
+            .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: borderWidth)
+            )
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .animation(DashboardCardMotion.gentle, value: isHovered)
+    }
+
+    private var fontWeight: Font.Weight {
+        switch kind {
+        case .primary, .ink, .destructive: .semibold
+        case .secondary, .tertiaryLink: .medium
+        }
+    }
+
+    private var foreground: Color {
+        switch kind {
+        case .primary:
+            return Color.white
+        case .ink:
+            return isEnabled ? DashboardPalette.selectedSegmentInk : DashboardPalette.muted
+        case .destructive:
+            return Color.white
+        case .secondary, .tertiaryLink:
+            return isEnabled ? DashboardPalette.ink : DashboardPalette.mutedSoft
+        }
+    }
+
+    private var background: Color {
+        switch kind {
+        case .primary:
+            if !isEnabled { return DashboardPalette.rauschDisabled }
+            return (configuration.isPressed || isHovered)
+                ? DashboardPalette.rauschPressed
+                : DashboardPalette.rausch
+        case .ink:
+            if !isEnabled { return DashboardPalette.surfaceStrong }
+            return configuration.isPressed
+                ? DashboardPalette.ink.opacity(0.85)
+                : (isHovered ? DashboardPalette.selectedSegmentBg.opacity(0.9) : DashboardPalette.selectedSegmentBg)
+        case .destructive:
+            if !isEnabled { return DashboardPalette.errorText.opacity(0.35) }
+            return (configuration.isPressed || isHovered)
+                ? DashboardPalette.errorText.opacity(0.88)
+                : DashboardPalette.errorText
+        case .secondary:
+            if !isEnabled { return DashboardPalette.surfaceSoft }
+            return (configuration.isPressed || isHovered)
+                ? DashboardPalette.surfaceSoft
+                : DashboardPalette.surfaceCard
+        case .tertiaryLink:
+            return .clear
+        }
+    }
+
+    private var borderColor: Color {
+        switch kind {
+        case .secondary:
+            return isEnabled
+                ? (isHovered ? DashboardPalette.ink : DashboardPalette.borderStrong)
+                : DashboardPalette.hairline
+        case .primary, .ink, .destructive, .tertiaryLink:
+            return .clear
+        }
+    }
+
+    private var borderWidth: CGFloat {
+        kind == .secondary ? 1 : 0
+    }
+}
+
+extension ButtonStyle where Self == DashboardActionButtonStyle {
+    static var airbnbPrimary: DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .primary)
+    }
+
+    static var airbnbSecondary: DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .secondary)
+    }
+
+    static var airbnbInk: DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .ink)
+    }
+
+    static var airbnbDestructive: DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .destructive)
+    }
+
+    static var airbnbTertiaryLink: DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .tertiaryLink)
+    }
+
+    static func airbnbPrimary(compact: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .primary, compact: compact)
+    }
+
+    static func airbnbSecondary(compact: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .secondary, compact: compact)
+    }
+
+    static func airbnbInk(compact: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .ink, compact: compact)
+    }
+
+    static func airbnbDestructive(compact: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .destructive, compact: compact)
+    }
+
+    static func airbnbPrimary(fillsWidth: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .primary, fillsWidth: fillsWidth)
+    }
+
+    static func airbnbSecondary(fillsWidth: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .secondary, fillsWidth: fillsWidth)
+    }
+
+    static func airbnbInk(fillsWidth: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .ink, fillsWidth: fillsWidth)
+    }
+
+    static func airbnbDestructive(fillsWidth: Bool) -> DashboardActionButtonStyle {
+        DashboardActionButtonStyle(kind: .destructive, fillsWidth: fillsWidth)
+    }
+}
+
+/// Airbnb input chrome: `8pt` radius, `1px #DDDDDD` resting stroke, `2px #222222` ink focus border.
+private struct DashboardTextInputModifier: ViewModifier {
+    let isFocused: Bool
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+        content
+            .textFieldStyle(.plain)
+            .focusEffectDisabled()
+            .padding(.horizontal, 12)
+            .frame(height: height)
+            .background(shape.fill(DashboardPalette.surfaceCard))
+            .overlay(
+                shape.strokeBorder(
+                    isFocused ? DashboardPalette.ink : DashboardPalette.hairline,
+                    lineWidth: isFocused ? 2 : 1
+                )
+            )
+    }
+}
+
+extension View {
+    func dashboardTextInput(isFocused: Bool = false, compact: Bool = false) -> some View {
+        modifier(DashboardTextInputModifier(isFocused: isFocused, height: compact ? 32 : 36))
+    }
+
+    func dashboardFont(size: CGFloat, weight: Font.Weight = .regular) -> some View {
+        modifier(DashboardFontModifier(size: size, weight: weight))
+    }
+}
+
+enum DashboardFonts {
+    static func font(
+        size: CGFloat,
+        weight: Font.Weight = .regular,
+        family: String? = Theme.settingsFontFamily
+    ) -> Font {
+        if let family, !family.isEmpty {
+            return .custom(family, size: size).weight(weight)
+        }
+        return .system(size: size, weight: weight)
+    }
+}
+
+private struct DashboardFontModifier: ViewModifier {
+    @Environment(\.settingsFontFamily) private var settingsFontFamily
+    let size: CGFloat
+    let weight: Font.Weight
+
+    func body(content: Content) -> some View {
+        content.font(
+            DashboardFonts.font(
+                size: size,
+                weight: weight,
+                family: settingsFontFamily ?? Theme.settingsFontFamily
+            )
+        )
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var settingsFontFamily: String?
+}
+
+/// Shared picker menu options keeping System Default first and bundled optional fonts featured.
+struct BundledFontPickerOptions: View {
+    var systemDefaultTitle: String = String(localized: "System Default")
+
+    var body: some View {
+        Text(systemDefaultTitle).tag(nil as String?)
+        let featured = BundledFontCatalog.featuredAvailableFamilies()
+        if !featured.isEmpty {
+            Divider()
+            ForEach(featured, id: \.self) { family in
+                Text("\(family) (Bundled)").tag(Optional(family))
+            }
+        }
+        Divider()
+        ForEach(BundledFontCatalog.systemAvailableFamilies(), id: \.self) { family in
+            Text(family).tag(Optional(family))
         }
     }
 }

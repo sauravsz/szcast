@@ -51,119 +51,115 @@ struct AIConnectionEditorPanel: View {
                 title: target.isNew ? "Add API Connection" : "Edit API Connection"
             )
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Spacing.dialogInset)
-            .padding(.top, Theme.Spacing.dialogInset)
-            .padding(.bottom, Theme.Spacing.xl)
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
 
-            Form {
-                Section {
-                    editorField("Name") {
-                        TextField(
-                            "Name", text: $connection.name, prompt: Text("Optional label")
-                        )
-                        .settingsEditorTextField()
-                    }
-                    editorField("Provider") {
-                        Picker("Provider", selection: $connection.provider) {
-                            ForEach(
-                                AIProviderKind.selectableCases(
-                                    including: target.isNew ? nil : target.connection.provider)
-                            ) { provider in
-                                Text(provider.title).tag(provider)
-                            }
-                        }
-                        .labelsHidden()
-                    }
-                    editorField("Base URL") {
-                        TextField(
-                            "Base URL", text: $connection.baseURL,
-                            prompt: Text(connection.provider.defaultBaseURL)
-                        )
-                        .settingsEditorTextField()
-                    }
-                    if connection.provider != .ollama {
-                        editorField("API Key") {
-                            RevealableSecureField(
-                                title: String(localized: "API Key"), text: $key,
-                                prompt: Text(apiKeyPlaceholder)
+            DashboardDivider()
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    DashboardSettingsCard(title: "Connection") {
+                        editorField("Name") {
+                            TextField(
+                                "Name", text: $connection.name, prompt: Text("Optional label")
                             )
                             .settingsEditorTextField()
                         }
-                        if storedKeyMatchesTarget {
-                            Label("A key is already stored in Keychain", systemImage: "lock.fill")
+                        editorField("Provider") {
+                            Picker("Provider", selection: $connection.provider) {
+                                ForEach(
+                                    AIProviderKind.selectableCases(
+                                        including: target.isNew ? nil : target.connection.provider)
+                                ) { provider in
+                                    Text(provider.title).tag(provider)
+                                }
+                            }
+                            .labelsHidden()
+                        }
+                        editorField("Base URL") {
+                            TextField(
+                                "Base URL", text: $connection.baseURL,
+                                prompt: Text(connection.provider.defaultBaseURL)
+                            )
+                            .settingsEditorTextField()
+                        }
+                        if connection.provider != .ollama {
+                            editorField("API Key") {
+                                RevealableSecureField(
+                                    title: String(localized: "API Key"), text: $key,
+                                    prompt: Text(apiKeyPlaceholder)
+                                )
+                                .settingsEditorTextField()
+                            }
+                            if storedKeyMatchesTarget {
+                                Label("A key is already stored in Keychain", systemImage: "lock.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(DashboardPalette.muted)
+                            } else if target.hasStoredKey {
+                                Label(
+                                    """
+                                    The saved key stays with the endpoint it was saved for. Enter a key for \
+                                    this one.
+                                    """,
+                                    systemImage: "exclamationmark.triangle"
+                                )
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else if target.hasStoredKey {
+                                .foregroundStyle(DashboardPalette.rawAmber)
+                            }
+                        } else {
                             Label(
-                                """
-                                The saved key stays with the endpoint it was saved for. Enter a key for \
-                                this one.
-                                """,
-                                systemImage: "exclamationmark.triangle"
+                                "Runs locally via Ollama — no API key required.",
+                                systemImage: "desktopcomputer"
                             )
                             .font(.caption)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(DashboardPalette.muted)
                         }
-                    } else {
-                        Label(
-                            "Runs locally via Ollama — no API key required.",
-                            systemImage: "desktopcomputer"
+                        if let error {
+                            Text(error)
+                                .dashboardFont(size: 13)
+                                .foregroundStyle(DashboardPalette.errorText)
+                        }
+                    }
+
+                    if connection.provider == .ollama {
+                        OllamaRAMRecommendationsGroup(
+                            baseURLString: connection.baseURL,
+                            selectedModels: connection.models,
+                            onAddOrActivate: { modelID in addModel(modelID) }
                         )
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                     }
-                    if let error {
-                        Text(error).foregroundStyle(.orange)
+
+                    headersSection
+
+                    DashboardSettingsCard(
+                        title: "Models",
+                        trailingText: connection.models.isEmpty
+                            ? nil : "\(connection.models.count) selected",
+                        footer: """
+                            Search the models available to this key and add one or more. Exact model \
+                            IDs remain available when discovery is unsupported.
+                            """
+                    ) {
+                        modelDiscoveryContent
                     }
                 }
-
-                if connection.provider == .ollama {
-                    OllamaRAMRecommendationsGroup(
-                        baseURLString: connection.baseURL,
-                        selectedModels: connection.models,
-                        onAddOrActivate: { modelID in addModel(modelID) }
-                    )
-                }
-
-                headersSection
-
-                Section {
-                    modelDiscoveryContent
-                } header: {
-                    HStack {
-                        Text("Models")
-                        Spacer()
-                        if !connection.models.isEmpty {
-                            Text("\(connection.models.count) selected")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .textCase(nil)
-                        }
-                    }
-                } footer: {
-                    Text(
-                        """
-                        Search the models available to this key and add one or more. Exact model \
-                        IDs remain available when discovery is unsupported.
-                        """
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
 
-            Divider()
+            DashboardDivider()
             HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel", action: onCancel)
-                    .buttonStyle(.modalAction(.cancel))
+                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
-                    .buttonStyle(.modalAction(.primary))
+                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(Theme.Spacing.dialogInset)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
         }
         .frame(width: 620, height: 540)
         .settingsEditorPanelSurface()
@@ -190,20 +186,30 @@ struct AIConnectionEditorPanel: View {
     }
 
     private var headersSection: some View {
-        Section {
-            LabeledContent {
-                Button("Add Header", action: addHeader)
-                    .fixedSize()
-            } label: {
-                Text("Request Headers")
+        DashboardSettingsCard(
+            title: "Request Headers",
+            footer: headers.isEmpty
+                ? nil : "Sent with every request, replacing a default header of the same name."
+        ) {
+            DashboardLabeledRow {
+                Text("Custom HTTP headers")
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Sent with every request, replacing a default header of the same name.")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Add Header", action: addHeader)
+                    .buttonStyle(.airbnbSecondary(compact: true))
             }
             ForEach($headers) { $header in
+                DashboardDivider()
                 HStack(spacing: Theme.Spacing.sm) {
                     TextField("Name", text: $header.name, prompt: Text("Name"))
                         .labelsHidden()
                         .font(.callout.monospaced())
                         .autocorrectionDisabled()
+                        .dashboardTextInput(isFocused: focusedHeader == header.id, compact: true)
                         .frame(width: Theme.Size.aiVariableName)
                         .focused($focusedHeader, equals: header.id)
                     RevealableSecureField(
@@ -212,11 +218,12 @@ struct AIConnectionEditorPanel: View {
                     )
                     .labelsHidden()
                     .font(.callout.monospaced())
+                    .dashboardTextInput(compact: true)
                     Button {
                         headers.removeAll { $0.id == header.id }
                     } label: {
                         Image(systemName: "minus.circle")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DashboardPalette.muted)
                     }
                     .buttonStyle(.plain)
                     .help("Remove")
@@ -233,22 +240,22 @@ struct AIConnectionEditorPanel: View {
             ForEach(connection.models, id: \.self) { model in selectedModelRow(model) }
             if AIEndpointPolicy.isLoopback(connection.baseURL) {
                 Label("Checking this local endpoint for models…", systemImage: "network")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
             } else {
                 Label("Enter an API key to search its available models.", systemImage: "key")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
             }
         case .loading:
             ForEach(connection.models, id: \.self) { model in selectedModelRow(model) }
             HStack(spacing: Theme.Spacing.md) {
                 ProgressView().controlSize(.small)
-                Text("Loading available models…").foregroundStyle(.secondary)
+                Text("Loading available models…").foregroundStyle(DashboardPalette.muted)
             }
         case .loaded(let models):
             ForEach(connection.models, id: \.self) { model in selectedModelRow(model) }
             if models.isEmpty {
                 Label("No compatible text models were returned.", systemImage: "info.circle")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
                 manualModelField
             } else {
                 editorField("Find a model") {
@@ -264,9 +271,10 @@ struct AIConnectionEditorPanel: View {
         case .failed(let message, let allowsManualEntry):
             LabeledContent {
                 Button("Try Again") { discoveryRevision += 1 }
+                    .buttonStyle(.airbnbSecondary(compact: true))
             } label: {
                 Label(message, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
             }
             ForEach(connection.models, id: \.self) { model in
                 selectedModelRow(model)
@@ -321,6 +329,7 @@ struct AIConnectionEditorPanel: View {
         }
         if offersTypedID {
             Button("Use “\(query)” anyway") { addModel(query) }
+                .buttonStyle(.airbnbSecondary(compact: true))
         }
     }
 
@@ -335,7 +344,7 @@ struct AIConnectionEditorPanel: View {
     private func editorField<Content: View>(
         _ title: LocalizedStringResource, @ViewBuilder content: () -> Content
     ) -> some View {
-        SettingsEditorField(title, labelFont: .callout.weight(.medium), content: content)
+        SettingsEditorField(title, content: content)
     }
 
     private func selectedModelRow(_ model: String) -> some View {
@@ -580,12 +589,16 @@ struct OllamaRAMRecommendationsGroup: View {
     private let systemRAM = OllamaHardwareCatalog.installedRAMGigabytes
 
     var body: some View {
-        Section {
+        DashboardSettingsCard(
+            title: "Suggested Ollama Models for \(systemRAM) GB RAM",
+            footer: "Suggestions are ranked by your Mac's installed memory. Pulling downloads via local Ollama."
+        ) {
             HStack(spacing: Theme.Spacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Theme.Spacing.xs) {
                         Text("Your Mac: \(systemRAM) GB RAM")
-                            .font(.system(size: 13, weight: .semibold))
+                            .dashboardFont(size: 13, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
                         Circle()
                             .fill(isOnline ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
                             .frame(width: 6, height: 6)
@@ -601,7 +614,7 @@ struct OllamaRAMRecommendationsGroup: View {
                     }
                     Text(OllamaHardwareCatalog.recommendedTierSummary)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
                 Spacer()
                 if isChecking {
@@ -610,34 +623,27 @@ struct OllamaRAMRecommendationsGroup: View {
                 Button("Refresh") {
                     Task { await refreshTags() }
                 }
-                .controlSize(.small)
+                .buttonStyle(.airbnbSecondary(compact: true))
                 if !isOnline {
                     Button("Download Ollama") {
                         if let url = URL(string: "https://ollama.com/download") {
                             NSWorkspace.shared.open(url)
                         }
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
             }
 
             if let statusMessage {
                 Text(statusMessage)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
             }
 
             ForEach(OllamaHardwareCatalog.sortedSuggestions(forSystemRAMGB: systemRAM)) { rec in
+                DashboardDivider()
                 suggestionRow(rec)
             }
-        } header: {
-            Text("Suggested Ollama Models for \(systemRAM) GB RAM")
-        } footer: {
-            Text(
-                "Suggestions are ranked by your Mac's installed memory. Pulling downloads via local Ollama."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
         .task(id: baseURLString) {
             await refreshTags()
@@ -655,7 +661,7 @@ struct OllamaRAMRecommendationsGroup: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: Theme.Spacing.xs) {
                     Text(rec.title)
-                        .font(.system(size: 13, weight: isSweetSpot ? .semibold : .medium))
+                        .dashboardFont(size: 13, weight: isSweetSpot ? .semibold : .medium)
                         .foregroundStyle(fits ? .primary : .secondary)
                     badge(rec.tierLabel, highlight: false)
                     if isSweetSpot {
@@ -690,22 +696,19 @@ struct OllamaRAMRecommendationsGroup: View {
                 Button("Add Model") {
                     onAddOrActivate(rec.id)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.airbnbPrimary(compact: true))
             } else if isOnline {
                 Button("Pull & Add") {
                     pull(rec.id)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.airbnbSecondary(compact: true))
                 .disabled(pullingModelID != nil)
             } else {
                 Button("Copy Command") {
                     Paster.copyPlainText("ollama pull \(rec.id)")
                     statusMessage = "Copied: ollama pull \(rec.id)"
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.airbnbSecondary(compact: true))
             }
         }
         .padding(.vertical, 2)

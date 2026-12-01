@@ -16,23 +16,23 @@ struct AppleShortcutsSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
-            Section {
-                Toggle(isOn: $settings.appleShortcutsEnabled) {
-                    SettingsFeatureToggleLabel(
-                        anchor: .appleShortcutsAppleShortcuts,
-                        title: "Enable Apple Shortcuts",
-                        subtitle: "Run your shortcuts from the launcher.")
-                }
-            }
-            .settingsAnchor(.appleShortcutsAppleShortcuts)
+        DashboardSettingsPage(tab: .appleShortcuts) {
+            DashboardPageHeader(
+                "Apple Shortcuts",
+                subtitle: "Run your Apple Shortcuts directly from szcast."
+            )
+
+            DashboardFeatureSwitchCard(
+                anchor: .appleShortcutsAppleShortcuts,
+                enableTitle: "Enable Apple Shortcuts",
+                enableSubtitle: "Run your shortcuts from the launcher.",
+                isEnabled: $settings.appleShortcutsEnabled
+            )
 
             if settings.appleShortcutsEnabled {
                 library
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.appleShortcuts)
         .releasesFocusOnOutsideClick()
         // Shortcuts can change while Settings sits closed, so the pane reads them fresh.
         .task(id: settings.appleShortcutsEnabled) { core.appleShortcutCoordinator.refresh() }
@@ -40,18 +40,34 @@ struct AppleShortcutsSettingsView: View {
 
     @ViewBuilder
     private var library: some View {
-        Section {
-            SettingsFilterField(prompt: "Search shortcuts…", query: $query)
+        DashboardSettingsCard(
+            anchor: .appleShortcutsShortcuts,
+            trailingText: "\(entries.count)"
+        ) {
+            DashboardSearchPill(
+                "Search shortcuts…",
+                text: $query,
+                clearAccessibilityLabel: String(localized: "Clear shortcut search")
+            )
+            DashboardDivider()
             LauncherItemsList(
                 entries: entries, query: query, isEnabled: true,
                 emptyMessage: LocalizedStringResource(
                     "apple-shortcuts-empty", defaultValue: "Nothing here yet."))
-        } header: {
-            SettingsSectionHeader(.appleShortcutsShortcuts)
         }
 
-        Section {
-            Button("Open Shortcuts") { core.appleShortcutCoordinator.openShortcutsApp() }
+        DashboardSettingsCard {
+            DashboardLabeledRow {
+                Text("Apple Shortcuts App")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Create or edit shortcuts in Apple’s Shortcuts app.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Open Shortcuts") { core.appleShortcutCoordinator.openShortcutsApp() }
+                    .buttonStyle(.airbnbSecondary)
+            }
         }
     }
 }

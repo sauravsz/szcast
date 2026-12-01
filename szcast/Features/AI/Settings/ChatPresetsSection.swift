@@ -19,10 +19,10 @@ struct ChatPresetsSection: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("No chat presets yet")
-                            .font(.system(size: 13, weight: .semibold))
+                            .dashboardFont(size: 13, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                         Text("A preset's instructions replace the system prompt in the chats it starts.")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                     }
                     Spacer()
@@ -42,7 +42,7 @@ struct ChatPresetsSection: View {
                 HStack(spacing: 12) {
                     addPresetButton
                     Text("A preset's instructions replace the system prompt in the chats it starts.")
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(2)
                     Spacer(minLength: 0)
@@ -68,7 +68,7 @@ struct ChatPresetsSection: View {
         DashboardPrimaryPillButton(action: { editing = ChatPresetEditRequest(preset: nil) }) {
             HStack(spacing: 5) {
                 Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .bold))
+                    .dashboardFont(size: 11, weight: .bold)
                 SettingsRowTitle(.aiChatPresets, "Add Chat Preset")
             }
         }
@@ -92,11 +92,11 @@ struct ChatPresetsSection: View {
                                 )
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(preset.name)
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .dashboardFont(size: 14, weight: .semibold)
                                     .foregroundStyle(DashboardPalette.ink)
                                     .lineLimit(1)
                                 Text(modelLabel)
-                                    .font(.system(size: 11))
+                                    .dashboardFont(size: 11)
                                     .foregroundStyle(DashboardPalette.muted)
                                     .lineLimit(1)
                             }

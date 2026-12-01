@@ -1896,6 +1896,20 @@ extension AIChatTests {
         expect(
             !surfaces.quickAI.hasPersistentStaging,
             "auto-captured selection alone does not lock conversation open policy")
+        if let adopted = surfaces.quickAI.takeAutoCapturedSelection() {
+            surfaces.window.replaceAutoSelection(with: adopted)
+        }
+        expect(
+            surfaces.quickAI.stagedSelection == nil
+                && surfaces.window.stagedSelection?.name == "Selected Text · Xcode"
+                && surfaces.window.hasAutoCapturedSelection
+                && !surfaces.window.hasPersistentStaging,
+            "taking auto-captured selection moves it to AI Chat without making it persistent")
+        surfaces.window.replaceAutoSelection(nil)
+        expect(
+            surfaces.window.stagedSelection == nil,
+            "clearing transferred auto selection when nothing is selected removes the chip")
+        surfaces.quickAI.replaceAutoSelection("let x = 1", sourceAppName: "Xcode")
         surfaces.quickAI.replaceAutoSelection(nil)
         expect(
             surfaces.quickAI.stagedSelection == nil,

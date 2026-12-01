@@ -3,6 +3,7 @@ import SwiftUI
 
 struct BackupSettingsView: View {
     @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var settings
     private var runningApps: RunningAppsMonitor { core.runningApps }
     @State private var raycastFile: URL?
     @State private var passphrase = ""
@@ -19,6 +20,7 @@ struct BackupSettingsView: View {
     @State private var openedManifest: BackupManifest?
     /// Held between opening the file and applying it, so the extracted tree survives the picker.
     @State private var openedStaging: BackupStaging?
+    @FocusState private var passphraseFocused: Bool
 
     private enum Status {
         case success(String)
@@ -46,127 +48,186 @@ struct BackupSettingsView: View {
     }
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent {
+        DashboardSettingsPage(tab: .backup) {
+            DashboardPageHeader(
+                "Backup & Import",
+                subtitle: "Export .szcast archives, restore backups, or import Raycast preferences."
+            )
+
+            DashboardSettingsCard(anchor: .backupExport) {
+                DashboardLabeledRow {
+                    SettingsRowTitle(.backupExport, "Export Backup")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("The ticked items, as one .szcast file.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     if exporting {
                         ProgressView().controlSize(.small)
                     } else {
-                        Button("Export…") { runExport() }.disabled(exportSelection.isEmpty)
+                        Button("Export…") { runExport() }
+                            .buttonStyle(.airbnbPrimary(compact: true))
+                            .disabled(exportSelection.isEmpty)
                     }
-                } label: {
-                    SettingsRowTitle(.backupExport, "Export Backup")
-                    Text("The ticked items, as one .szcast file.")
                 }
+
+                DashboardDivider()
+
                 BackupCategorySelection(selection: $exportSelection)
-                if let backupStatus { statusRow(backupStatus) }
-            } header: {
-                SettingsSectionHeader(.backupExport)
+
+                if let backupStatus {
+                    DashboardDivider()
+                    statusRow(backupStatus)
+                }
             }
 
-            Section {
-                LabeledContent {
-                    Button("Choose…") { chooseBackupFile() }
-                } label: {
+            DashboardSettingsCard(anchor: .backupImport) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.backupImport, "Backup File")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(backupFileSubtitle)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Button("Choose…") { chooseBackupFile() }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                 }
+
                 if let manifest = openedManifest {
+                    DashboardDivider()
                     BackupCategorySelection(
                         selection: $importSelection, available: available(in: manifest))
-                    LabeledContent {
+                    DashboardDivider()
+                    DashboardLabeledRow {
+                        Text("Import selected items")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
+                    } control: {
                         if importingBackup {
                             ProgressView().controlSize(.small)
                         } else {
                             Button("Import") { runBackupImport() }
+                                .buttonStyle(.airbnbPrimary(compact: true))
                                 .disabled(importSelection.isEmpty)
                         }
-                    } label: {
-                        Text("Import")
                     }
                 }
-            } header: {
-                SettingsSectionHeader(.backupImport)
             }
 
-            Section {
-                LabeledContent {
-                    Button("Choose…") { chooseRaycastFile() }
-                } label: {
+            DashboardSettingsCard(anchor: .backupImportFromRaycast) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.backupImportFromRaycast, "Raycast Export")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(raycastFileSubtitle)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Button("Choose…") { chooseRaycastFile() }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                 }
-                LabeledContent {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    Text("Passphrase")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
                     RevealableSecureField(
                         title: String(localized: "Passphrase"), text: $passphrase,
                         prompt: Text("Export password")
                     )
                     .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-                    // LabeledContent right-aligns its value text, caret and all; a field reads left.
-                    .multilineTextAlignment(.leading)
-                    .frame(width: 160)
+                    .dashboardTextInput(isFocused: passphraseFocused, compact: true)
+                    .focused($passphraseFocused)
+                    .frame(width: 180)
                     .onSubmit(runRaycastImport)
-                } label: {
-                    Text("Passphrase")
                 }
+
+                DashboardDivider()
+
                 RaycastImportSelection(selection: $selection)
+
+                DashboardDivider()
+
                 conflictNotice
-                LabeledContent {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    Text("Import")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
                     if importing {
                         ProgressView().controlSize(.small)
                     } else {
                         Button("Import") { runRaycastImport() }
+                            .buttonStyle(.airbnbPrimary(compact: true))
                             .disabled(!isRaycastExport || passphrase.isEmpty || selection.isEmpty)
                     }
-                } label: {
-                    Text("Import")
                 }
-                if let status { statusRow(status) }
-            } header: {
-                SettingsSectionHeader(.backupImportFromRaycast)
+
+                if let status {
+                    DashboardDivider()
+                    statusRow(status)
+                }
             }
 
-            Section {
-                Toggle(isOn: settingsFileSync) {
+            DashboardSettingsCard(anchor: .backupSettingsFile) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.backupSettingsFile, "Sync settings file")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(BackupActions.settingsFilePath)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: settingsFileSync)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
+
                 if core.settings.settingsFileEnabled {
-                    LabeledContent {
-                        Button("Show in Finder", action: BackupActions.revealSettingsFile)
-                    } label: {
+                    DashboardDivider()
+                    DashboardLabeledRow {
                         Text("Settings changed here are written to the file, and edits to it apply here.")
-                            .foregroundStyle(.secondary)
+                            .dashboardFont(size: 12)
+                            .foregroundStyle(DashboardPalette.muted)
+                    } control: {
+                        Button("Show in Finder", action: BackupActions.revealSettingsFile)
+                            .buttonStyle(.airbnbSecondary(compact: true))
                     }
                 }
-            } header: {
-                SettingsSectionHeader(.backupSettingsFile)
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.backup)
         .onDisappear { if !importingBackup { discardStagedBackup() } }
     }
 
     @ViewBuilder
     private var conflictNotice: some View {
         if raycastRunning {
-            LabeledContent {
-                Button("Quit Raycast") { BackupActions.quitRaycast() }
-            } label: {
+            DashboardLabeledRow {
                 Label(
                     "Raycast is running — quit it to avoid hotkey conflicts.",
                     systemImage: "exclamationmark.triangle.fill"
                 )
-                .foregroundStyle(.orange)
+                .dashboardFont(size: 12, weight: .medium)
+                .foregroundStyle(DashboardPalette.errorText)
+            } control: {
+                Button("Quit Raycast") { BackupActions.quitRaycast() }
+                    .buttonStyle(.airbnbSecondary(compact: true))
             }
         } else {
             Label(
                 "Unset matching Raycast shortcuts to avoid conflicts.",
                 systemImage: "info.circle"
             )
-            .foregroundStyle(.secondary)
+            .dashboardFont(size: 12)
+            .foregroundStyle(DashboardPalette.muted)
         }
     }
 
@@ -175,10 +236,12 @@ struct BackupSettingsView: View {
         switch status {
         case .success(let message):
             Label(message, systemImage: "checkmark.circle.fill")
-                .foregroundStyle(.green)
+                .dashboardFont(size: 12, weight: .medium)
+                .foregroundStyle(DashboardPalette.liveGreen)
         case .failure(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .dashboardFont(size: 12, weight: .medium)
+                .foregroundStyle(DashboardPalette.errorText)
         }
     }
 

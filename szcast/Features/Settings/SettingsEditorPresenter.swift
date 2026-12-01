@@ -159,7 +159,7 @@ final class SettingsEditorPresenter: NSObject {
             isReleasedWhenClosed = false
             alphaValue = 0
             contentView = NSHostingView(
-                rootView: Theme.Colors.dialogDimming
+                rootView: DashboardPalette.modalScrim
                     .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                     .ignoresSafeArea()
                     .motionScope())
@@ -266,7 +266,7 @@ final class SettingsEditorPresenter: NSObject {
         hosting.setFrameSize(
             NSSize(width: max(1, fitting.width), height: max(1, fitting.height)))
 
-        let panel = Panel(content: hosting, cornerRadius: Theme.Radius.panel)
+        let panel = Panel(content: hosting, cornerRadius: DashboardPalette.modalCornerRadius)
         panel.cancelHandler = { [weak self] in self?.dismiss(id: request.id) }
         let blocker = BlockingPanel(
             target: panel, cornerRadius: blockerCornerRadius(for: parent))
@@ -420,7 +420,9 @@ extension View {
             .environment(core.chatGPTSubscription)
             .environment(core.installedAI)
             .scrollContentBackground(.hidden)
-            .tint(Theme.Colors.settingsAccent)
+            .tint(DashboardPalette.rausch)
+            .environment(\.settingsFontFamily, core.settings.settingsFontFamily)
+            .font(DashboardFonts.font(size: 13, family: core.settings.settingsFontFamily))
             .motionScope()
     }
 }

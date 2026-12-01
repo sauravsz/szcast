@@ -8,46 +8,71 @@ struct QuicklinksSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
-            FeatureSwitchSection(
+        DashboardSettingsPage(tab: .quicklinks) {
+            DashboardPageHeader(
+                "Quicklinks",
+                subtitle: "Open saved web links, deep searches, and parameterized URLs from the launcher."
+            ) {
+                Button {
+                    coordinator.editQuicklink(nil)
+                } label: {
+                    Label("Add Quicklink", systemImage: "plus")
+                }
+                .buttonStyle(.airbnbPrimary(compact: true))
+                .disabled(!settings.quicklinksEnabled)
+            }
+
+            DashboardFeatureSwitchCard(
                 anchor: .quicklinksQuicklinks,
                 enableTitle: "Enable quicklinks",
                 enableSubtitle: "Open saved links and searches from the launcher.",
                 isEnabled: $settings.quicklinksEnabled,
                 showsInLauncher: $settings.quicklinksShowInLauncher,
                 showsIcon: true,
-                showsHeader: false)
+                showsHeader: false
+            )
 
             Group {
                 if !store.isAvailable { storageNotice }
-                FeatureCommandsSection(owner: .quicklinks, anchor: .quicklinksCommands)
+                FeatureCommandsCard(owner: .quicklinks, anchor: .quicklinksCommands)
                 library
                 behaviour
                 transfer
             }
             .settingsEnabled(settings.quicklinksEnabled)
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.quicklinks)
     }
 
     // MARK: - Sections
 
     private var storageNotice: some View {
-        Section {
-            Label(
-                "Changes can't be saved: the database couldn't be opened. Its file is untouched.",
-                systemImage: "exclamationmark.triangle.fill"
-            )
-            .foregroundStyle(.orange)
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(DashboardPalette.errorText)
+            Text("Changes can't be saved: the database couldn't be opened. Its file is untouched.")
+                .dashboardFont(size: 12, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
         }
+        .dashboardSurfaceCard(
+            padding: 14,
+            background: DashboardPalette.surfaceSoft,
+            stroke: DashboardPalette.errorText.opacity(0.4)
+        )
     }
 
     @ViewBuilder
     private var library: some View {
-        Section {
+        DashboardSettingsCard(
+            anchor: .quicklinksQuicklinks,
+            trailingText: "\(results.count)"
+        ) {
             if !store.quicklinks.isEmpty {
-                SettingsFilterField(prompt: "Search quicklinks…", query: $query)
+                DashboardSearchPill(
+                    "Search quicklinks…",
+                    text: $query,
+                    clearAccessibilityLabel: String(localized: "Clear quicklinks search")
+                )
+                DashboardDivider()
             }
             if results.isEmpty {
                 Text(
@@ -55,9 +80,13 @@ struct QuicklinksSettingsView: View {
                         ? "No quicklinks yet."
                         : "No quicklink matches “\(query)”."
                 )
-                .foregroundStyle(.secondary)
+                .dashboardFont(size: 13)
+                .foregroundStyle(DashboardPalette.muted)
             } else {
-                ForEach(results) { quicklink in
+                ForEach(Array(results.enumerated()), id: \.element.id) { index, quicklink in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
                     QuicklinkSettingsRow(
                         quicklink: quicklink,
                         isEnabled: Binding(
@@ -71,64 +100,122 @@ struct QuicklinksSettingsView: View {
                         })
                 }
             }
+            DashboardDivider()
             Button {
                 coordinator.editQuicklink(nil)
             } label: {
                 SettingsRowTitle(.quicklinksQuicklinks, "Add Quicklink")
             }
-        } header: {
-            SettingsSectionHeader(.quicklinksQuicklinks)
+            .buttonStyle(.airbnbPrimary(compact: true))
         }
     }
 
     private var behaviour: some View {
         @Bindable var settings = settings
-        return Section {
-            Toggle(isOn: $settings.quicklinkOpensNewWindow) {
+        return DashboardSettingsCard(anchor: .quicklinksBehaviour) {
+            DashboardLabeledRow {
                 SettingsRowTitle(.quicklinksBehaviour, "Open in a new window")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Where the app supports it.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $settings.quicklinkOpensNewWindow)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
-            Toggle(isOn: $settings.quicklinkPassesSelectedText) {
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.quicklinksBehaviour, "Pass selected text as argument")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Fills the first argument when a shortcut opens the quicklink.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $settings.quicklinkPassesSelectedText)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
-            Toggle(isOn: $settings.quicklinkConfirmsBeforeDelete) {
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.quicklinksBehaviour, "Confirm before deleting")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("From the launcher's Actions menu.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $settings.quicklinkConfirmsBeforeDelete)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
-            Toggle(isOn: $settings.quicklinkAutoFetchFavicons) {
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.quicklinksBehaviour, "Automatically fetch favicons")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Download website icons for web quicklinks.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $settings.quicklinkAutoFetchFavicons)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
-        } header: {
-            SettingsSectionHeader(.quicklinksBehaviour)
         }
     }
 
     private var transfer: some View {
-        Section {
-            LabeledContent {
-                Button("Import…") { Task { await coordinator.importQuicklinks() } }
-            } label: {
+        DashboardSettingsCard(anchor: .quicklinksImportExport) {
+            DashboardLabeledRow {
                 SettingsRowTitle(.quicklinksImportExport, "Import quicklinks")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("From a JSON file; duplicates are skipped.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Import…") { Task { await coordinator.importQuicklinks() } }
+                    .buttonStyle(.airbnbSecondary(compact: true))
             }
-            LabeledContent {
-                Button("Export…") { Task { await coordinator.exportQuicklinks() } }
-                    .disabled(store.quicklinks.isEmpty)
-            } label: {
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.quicklinksImportExport, "Export quicklinks")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("To a JSON file.")
-            }
-            LabeledContent {
-                Button("Fetch All Favicons") { coordinator.fetchAllFavicons() }
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Export…") { Task { await coordinator.exportQuicklinks() } }
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .disabled(store.quicklinks.isEmpty)
-            } label: {
-                SettingsRowTitle(.quicklinksImportExport, "Fetch all favicons")
-                Text("Download website icons for all saved web quicklinks.")
             }
-        } header: {
-            SettingsSectionHeader(.quicklinksImportExport)
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.quicklinksImportExport, "Fetch all favicons")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Download website icons for all saved web quicklinks.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Fetch All Favicons") { coordinator.fetchAllFavicons() }
+                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .disabled(store.quicklinks.isEmpty)
+            }
         }
     }
 

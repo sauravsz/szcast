@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 
 struct EnteAuthSettingsView: View {
+    @Environment(AppSettings.self) private var settings
     @State private var store = EnteAuthStore()
     @State private var exportPath: String = ""
     @State private var importStatus: String?
@@ -9,23 +10,30 @@ struct EnteAuthSettingsView: View {
     @State private var manualText = ""
 
     var body: some View {
-        Form {
-            Section {
+        DashboardSettingsPage(tab: .enteAuth) {
+            DashboardPageHeader(
+                "Ente Auth (2FA)",
+                subtitle: "Offline RFC 6238 TOTP authenticator with encrypted local storage."
+            )
+
+            DashboardSettingsCard(anchor: .enteAuthEnteAuth) {
                 SettingsRow(
                     title: "Ente Auth 2FA Authenticator",
                     subtitle: "Offline RFC 6238 TOTP generator. Auto-loads accounts and generates 6-digit codes."
                 ) {
                     SettingsTabIcon(
                         systemImage: "key.fill",
-                        tint: Theme.Colors.settingsAccent,
+                        tint: DashboardPalette.ink,
                         size: Theme.Size.settingsRowIcon * 1.5
                     )
                 } trailing: {
                     Button("Paste URI…") {
                         showingManualInputSheet = true
                     }
-                    .controlSize(.regular)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
+
+                DashboardDivider()
 
                 SettingsRow(
                     title: "Export file",
@@ -34,8 +42,10 @@ struct EnteAuthSettingsView: View {
                     Button("Browse…") {
                         browseForExport()
                     }
-                    .controlSize(.regular)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
+
+                DashboardDivider()
 
                 SettingsRow(
                     title: "Import secrets",
@@ -47,54 +57,52 @@ struct EnteAuthSettingsView: View {
                         importStatus = res.message
                         store.loadAccounts()
                     }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
+                    .buttonStyle(.airbnbInk(compact: true))
                 }
-            } header: {
-                SettingsSectionHeader(.enteAuthEnteAuth)
             }
 
-            FeatureCommandsSection(owner: .enteAuth, anchor: .enteAuthCommands)
+            FeatureCommandsCard(owner: .enteAuth, anchor: .enteAuthCommands)
 
-            Section {
+            DashboardSettingsCard(
+                anchor: .enteAuthAccounts,
+                trailingText: store.accounts.isEmpty ? nil : "\(store.accounts.count)",
+                footer: "Data is stored encrypted with owner-only (0600) permissions in Application Support/szcast/EnteAuth."
+            ) {
                 if store.accounts.isEmpty {
                     Text("No 2FA accounts imported yet.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 2)
+                        .dashboardFont(size: 13)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .padding(.vertical, 4)
                 } else {
-                    ForEach(store.accounts) { account in
+                    ForEach(Array(store.accounts.enumerated()), id: \.element.id) { index, account in
+                        if index > 0 {
+                            DashboardDivider()
+                        }
                         SettingsRow(
                             title: account.issuer,
                             subtitle: account.username
                         ) {
                             Image(systemName: "person.badge.key.fill")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DashboardPalette.ink)
                                 .frame(width: SettingsListMetrics.iconSize)
                         } trailing: {
                             Text("\(account.digits) digits · \(account.period)s")
                                 .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DashboardPalette.muted)
                                 .padding(.trailing, 8)
                             Button(role: .destructive) {
                                 store.deleteAccount(id: account.id)
                             } label: {
                                 Image(systemName: "trash")
-                                    .foregroundStyle(.red)
+                                    .foregroundStyle(DashboardPalette.errorText)
                             }
                             .buttonStyle(.plain)
                             .help("Delete account")
                         }
                     }
                 }
-            } header: {
-                SettingsSectionHeader(.enteAuthAccounts)
-            } footer: {
-                Text("Data is stored encrypted with owner-only (0600) permissions in Application Support/szcast/EnteAuth.")
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.enteAuth)
         .task {
             store.loadAccounts()
             if let detected = store.findExportFile() {
@@ -102,19 +110,24 @@ struct EnteAuthSettingsView: View {
             }
         }
         .sheet(isPresented: $showingManualInputSheet) {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 14) {
                 Text("Import otpauth:// URIs")
-                    .font(.headline)
+                    .dashboardFont(size: 18, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Paste one or more otpauth://totp/ URIs exported from your authenticator.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
 
                 TextEditor(text: $manualText)
                     .font(.system(size: 11, design: .monospaced))
+                    .scrollContentBackground(.hidden)
+                    .padding(10)
                     .frame(width: 440, height: 180)
+                    .background(DashboardPalette.surfaceSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: 6)
-                            .stroke(Color.primary.opacity(0.15), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                            .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
                     )
 
                 HStack {
@@ -123,6 +136,7 @@ struct EnteAuthSettingsView: View {
                         showingManualInputSheet = false
                         manualText = ""
                     }
+                    .buttonStyle(.airbnbSecondary)
                     Button("Import") {
                         let lines = manualText.components(separatedBy: .newlines)
                         var count = 0
@@ -137,10 +151,11 @@ struct EnteAuthSettingsView: View {
                         showingManualInputSheet = false
                         manualText = ""
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.airbnbInk)
                 }
             }
             .padding(Theme.Spacing.xl)
+            .background(DashboardPalette.surfaceCard)
         }
     }
 

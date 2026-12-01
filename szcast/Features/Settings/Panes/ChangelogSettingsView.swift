@@ -601,14 +601,15 @@ struct ChangelogSettingsView: View {
                     .fill(DashboardPalette.rauschSoft)
                     .frame(width: 44, height: 44)
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 20, weight: .semibold))
+                    .dashboardFont(size: 20, weight: .semibold)
                     .foregroundStyle(DashboardPalette.rausch)
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: Theme.Spacing.sm) {
                     Text("Changelog")
-                        .font(.system(size: 22, weight: .semibold))
+                        .dashboardFont(size: 22, weight: .medium)
+                        .tracking(-0.44)
                         .foregroundStyle(DashboardPalette.ink)
                     Text("v\(currentAppVersion)")
                         .font(.caption.monospacedDigit().weight(.semibold))
@@ -648,7 +649,7 @@ struct ChangelogSettingsView: View {
         HStack(spacing: Theme.Spacing.md) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 13, weight: .medium))
+                    .dashboardFont(size: 13, weight: .medium)
                     .foregroundStyle(DashboardPalette.muted)
                 TextField("Search release notes and features…", text: $searchQuery)
                     .textFieldStyle(.plain)
@@ -659,7 +660,7 @@ struct ChangelogSettingsView: View {
                         searchQuery = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 13))
+                            .dashboardFont(size: 13)
                             .foregroundStyle(DashboardPalette.muted)
                     }
                     .buttonStyle(.plain)
@@ -698,7 +699,7 @@ struct ChangelogSettingsView: View {
                         .foregroundStyle(DashboardPalette.ink)
                     if isCurrent {
                         Text("CURRENT")
-                            .font(.system(size: 10, weight: .bold))
+                            .dashboardFont(size: 10, weight: .bold)
                             .foregroundStyle(DashboardPalette.liveGreen)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
@@ -718,12 +719,12 @@ struct ChangelogSettingsView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "doc.on.doc")
-                                .font(.system(size: 11))
+                                .dashboardFont(size: 11)
                             Text("Copy Notes")
                                 .font(.caption.weight(.medium))
                         }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .controlSize(.small)
                     .foregroundStyle(DashboardPalette.ink)
 
@@ -735,10 +736,10 @@ struct ChangelogSettingsView: View {
                                 Text("GitHub")
                                     .font(.caption.weight(.medium))
                                 Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 9, weight: .semibold))
+                                    .dashboardFont(size: 9, weight: .semibold)
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.airbnbSecondary(compact: true))
                         .controlSize(.small)
                         .foregroundStyle(DashboardPalette.ink)
                     }
@@ -765,7 +766,7 @@ struct ChangelogSettingsView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Image(systemName: category.icon)
-                                .font(.system(size: 13, weight: .semibold))
+                                .dashboardFont(size: 13, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.rausch)
                             Text(category.name)
                                 .font(.subheadline.weight(.semibold))
@@ -802,7 +803,7 @@ struct ChangelogSettingsView: View {
     private var emptyStateView: some View {
         VStack(spacing: Theme.Spacing.md) {
             Image(systemName: "text.magnifyingglass")
-                .font(.system(size: 36))
+                .dashboardFont(size: 36)
                 .foregroundStyle(DashboardPalette.muted)
             Text("No release notes found")
                 .font(.headline)

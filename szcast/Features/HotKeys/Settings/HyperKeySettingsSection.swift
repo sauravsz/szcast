@@ -33,17 +33,26 @@ struct HyperKeySettingsSection: View {
 
     var body: some View {
         @Bindable var settings = settings
-        Section {
-            Picker(selection: hyperKeySelection) {
-                ForEach(HyperKeyPhysicalKey.allCases) { key in
-                    Text(key.title).tag(key)
-                }
-            } label: {
+        DashboardSettingsCard(anchor: .generalHyperKey) {
+            DashboardLabeledRow {
                 SettingsRowTitle(.generalHyperKey, "Hyper Key")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text(hyperSubtitle)
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Picker("", selection: hyperKeySelection) {
+                    ForEach(HyperKeyPhysicalKey.allCases) { key in
+                        Text(key.title).tag(key)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 180)
             }
 
             if settings.hyperKey != .none {
+                DashboardDivider()
                 HyperKeyStatusRow(
                     status: manager.status, takeover: takeover, isShowingDiagnostics: diagnostics != nil
                 ) {
@@ -53,37 +62,62 @@ struct HyperKeySettingsSection: View {
             }
 
             if settings.hyperKey.hasOriginalFunction {
-                Picker(selection: $settings.hyperKeyQuickPress) {
-                    Text("Does Nothing").tag(HyperKeyQuickPress.none)
-                    if let original = settings.hyperKey.quickPressOriginalTitle {
-                        Text(original).tag(HyperKeyQuickPress.originalKey)
-                    }
-                    Text("Trigger Escape").tag(HyperKeyQuickPress.escape)
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalHyperKey, "Quick Press")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("When you press and release \(settings.hyperKey.title) on its own.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.hyperKeyQuickPress) {
+                        Text("Does Nothing").tag(HyperKeyQuickPress.none)
+                        if let original = settings.hyperKey.quickPressOriginalTitle {
+                            Text(original).tag(HyperKeyQuickPress.originalKey)
+                        }
+                        Text("Trigger Escape").tag(HyperKeyQuickPress.escape)
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
             }
 
-            Toggle(isOn: $settings.hyperKeyIncludesShift) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.generalHyperKey, "Include Shift (⇧)")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+            } control: {
+                Toggle("", isOn: $settings.hyperKeyIncludesShift)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
             // Flipping it re-points recorded chords, so it needs a chord to mean.
             .settingsEnabled(settings.hyperKey != .none)
 
             if settings.hyperKey.supportsSecureInputCompatibility {
-                Toggle(isOn: $settings.hyperKeySecureInputCompatibility) {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalHyperKey, "Secure Input Compatibility")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(
                         """
                         szcast's Hyper shortcuts also work in password fields and secure terminals, \
                         where Right Control (⌃) with the same key triggers them. \
                         While on, Right Control (⌃) acts as the Hyper Key too.
-                        """)
+                        """
+                    )
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.hyperKeySecureInputCompatibility)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
             }
-        } header: {
-            SettingsSectionHeader(.generalHyperKey)
         }
         .onAppear { takeover = manager.takeover() }
         .onChange(of: manager.status) {
@@ -116,12 +150,15 @@ struct HyperKeySettingsSection: View {
             SettingsRow(title: String(localized: "Status"), subtitle: detail, subtitleLineLimit: 3) {
                 HStack(spacing: Theme.Spacing.sm) {
                     ColorDot(color: tint)
-                    Text(title).foregroundStyle(.secondary)
+                    Text(title).foregroundStyle(DashboardPalette.muted)
                     if status == .needsAccessibility {
                         Button("Grant Access…") { Permissions.openAccessibilitySettings() }
+                            .buttonStyle(.airbnbPrimary(compact: true))
                     }
                     Button(
-                        isShowingDiagnostics ? "Hide Diagnostics" : "Diagnostics…", action: toggleDiagnostics)
+                        isShowingDiagnostics ? "Hide Diagnostics" : "Diagnostics…", action: toggleDiagnostics
+                    )
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
             }
         }

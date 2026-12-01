@@ -54,7 +54,7 @@ struct SettingsSectionHeader<Label: View>: View {
 
     var body: some View {
         label
-            .font(.system(size: max(settings.settingsRowTitleFontSize - 2, 11), weight: .semibold))
+            .dashboardFont(size: max(settings.settingsRowTitleFontSize - 2, 11), weight: .semibold)
             .modifier(SearchPill(target: .section(anchor)))
     }
 }
@@ -84,7 +84,7 @@ struct SettingsRowTitle: View {
 
     var body: some View {
         Text(title)
-            .font(.system(size: settings.settingsRowTitleFontSize))
+            .dashboardFont(size: settings.settingsRowTitleFontSize)
             .modifier(SearchPill(target: .row(anchor, title)))
     }
 }

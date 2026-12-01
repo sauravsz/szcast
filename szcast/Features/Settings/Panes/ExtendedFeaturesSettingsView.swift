@@ -5,27 +5,32 @@ struct ExtendedFeaturesSettingsView: View {
     @Environment(SettingsNavigationState.self) private var navigation
     @Environment(AppCore.self) private var core
 
+    private let columns = [
+        GridItem(.flexible(), spacing: 14),
+        GridItem(.flexible(), spacing: 14)
+    ]
+
     var body: some View {
-        Form {
-            Section {
-                SettingsRow(
-                    title: "Extended Features Hub",
-                    subtitle: "Optional power tools and integrations. Disabled features are fully dormant and removed from the launcher.",
-                    anchor: .extendedFeatures
-                ) {
-                    SettingsTabIcon(
-                        systemImage: "sparkles.rectangle.stack",
-                        tint: DashboardPalette.rausch,
-                        size: Theme.Size.settingsRowIcon * 1.5
-                    )
-                }
-            } header: {
-                SettingsSectionHeader(.extendedFeatures)
+        DashboardSettingsPage(tab: .extendedFeatures) {
+            DashboardPageHeader(
+                "Extended Features",
+                subtitle: "Optional power tools and integrations. Disabled features are dormant and removed from the launcher."
+            )
+
+            DashboardAnchorHeader(
+                anchor: .extendedFeatures,
+                trailingText: "\(enabledCount) of 8 active"
+            )
+            .overlay(alignment: .leading) {
+                SettingsRowTitle(.extendedFeatures, "Extended Features Hub")
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
 
-            Section("Available Integrations") {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
                 // 1. Apple Shortcuts
-                featureRow(
+                featureCard(
                     title: "Apple Shortcuts",
                     subtitle: "Run Siri and Shortcuts app automations directly from the launcher.",
                     systemImage: "square.2.layers.3d",
@@ -40,7 +45,7 @@ struct ExtendedFeaturesSettingsView: View {
                 )
 
                 // 2. Calendar & Meetings
-                featureRow(
+                featureCard(
                     title: "Calendar & Meetings",
                     subtitle: "Menu bar countdown, schedule browser, and one-click meeting joining.",
                     systemImage: "calendar",
@@ -55,7 +60,7 @@ struct ExtendedFeaturesSettingsView: View {
                 )
 
                 // 3. Clean Keyboard Mode
-                featureRow(
+                featureCard(
                     title: "Clean Keyboard Mode",
                     subtitle: "Temporarily locks all keyboard inputs so keys can be safely wiped down.",
                     systemImage: "keyboard",
@@ -70,7 +75,7 @@ struct ExtendedFeaturesSettingsView: View {
                 )
 
                 // 4. Display Tweaks & Gamma Control
-                featureRow(
+                featureCard(
                     title: "Display Tweaks & Gamma Control",
                     subtitle: "Direct GPU transfer curves, 3-point calibration, and OLED contrast tuning.",
                     systemImage: "sun.max",
@@ -92,7 +97,7 @@ struct ExtendedFeaturesSettingsView: View {
                 )
 
                 // 5. DuckDuckGo Email
-                featureRow(
+                featureCard(
                     title: "DuckDuckGo Email",
                     subtitle: "Generate disposable private email forwarding aliases on demand.",
                     systemImage: "envelope.badge.shield.half.filled",
@@ -107,7 +112,7 @@ struct ExtendedFeaturesSettingsView: View {
                 )
 
                 // 6. Ente Auth (2FA)
-                featureRow(
+                featureCard(
                     title: "Ente Auth (2FA)",
                     subtitle: "Offline RFC 6238 TOTP authenticator with instant code generation.",
                     systemImage: "key.fill",
@@ -122,7 +127,7 @@ struct ExtendedFeaturesSettingsView: View {
                 )
 
                 // 7. KeeSZ
-                featureRow(
+                featureCard(
                     title: "KeeSZ",
                     subtitle: "Offline password database search and autofill.",
                     systemImage: "lock.fill",
@@ -137,9 +142,9 @@ struct ExtendedFeaturesSettingsView: View {
                 )
 
                 // 8. System Stats
-                featureRow(
+                featureCard(
                     title: "System Stats",
-                    subtitle: "Real-time hardware monitoring suite for CPU, RAM, Disk, Battery, and Network with menu bar widgets.",
+                    subtitle: "Real-time hardware monitor for CPU, RAM, Disk, Battery & Network.",
                     systemImage: "gauge.with.needle",
                     isOn: Binding(
                         get: { settings.statsEnabled },
@@ -156,45 +161,67 @@ struct ExtendedFeaturesSettingsView: View {
                     ),
                     targetTab: .stats
                 )
-
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.extendedFeatures)
+    }
+
+    private var enabledCount: Int {
+        [
+            settings.appleShortcutsEnabled,
+            settings.calendarEnabled,
+            settings.cleanKeyboardEnabled,
+            settings.displayTweaksEnabled,
+            settings.duckDuckGoEmailEnabled,
+            settings.enteAuthEnabled,
+            settings.keepassxcEnabled,
+            settings.statsEnabled
+        ].filter(\.self).count
     }
 
     @ViewBuilder
-    private func featureRow(
+    private func featureCard(
         title: String,
         subtitle: String,
         systemImage: String,
         isOn: Binding<Bool>,
         targetTab: SettingsTab
     ) -> some View {
-        HStack(spacing: Theme.Spacing.md) {
-            SettingsTabIcon(
-                systemImage: systemImage,
-                tint: isOn.wrappedValue ? DashboardPalette.rausch : DashboardPalette.muted
-            )
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(title)
-                    .font(.body)
-                    .foregroundStyle(isOn.wrappedValue ? DashboardPalette.ink : DashboardPalette.body)
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(DashboardPalette.muted)
-            }
-            Spacer()
-            if isOn.wrappedValue {
-                Button("Configure") {
-                    navigation.select(targetTab)
+        SettingsInteractiveCard(isActive: isOn.wrappedValue) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
+                    SettingsTabIcon(
+                        systemImage: systemImage,
+                        tint: isOn.wrappedValue ? DashboardPalette.rausch : DashboardPalette.muted
+                    )
+                    Text(title)
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Toggle("", isOn: isOn)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                .controlSize(.small)
-                .foregroundStyle(DashboardPalette.ink)
+
+                Text(subtitle)
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+                    .lineLimit(2)
+                    .frame(minHeight: 32, alignment: .topLeading)
+
+                HStack {
+                    DashboardStatusBadge(
+                        text: isOn.wrappedValue ? String(localized: "Enabled") : String(localized: "Dormant"),
+                        style: isOn.wrappedValue ? .greenSoft : .neutral
+                    )
+                    Spacer(minLength: 0)
+                    if isOn.wrappedValue {
+                        DashboardSecondaryPillButton("Configure") {
+                            navigation.select(targetTab)
+                        }
+                    }
+                }
             }
-            Toggle("", isOn: isOn)
-                .labelsHidden()
         }
-        .padding(.vertical, Theme.Spacing.xxs)
     }
 }

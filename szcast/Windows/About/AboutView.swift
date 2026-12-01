@@ -30,114 +30,98 @@ struct AboutView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Form {
-                Section {
-                    hero
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, Theme.Spacing.lg)
-                }
-                .settingsAnchor(.aboutAbout)
+            DashboardSettingsPage(tab: .about, spacing: 20, maxContentWidth: 720) {
+                hero
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .settingsAnchor(.aboutAbout)
+
                 changelogSection
                 links
             }
-            .formStyle(.grouped)
-            .settingsScrollTarget(.about)
 
-            // Outside the form, so the copyright stays pinned to the bottom edge.
+            DashboardDivider()
             footer
-                .padding(.bottom, Theme.Spacing.xxl)
+                .padding(.vertical, 14)
+                .frame(maxWidth: .infinity)
+                .background(DashboardPalette.canvas)
         }
+        .background(DashboardPalette.canvas)
     }
 
     private var hero: some View {
-        VStack(spacing: Theme.Spacing.xl) {
+        VStack(spacing: 16) {
             Image(nsImage: Self.appIcon)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: Self.iconSize, height: Self.iconSize)
                 .shadow(color: DashboardPalette.hoverShadow, radius: 12, y: 6)
 
-            VStack(spacing: Theme.Spacing.sm) {
+            VStack(spacing: 8) {
                 Text(Bundle.main.appDisplayName)
-                    .font(.title.weight(.semibold))
+                    .dashboardFont(size: 28, weight: .bold)
                     .foregroundStyle(DashboardPalette.ink)
                 Text(Self.version)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(DashboardPalette.muted)
                     .textSelection(.enabled)
-                    .padding(.horizontal, Theme.Spacing.md)
-                    .padding(.vertical, Theme.Spacing.xs / 2)
-                    .background(
-                        Capsule().fill(DashboardPalette.surfaceSoft)
-                    )
-                    .overlay(
-                        Capsule().strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                    )
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(DashboardPalette.surfaceSoft))
+                    .overlay(Capsule().strokeBorder(DashboardPalette.hairline, lineWidth: 1))
+                Text("A native macOS launcher built for productivity. Fast, lightweight, and open source.")
+                    .dashboardFont(size: 14)
+                    .foregroundStyle(DashboardPalette.body)
+                    .multilineTextAlignment(.center)
                 Button {
                     core.updateCoordinator.checkForUpdates()
                 } label: {
                     SettingsRowTitle(.aboutAbout, "Check for Updates")
                 }
-                .buttonStyle(.link)
-                .tint(DashboardPalette.rausch)
-                .font(.caption)
+                .buttonStyle(.airbnbPrimary)
+                .padding(.top, 4)
             }
-
-            Text("A native macOS launcher built for productivity. Fast, lightweight, and open source.")
-                .font(.callout)
-                .foregroundStyle(DashboardPalette.body)
         }
     }
 
     private var changelogSection: some View {
-        Section {
+        DashboardSettingsCard(title: "Updates & Changes") {
             Button {
                 navigation.select(.changelog)
             } label: {
-                LabeledContent {
-                    HStack(spacing: Theme.Spacing.sm) {
-                        Text("v\(currentShortVersion)")
-                            .font(.caption.monospacedDigit().weight(.medium))
-                            .foregroundStyle(DashboardPalette.ink)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(DashboardPalette.surfaceSoft))
-                            .overlay(Capsule().strokeBorder(DashboardPalette.hairline, lineWidth: 1))
-                        Image(systemName: "chevron.forward")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(DashboardPalette.muted)
-                    }
-                } label: {
-                    Label {
-                        Text("Changelog & Version History")
-                            .foregroundStyle(DashboardPalette.ink)
-                    } icon: {
-                        Image(systemName: "clock.arrow.circlepath")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(DashboardPalette.ink)
-                    }
+                HStack(spacing: 12) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .dashboardFont(size: 14, weight: .medium)
+                        .foregroundStyle(DashboardPalette.rausch)
+                    Text("Changelog & Version History")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Spacer(minLength: 12)
+                    DashboardStatusBadge(text: "v\(currentShortVersion)", style: .neutral)
+                    Image(systemName: "chevron.forward")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(DashboardPalette.muted)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-        } header: {
-            Text("Updates & Changes")
         }
     }
 
     private var links: some View {
-        Section {
-            ForEach(AboutLink.all) { link in
+        DashboardSettingsCard(anchor: .aboutLinks) {
+            ForEach(Array(AboutLink.all.enumerated()), id: \.element.id) { index, link in
+                if index > 0 {
+                    DashboardDivider()
+                }
                 AboutLinkRow(link: link)
             }
-        } header: {
-            SettingsSectionHeader(.aboutLinks)
         }
     }
 
     private var footer: some View {
         Text("© 2026 szcast · Released under AGPL-3.0")
-            .font(.caption2)
+            .dashboardFont(size: 12)
             .foregroundStyle(DashboardPalette.muted)
     }
 }
@@ -180,23 +164,20 @@ private struct AboutLinkRow: View {
         Button {
             NSWorkspace.shared.open(link.url)
         } label: {
-            LabeledContent {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text(link.detail)
-                        .foregroundStyle(DashboardPalette.muted)
-                        .lineLimit(1)
-                    Image(systemName: "arrow.up.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(hovered ? DashboardPalette.ink : DashboardPalette.muted)
-                }
-            } label: {
-                Label {
-                    Text(link.title)
-                        .foregroundStyle(DashboardPalette.ink)
-                } icon: {
-                    glyph
-                        .foregroundStyle(DashboardPalette.ink)
-                }
+            HStack(spacing: 12) {
+                glyph
+                    .foregroundStyle(DashboardPalette.ink)
+                Text(link.title)
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Spacer(minLength: 12)
+                Text(link.detail)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(hovered ? DashboardPalette.legalLink : DashboardPalette.muted)
+                    .lineLimit(1)
+                Image(systemName: "arrow.up.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(hovered ? DashboardPalette.legalLink : DashboardPalette.muted)
             }
             .contentShape(Rectangle())
         }
@@ -209,7 +190,7 @@ private struct AboutLinkRow: View {
         switch link.glyph {
         case .symbol(let name):
             Image(systemName: name)
-                .font(.system(size: 13, weight: .medium))
+                .dashboardFont(size: 13, weight: .medium)
         case .brand(let name):
             // Brand marks paint edge to edge, so they sit under the symbol box to match.
             Image(name)

@@ -28,7 +28,7 @@ final class AIChatState {
     /// Every path that consumes or drops the staged images moves this on, so a late decode knows
     @ObservationIgnored private(set) var stagingGeneration = 0
     /// True while the current selection chip came from auto-capture on summon rather than manual staging.
-    @ObservationIgnored private var hasAutoCapturedSelection = false
+    @ObservationIgnored private(set) var hasAutoCapturedSelection = false
 
     private let history: ChatHistoryStore
     @ObservationIgnored private var replyTask: Task<Void, Never>?
@@ -227,10 +227,13 @@ final class AIChatState {
 
     /// Replaces any prior auto-captured selection on summon; clears it if the frontmost app has none now.
     func replaceAutoSelection(_ raw: String?, sourceAppName: String? = nil) {
+        replaceAutoSelection(with: raw.flatMap { ChatAttachment.selection($0, sourceAppName: sourceAppName) })
+    }
+
+    /// Replaces the auto-captured selection chip while preserving its non-persistent status.
+    func replaceAutoSelection(with attachment: ChatAttachment?) {
         guard !isStreaming else { return }
-        guard let raw,
-            let attachment = ChatAttachment.selection(raw, sourceAppName: sourceAppName)
-        else {
+        guard let attachment, attachment.isSelection else {
             if hasAutoCapturedSelection {
                 pendingAttachments.removeAll(where: \.isSelection)
                 hasAutoCapturedSelection = false
@@ -241,6 +244,13 @@ final class AIChatState {
         if attach(attachment) == nil {
             hasAutoCapturedSelection = true
         }
+    }
+
+    /// Transfers an auto-captured selection chip out of this chat without leaving a stale duplicate.
+    func takeAutoCapturedSelection() -> ChatAttachment? {
+        guard hasAutoCapturedSelection, let selection = stagedSelection else { return nil }
+        removeSelection()
+        return selection
     }
 
     func removeSelection() {

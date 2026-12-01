@@ -10,18 +10,16 @@ struct LauncherCategorySwitchSection: View {
     @Environment(VisibilityStore.self) private var visibility
 
     var body: some View {
-        Section {
-            Toggle(
-                isOn: Binding(
-                    get: { visibility.isKindEnabled(kind) },
-                    set: { visibility.setKindEnabled($0, for: kind) }
-                )
-            ) {
-                SettingsFeatureToggleLabel(
-                    anchor: anchor, title: title,
-                    subtitle: "Disables the feature and its associated shortcuts.")
-            }
-        }
+        DashboardFeatureSwitchCard(
+            anchor: anchor,
+            enableTitle: title,
+            enableSubtitle: "Disables the feature and its associated shortcuts.",
+            isEnabled: Binding(
+                get: { visibility.isKindEnabled(kind) },
+                set: { visibility.setKindEnabled($0, for: kind) }
+            ),
+            showsHeader: false
+        )
     }
 }
 
@@ -45,15 +43,22 @@ struct LauncherItemsSection: View {
     }
 
     var body: some View {
-        Section {
-            SettingsFilterField(prompt: searchPrompt, query: $query)
+        let enabled = visibility.isKindEnabled(kind)
+        DashboardSettingsCard(
+            anchor: anchor,
+            trailingText: "\(entries.count)"
+        ) {
+            DashboardSearchPill(
+                searchPrompt.resolved(),
+                text: $query,
+                clearAccessibilityLabel: String(localized: "Clear search")
+            )
+            DashboardDivider()
             LauncherItemsList(
-                entries: entries, query: query, isEnabled: visibility.isKindEnabled(kind),
+                entries: entries, query: query, isEnabled: enabled,
                 emptyMessage: emptyMessage)
-        } header: {
-            SettingsSectionHeader(anchor)
         }
-        .settingsEnabled(visibility.isKindEnabled(kind))
+        .settingsEnabled(enabled)
     }
 }
 
@@ -73,12 +78,19 @@ struct LauncherItemsList: View {
     var body: some View {
         if entries.isEmpty {
             Text(query.isEmpty ? emptyMessage : "No matches for “\(query)”.")
-                .foregroundStyle(.secondary)
+                .dashboardFont(size: 13)
+                .foregroundStyle(DashboardPalette.muted)
                 .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 10)
         } else if entries.first?.kind != .application && entries.first?.kind != .appleShortcut {
-            ForEach(entries) { entry in LauncherItemRow(entry: entry) }
+            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                if index > 0 {
+                    DashboardDivider()
+                }
+                LauncherItemRow(entry: entry)
+            }
         } else {
-            // One row holding the table: a `Form` realizes every row it is handed.
+            // One row holding the table: a container would realize every row if unvirtualized.
             LauncherItemsTable(
                 entries: entries, isEnabled: isEnabled,
                 settings: settings, visibility: visibility, aliases: aliases,

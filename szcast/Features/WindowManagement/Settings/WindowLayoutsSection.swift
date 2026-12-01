@@ -14,20 +14,40 @@ struct WindowLayoutsSection: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Section {
-            Toggle(isOn: $settings.windowLayoutsShowInLauncher) {
+        DashboardSettingsCard(
+            anchor: .windowManagementLayouts,
+            trailingText: store.layouts.isEmpty ? nil : "\(store.layouts.count)"
+        ) {
+            DashboardLabeledRow {
                 SettingsRowTitle(.windowManagementLayouts, "Show layouts in launcher")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+            } control: {
+                Toggle("", isOn: $settings.windowLayoutsShowInLauncher)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
             if store.layouts.count > Self.filterThreshold {
-                SettingsFilterField(prompt: "Search layouts…", query: $query)
+                DashboardDivider()
+                DashboardSearchPill(
+                    "Search layouts…",
+                    text: $query,
+                    clearAccessibilityLabel: String(localized: "Clear layout search")
+                )
             }
+
+            DashboardDivider()
 
             if results.isEmpty {
                 Text(emptyMessage)
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.muted)
             } else {
-                ForEach(results) { layout in
+                ForEach(Array(results.enumerated()), id: \.element.id) { index, layout in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
                     WindowLayoutSettingsRow(
                         layout: layout,
                         showsInLauncher: settings.windowLayoutsShowInLauncher,
@@ -36,18 +56,23 @@ struct WindowLayoutsSection: View {
                 }
             }
 
-            Button {
-                onEdit(nil)
-            } label: {
-                SettingsRowTitle(.windowManagementLayouts, "New Layout")
+            DashboardDivider()
+
+            HStack(spacing: 10) {
+                Button {
+                    onEdit(nil)
+                } label: {
+                    SettingsRowTitle(.windowManagementLayouts, "New Layout")
+                }
+                .buttonStyle(.airbnbPrimary(compact: true))
+
+                Button {
+                    core.windowLayoutCoordinator.captureWindowLayout()
+                } label: {
+                    SettingsRowTitle(.windowManagementLayouts, "Create Layout from Current Windows")
+                }
+                .buttonStyle(.airbnbSecondary(compact: true))
             }
-            Button {
-                core.windowLayoutCoordinator.captureWindowLayout()
-            } label: {
-                SettingsRowTitle(.windowManagementLayouts, "Create Layout from Current Windows")
-            }
-        } header: {
-            SettingsSectionHeader(.windowManagementLayouts)
         }
     }
 

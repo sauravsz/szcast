@@ -33,13 +33,14 @@ struct ExtensionStorePanel: View {
             // The same borderless field the panes use, rather than a bordered capsule of its own.
             if storeInstall == nil {
                 SettingsFilterField(prompt: "Search extensions…", query: $query)
+                    .dashboardTextInput(compact: true)
             }
             content
             // The list scrolls right up to the footer without it, cutting the last row.
-            Divider()
+            DashboardDivider()
             footer
         }
-        .padding(Theme.Spacing.dialogInset)
+        .padding(24)
         .frame(width: 620, height: 560)
         .extensionSettingsEditorPanelSurface()
         .onChange(of: query) { _, value in scheduleSearch(value) }
@@ -89,7 +90,7 @@ struct ExtensionStorePanel: View {
     private var emptyState: some View {
         VStack(spacing: Theme.Spacing.md) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 28, weight: .light))
+                .dashboardFont(size: 28, weight: .light)
                 .foregroundStyle(.tertiary)
             Text("Search for an extension")
                 .font(.headline)
@@ -237,7 +238,7 @@ private struct StoreRow: View {
                 if case .failed(let message) = state {
                     Label(message, systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DashboardPalette.errorText)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -247,8 +248,12 @@ private struct StoreRow: View {
         }
         .padding(Theme.Spacing.lg)
         .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                .fill(hovered ? Theme.Colors.rowHover : .clear)
+            RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous)
+                .fill(hovered ? DashboardPalette.surfaceSoft : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous)
+                .strokeBorder(hovered ? DashboardPalette.hairline : .clear, lineWidth: 1)
         )
         .onHover { hovered = $0 }
     }
@@ -285,7 +290,7 @@ private struct StoreRow: View {
         case .installed:
             Label("Installed", systemImage: "checkmark.circle.fill")
                 .font(.callout)
-                .foregroundStyle(.green)
+                .foregroundStyle(DashboardPalette.liveGreen)
         case .alreadyInstalled:
             Button("Reinstall", action: onInstall)
                 .buttonStyle(ExtensionSettingsEditorButtonStyle(role: .standard, fillsWidth: false))

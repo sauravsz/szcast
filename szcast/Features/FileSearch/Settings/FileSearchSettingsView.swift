@@ -6,8 +6,13 @@ struct FileSearchSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
-            FeatureSwitchSection(
+        DashboardSettingsPage(tab: .fileSearch) {
+            DashboardPageHeader(
+                "File Search",
+                subtitle: "Index folders privately on this Mac for instant file search."
+            )
+
+            DashboardFeatureSwitchCard(
                 anchor: .fileSearchFileSearch,
                 enableTitle: "Enable File Search",
                 enableSubtitle: "Indexes your disk for instant results. Needs Full Disk Access.",
@@ -20,65 +25,64 @@ struct FileSearchSettingsView: View {
                     straight to this screen. The space is a shortcut, not part of the search, and \
                     Escape returns you to the launcher. It works with File Search on regardless of \
                     the switch above: that switch only adds a Files section to ordinary results.
-                    """)
+                    """
+            )
 
             FileSearchAccessSection()
             FileSearchIndexSection()
                 .settingsEnabled(settings.fileSearchEnabled)
-            FeatureCommandsSection(owner: .fileSearch, anchor: .fileSearchCommands)
+            FeatureCommandsCard(owner: .fileSearch, anchor: .fileSearchCommands)
                 .settingsEnabled(settings.fileSearchEnabled)
             FileSearchScopesSection()
                 .settingsEnabled(settings.fileSearchEnabled)
             FileSearchIgnoreSection()
                 .settingsEnabled(settings.fileSearchEnabled)
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.fileSearch)
     }
 }
 
 private struct FileSearchAccessSection: View {
     @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var settings
     @State private var granted = Permissions.hasFullDiskAccess()
     /// Nothing announces a grant made in System Settings, so the pane asks while it is open.
     private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        Section {
-            LabeledContent {
-                HStack(spacing: Theme.Spacing.lg) {
-                    HStack(spacing: Theme.Spacing.xs) {
-                        Image(systemName: granted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                            .accessibilityHidden(true)
-                        Text(granted ? "Granted" : "Required")
-                    }
-                    .foregroundStyle(granted ? Color.green : Color.orange)
-                    Button(granted ? "Open…" : "Open Privacy Settings…") {
-                        Permissions.openFullDiskAccessSettings()
-                    }
-                    .help("Opens Privacy & Security › Full Disk Access.")
-                }
-            } label: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    SettingsRowTitle(.fileSearchFullDiskAccess, "Full Disk Access")
-                    Text(granted ? "szcast can index every folder." : "File Search can’t index without it.")
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            SettingsSectionHeader(.fileSearchFullDiskAccess)
-        } footer: {
-            if !granted {
-                Text(
-                    """
+        DashboardSettingsCard(
+            anchor: .fileSearchFullDiskAccess,
+            footer: granted
+                ? nil
+                : """
                     File Search reads your disk directly to build a private index on this Mac. \
                     In System Settings › Privacy & Security › Full Disk Access, turn on \
                     szcast. If it isn’t listed, click + and choose szcast from \
                     Applications. If access still shows as required, quit and reopen szcast.
                     """
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        ) {
+            DashboardLabeledRow {
+                SettingsRowTitle(.fileSearchFullDiskAccess, "Full Disk Access")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text(granted ? "szcast can index every folder." : "File Search can’t index without it.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                HStack(spacing: 10) {
+                    DashboardStatusBadge(
+                        text: granted ? String(localized: "Granted") : String(localized: "Required"),
+                        style: granted ? .greenSoft : .amberSoft
+                    )
+                    if granted {
+                        Button("Open…") { Permissions.openFullDiskAccessSettings() }
+                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .help("Opens Privacy & Security › Full Disk Access.")
+                    } else {
+                        Button("Open Privacy Settings…") { Permissions.openFullDiskAccessSettings() }
+                            .buttonStyle(.airbnbPrimary(compact: true))
+                            .help("Opens Privacy & Security › Full Disk Access.")
+                    }
+                }
             }
         }
         .onAppear(perform: refresh)
@@ -95,33 +99,31 @@ private struct FileSearchAccessSection: View {
 
 private struct FileSearchIndexSection: View {
     @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var settings
 
     private var indexer: FileIndexer { core.fileIndexer }
 
     var body: some View {
-        Section {
-            LabeledContent {
-                Button("Rebuild Index") { core.fileSearchCoordinator.rebuildIndex() }
-                    .disabled(!canRebuild)
-                    .help("Crawls every scope again from scratch.")
-            } label: {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                    SettingsRowTitle(.fileSearchIndex, "Indexed Items")
-                    summary
-                        .foregroundStyle(.secondary)
-                }
-            }
-        } header: {
-            SettingsSectionHeader(.fileSearchIndex)
-        } footer: {
-            Text(
-                """
+        DashboardSettingsCard(
+            anchor: .fileSearchIndex,
+            footer: """
                 Built once, then kept current as files change. Indexing uses extra memory only \
                 while it runs.
                 """
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        ) {
+            DashboardLabeledRow {
+                SettingsRowTitle(.fileSearchIndex, "Indexed Items")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                summary
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Rebuild Index") { core.fileSearchCoordinator.rebuildIndex() }
+                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .disabled(!canRebuild)
+                    .help("Crawls every scope again from scratch.")
+            }
         }
     }
 
@@ -165,8 +167,18 @@ private struct FileSearchScopesSection: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Section {
-            ForEach(settings.fileSearchScopes, id: \.self) { scope in
+        DashboardSettingsCard(
+            anchor: .fileSearchSearchScopes,
+            trailingText: "\(settings.fileSearchScopes.count)",
+            footer: """
+                Only these folders and their contents are indexed. Subfolders already included do not \
+                need to be added separately.
+                """
+        ) {
+            ForEach(Array(settings.fileSearchScopes.enumerated()), id: \.element) { index, scope in
+                if index > 0 {
+                    DashboardDivider()
+                }
                 SettingsScopeRow(
                     scope: title(for: scope),
                     path: FileSearchScope.expand(scope, homeDirectory: home).path,
@@ -176,31 +188,34 @@ private struct FileSearchScopesSection: View {
                 }
             }
 
-            Toggle(isOn: $settings.fileSearchIncludesHiddenFiles) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.fileSearchSearchScopes, "Include hidden files")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Files and folders whose names start with a dot, like ~/.config.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $settings.fileSearchIncludesHiddenFiles)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            HStack(spacing: Theme.Spacing.lg) {
+            DashboardDivider()
+
+            HStack(spacing: 10) {
                 Button("Add…", action: addScopes)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .help("Add a folder to index and search.")
                 if !isDefault {
                     Button("Restore Defaults") {
                         settings.fileSearchScopes = FileSearchScope.defaultScopes
                     }
+                    .buttonStyle(.airbnbTertiaryLink)
                 }
             }
-        } header: {
-            SettingsSectionHeader(.fileSearchSearchScopes)
-        } footer: {
-            Text(
-                """
-                Only these folders and their contents are indexed. Subfolders already included do not \
-                need to be added separately.
-                """
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
         .onAppear(perform: refreshMissing)
         .onChange(of: settings.fileSearchScopes) { _, _ in refreshMissing() }
@@ -232,41 +247,47 @@ private struct FileSearchScopesSection: View {
 private struct FileSearchIgnoreSection: View {
     @Environment(AppSettings.self) private var settings
     @State private var draft = ""
+    @FocusState private var draftFocused: Bool
 
     private let home = FileManager.default.homeDirectoryForCurrentUser
 
     private var patterns: [String] { settings.fileSearchEffectiveIgnorePatterns }
 
     var body: some View {
-        Section {
-            ForEach(patterns, id: \.self) { pattern in
-                PatternRow(pattern: pattern) { remove(pattern) }
-            }
-
-            // Titled, a grouped form squeezes the field into a sliver too narrow to click.
-            HStack(spacing: Theme.Spacing.lg) {
-                TextField("Pattern", text: $draft, prompt: Text("node_modules, *.tmp or ~/Movies"))
-                    .labelsHidden()
-                    .onSubmit { add(draft) }
-                Button("Add") { add(draft) }
-                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Add Folder…", action: addFolders)
-                    .help("Skip a folder and everything in it.")
-                if patterns != FileSearchIgnoreList.defaults {
-                    Button("Restore Defaults", action: restoreDefaults)
-                }
-            }
-        } header: {
-            SettingsSectionHeader(.fileSearchIgnorePatterns)
-        } footer: {
-            Text(
-                """
+        DashboardSettingsCard(
+            anchor: .fileSearchIgnorePatterns,
+            trailingText: "\(patterns.count)",
+            footer: """
                 Matching folders are skipped while indexing. A name like node_modules or *.tmp \
                 matches anywhere; a path like ~/Movies skips that folder.
                 """
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
+        ) {
+            ForEach(Array(patterns.enumerated()), id: \.element) { index, pattern in
+                if index > 0 {
+                    DashboardDivider()
+                }
+                PatternRow(pattern: pattern) { remove(pattern) }
+            }
+
+            DashboardDivider()
+
+            HStack(spacing: 8) {
+                TextField("Pattern", text: $draft, prompt: Text("node_modules, *.tmp or ~/Movies"))
+                    .labelsHidden()
+                    .dashboardTextInput(isFocused: draftFocused, compact: true)
+                    .focused($draftFocused)
+                    .onSubmit { add(draft) }
+                Button("Add") { add(draft) }
+                    .buttonStyle(.airbnbPrimary(compact: true))
+                    .disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Add Folder…", action: addFolders)
+                    .buttonStyle(.airbnbSecondary(compact: true))
+                    .help("Skip a folder and everything in it.")
+                if patterns != FileSearchIgnoreList.defaults {
+                    Button("Restore Defaults", action: restoreDefaults)
+                        .buttonStyle(.airbnbTertiaryLink)
+                }
+            }
         }
     }
 

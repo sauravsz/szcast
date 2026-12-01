@@ -193,7 +193,9 @@ struct InterfaceMetrics: Equatable, Sendable {
         }
         /// Isolated because `Theme`'s twin is, not because resolving a font needs main.
         @MainActor var searchFieldNSFont: NSFont {
-            if let fontFamily, !fontFamily.isEmpty, let font = NSFont(name: fontFamily, size: searchFieldSize) {
+            if let fontFamily, !fontFamily.isEmpty,
+                let font = resolveCustomNSFont(family: fontFamily, size: searchFieldSize, weight: .regular)
+            {
                 return font
             }
             return scale == 1
@@ -241,15 +243,31 @@ struct InterfaceMetrics: Equatable, Sendable {
         ) -> NSFont {
             let base = nsFont(style)
             if monospaced { return .monospacedSystemFont(ofSize: base.pointSize, weight: weight ?? .regular) }
-            if let fontFamily, !fontFamily.isEmpty, let custom = NSFont(name: fontFamily, size: base.pointSize) {
-                guard let weight else { return custom }
-                let descriptor = custom.fontDescriptor.addingAttributes([
-                    .traits: [NSFontDescriptor.TraitKey.weight: weight]
-                ])
-                return NSFont(descriptor: descriptor, size: base.pointSize) ?? custom
+            if let fontFamily, !fontFamily.isEmpty,
+                let custom = resolveCustomNSFont(
+                    family: fontFamily, size: base.pointSize, weight: weight ?? .regular)
+            {
+                return custom
             }
             guard let weight else { return base }
             return .systemFont(ofSize: base.pointSize, weight: weight)
+        }
+
+        private func resolveCustomNSFont(
+            family: String, size: CGFloat, weight: NSFont.Weight
+        ) -> NSFont? {
+            if let named = NSFont(name: family, size: size) {
+                guard weight != .regular else { return named }
+                let descriptor = named.fontDescriptor.addingAttributes([
+                    .traits: [NSFontDescriptor.TraitKey.weight: weight]
+                ])
+                return NSFont(descriptor: descriptor, size: size) ?? named
+            }
+            let descriptor = NSFontDescriptor(fontAttributes: [
+                .family: family,
+                .traits: [NSFontDescriptor.TraitKey.weight: weight]
+            ])
+            return NSFont(descriptor: descriptor, size: size)
         }
 
         /// Like `Theme`'s own: the style carries the face, an explicit weight overrides it.

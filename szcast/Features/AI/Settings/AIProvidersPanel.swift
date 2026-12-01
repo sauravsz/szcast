@@ -160,28 +160,29 @@ struct AIProvidersPanel: View {
                 subtitle: "Installed tools, API connections, and the models each one offers."
             )
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Spacing.dialogInset)
-            .padding(.top, Theme.Spacing.dialogInset)
-            .padding(.bottom, Theme.Spacing.xl)
-            Divider()
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
+            DashboardDivider()
             HStack(spacing: 0) {
                 list
                     .frame(width: Theme.Size.aiProvidersList)
-                Divider()
+                    .background(DashboardPalette.surfaceSoft)
+                DashboardDivider()
                 detail
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             // Stated, never intrinsic: selecting a longer provider must not resize the panel.
             .frame(height: Theme.Size.aiProvidersPanel.height)
-            Divider()
+            DashboardDivider()
             HStack {
                 Spacer(minLength: 0)
                 Button("Done", action: onDone)
-                    .buttonStyle(.modalAction(.primary, fillsWidth: false))
+                    .buttonStyle(.airbnbPrimary)
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(.horizontal, Theme.Spacing.xxl)
-            .padding(.vertical, Theme.Spacing.xl)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
         }
         .frame(width: Theme.Size.aiProvidersPanel.width)
         .settingsEditorPanelSurface(controlsOnGlass: false)
@@ -240,7 +241,7 @@ struct AIProvidersPanel: View {
             }
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
-            Divider()
+            DashboardDivider()
             listActions
         }
     }
@@ -329,20 +330,29 @@ struct AIProvidersPanel: View {
         let shown = tabs.contains(tab) ? tab : .overview
         return VStack(spacing: 0) {
             detailHeader(route)
-                .padding(.horizontal, Theme.Spacing.xxl)
-                .padding(.top, Theme.Spacing.xl)
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, tabs.count > 1 ? 10 : 14)
             if tabs.count > 1 {
-                Picker("Page", selection: $tab) {
-                    ForEach(tabs) { Text($0.title).tag($0) }
+                HStack(spacing: 20) {
+                    ForEach(tabs) { item in
+                        DashboardUnderlineTab(title: item.title, isSelected: shown == item) {
+                            tab = item
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .padding(.top, Theme.Spacing.xl)
+                .padding(.horizontal, 20)
             }
-            Form { content(shown) }
-                .formStyle(.grouped)
-                .scrollContentBackground(.hidden)
+            DashboardDivider()
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    content(shown)
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
         .id(route)
     }
@@ -352,11 +362,13 @@ struct AIProvidersPanel: View {
             AIProviderTile(icon: icon(for: route), size: Theme.Size.settingsRowIcon * 1.5)
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                 Text(title(for: route))
-                    .font(Theme.Typography.panelTitle)
+                    .dashboardFont(size: 18, weight: .semibold)
+                    .tracking(-0.2)
+                    .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
                 Text(kindCaption(for: route))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
             Spacer(minLength: Theme.Spacing.lg)
@@ -367,16 +379,18 @@ struct AIProvidersPanel: View {
                 {
                     Text("v" + version)
                         .font(.callout.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                         .textSelection(.enabled)
                 }
             case .api(let id):
                 if let connection = settings.connection(id: id) {
                     Button("Edit…") { edit(connection) }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                 }
             case .ollama:
                 if let existing = ollamaConnection {
                     Button("Edit…") { edit(existing) }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                 }
             case .appleIntelligence, .localText:
                 EmptyView()
@@ -398,38 +412,41 @@ struct AIProvidersPanel: View {
         let existing = ollamaConnection
         if let existing {
             if !settings.isRouteEnabled(.api(existing.id)) { turnedOffSection() }
-            Section {
+            DashboardSettingsCard(title: "Ollama Connection") {
                 LabeledContent("Endpoint") {
                     Text(existing.baseURL)
                         .font(.callout.monospaced())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
+                DashboardDivider()
                 LabeledContent("Active models") {
                     Text(existing.models.isEmpty ? "None added yet" : existing.models.joined(separator: ", "))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(2)
                 }
+                DashboardDivider()
                 HStack {
                     Button("Open in Connection Editor…") { edit(existing) }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                     Spacer()
                 }
-            } header: {
-                Text("Ollama Connection")
             }
         } else {
-            Section {
-                LabeledContent {
+            DashboardSettingsCard(title: "Setup") {
+                DashboardLabeledRow {
+                    Text("Local Ollama Server")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Connect localhost:11434 to run open-weight LLMs privately with zero API keys.")
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     Button("Connect Ollama") {
                         let created = settings.connectOrSyncOllama(discoveredModels: [])
                         selection = .api(created.id)
                     }
-                    .buttonStyle(.borderedProminent)
-                } label: {
-                    Text("Local Ollama Server")
-                    Text("Connect localhost:11434 to run open-weight LLMs privately with zero API keys.")
+                    .buttonStyle(.airbnbPrimary(compact: true))
                 }
-            } header: {
-                Text("Setup")
             }
         }
 
@@ -456,26 +473,22 @@ struct AIProvidersPanel: View {
                 models: installed.map { ProviderModel(id: $0.rawValue, name: $0.title) }
             )
         } else {
-            Section {
-                LabeledContent("Engine") {
-                    Text(DictationLlamaServerManager.isBinaryAvailable ? "llama-server ready" : "Binary missing")
-                        .foregroundStyle(.secondary)
-                }
-                LabeledContent("Downloaded models") {
-                    Text("\(installed.count) installed")
-                        .foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Local Text Models (GGUF)")
-            } footer: {
-                Text(
-                    """
+            DashboardSettingsCard(
+                title: "Local Text Models (GGUF)",
+                footer: """
                     Models downloaded under Model Library → Text Models serve both Dictation \
                     cleanup and szcast AI (Chat, Quick Actions, Notetaker).
                     """
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            ) {
+                LabeledContent("Engine") {
+                    Text(DictationLlamaServerManager.isBinaryAvailable ? "llama-server ready" : "Binary missing")
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+                DashboardDivider()
+                LabeledContent("Downloaded models") {
+                    Text("\(installed.count) installed")
+                        .foregroundStyle(DashboardPalette.muted)
+                }
             }
         }
     }
@@ -490,30 +503,33 @@ struct AIProvidersPanel: View {
     private var appleIntelligenceSections: some View {
         let available = settings.isAppleIntelligenceAvailable()
         if !settings.isRouteEnabled(.appleIntelligence) { turnedOffSection() }
-        Section {
-            LabeledContent {
-                if available {
-                    Text("Ready")
-                        .foregroundStyle(.secondary)
-                } else if AppleIntelligenceProvider.status().isSupported {
-                    Button("Open System Settings…") {
-                        NSWorkspace.shared.open(AppleIntelligence.settingsURL)
-                    }
-                }
-            } label: {
+        DashboardSettingsCard(
+            title: "Status",
+            footer: "Choose the default model on the AI pane."
+        ) {
+            DashboardLabeledRow {
                 Text(AppleIntelligence.title)
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text(
                     available
                         ? String(localized: "Runs on this Mac. Nothing leaves it.")
                         : AppleIntelligenceProvider.status().message
-                            ?? String(localized: "Not available on this Mac."))
+                            ?? String(localized: "Not available on this Mac.")
+                )
+                .dashboardFont(size: 12)
+                .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                if available {
+                    Text("Ready")
+                        .foregroundStyle(DashboardPalette.muted)
+                } else if AppleIntelligenceProvider.status().isSupported {
+                    Button("Open System Settings…") {
+                        NSWorkspace.shared.open(AppleIntelligence.settingsURL)
+                    }
+                    .buttonStyle(.airbnbSecondary(compact: true))
+                }
             }
-        } header: {
-            Text("Status")
-        } footer: {
-            Text("Choose the default model on the AI pane.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -531,36 +547,38 @@ struct AIProvidersPanel: View {
             } else if tab == .models {
                 modelsSection(route: .installed(kind), models: installedModels(kind))
             } else {
-                Section {
-                    if kind == .codex {
-                        codexStatusRows
-                    } else {
-                        installedStatusRows(kind)
+                VStack(alignment: .leading, spacing: 10) {
+                    DashboardSettingsCard(title: "Status") {
+                        if kind == .codex {
+                            codexStatusRows
+                        } else {
+                            installedStatusRows(kind)
+                        }
                     }
-                } header: {
-                    Text("Status")
-                } footer: {
                     Text(installedFooter(kind))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
             }
         }
     }
 
     private func turnedOffSection(footer: String? = nil) -> some View {
-        Section {
-            LabeledContent {
-                EmptyView()
-            } label: {
-                Label("Turned off", systemImage: "pause.circle")
-                Text("szcast leaves it alone, and its models stay out of every model picker.")
+        VStack(alignment: .leading, spacing: 10) {
+            DashboardSettingsCard {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Turned off", systemImage: "pause.circle")
+                        .dashboardFont(size: 13, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("szcast leaves it alone, and its models stay out of every model picker.")
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
             }
-        } footer: {
             if let footer {
                 Text(footer)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
             }
         }
     }
@@ -573,48 +591,67 @@ struct AIProvidersPanel: View {
         case .signedOut:
             signInRow(.codex, check: { subscription.refresh() })
         case .connected:
-            LabeledContent {
-                Button("Refresh") { subscription.refresh() }
-            } label: {
+            DashboardLabeledRow {
                 Text("Ready")
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("\(subscription.models.count) models available")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Refresh") { subscription.refresh() }
+                    .buttonStyle(.airbnbSecondary(compact: true))
             }
             if let account = subscription.account {
-                LabeledContent {
-                    Text(
-                        account.usesAPIKey
-                            ? String(localized: "Codex API key") : "ChatGPT \(account.planTitle)"
-                    )
-                    .foregroundStyle(.secondary)
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     Text("Account")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     if let email = account.email {
                         RedactedText(
                             value: email,
                             revealHelp: String(localized: "Click to reveal the signed-in account"),
                             hideHelp: String(localized: "Click to hide the signed-in account"))
                     }
+                } control: {
+                    Text(
+                        account.usesAPIKey
+                            ? String(localized: "Codex API key") : "ChatGPT \(account.planTitle)"
+                    )
+                    .foregroundStyle(DashboardPalette.muted)
                 }
             }
             if let limits = subscription.rateLimits {
                 if let primary = limits.primary {
+                    DashboardDivider()
                     usageRow(primary, fallbackTitle: String(localized: "Primary window"))
                 }
                 if let secondary = limits.secondary {
+                    DashboardDivider()
                     usageRow(secondary, fallbackTitle: String(localized: "Secondary window"))
                 }
             }
-            if let executable = subscription.executable { commandRow(executable) }
+            if let executable = subscription.executable {
+                DashboardDivider()
+                commandRow(executable)
+            }
         case .unavailable(let message):
-            LabeledContent {
+            DashboardLabeledRow {
+                Text("Not installed")
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text(message)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
                 HStack(spacing: Theme.Spacing.sm) {
                     Button("Install Codex CLI…") { NSWorkspace.shared.open(InstalledAIKind.codex.installURL) }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                     Button("Check Again") { subscription.refresh() }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                 }
                 .fixedSize()
-            } label: {
-                Text("Not installed")
-                Text(message)
             }
         case .failed(let message):
             failedRow(message, retry: { subscription.refresh() })
@@ -628,37 +665,54 @@ struct AIProvidersPanel: View {
         case .idle, .checking:
             checkingRow(kind.title)
         case .ready:
-            LabeledContent {
-                Button("Refresh") { installedAI.refresh(kind: kind) }
-            } label: {
+            DashboardLabeledRow {
                 Text("Ready")
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("\(status.models.count) models available")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Button("Refresh") { installedAI.refresh(kind: kind) }
+                    .buttonStyle(.airbnbSecondary(compact: true))
             }
-            if let account = status.account { accountRow(account, kind: kind) }
+            if let account = status.account {
+                DashboardDivider()
+                accountRow(account, kind: kind)
+            }
         case .signInRequired:
             signInRow(kind, check: { installedAI.refresh(kind: kind) })
         case .notInstalled:
-            LabeledContent {
+            DashboardLabeledRow {
+                Text("Not installed")
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("szcast could not find the \(kind.command) command.")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
                 HStack(spacing: Theme.Spacing.sm) {
                     Button("Install…") { NSWorkspace.shared.open(kind.installURL) }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                     Button("Check Again") { installedAI.refresh(kind: kind) }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                 }
                 .fixedSize()
-            } label: {
-                Text("Not installed")
-                Text("szcast could not find the \(kind.command) command.")
             }
         case .failed(let message):
             failedRow(message, retry: { installedAI.refresh(kind: kind) })
         }
-        if let executable = status.executable { commandRow(executable) }
+        if let executable = status.executable {
+            DashboardDivider()
+            commandRow(executable)
+        }
     }
 
     private func commandRow(_ executable: URL) -> some View {
         LabeledContent("Command") {
             Text((executable.path as NSString).abbreviatingWithTildeInPath)
                 .font(.callout.monospaced())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DashboardPalette.muted)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
@@ -666,17 +720,19 @@ struct AIProvidersPanel: View {
     }
 
     private func accountRow(_ account: InstalledAIAccount, kind: InstalledAIKind) -> some View {
-        LabeledContent {
-            if let plan = account.planTitle {
-                Text(verbatim: "\(kind.title) \(plan)").foregroundStyle(.secondary)
-            }
-        } label: {
+        DashboardLabeledRow {
             Text("Account")
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             if let email = account.email {
                 RedactedText(
                     value: email,
                     revealHelp: String(localized: "Click to reveal the signed-in account"),
                     hideHelp: String(localized: "Click to hide the signed-in account"))
+            }
+        } control: {
+            if let plan = account.planTitle {
+                Text(verbatim: "\(kind.title) \(plan)").foregroundStyle(DashboardPalette.muted)
             }
         }
     }
@@ -688,47 +744,61 @@ struct AIProvidersPanel: View {
     private func checkingRow(_ title: String) -> some View {
         HStack(spacing: Theme.Spacing.md) {
             ProgressView().controlSize(.small)
-            Text("Checking \(title)…").foregroundStyle(.secondary)
+            Text("Checking \(title)…").foregroundStyle(DashboardPalette.muted)
         }
     }
 
     private func signInRow(_ kind: InstalledAIKind, check: @escaping () -> Void) -> some View {
-        LabeledContent {
+        DashboardLabeledRow {
+            Text("Sign in required")
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
+            Text("Run \(kind.signInCommand) in Terminal, then check again.")
+                .dashboardFont(size: 12)
+                .foregroundStyle(DashboardPalette.muted)
+        } control: {
             HStack(spacing: Theme.Spacing.sm) {
                 Button("Copy Sign-In Command") { copySignInCommand(kind) }
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 Button("Check Again", action: check)
+                    .buttonStyle(.airbnbSecondary(compact: true))
             }
             .fixedSize()
-        } label: {
-            Text("Sign in required")
-            Text("Run \(kind.signInCommand) in Terminal, then check again.")
         }
     }
 
     private func failedRow(_ message: String, retry: @escaping () -> Void) -> some View {
-        LabeledContent {
-            Button("Try Again", action: retry)
-        } label: {
+        DashboardLabeledRow {
             Label("Check failed", systemImage: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .dashboardFont(size: 13, weight: .semibold)
+                .foregroundStyle(DashboardPalette.errorText)
             Text(message)
+                .dashboardFont(size: 12)
+                .foregroundStyle(DashboardPalette.muted)
+        } control: {
+            Button("Try Again", action: retry)
+                .buttonStyle(.airbnbSecondary(compact: true))
         }
     }
 
     private func usageRow(
         _ window: ChatGPTSubscription.UsageWindow, fallbackTitle: String
     ) -> some View {
-        LabeledContent {
+        DashboardLabeledRow {
+            Text(usageTitle(window, fallback: fallbackTitle))
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
+            if let reset = window.resetsAt {
+                Text("Resets \(reset, style: .relative)")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            }
+        } control: {
             HStack(spacing: Theme.Spacing.md) {
                 ProgressView(value: Double(window.remainingPercent), total: 100)
                     .frame(width: Theme.Size.aiUsageBar)
                 Text("\(window.remainingPercent)% left")
                     .monospacedDigit()
-            }
-        } label: {
-            Text(usageTitle(window, fallback: fallbackTitle))
-            if let reset = window.resetsAt {
-                Text("Resets \(reset, style: .relative)")
             }
         }
     }
@@ -781,36 +851,39 @@ struct AIProvidersPanel: View {
     }
 
     private func connectionSection(_ connection: AIConnection) -> some View {
-        Section {
+        DashboardSettingsCard(
+            title: "Connection",
+            footer: "Keys stay in your login Keychain, tied to the endpoint they were saved for."
+        ) {
             LabeledContent("Provider", value: connection.provider.title)
+            DashboardDivider()
             LabeledContent("Base URL") {
                 Text(connection.baseURL)
                     .font(.callout.monospaced())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
             }
+            DashboardDivider()
             LabeledContent("API key") {
                 Text(keyStatus(connection))
                     .foregroundStyle(
-                        keyIsMissing(connection) ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                        keyIsMissing(connection)
+                            ? AnyShapeStyle(DashboardPalette.errorText)
+                            : AnyShapeStyle(DashboardPalette.muted))
             }
             if connectionsWithHeaders.contains(connection.id) {
+                DashboardDivider()
                 LabeledContent("Request headers") {
-                    Text("Stored in Keychain").foregroundStyle(.secondary)
+                    Text("Stored in Keychain").foregroundStyle(DashboardPalette.muted)
                 }
             }
             if keyError {
+                DashboardDivider()
                 Label("The login Keychain could not be accessed.", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.errorText)
             }
-        } header: {
-            Text("Connection")
-        } footer: {
-            Text("Keys stay in your login Keychain, tied to the endpoint they were saved for.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -819,34 +892,47 @@ struct AIProvidersPanel: View {
     @ViewBuilder
     private func modelsSection(route: AIProviderRoute, models: [ProviderModel]) -> some View {
         if models.isEmpty {
-            Section {
+            DashboardSettingsCard {
                 Text("Models are listed here once \(title(for: route)) is ready.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
             }
         } else {
             let source = route.source
             let shownSet = settings.shownModels[source.storageKey].map(Set.init)
             let shownCount = shownSet.map { set in models.count { set.contains($0.id) } } ?? models.count
             let matches = filtered(models)
-            Section {
+            DashboardSettingsCard(
+                footer: """
+                    Ticked models appear in the model picker. The default model always does; \
+                    choose it on the AI pane.
+                    """
+            ) {
                 LabeledContent {
                     HStack(spacing: Theme.Spacing.sm) {
                         Button("Show All") { settings.showAllModels(in: source) }
+                            .buttonStyle(.airbnbSecondary(compact: true))
                             .disabled(shownCount == models.count)
                         Button("Hide All") { settings.hideAllModels(in: source) }
+                            .buttonStyle(.airbnbSecondary(compact: true))
                     }
                     .fixedSize()
                 } label: {
                     Text("\(shownCount) of \(models.count) models in the model picker")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                 }
                 if models.count > Self.filterThreshold {
+                    DashboardDivider()
                     SettingsFilterField(prompt: "Filter models", query: $modelQuery)
+                        .dashboardTextInput(compact: true)
                 }
                 if matches.isEmpty {
+                    DashboardDivider()
                     Text("No model matches “\(modelQuery)”.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
                 if !matches.isEmpty {
+                    DashboardDivider()
                     AIModelChecklist(
                         items: matches.map { model in
                             AIModelChecklist.Item(
@@ -859,15 +945,6 @@ struct AIProvidersPanel: View {
                                 id, shown: isOn, in: source, available: models.map(\.id))
                         })
                 }
-            } footer: {
-                Text(
-                    """
-                    Ticked models appear in the model picker. The default model always does; \
-                    choose it on the AI pane.
-                    """
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
             }
         }
     }
@@ -1129,12 +1206,16 @@ private struct AIProviderTile: View {
                 width: Theme.Size.settingsSidebarGlyph * scale,
                 height: Theme.Size.settingsSidebarGlyph * scale
             )
-            .foregroundStyle(.primary)
+            .foregroundStyle(DashboardPalette.ink)
             .padding(Theme.Spacing.xs * scale)
             .background(
-                Theme.Colors.controlSurface,
+                DashboardPalette.surfaceCard,
                 in: RoundedRectangle(
                     cornerRadius: Theme.Radius.thumbnail * scale, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.Radius.thumbnail * scale, style: .continuous)
+                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
             )
             .accessibilityHidden(true)
     }

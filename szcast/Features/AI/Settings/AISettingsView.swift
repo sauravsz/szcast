@@ -76,15 +76,10 @@ struct AISettingsView: View {
 
     private var headerAndBentoStrip: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("AI")
-                    .font(.system(size: 22, weight: .semibold))
-                    .tracking(-0.4)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("Model routing, chat workspace, presets, prompts & MCP tools.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(DashboardPalette.muted)
-            }
+            DashboardPageHeader(
+                "AI",
+                subtitle: "Model routing, chat workspace, presets, prompts & MCP tools."
+            )
 
             HStack(spacing: 12) {
                 DashboardBentoStatCard(
@@ -180,12 +175,12 @@ struct AISettingsView: View {
                         select: { $0.map(settings.select) },
                         modelLabel: {
                             SettingsRowTitle(.aiAI, "Model")
-                                .font(.system(size: 13, weight: .medium))
+                                .dashboardFont(size: 13, weight: .medium)
                                 .foregroundStyle(DashboardPalette.ink)
                         },
                         effortLabel: {
                             SettingsRowTitle(.aiAI, "Reasoning effort")
-                                .font(.system(size: 13, weight: .medium))
+                                .dashboardFont(size: 13, weight: .medium)
                                 .foregroundStyle(DashboardPalette.ink)
                         }
                     )
@@ -194,10 +189,10 @@ struct AISettingsView: View {
 
                     DashboardLabeledRow {
                         SettingsRowTitle(.aiAI, "Providers")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                         Text(providerSummary)
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                     } control: {
@@ -259,7 +254,7 @@ struct AISettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         DashboardLabeledRow {
                             SettingsRowTitle(.aiChat, "Search engine")
-                                .font(.system(size: 13, weight: .medium))
+                                .dashboardFont(size: 13, weight: .medium)
                                 .foregroundStyle(DashboardPalette.ink)
                         } control: {
                             Picker("", selection: settings.webSearchProvider) {
@@ -276,7 +271,7 @@ struct AISettingsView: View {
                             WebSearchAPIKeyRow(provider: self.settings.webSearchProvider)
                         } else {
                             Text("Uses free DuckDuckGo web search with no API key required.")
-                                .font(.system(size: 11))
+                                .dashboardFont(size: 11)
                                 .foregroundStyle(DashboardPalette.muted)
                         }
                     }
@@ -307,10 +302,10 @@ struct AISettingsView: View {
 
                 DashboardLabeledRow {
                     SettingsRowTitle(.aiChat, "Tool call rounds")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                     Text("A reply stops after this many; Unlimited runs until Stop. API connections, Codex and Claude.")
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: settings.toolRounds) {
@@ -335,10 +330,10 @@ struct AISettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 DashboardLabeledRow {
                     SettingsRowTitle(.aiChat, "Chat font size")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                     Text("\(Int(self.settings.chatFontSize)) pt (default: 14 pt)")
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Stepper("", value: settings.chatFontSize, in: 10...24, step: 1)
@@ -350,14 +345,11 @@ struct AISettingsView: View {
 
                 DashboardLabeledRow {
                     SettingsRowTitle(.aiChat, "Chat font")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                 } control: {
                     Picker("", selection: settings.chatFontFamily) {
-                        Text("System Default").tag(nil as String?)
-                        ForEach(availableFontFamilies, id: \.self) { family in
-                            Text(family).tag(Optional(family))
-                        }
+                        BundledFontPickerOptions()
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
@@ -368,7 +360,7 @@ struct AISettingsView: View {
 
                 DashboardLabeledRow {
                     SettingsRowTitle(.aiChat, "Code font")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                 } control: {
                     Picker("", selection: settings.chatCodeFontFamily) {
@@ -405,10 +397,10 @@ struct AISettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 DashboardLabeledRow {
                     SettingsRowTitle(.aiConversations, "Opens to")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                     Text("What Quick AI and the AI Chat window show when you open them.")
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: settings.opensTo) {
@@ -424,7 +416,7 @@ struct AISettingsView: View {
 
                     DashboardLabeledRow {
                         SettingsRowTitle(.aiConversations, "Start a new conversation after")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                     } control: {
                         Picker("", selection: settings.newChatAfter) {
@@ -440,10 +432,10 @@ struct AISettingsView: View {
 
                 DashboardLabeledRow {
                     SettingsRowTitle(.aiConversations, "Keep conversations")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                     Text("Older ones are deleted, except pinned chats. Conversations stay on this Mac.")
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: settings.retention) {
@@ -503,10 +495,6 @@ struct AISettingsView: View {
             : providers.joined(separator: ", ")
     }
 
-    private var availableFontFamilies: [String] {
-        NSFontManager.shared.availableFontFamilies.sorted()
-    }
-
     private var availableMonospacedFontFamilies: [String] {
         let manager = NSFontManager.shared
         let mono = manager.availableFontFamilies.filter { family in
@@ -529,14 +517,14 @@ private struct WebSearchAPIKeyRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 SettingsRowTitle(.aiChat, "\(provider.title) API key")
-                    .font(.system(size: 12, weight: .semibold))
+                    .dashboardFont(size: 12, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
                 Circle()
                     .fill(isStored ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
                     .frame(width: 6, height: 6)
                 Spacer()
                 Text(isStored ? "Stored securely in Keychain." : "Required for live web search.")
-                    .font(.system(size: 11))
+                    .dashboardFont(size: 11)
                     .foregroundStyle(DashboardPalette.muted)
             }
 
@@ -548,7 +536,7 @@ private struct WebSearchAPIKeyRow: View {
                 )
                 .labelsHidden()
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .dashboardFont(size: 12)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(DashboardPalette.surfaceCard)
@@ -594,7 +582,7 @@ private struct ChatTypographyPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("PREVIEW")
-                .font(.system(size: 10, weight: .bold))
+                .dashboardFont(size: 10, weight: .bold)
                 .tracking(0.4)
                 .foregroundStyle(DashboardPalette.muted)
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {

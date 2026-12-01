@@ -36,7 +36,8 @@ struct AIChatSidebarView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        _ = coordinator.appSettings.appThemePreset
+        return VStack(spacing: 0) {
             ChatSearchField(query: $query, focused: $searchFocused)
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.bottom, Theme.Spacing.md)

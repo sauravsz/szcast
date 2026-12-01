@@ -1,9 +1,14 @@
+import AppKit
+import CoreText
 import SwiftUI
 
 /// Central design tokens; every dark colour is the literal the forced-dark build shipped.
 enum Theme {
     /// Active curated visual theme preset.
     nonisolated(unsafe) static var activePreset: PaletteThemePreset = .szcastDark
+
+    /// Optional custom font family for Settings windows and modals; nil keeps System Default.
+    nonisolated(unsafe) static var settingsFontFamily: String?
 
     /// macOS 26 glass casts its own shadow; on 27 bare glass has none and needs the window's shadow without clipped alpha rims.
     static var glassCastsShadow: Bool {
@@ -599,20 +604,56 @@ extension View {
                     .strokeBorder(stroke, lineWidth: 1)
             )
     }
+
+    /// Airbnb single-tier hover elevation (`rgba(0,0,0,0.02)` hairline + `2px/6px` & `4px/8px` soft lift).
+    func airbnbElevation(
+        isHovered: Bool,
+        isSelected: Bool = false,
+        cornerRadius: CGFloat = DashboardPalette.cardCornerRadius
+    ) -> some View {
+        self
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        isSelected
+                            ? DashboardPalette.rausch
+                            : (isHovered ? DashboardPalette.borderStrong : DashboardPalette.hairline),
+                        lineWidth: isSelected ? 1.5 : 1
+                    )
+            )
+            .shadow(
+                color: isHovered ? DashboardPalette.elevationKeyShadow : .clear,
+                radius: isHovered ? 2 : 0,
+                x: 0,
+                y: isHovered ? 1 : 0
+            )
+            .shadow(
+                color: isHovered ? DashboardPalette.hoverShadow : .clear,
+                radius: isHovered ? 8 : 0,
+                x: 0,
+                y: isHovered ? 4 : 0
+            )
+    }
 }
 
 // MARK: - Airbnb x szcast Adaptive Dashboard Tokens
 
-/// Shared adaptive Rausch/ink/surface palette for cards, metrics, and Settings hubs.
+/// Shared adaptive Rausch/ink/surface palette calibrated for uniform macOS Settings and dashboards.
 enum DashboardPalette {
-    static let cardCornerRadius: CGFloat = 16
+    static let cardCornerRadius: CGFloat = 14
     static let subcardCornerRadius: CGFloat = 12
+    static let controlCornerRadius: CGFloat = 8
+    static let modalCornerRadius: CGFloat = 20
 
     /// Single brand voltage: Airbnb Rausch (#FF385C light, coral-rose dark).
     static let rausch = Theme.Colors.settingsAccent
     static let rauschPressed = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 0.90, green: 0.14, blue: 0.29, alpha: 1.0),
         light: NSColor(srgbRed: 0.878, green: 0.043, blue: 0.255, alpha: 1.0)
+    )
+    static let rauschDisabled = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 0.30),
+        light: NSColor(srgbRed: 1.0, green: 0.820, blue: 0.855, alpha: 1.0)
     )
     static let rauschSoft = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 0.15),
@@ -622,39 +663,66 @@ enum DashboardPalette {
         dark: NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 0.42),
         light: NSColor(srgbRed: 1.0, green: 0.22, blue: 0.36, alpha: 0.32)
     )
+    static let errorText = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 1.0, green: 0.47, blue: 0.35, alpha: 1.0),
+        light: NSColor(srgbRed: 0.757, green: 0.208, blue: 0.082, alpha: 1.0)
+    )
+    static let legalLink = Color(red: 0.259, green: 0.545, blue: 1.0)
+
     static let ink = Theme.Colors.settingsIconInk
     static let body = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.82, green: 0.82, blue: 0.85, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.80, green: 0.80, blue: 0.82, alpha: 1.0),
         light: NSColor(srgbRed: 0.247, green: 0.247, blue: 0.247, alpha: 1.0)
     )
     static let muted = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.58, green: 0.58, blue: 0.62, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.58, green: 0.58, blue: 0.61, alpha: 1.0),
         light: NSColor(srgbRed: 0.416, green: 0.416, blue: 0.416, alpha: 1.0)
     )
+    static let mutedSoft = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 0.43, green: 0.43, blue: 0.46, alpha: 1.0),
+        light: NSColor(srgbRed: 0.573, green: 0.573, blue: 0.573, alpha: 1.0)
+    )
+    static let canvasNS = NSColor(name: nil) {
+        $0.isDark
+            ? NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0)
+            : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
+    }
+    static let canvas = Color(nsColor: canvasNS)
     static let surfaceCard = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.145, green: 0.145, blue: 0.165, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.110, green: 0.110, blue: 0.122, alpha: 1.0),
         light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
     )
     static let surfaceSoft = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.185, green: 0.185, blue: 0.210, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.141, green: 0.141, blue: 0.157, alpha: 1.0),
         light: NSColor(srgbRed: 0.969, green: 0.969, blue: 0.969, alpha: 1.0)
     )
     static let surfaceStrong = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.23, green: 0.23, blue: 0.26, alpha: 1.0),
+        dark: NSColor(srgbRed: 0.176, green: 0.176, blue: 0.196, alpha: 1.0),
         light: NSColor(srgbRed: 0.949, green: 0.949, blue: 0.949, alpha: 1.0)
     )
     static let hairline = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.09),
+        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.10),
         light: NSColor(srgbRed: 0.867, green: 0.867, blue: 0.867, alpha: 1.0)
     )
+    static let hairlineSoft = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.06),
+        light: NSColor(srgbRed: 0.922, green: 0.922, blue: 0.922, alpha: 1.0)
+    )
     static let hairlineHover = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.22),
+        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24),
         light: NSColor(srgbRed: 0.757, green: 0.757, blue: 0.757, alpha: 1.0)
+    )
+    static let borderStrong = hairlineHover
+    static let elevationKeyShadow = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.20),
+        light: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.04)
     )
     static let hoverShadow = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.36),
         light: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.10)
     )
+    static let modalScrim = Color.black.opacity(0.50)
+    static let labStage = Color(red: 0.118, green: 0.118, blue: 0.133)
     static let selectedSegmentBg = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 0.95, green: 0.95, blue: 0.97, alpha: 1.0),
         light: NSColor(srgbRed: 0.133, green: 0.133, blue: 0.133, alpha: 1.0)
@@ -675,4 +743,55 @@ enum DashboardPalette {
         dark: NSColor(srgbRed: 1.0, green: 0.68, blue: 0.28, alpha: 1.0),
         light: NSColor(srgbRed: 0.78, green: 0.42, blue: 0.04, alpha: 1.0)
     )
+}
+
+/// Registers bundled optional typefaces and exposes deduplicated font-family groups for pickers.
+@MainActor
+enum BundledFontCatalog {
+    static let plusJakartaSans = "Plus Jakarta Sans"
+    static let featuredFamilies: [String] = [plusJakartaSans]
+
+    private static var didRegister = false
+
+    static func registerIfNeeded() {
+        guard !didRegister else { return }
+        didRegister = true
+        guard let fontsDir = Bundle.main.resourceURL?.appendingPathComponent("Fonts", isDirectory: true)
+        else { return }
+        registerFonts(in: fontsDir)
+    }
+
+    static func registerFonts(in directory: URL) {
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        else { return }
+        for url in urls where ["ttf", "otf"].contains(url.pathExtension.lowercased()) {
+            CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        }
+    }
+
+    static func allAvailableFamilies() -> [String] {
+        registerIfNeeded()
+        var families = Set(NSFontManager.shared.availableFontFamilies)
+        for family in featuredFamilies where isFamilyAvailable(family) {
+            families.insert(family)
+        }
+        return families.sorted()
+    }
+
+    static func featuredAvailableFamilies() -> [String] {
+        let available = Set(allAvailableFamilies())
+        return featuredFamilies.filter { available.contains($0) }
+    }
+
+    static func systemAvailableFamilies() -> [String] {
+        let featured = Set(featuredFamilies)
+        return allAvailableFamilies().filter { !featured.contains($0) }
+    }
+
+    private static func isFamilyAvailable(_ family: String) -> Bool {
+        if NSFontManager.shared.availableFontFamilies.contains(family) { return true }
+        let descriptor = NSFontDescriptor(fontAttributes: [.family: family])
+        return NSFont(descriptor: descriptor, size: 13)?.familyName == family
+    }
 }

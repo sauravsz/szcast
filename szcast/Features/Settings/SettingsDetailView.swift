@@ -5,8 +5,10 @@ struct SettingsDetailView: View {
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
+        _ = settings.appThemePreset
+        _ = settings.settingsFontFamily
         // Not a `TabView`: `NSTabView` re-hosts on selection and breaks the recorder.
-        Group {
+        return Group {
             switch navigation.tab {
             case .general: GeneralSettingsView()
             case .applications: ApplicationsSettingsView()
@@ -43,8 +45,9 @@ struct SettingsDetailView: View {
             case .extendedFeatures: ExtendedFeaturesSettingsView()
             }
         }
-        .font(.system(size: settings.settingsRowSubtitleFontSize))
+        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DashboardPalette.canvas)
         // One host for every pane, above their scroll views so a callout is never clipped.
         .shortcutRecorderPopoverHost()
     }

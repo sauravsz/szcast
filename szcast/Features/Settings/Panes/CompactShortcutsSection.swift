@@ -5,9 +5,15 @@ struct CompactShortcutsSection: View {
     @Environment(AppIndex.self) private var appIndex
 
     var body: some View {
-        Section {
-            ForEach(settings.compactBarCommands, id: \.self) { command in
+        DashboardSettingsCard(anchor: .generalCompactShortcuts) {
+            ForEach(Array(settings.compactBarCommands.enumerated()), id: \.element) { index, command in
+                if index > 0 {
+                    DashboardDivider()
+                }
                 shortcut(command)
+            }
+            if !settings.compactBarCommands.isEmpty {
+                DashboardDivider()
             }
             Menu {
                 options(availableCommands) { command in
@@ -18,13 +24,17 @@ struct CompactShortcutsSection: View {
                 }
             } label: {
                 Label("Add Shortcut", systemImage: "plus")
+                    .dashboardFont(size: 12, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(DashboardPalette.surfaceSoft))
+                    .overlay(Capsule().strokeBorder(DashboardPalette.hairline, lineWidth: 1))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
             .disabled(settings.compactBarCommands.count >= CommandID.compactBarLimit)
-        } header: {
-            SettingsSectionHeader(.generalCompactShortcuts)
         }
     }
 

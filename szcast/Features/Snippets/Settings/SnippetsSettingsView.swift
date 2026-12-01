@@ -20,8 +20,13 @@ struct SnippetsSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
-            FeatureSwitchSection(
+        DashboardSettingsPage(tab: .snippets) {
+            DashboardPageHeader(
+                "Snippets",
+                subtitle: "Organize reusable templates and trigger them by keyword or shortcut."
+            )
+
+            DashboardFeatureSwitchCard(
                 anchor: .snippetsSnippets,
                 enableTitle: "Enable snippets",
                 enableSubtitle: "Expand templates from the launcher or by keyword.",
@@ -31,87 +36,125 @@ struct SnippetsSettingsView: View {
                     set: { coordinator.setSnippetsEnabled($0) }),
                 showsInLauncher: $settings.snippetsShowInLauncher,
                 showsIcon: true,
-                showsHeader: false)
+                showsHeader: false
+            )
 
             if settings.snippetsEnabled, core.snippetListener.status == .needsAccessibility {
-                Section {
-                    LabeledContent {
-                        Button("Grant Access…") { Permissions.openAccessibilitySettings() }
-                    } label: {
-                        HStack(alignment: .center, spacing: Theme.Spacing.lg) {
-                            Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                                .frame(width: SettingsListMetrics.iconSize)
-                            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                                Text("Keyword expansion needs Accessibility access")
-                                    .foregroundStyle(.orange)
-                                Text("Launcher search still works.")
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DashboardPalette.errorText)
+                        .frame(width: SettingsListMetrics.iconSize)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Keyword expansion needs Accessibility access")
+                            .dashboardFont(size: 13, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.errorText)
+                        Text("Launcher search still works.")
+                            .dashboardFont(size: 12)
+                            .foregroundStyle(DashboardPalette.muted)
                     }
+                    Spacer(minLength: 12)
+                    Button("Grant Access…") { Permissions.openAccessibilitySettings() }
+                        .buttonStyle(.airbnbPrimary(compact: true))
                 }
+                .dashboardSurfaceCard(
+                    padding: 14,
+                    background: DashboardPalette.surfaceSoft,
+                    stroke: DashboardPalette.errorText.opacity(0.35)
+                )
             }
 
             Group {
-                Section {
-                    Picker(selection: $settings.snippetsDefaultAction) {
-                        ForEach(SnippetDefaultAction.allCases) { action in
-                            Text(action.title).tag(action)
-                        }
-                    } label: {
+                DashboardSettingsCard(anchor: .snippetsSnippets) {
+                    DashboardLabeledRow {
                         SettingsRowTitle(.snippetsSnippets, "Default action")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
                         Text("↵ performs this action.")
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                    } control: {
+                        Picker("", selection: $settings.snippetsDefaultAction) {
+                            ForEach(SnippetDefaultAction.allCases) { action in
+                                Text(action.title).tag(action)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 180)
                     }
-                } header: {
-                    SettingsSectionHeader(.snippetsSnippets)
                 }
 
-                FeatureCommandsSection(owner: .snippets, anchor: .snippetsCommands)
+                FeatureCommandsCard(owner: .snippets, anchor: .snippetsCommands)
                 library
                 libraryNotices
             }
             .settingsEnabled(settings.snippetsEnabled)
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.snippets)
     }
 
     private var library: some View {
-        Section {
+        DashboardSettingsCard(
+            anchor: .snippetsLibrary,
+            trailingText: "\(snippetsStore.snippets.count)"
+        ) {
             SnippetsLibraryBrowser(selection: $selection)
-                .listRowInsets(EdgeInsets())
+                .background(DashboardPalette.surfaceCard)
+                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
 
-            LabeledContent {
-                Button("New Folder…") {
-                    Task {
-                        if let created = await coordinator.createFolder(parentPath: selection.folderPath) {
-                            selection = .folder(created.path)
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.snippetsLibrary, "New Snippet")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+            } control: {
+                HStack(spacing: 8) {
+                    Button("New Folder…") {
+                        Task {
+                            if let created = await coordinator.createFolder(parentPath: selection.folderPath) {
+                                selection = .folder(created.path)
+                            }
                         }
                     }
+                    .buttonStyle(.airbnbSecondary(compact: true))
+
+                    Button("Add…") {
+                        coordinator.editSnippet(nil, initialFolder: selection.folderPath)
+                    }
+                    .buttonStyle(.airbnbPrimary(compact: true))
                 }
-                Button("Add…") {
-                    coordinator.editSnippet(nil, initialFolder: selection.folderPath)
-                }
-            } label: {
-                SettingsRowTitle(.snippetsLibrary, "New Snippet")
             }
 
-            LabeledContent {
-                if settings.snippetsFolder != nil {
-                    Button(
-                        String(localized: "snippets-use-default-folder", defaultValue: "Use Default"),
-                        action: coordinator.resetSnippetsFolder)
-                }
-                Button("Choose…", action: coordinator.chooseSnippetsFolder)
-                Button("Open Folder", action: coordinator.revealSnippetsInFinder)
-                    .accessibilityHint("Reveals the snippets folder in Finder.")
-            } label: {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.snippetsLibrary, "Snippets Folder")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text((snippetsStore.snippetsDirectory.path as NSString).abbreviatingWithTildeInPath)
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } control: {
+                HStack(spacing: 8) {
+                    if settings.snippetsFolder != nil {
+                        Button(
+                            String(localized: "snippets-use-default-folder", defaultValue: "Use Default"),
+                            action: coordinator.resetSnippetsFolder
+                        )
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                    }
+                    Button("Choose…", action: coordinator.chooseSnippetsFolder)
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                    Button("Open Folder", action: coordinator.revealSnippetsInFinder)
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .accessibilityHint("Reveals the snippets folder in Finder.")
+                }
             }
-        } header: {
-            SettingsSectionHeader(.snippetsLibrary)
         }
     }
 
@@ -119,19 +162,19 @@ struct SnippetsSettingsView: View {
     private var libraryNotices: some View {
         if case .failed(let message) = snippetsStore.state {
             noticeSection(
-                String(localized: "Couldn’t load the snippet library"), message, tint: .orange,
+                String(localized: "Couldn’t load the snippet library"), message, tint: DashboardPalette.rawAmber,
                 retryHint: String(localized: "Tries to load the snippet library again."))
         }
 
         if !snippetsStore.issues.isEmpty {
             noticeSection(
-                snippetIssueTitle, snippetIssueMessage, tint: .orange,
+                snippetIssueTitle, snippetIssueMessage, tint: DashboardPalette.rawAmber,
                 retryHint: String(localized: "Reloads snippet files after you fix them on disk."))
         }
 
         if let operationError = snippetsStore.operationError {
             noticeSection(
-                String(localized: "The snippet operation failed"), operationError, tint: .red,
+                String(localized: "The snippet operation failed"), operationError, tint: DashboardPalette.errorText,
                 retryHint: nil)
         }
     }
@@ -139,16 +182,20 @@ struct SnippetsSettingsView: View {
     private func noticeSection(
         _ title: String, _ message: String, tint: Color, retryHint: String?
     ) -> some View {
-        Section {
-            LabeledContent {
-                if let retryHint {
-                    Button("Retry", action: snippetsStore.retry)
-                        .accessibilityHint(retryHint)
-                }
-            } label: {
+        DashboardSettingsCard(padding: 14) {
+            DashboardLabeledRow {
                 Label(title, systemImage: "exclamationmark.triangle")
+                    .dashboardFont(size: 13, weight: .semibold)
                     .foregroundStyle(tint)
                 Text(message)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                if let retryHint {
+                    Button("Retry", action: snippetsStore.retry)
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .accessibilityHint(retryHint)
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -234,11 +281,15 @@ private struct SnippetsLibraryBrowser: View {
         HStack(spacing: 0) {
             collectionsPane
                 .frame(width: 220)
+                .background(DashboardPalette.surfaceSoft)
 
-            Divider()
+            Rectangle()
+                .fill(DashboardPalette.hairline)
+                .frame(width: 1)
 
             snippetsPane
                 .frame(maxWidth: .infinity)
+                .background(DashboardPalette.surfaceCard)
         }
         .frame(height: 430)
         .onChange(of: snippetsStore.folders) { _, _ in
@@ -257,7 +308,7 @@ private struct SnippetsLibraryBrowser: View {
         VStack(spacing: 0) {
             HStack {
                 Text(String(localized: "Collections"))
-                    .font(.system(size: 11, weight: .semibold))
+                    .dashboardFont(size: 11, weight: .semibold)
                     .foregroundStyle(.secondary)
                 Spacer()
             }
@@ -462,27 +513,31 @@ private struct SnippetsLibraryBrowser: View {
         HStack(spacing: Theme.Spacing.sm) {
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
+                    .dashboardFont(size: 11)
                     .foregroundStyle(.secondary)
                 TextField(String(localized: "Filter collection…"), text: $filterText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12))
+                    .dashboardFont(size: 12)
                 if !filterText.isEmpty {
                     Button {
                         filterText = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.thumbnail, style: .continuous)
-                    .fill(Theme.Colors.controlSurface)
+                RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                    .fill(DashboardPalette.surfaceCard)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
             )
 
             Button {
@@ -502,20 +557,20 @@ private struct SnippetsLibraryBrowser: View {
         VStack(spacing: Theme.Spacing.sm) {
             Spacer()
             Image(systemName: filterText.isEmpty ? "curlybraces" : "magnifyingglass")
-                .font(.system(size: 22))
+                .dashboardFont(size: 22)
                 .foregroundStyle(.secondary)
             Text(
                 filterText.isEmpty
                     ? String(localized: "No snippets in this collection.")
                     : String(localized: "No matching snippets.")
             )
-            .font(.system(size: 12))
+            .dashboardFont(size: 12)
             .foregroundStyle(.secondary)
             if filterText.isEmpty {
                 Button(String(localized: "New Snippet")) {
                     coordinator.editSnippet(nil, initialFolder: selection.folderPath)
                 }
-                .controlSize(.small)
+                .buttonStyle(.airbnbPrimary(compact: true))
             }
             Spacer()
         }
@@ -526,7 +581,7 @@ private struct SnippetsLibraryBrowser: View {
         let selectedFolder = selection.folderPath.flatMap(snippetsStore.folder(at:))
         return HStack(spacing: Theme.Spacing.md) {
             Text(String(localized: "\(displayedSnippets.count) snippets"))
-                .font(.system(size: 11))
+                .dashboardFont(size: 11)
                 .foregroundStyle(.secondary)
 
             Spacer()
@@ -541,7 +596,11 @@ private struct SnippetsLibraryBrowser: View {
                         .padding(.vertical, 1)
                         .background(
                             RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                .fill(Theme.Colors.controlSurface)
+                                .fill(DashboardPalette.surfaceSoft)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
                         )
                 }
 
@@ -620,19 +679,21 @@ private struct SnippetCollectionRow: View {
             HStack(spacing: 6) {
                 if let systemIcon {
                     Image(systemName: systemIcon)
-                        .font(.system(size: 12))
-                        .foregroundStyle(isSelected ? Color.white : .secondary)
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(isSelected ? DashboardPalette.rausch : DashboardPalette.muted)
                         .frame(width: 16, height: 16)
                 } else {
                     SnippetFolderIconView(icon: icon, size: 15)
                 }
 
                 Text(verbatim: title)
-                    .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                    .dashboardFont(size: 12, weight: isSelected ? .semibold : .regular)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .foregroundStyle(
-                        isSelected ? Color.white : (isEnabled ? Color.primary : Color.secondary)
+                        isSelected
+                            ? DashboardPalette.ink
+                            : (isEnabled ? DashboardPalette.body : DashboardPalette.muted)
                     )
 
                 Spacer(minLength: 4)
@@ -640,14 +701,14 @@ private struct SnippetCollectionRow: View {
                 if !prefix.isEmpty {
                     Text(verbatim: prefix)
                         .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.85) : .secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(1)
                 }
 
                 Text(verbatim: "\(count)")
-                    .font(.system(size: 10.5))
+                    .dashboardFont(size: 10.5)
                     .monospacedDigit()
-                    .foregroundStyle(isSelected ? Color.white.opacity(0.8) : .secondary)
+                    .foregroundStyle(DashboardPalette.muted)
             }
             .padding(.leading, CGFloat(8 + indentLevel * 12))
             .padding(.trailing, 8)
@@ -659,8 +720,21 @@ private struct SnippetCollectionRow: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(isDropTargeted ? Theme.Colors.settingsAccent : Color.clear, lineWidth: 1.5)
+                    .strokeBorder(
+                        isDropTargeted
+                            ? DashboardPalette.rausch
+                            : (isSelected ? DashboardPalette.hairline : Color.clear),
+                        lineWidth: isDropTargeted ? 1.5 : 1
+                    )
             )
+            .overlay(alignment: .leading) {
+                if isSelected {
+                    Capsule()
+                        .fill(DashboardPalette.rausch)
+                        .frame(width: 2.5, height: 12)
+                        .padding(.leading, 3)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -669,10 +743,10 @@ private struct SnippetCollectionRow: View {
 
     private var backgroundColor: Color {
         if isSelected {
-            return Theme.Colors.settingsAccent
+            return DashboardPalette.surfaceCard
         }
         if isDropTargeted {
-            return Theme.Colors.settingsAccent.opacity(0.14)
+            return DashboardPalette.rauschSoft
         }
         return Color.clear
     }
@@ -699,26 +773,30 @@ private struct SnippetBrowserItemRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(verbatim: record.snippet.name)
-                        .font(.system(size: 12.5, weight: .medium))
+                        .dashboardFont(size: 12.5, weight: .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
                     if showsFolderBadge, let folder = record.snippet.folder {
                         Text(verbatim: folder)
-                            .font(.system(size: 10))
+                            .dashboardFont(size: 10)
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(
                                 RoundedRectangle(cornerRadius: 4, style: .continuous)
-                                    .fill(Theme.Colors.controlSurface)
+                                    .fill(DashboardPalette.surfaceSoft)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
                             )
                             .lineLimit(1)
                     }
                 }
 
                 Text(verbatim: metadataSubtitle)
-                    .font(.system(size: 11))
+                    .dashboardFont(size: 11)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)

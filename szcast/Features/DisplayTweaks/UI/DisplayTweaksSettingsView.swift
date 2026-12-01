@@ -20,9 +20,14 @@ struct DisplayTweaksSettingsView: View {
         @Bindable var bSettings = settings
         let tables = service.calculateGammaSetTables(gammaSet)
 
-        return Form {
-            Section {
-                if !displays.isEmpty {
+        DashboardSettingsPage(tab: .displayTweaks) {
+            DashboardPageHeader(
+                "Display Tweaks",
+                subtitle: "Direct GPU transfer curves, 3-point calibration, and OLED contrast tuning."
+            )
+
+            if !displays.isEmpty {
+                DashboardSettingsCard(anchor: .displayTweaksSelection) {
                     SettingsRow(
                         title: "Target display",
                         subtitle: "Choose which screen to calibrate."
@@ -41,184 +46,222 @@ struct DisplayTweaksSettingsView: View {
                         }
                     }
                 }
-            } header: {
-                SettingsSectionHeader(.displayTweaksSelection)
+            } else {
+                Color.clear
+                    .frame(height: 0)
+                    .settingsAnchor(.displayTweaksSelection)
             }
 
             // MARK: - Gamma Control Native 3-Point Inspector
-            Section {
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    SettingsRow(
-                        title: "Software Gamma Tables",
-                        subtitle: "Hardware Look-Up Table adjustments matching Gamma Control .gammaset profiles."
-                    ) {
-                        HStack(spacing: 8) {
-                            Button(settings.displayTweaksEnabled ? "Enabled" : "Disabled") {
-                                bSettings.displayTweaksEnabled.toggle()
-                                if settings.displayTweaksEnabled {
-                                    gammaSet.updateResolvedPoints()
-                                    settings.displayTweaksGammaSet = gammaSet
-                                    service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
-                                } else {
-                                    service.restoreGamma()
-                                }
+            DashboardSettingsCard(
+                anchor: .displayTweaksGamma,
+                trailingText: settings.displayTweaksEnabled ? String(localized: "Active") : String(localized: "Bypassed")
+            ) {
+                SettingsRow(
+                    title: "Software Gamma Tables",
+                    subtitle: "Hardware Look-Up Table adjustments matching Gamma Control .gammaset profiles."
+                ) {
+                    HStack(spacing: 8) {
+                        Button(settings.displayTweaksEnabled ? "Enabled" : "Disabled") {
+                            bSettings.displayTweaksEnabled.toggle()
+                            if settings.displayTweaksEnabled {
+                                gammaSet.updateResolvedPoints()
+                                settings.displayTweaksGammaSet = gammaSet
+                                service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
+                            } else {
+                                service.restoreGamma()
                             }
-                            .buttonStyle(.bordered)
-                            .tint(settings.displayTweaksEnabled ? .green : .secondary)
-                            .controlSize(.regular)
+                        }
+                        .buttonStyle(.airbnbInk(compact: true))
 
-                            Button("Reset") {
-                                resetToDefaults()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
+                        Button("Reset") {
+                            resetToDefaults()
+                        }
+                        .buttonStyle(.airbnbSecondary(compact: true))
 
-                            Button("Import .gammaset…") {
-                                importGammaSetFile()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.regular)
+                        Button("Import .gammaset…") {
+                            importGammaSetFile()
+                        }
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                    }
+                }
+
+                DashboardDivider()
+
+                // 3-Point Underline Switcher (Black / Middle / White)
+                HStack(spacing: 18) {
+                    ForEach(GammaControlTab.allCases) { tab in
+                        DashboardUnderlineTab(
+                            title: tab.rawValue,
+                            isSelected: gammaTab == tab
+                        ) {
+                            gammaTab = tab
                         }
                     }
-                    .padding(.vertical, 2)
+                    Spacer(minLength: 0)
+                }
+                .overlay(alignment: .bottom) {
+                    DashboardDivider()
+                }
 
-                    // 3-Point Segmented Switcher (Black / Middle / White)
-                    Picker("", selection: $gammaTab) {
-                        ForEach(GammaControlTab.allCases) { tab in
-                            Text(tab.rawValue).tag(tab)
-                        }
+                // Active Tab Sliders
+                VStack(spacing: 8) {
+                    switch gammaTab {
+                    case .black:
+                        GammaControlSliderRow(
+                            title: "Black Point Luminance",
+                            value: $gammaSet.masterBlack,
+                            range: 0.00...0.40
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Red",
+                            titleColor: Color(red: 0.90, green: 0.36, blue: 0.36),
+                            value: $gammaSet.gammaPointBlackR,
+                            range: 0.00...1.00
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Green",
+                            titleColor: Color(red: 0.25, green: 0.70, blue: 0.36),
+                            value: $gammaSet.gammaPointBlackG,
+                            range: 0.00...1.00
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Blue",
+                            titleColor: Color(red: 0.32, green: 0.48, blue: 0.88),
+                            value: $gammaSet.gammaPointBlackB,
+                            range: 0.00...1.00
+                        ) { onGammaSetChanged() }
+
+                    case .middle:
+                        GammaControlSliderRow(
+                            title: "Gray Balance",
+                            value: $gammaSet.masterMiddle,
+                            range: 0.50...2.00
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Red",
+                            titleColor: Color(red: 0.90, green: 0.36, blue: 0.36),
+                            value: $gammaSet.gammaPointMiddleR,
+                            range: 0.50...1.50
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Green",
+                            titleColor: Color(red: 0.25, green: 0.70, blue: 0.36),
+                            value: $gammaSet.gammaPointMiddleG,
+                            range: 0.50...1.50
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Blue",
+                            titleColor: Color(red: 0.32, green: 0.48, blue: 0.88),
+                            value: $gammaSet.gammaPointMiddleB,
+                            range: 0.50...1.50
+                        ) { onGammaSetChanged() }
+
+                    case .white:
+                        GammaControlSliderRow(
+                            title: "White Point Luminance",
+                            value: $gammaSet.masterWhite,
+                            range: 0.50...1.00
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Red",
+                            titleColor: Color(red: 0.90, green: 0.36, blue: 0.36),
+                            value: $gammaSet.gammaPointWhiteR,
+                            range: 0.50...1.50
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Green",
+                            titleColor: Color(red: 0.25, green: 0.70, blue: 0.36),
+                            value: $gammaSet.gammaPointWhiteG,
+                            range: 0.50...1.50
+                        ) { onGammaSetChanged() }
+
+                        GammaControlSliderRow(
+                            title: "Blue",
+                            titleColor: Color(red: 0.32, green: 0.48, blue: 0.88),
+                            value: $gammaSet.gammaPointWhiteB,
+                            range: 0.50...1.50
+                        ) { onGammaSetChanged() }
                     }
-                    .pickerStyle(.segmented)
-                    .padding(.vertical, 2)
+                }
 
-                    // Active Tab Sliders
-                    VStack(spacing: 8) {
-                        switch gammaTab {
-                        case .black:
-                            GammaControlSliderRow(
-                                title: "Black Point Luminance",
-                                value: $gammaSet.masterBlack,
-                                range: 0.00...0.40
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Red",
-                                titleColor: Color(red: 0.95, green: 0.55, blue: 0.55),
-                                value: $gammaSet.gammaPointBlackR,
-                                range: 0.00...1.00
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Green",
-                                titleColor: Color(red: 0.55, green: 0.85, blue: 0.55),
-                                value: $gammaSet.gammaPointBlackG,
-                                range: 0.00...1.00
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Blue",
-                                titleColor: Color(red: 0.55, green: 0.65, blue: 0.95),
-                                value: $gammaSet.gammaPointBlackB,
-                                range: 0.00...1.00
-                            ) { onGammaSetChanged() }
-
-                        case .middle:
-                            GammaControlSliderRow(
-                                title: "Gray Balance",
-                                value: $gammaSet.masterMiddle,
-                                range: 0.50...2.00
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Red",
-                                titleColor: Color(red: 0.95, green: 0.55, blue: 0.55),
-                                value: $gammaSet.gammaPointMiddleR,
-                                range: 0.50...1.50
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Green",
-                                titleColor: Color(red: 0.55, green: 0.85, blue: 0.55),
-                                value: $gammaSet.gammaPointMiddleG,
-                                range: 0.50...1.50
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Blue",
-                                titleColor: Color(red: 0.55, green: 0.65, blue: 0.95),
-                                value: $gammaSet.gammaPointMiddleB,
-                                range: 0.50...1.50
-                            ) { onGammaSetChanged() }
-
-                        case .white:
-                            GammaControlSliderRow(
-                                title: "White Point Luminance",
-                                value: $gammaSet.masterWhite,
-                                range: 0.50...1.00
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Red",
-                                titleColor: Color(red: 0.95, green: 0.55, blue: 0.55),
-                                value: $gammaSet.gammaPointWhiteR,
-                                range: 0.50...1.50
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Green",
-                                titleColor: Color(red: 0.55, green: 0.85, blue: 0.55),
-                                value: $gammaSet.gammaPointWhiteG,
-                                range: 0.50...1.50
-                            ) { onGammaSetChanged() }
-
-                            GammaControlSliderRow(
-                                title: "Blue",
-                                titleColor: Color(red: 0.55, green: 0.65, blue: 0.95),
-                                value: $gammaSet.gammaPointWhiteB,
-                                range: 0.50...1.50
-                            ) { onGammaSetChanged() }
-                        }
-                    }
-
-                    // Reference Calibration Target Bar
+                // Neutral Matte Lab Stage enclosing optical calibration checker targets
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("OPTICAL REFERENCE STAGE")
+                        .dashboardFont(size: 10, weight: .bold)
+                        .tracking(0.4)
+                        .foregroundStyle(Color.white.opacity(0.65))
                     GammaControlReferenceBar()
                 }
-                .padding(.vertical, 4)
-            } header: {
-                SettingsSectionHeader(.displayTweaksGamma)
+                .padding(14)
+                .background(DashboardPalette.labStage)
+                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
             }
 
             // MARK: - Curve Preview & Presets
-            Section {
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                    Text("Hardware Transfer Curve")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            DashboardSettingsCard(anchor: .displayTweaksCurve) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("HARDWARE TRANSFER CURVE")
+                        .dashboardFont(size: 10, weight: .bold)
+                        .tracking(0.4)
+                        .foregroundStyle(Color.white.opacity(0.65))
                     GammaCurveCanvas(redTable: tables.r, greenTable: tables.g, blueTable: tables.b)
                 }
-                .padding(.vertical, Theme.Spacing.xs)
+                .padding(14)
+                .background(DashboardPalette.labStage)
+                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
+
+                DashboardDivider()
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Theme.Spacing.xs) {
+                    HStack(spacing: 8) {
                         ForEach(DisplayTweaksPreset.allCases) { preset in
+                            let selected = settings.displayTweaksPreset == preset.rawValue
                             Button {
                                 applyPreset(preset)
                             } label: {
                                 Text(preset.rawValue)
-                                    .font(.caption)
+                                    .dashboardFont(size: 12, weight: selected ? .semibold : .medium)
+                                    .foregroundStyle(
+                                        selected ? DashboardPalette.selectedSegmentInk : DashboardPalette.body
+                                    )
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        Capsule().fill(
+                                            selected ? DashboardPalette.selectedSegmentBg : DashboardPalette.surfaceSoft
+                                        )
+                                    )
+                                    .overlay(
+                                        Capsule().strokeBorder(
+                                            selected ? DashboardPalette.selectedSegmentBg : DashboardPalette.hairline,
+                                            lineWidth: 1
+                                        )
+                                    )
                             }
-                            .buttonStyle(.bordered)
-                            .tint(settings.displayTweaksPreset == preset.rawValue ? Theme.Colors.settingsAccent : .secondary)
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.vertical, 2)
                 }
-            } header: {
-                SettingsSectionHeader(.displayTweaksCurve)
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.displayTweaks)
         .task {
             displays = service.enumerateDisplays()
             if settings.displayTweaksDisplayID == 0, let first = displays.first {
@@ -293,7 +336,7 @@ struct DisplayTweaksSettingsView: View {
 
 struct GammaControlSliderRow: View {
     let title: String
-    var titleColor: Color = .primary
+    var titleColor: Color = DashboardPalette.ink
     @Binding var value: Double
     var range: ClosedRange<Double>
     var onChanged: () -> Void
@@ -301,29 +344,29 @@ struct GammaControlSliderRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(titleColor)
+                .dashboardFont(size: 13, weight: .semibold)
+                .foregroundColor(titleColor == .primary ? DashboardPalette.ink : titleColor)
                 .frame(width: 170, alignment: .leading)
 
             Slider(value: $value, in: range, step: 0.01)
                 .onChange(of: value) { _, _ in onChanged() }
 
             Text(String(format: "%.2f", value))
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundColor(.primary)
-                .frame(width: 44, alignment: .trailing)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(DashboardPalette.ink)
+                .frame(width: 46, alignment: .trailing)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
                 .background(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(Color(nsColor: .controlBackgroundColor))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(DashboardPalette.surfaceSoft)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .stroke(Color.secondary.opacity(0.3), lineWidth: 0.5)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
                 )
         }
-        .padding(.vertical, 1)
+        .frame(height: 28)
     }
 }
 

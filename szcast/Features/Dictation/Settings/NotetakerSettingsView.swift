@@ -137,7 +137,9 @@ struct NotetakerSettingsView: View {
     private var flowHeaderBar: some View {
         HStack(spacing: Theme.Spacing.md) {
             Text("Notetaker")
-                .font(.system(size: 22, weight: .bold))
+                .dashboardFont(size: 22, weight: .medium)
+                .tracking(-0.44)
+                .foregroundStyle(DashboardPalette.ink)
 
             Spacer(minLength: Theme.Spacing.sm)
 
@@ -146,7 +148,7 @@ struct NotetakerSettingsView: View {
                 coordinator.activeSection = .settings
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 13, weight: .medium))
+                    .dashboardFont(size: 13, weight: .medium)
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
@@ -159,7 +161,7 @@ struct NotetakerSettingsView: View {
                 showingTutorialSheet = true
             } label: {
                 Label("Start tutorial", systemImage: "play.circle")
-                    .font(.system(size: 12, weight: .medium))
+                    .dashboardFont(size: 12, weight: .medium)
                     .padding(.horizontal, Theme.Spacing.md)
                     .padding(.vertical, 6)
             }
@@ -178,7 +180,7 @@ struct NotetakerSettingsView: View {
                 let rec = meetingNotetaker.isRecording
                 HStack(spacing: 6) {
                     Image(systemName: rec ? "stop.fill" : "record.circle")
-                        .font(.system(size: 11, weight: .semibold))
+                        .dashboardFont(size: 11, weight: .semibold)
                         .foregroundStyle(rec ? Color.white : DashboardPalette.body)
                     Text(
                         rec
@@ -220,17 +222,18 @@ struct NotetakerSettingsView: View {
                     coordinator.activeSection == .settings ? "Notetaker" : "Past notes",
                     systemImage: "chevron.left"
                 )
-                .font(.system(size: 12.5, weight: .medium))
+                .dashboardFont(size: 12.5, weight: .medium)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
+            .buttonStyle(.airbnbSecondary(compact: true))
 
             if coordinator.activeSection == .settings {
                 Text("Notetaker Settings")
-                    .font(.system(size: 14, weight: .semibold))
+                    .dashboardFont(size: 14, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
             } else if coordinator.isShowingLiveWorkspace {
                 Text("Live Meeting")
-                    .font(.system(size: 14, weight: .semibold))
+                    .dashboardFont(size: 14, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
             }
 
             Spacer()
@@ -242,8 +245,7 @@ struct NotetakerSettingsView: View {
                 } label: {
                     Image(systemName: "gearshape")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(.airbnbSecondary(compact: true))
                 .help("Notetaker Settings")
             }
 
@@ -259,9 +261,7 @@ struct NotetakerSettingsView: View {
                     systemImage: meetingNotetaker.isRecording ? "stop.fill" : "record.circle"
                 )
             }
-            .buttonStyle(.borderedProminent)
-            .tint(meetingNotetaker.isRecording ? Color.red : DashboardPalette.rausch)
-            .controlSize(.small)
+            .buttonStyle(.airbnbPrimary(compact: true))
         }
         .padding(.horizontal, Theme.Spacing.xxl)
         .padding(.vertical, Theme.Spacing.md)
@@ -333,13 +333,12 @@ struct NotetakerSettingsView: View {
 
     private var urlAndPodcastSheet: some View {
         @Bindable var coordinator = coordinator
-        return VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            Text("Transcribe URL or Apple Podcast")
-                .font(.headline)
+        return VStack(alignment: .leading, spacing: 16) {
+            SettingsEditorHeader(title: "Transcribe URL or Apple Podcast")
 
             HStack(spacing: Theme.Spacing.md) {
                 TextField("https://youtube.com/... or https://podcasts.apple.com/...", text: $urlInput)
-                    .textFieldStyle(.roundedBorder)
+                    .dashboardTextInput(compact: true)
                     .onSubmit {
                         coordinator.ingestURLString(urlInput)
                         urlInput = ""
@@ -348,20 +347,22 @@ struct NotetakerSettingsView: View {
                     coordinator.ingestURLString(urlInput)
                     urlInput = ""
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.airbnbPrimary(compact: true))
                 .disabled(urlInput.trimmingCharacters(in: .whitespaces).isEmpty)
             }
 
-            Divider()
+            DashboardDivider()
 
             Text("Search Apple Podcasts")
-                .font(.subheadline.weight(.semibold))
+                .dashboardFont(size: 13, weight: .semibold)
+                .foregroundStyle(DashboardPalette.ink)
 
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Search shows or episodes…", text: $coordinator.podcastQuery)
-                    .textFieldStyle(.roundedBorder)
+                    .dashboardTextInput(compact: true)
                     .onSubmit { coordinator.runPodcastSearch() }
                 Button("Search") { coordinator.runPodcastSearch() }
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .disabled(coordinator.isSearchingPodcasts)
             }
 
@@ -369,47 +370,54 @@ struct NotetakerSettingsView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text(episode.episodeTitle)
-                            .font(.system(size: 12, weight: .semibold))
+                            .dashboardFont(size: 12, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
                         Text("\(episode.showName) · \(episode.releaseDate)")
                             .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DashboardPalette.muted)
                     }
                     Spacer()
                     Button("Transcribe") {
                         coordinator.transcribePodcastEpisode(episode)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
             }
             .frame(height: 220)
 
+            DashboardDivider()
+
             HStack {
                 Spacer()
                 Button("Close", role: .cancel) { coordinator.isURLSheetPresented = false }
+                    .buttonStyle(.airbnbSecondary)
             }
         }
-        .padding(Theme.Spacing.dialogInset)
+        .padding(24)
         .frame(width: 540)
+        .background(DashboardPalette.surfaceCard)
     }
 
     private func renameSpeakerSheet(oldName: String, record: TranscriptRecord) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            Text("Rename Speaker \"\(oldName)\"")
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsEditorHeader(title: "Rename Speaker \"\(oldName)\"")
             TextField("Speaker name", text: $speakerNewName)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput(compact: true)
+            DashboardDivider()
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { renamingSpeaker = nil }
+                    .buttonStyle(.airbnbSecondary)
                 Button("Rename") {
                     coordinator.renameSpeaker(oldName: oldName, to: speakerNewName, in: record)
                     renamingSpeaker = nil
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.airbnbPrimary)
             }
         }
-        .padding(Theme.Spacing.dialogInset)
-        .frame(width: 320)
+        .padding(24)
+        .frame(width: 340)
+        .background(DashboardPalette.surfaceCard)
     }
 }
 
@@ -427,7 +435,7 @@ private struct FlowUpcomingCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             Text(meetingNotetaker.isRecording ? "IN PROGRESS" : "UPCOMING")
-                .font(.system(size: 10.5, weight: .semibold))
+                .dashboardFont(size: 10.5, weight: .semibold)
                 .tracking(0.8)
                 .foregroundStyle(DashboardPalette.muted)
 
@@ -436,10 +444,10 @@ private struct FlowUpcomingCard: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(cardTitle)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .dashboardFont(size: 13.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                     Text(cardSubtitle)
-                        .font(.system(size: 12))
+                        .dashboardFont(size: 12)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(2)
                 }
@@ -484,7 +492,7 @@ private struct FlowUpcomingCard: View {
                 .fill(accentColor.opacity(0.14))
                 .frame(width: 34, height: 34)
             Image(systemName: iconName)
-                .font(.system(size: 15, weight: .semibold))
+                .dashboardFont(size: 15, weight: .semibold)
                 .foregroundStyle(accentColor)
         }
     }
@@ -527,14 +535,11 @@ private struct FlowUpcomingCard: View {
         if meetingNotetaker.isRecording {
             HStack(spacing: Theme.Spacing.sm) {
                 Button("Live Notes", action: onOpenLiveNotes)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 Button("Stop") {
                     meetingNotetaker.stopRecording()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .controlSize(.small)
+                .buttonStyle(.airbnbDestructive(compact: true))
             }
         } else if meetingNotetaker.callDetector.activeCall != nil {
             whitePillButton("Start Notetaker", action: onStartNotetaker)
@@ -550,7 +555,7 @@ private struct FlowUpcomingCard: View {
     private func whitePillButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .dashboardFont(size: 12, weight: .semibold)
                 .foregroundStyle(DashboardPalette.selectedSegmentInk)
                 .padding(.horizontal, Theme.Spacing.lg)
                 .padding(.vertical, 6)
@@ -579,7 +584,7 @@ private struct FlowUnderlineTabBar: View {
                     VStack(spacing: 8) {
                         HStack(spacing: 5) {
                             Text(tab.rawValue)
-                                .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                                .dashboardFont(size: 13, weight: isSelected ? .semibold : .medium)
                                 .foregroundStyle(isSelected ? DashboardPalette.ink : DashboardPalette.muted)
                             if tab == .imports && coordinator.mediaImportCount > 0 {
                                 Text("\(coordinator.mediaImportCount)")
@@ -605,7 +610,7 @@ private struct FlowUnderlineTabBar: View {
                         .foregroundStyle(.secondary)
                     TextField("Search notes…", text: $searchQuery)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12.5))
+                        .dashboardFont(size: 12.5)
                         .frame(width: 170)
                         .focused($searchFocused)
                     Button {
@@ -629,7 +634,7 @@ private struct FlowUnderlineTabBar: View {
                     searchFocused = true
                 } label: {
                     Image(systemName: "magnifyingglass")
-                        .font(.system(size: 13.5, weight: .medium))
+                        .dashboardFont(size: 13.5, weight: .medium)
                         .foregroundStyle(DashboardPalette.muted)
                         .padding(.bottom, 6)
                 }
@@ -683,14 +688,12 @@ private struct LiveMeetingStatusBar: View {
                 Button("Cancel", role: .cancel) {
                     meetingNotetaker.cancelRecording()
                 }
-                .controlSize(.small)
+                .buttonStyle(.airbnbSecondary(compact: true))
 
                 Button("Stop & Summarize") {
                     meetingNotetaker.stopRecording()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.red)
-                .controlSize(.small)
+                .buttonStyle(.airbnbDestructive(compact: true))
             }
 
             if showCatchUp || !meetingNotetaker.liveCatchUpText.isEmpty || meetingNotetaker.isCatchingUp {

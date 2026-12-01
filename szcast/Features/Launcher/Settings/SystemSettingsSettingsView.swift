@@ -2,7 +2,12 @@ import SwiftUI
 
 struct SystemSettingsSettingsView: View {
     var body: some View {
-        Form {
+        DashboardSettingsPage(tab: .systemSettings) {
+            DashboardPageHeader(
+                "System Settings",
+                subtitle: "Open macOS Settings panes straight from the launcher."
+            )
+
             LauncherCategorySwitchSection(
                 kind: .systemSettings, anchor: .systemSettingsSystemSettings,
                 title: "Enable System Settings")
@@ -14,8 +19,6 @@ struct SystemSettingsSettingsView: View {
                 emptyMessage: LocalizedStringResource(
                     "system-settings-empty", defaultValue: "Nothing here yet."))
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.systemSettings)
         .releasesFocusOnOutsideClick()
     }
 }

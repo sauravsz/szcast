@@ -90,134 +90,132 @@ struct MCPServerEditor: View {
                 title: target.isNew ? "Add MCP Server" : "Edit MCP Server"
             )
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Theme.Spacing.dialogInset)
-            .padding(.top, Theme.Spacing.dialogInset)
-            .padding(.bottom, Theme.Spacing.xl)
+            .padding(.horizontal, 24)
+            .padding(.top, 22)
+            .padding(.bottom, 16)
 
-            Form {
-                Section {
-                    field("Name") {
-                        TextField("Name", text: $name, prompt: Text(verbatim: "GitHub"))
-                            .settingsEditorTextField()
-                    }
-                    field("Handle") {
-                        Text(verbatim: "@\(MCPSlug.normalize(name.isEmpty ? target.server.slug : name))")
-                            .foregroundStyle(.secondary)
-                    }
-                    field("Connection") {
-                        SteadySegmentedPicker(
-                            title: String(localized: "Connection"),
-                            options: Kind.allCases.map { .init(value: $0, title: $0.title) },
-                            selection: $kind)
-                    }
-                    if kind == .http {
-                        field("URL") {
-                            TextField("URL", text: $url, prompt: Text(verbatim: "https://example.com/mcp"))
+            DashboardDivider()
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 14) {
+                    DashboardSettingsCard(title: "Connection", footer: connectionFooter) {
+                        field("Name") {
+                            TextField("Name", text: $name, prompt: Text(verbatim: "GitHub"))
                                 .settingsEditorTextField()
                         }
-                        field("Authentication") {
-                            Picker("Authentication", selection: $usesOAuth) {
-                                Text("Header").tag(false)
-                                Text(verbatim: "OAuth").tag(true)
+                        field("Handle") {
+                            Text(verbatim: "@\(MCPSlug.normalize(name.isEmpty ? target.server.slug : name))")
+                                .font(.system(size: 13).monospaced())
+                                .foregroundStyle(DashboardPalette.muted)
+                        }
+                        field("Connection") {
+                            SteadySegmentedPicker(
+                                title: String(localized: "Connection"),
+                                options: Kind.allCases.map { .init(value: $0, title: $0.title) },
+                                selection: $kind)
+                        }
+                        if kind == .http {
+                            field("URL") {
+                                TextField("URL", text: $url, prompt: Text(verbatim: "https://example.com/mcp"))
+                                    .settingsEditorTextField()
+                            }
+                            field("Authentication") {
+                                Picker("Authentication", selection: $usesOAuth) {
+                                    Text("Header").tag(false)
+                                    Text(verbatim: "OAuth").tag(true)
+                                }
+                                .labelsHidden()
+                            }
+                            if usesOAuth {
+                                oauthFields
+                            } else {
+                                field("Header") {
+                                    TextField(
+                                        "Header", text: $headerName, prompt: Text(verbatim: "Authorization")
+                                    )
+                                    .settingsEditorTextField()
+                                }
+                                field("Value") {
+                                    RevealableSecureField(
+                                        title: String(localized: "Value"), text: $headerValue,
+                                        prompt: Text(verbatim: "Bearer …")
+                                    )
+                                    .settingsEditorTextField()
+                                }
+                            }
+                        } else {
+                            field("Command") {
+                                TextField("Command", text: $command, prompt: Text(verbatim: "npx"))
+                                    .settingsEditorTextField()
+                            }
+                            field("Arguments") {
+                                TextField(
+                                    "Arguments", text: $argumentText,
+                                    prompt: Text(verbatim: "-y @modelcontextprotocol/server-filesystem ~/Desktop")
+                                )
+                                .settingsEditorTextField()
+                            }
+                            field("Environment") {
+                                TextField(
+                                    "Environment", text: $environmentText,
+                                    prompt: Text(verbatim: "GITHUB_TOKEN=…"), axis: .vertical
+                                )
+                                .textFieldStyle(.plain)
+                                .lineLimit(2...5)
+                                .settingsEditorTextArea(height: Theme.Size.editorTextHeight)
+                            }
+                        }
+                    }
+
+                    DashboardSettingsCard(title: "Permissions & Verification", footer: trustFooter) {
+                        DashboardLabeledRow {
+                            Text("Offer this server's tools")
+                                .dashboardFont(size: 13, weight: .medium)
+                                .foregroundStyle(DashboardPalette.ink)
+                        } control: {
+                            Toggle("Offer this server's tools", isOn: $isEnabled)
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                        }
+                        DashboardDivider()
+                        field("Trust") {
+                            Picker("Trust", selection: $trust) {
+                                ForEach(MCPTrust.allCases) { Text($0.title).tag($0) }
                             }
                             .labelsHidden()
                         }
-                        if usesOAuth {
-                            oauthFields
-                        } else {
-                            field("Header") {
-                                TextField(
-                                    "Header", text: $headerName, prompt: Text(verbatim: "Authorization")
-                                )
-                                .settingsEditorTextField()
-                            }
-                            field("Value") {
-                                RevealableSecureField(
-                                    title: String(localized: "Value"), text: $headerValue,
-                                    prompt: Text(verbatim: "Bearer …")
-                                )
-                                .settingsEditorTextField()
-                            }
+                        DashboardDivider()
+                        HStack(spacing: Theme.Spacing.lg) {
+                            Button("Test Connection", action: test)
+                                .buttonStyle(.airbnbSecondary(compact: true))
+                                .disabled(operation != nil)
+                            probeLabel
+                            Spacer(minLength: 0)
                         }
-                    } else {
-                        field("Command") {
-                            TextField("Command", text: $command, prompt: Text(verbatim: "npx"))
-                                .settingsEditorTextField()
-                        }
-                        field("Arguments") {
-                            TextField(
-                                "Arguments", text: $argumentText,
-                                prompt: Text(verbatim: "-y @modelcontextprotocol/server-filesystem ~/Desktop")
-                            )
-                            .settingsEditorTextField()
-                        }
-                        field("Environment") {
-                            TextField(
-                                "Environment", text: $environmentText,
-                                prompt: Text(verbatim: "GITHUB_TOKEN=…"), axis: .vertical
-                            )
-                            .textFieldStyle(.plain)
-                            .lineLimit(2...5)
-                            .settingsEditorTextArea(height: Theme.Size.editorTextHeight)
+                        if let error {
+                            Text(error)
+                                .dashboardFont(size: 13)
+                                .foregroundStyle(DashboardPalette.errorText)
                         }
                     }
-                } footer: {
-                    Text(
-                        kind == .http
-                            ? """
-                            Remote endpoints must use HTTPS. Credentials are stored in your login \
-                            Keychain, never in preferences.
-                            """
-                            : """
-                            The command runs on this Mac with your own account. One NAME=value per \
-                            line; values are stored in your login Keychain.
-                            """
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 }
-
-                Section {
-                    Toggle("Offer this server's tools", isOn: $isEnabled)
-                    field("Trust") {
-                        Picker("Trust", selection: $trust) {
-                            ForEach(MCPTrust.allCases) { Text($0.title).tag($0) }
-                        }
-                        .labelsHidden()
-                    }
-                    HStack(spacing: Theme.Spacing.lg) {
-                        Button("Test Connection", action: test)
-                            .disabled(operation != nil)
-                        probeLabel
-                    }
-                    if let error {
-                        Text(error).foregroundStyle(.orange)
-                    }
-                } footer: {
-                    Text(
-                        """
-                        Ask Each Chat puts the first tool call of every conversation through a \
-                        confirmation. Never Allow withholds the server without removing it.
-                        """
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
 
-            Divider()
+            DashboardDivider()
             HStack(spacing: Theme.Spacing.md) {
                 Button("Cancel", action: onCancel)
-                    .buttonStyle(.modalAction(.cancel))
+                    .buttonStyle(.airbnbSecondary(fillsWidth: true))
                     .keyboardShortcut(.cancelAction)
                 Button("Save", action: save)
                     .disabled(operation != nil)
-                    .buttonStyle(.modalAction(.primary))
+                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
             }
-            .padding(Theme.Spacing.dialogInset)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
         }
         .frame(width: 620, height: 560)
         .settingsEditorPanelSurface()
@@ -231,6 +229,25 @@ struct MCPServerEditor: View {
         .onChange(of: kind) { cancelOperation() }
         .onChange(of: clientID) { cancelOperation() }
         .onChange(of: clientSecret) { cancelOperation() }
+    }
+
+    private var connectionFooter: LocalizedStringResource {
+        kind == .http
+            ? """
+            Remote endpoints must use HTTPS. Credentials are stored in your login \
+            Keychain, never in preferences.
+            """
+            : """
+            The command runs on this Mac with your own account. One NAME=value per \
+            line; values are stored in your login Keychain.
+            """
+    }
+
+    private var trustFooter: LocalizedStringResource {
+        """
+        Ask Each Chat puts the first tool call of every conversation through a \
+        confirmation. Never Allow withholds the server without removing it.
+        """
     }
 
     private var oauthFields: some View {
@@ -249,12 +266,20 @@ struct MCPServerEditor: View {
             field("Sign-in") {
                 HStack(spacing: Theme.Spacing.lg) {
                     switch authenticationStatus {
-                    case .signedIn: Button("Sign Out", action: signOut).disabled(operation != nil)
-                    case .signingIn: Button("Cancel", action: cancelOperation)
-                    default: Button("Sign In", action: signIn).disabled(operation != nil)
+                    case .signedIn:
+                        Button("Sign Out", action: signOut)
+                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .disabled(operation != nil)
+                    case .signingIn:
+                        Button("Cancel", action: cancelOperation)
+                            .buttonStyle(.airbnbSecondary(compact: true))
+                    default:
+                        Button("Sign In", action: signIn)
+                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .disabled(operation != nil)
                     }
                     Text(authenticationStatus.label)
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(DashboardPalette.muted)
                 }
             }
         }

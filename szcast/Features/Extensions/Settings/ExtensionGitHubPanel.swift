@@ -35,10 +35,12 @@ struct ExtensionGitHubPanel: View {
                 """
             )
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(DashboardPalette.muted)
             .fixedSize(horizontal: false, vertical: true)
 
             status
+
+            DashboardDivider()
 
             HStack(spacing: Theme.Spacing.md) {
                 Button(installedTitle == nil ? "Cancel" : "Done", action: onClose)
@@ -50,7 +52,7 @@ struct ExtensionGitHubPanel: View {
                     .disabled(source == nil || isInstalling)
             }
         }
-        .padding(Theme.Spacing.dialogInset)
+        .padding(24)
         .frame(width: Theme.Size.editorSheetWidth)
         .extensionSettingsEditorPanelSurface()
         .onChange(of: repository) {
@@ -62,8 +64,10 @@ struct ExtensionGitHubPanel: View {
     }
 
     private var repositoryField: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text("Repository").font(.callout.weight(.medium))
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Repository")
+                .dashboardFont(size: 13, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             TextField("", text: $repository, prompt: Text("owner/repo, or a link to the extension's folder"))
                 .extensionSettingsEditorTextField()
                 .pointerStyle(.horizontalText)
@@ -71,11 +75,11 @@ struct ExtensionGitHubPanel: View {
             if let source {
                 Text("Builds \(source.summary).")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
             } else if !repository.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text("That doesn't look like a GitHub repository.")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.errorText)
             }
         }
     }
@@ -85,18 +89,18 @@ struct ExtensionGitHubPanel: View {
         if let progress {
             HStack(spacing: Theme.Spacing.sm) {
                 ProgressView().controlSize(.small)
-                Text(progress.message).font(.caption).foregroundStyle(.secondary)
+                Text(progress.message).font(.caption).foregroundStyle(DashboardPalette.muted)
             }
         } else if let failure {
             Label(failure, systemImage: "exclamationmark.triangle")
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(DashboardPalette.errorText)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let installedTitle {
             Label("Installed \(installedTitle).", systemImage: "checkmark.circle.fill")
                 .font(.caption)
-                .foregroundStyle(.green)
+                .foregroundStyle(DashboardPalette.liveGreen)
         }
     }
 
@@ -136,7 +140,9 @@ private struct ExtensionToolchainFields: View {
         return VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                 HStack {
-                    Text("Package manager").font(.callout.weight(.medium))
+                    Text("Package manager")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Spacer()
                     Picker("", selection: $settings.extensionPackageManager) {
                         ForEach(ExtensionPackageManager.allCases) { manager in
@@ -148,12 +154,14 @@ private struct ExtensionToolchainFields: View {
                 }
                 Text(packageManagerDetail)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                Text("Custom search paths").font(.callout.weight(.medium))
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Custom search paths")
+                    .dashboardFont(size: 13, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 TextField("", text: $searchPathsText, prompt: Text(verbatim: "~/.local/share/mise/shims"))
                     .extensionSettingsEditorTextField()
                     .pointerStyle(.horizontalText)
@@ -168,7 +176,7 @@ private struct ExtensionToolchainFields: View {
                     """
                 )
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DashboardPalette.muted)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }

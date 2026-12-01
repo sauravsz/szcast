@@ -21,6 +21,7 @@ struct KeePassXCTests {
         testServiceState()
         await testShortcutHooks()
         testFilter()
+        testRecycleBinFiltering()
 
         print("KeePassXCTests: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -157,5 +158,43 @@ struct KeePassXCTests {
 
         service.filterEntries(query: "")
         expect(service.filteredEntries.count == 3, "Empty filter shows all entries")
+    }
+
+    static func testRecycleBinFiltering() {
+        let cliOutput = """
+        GitHub
+        Logins/Mail
+        /Logins/Forum
+        Personal/Recycle Bin
+        Recycle Bin/
+        Recycle Bin/Old GitHub
+        Recycle Bin/Work/
+        Recycle Bin/Work/Old Slack
+        /Recycle Bin/Search Hit
+        Root/Recycle Bin/Nested Old
+        recycle bin/Lowercase Old
+        Recycle Bin/[empty]
+        """
+
+        let parsed = KeePassXCService.parseEntries(fromCliOutput: cliOutput)
+        let paths = parsed.map(\.path)
+        expect(paths.count == 4, "Recycle Bin entries excluded from CLI listing, got \(paths)")
+        expect(
+            paths == ["GitHub", "Logins/Mail", "Logins/Forum", "Personal/Recycle Bin"],
+            "Active entries and an entry literally named Recycle Bin outside the Recycle Bin group remain visible")
+
+        let keychain = KeychainSecretStore(scope: "test.kpxc.\(UUID().uuidString)")
+        let service = KeePassXCService(keychain: keychain)
+        service.entries = [
+            KeePassXCEntry(path: "Logins/GitHub", title: "GitHub", group: "Logins"),
+            KeePassXCEntry(path: "Recycle Bin/Old GitHub", title: "Old GitHub", group: "Recycle Bin"),
+            KeePassXCEntry(path: "TrashOnly/Item", title: "Deleted", group: "Recycle Bin/Subfolder")
+        ]
+
+        service.filterEntries(query: "")
+        expect(service.filteredEntries.map(\.title) == ["GitHub"], "Empty filter omits Recycle Bin entries")
+
+        service.filterEntries(query: "git")
+        expect(service.filteredEntries.map(\.title) == ["GitHub"], "Query filter omits Recycle Bin matches")
     }
 }

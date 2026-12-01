@@ -2,7 +2,12 @@ import SwiftUI
 
 struct SystemActionsSettingsView: View {
     var body: some View {
-        Form {
+        DashboardSettingsPage(tab: .systemActions) {
+            DashboardPageHeader(
+                "System Actions",
+                subtitle: "Lock Screen, Sleep, Trash, Volume, Dark Mode, and system controls."
+            )
+
             LauncherCategorySwitchSection(
                 kind: .systemAction, anchor: .systemActionsSystemActions,
                 title: "Enable System Actions")
@@ -14,8 +19,6 @@ struct SystemActionsSettingsView: View {
                 emptyMessage: LocalizedStringResource(
                     "system-actions-empty", defaultValue: "Nothing here yet."))
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.systemActions)
         .releasesFocusOnOutsideClick()
     }
 }

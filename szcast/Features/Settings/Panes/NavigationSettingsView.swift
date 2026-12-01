@@ -7,32 +7,44 @@ struct NavigationSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
-            Section {
-                Toggle(isOn: $settings.navigationEnabled) {
-                    SettingsFeatureToggleLabel(
-                        anchor: .navigationNavigation, title: "Enable navigation",
-                        subtitle: "Switch windows and search menu bar items.")
-                }
-            }
-            .settingsAnchor(.navigationNavigation)
+        DashboardSettingsPage(tab: .navigation) {
+            DashboardPageHeader(
+                "Navigation",
+                subtitle: "Switch windows quickly and search active app menu bar commands."
+            )
+
+            DashboardFeatureSwitchCard(
+                anchor: .navigationNavigation,
+                enableTitle: "Enable navigation",
+                enableSubtitle: "Switch windows and search menu bar items.",
+                isEnabled: $settings.navigationEnabled
+            )
 
             // No "show in launcher" switch: the per-command checkboxes below already are one.
-            FeatureCommandsSection(
+            FeatureCommandsCard(
                 owner: .navigation, anchor: .navigationCommands,
                 excluding: [.searchMenuItems]
             )
             .settingsEnabled(settings.navigationEnabled)
 
             // The menu-search command sits with the two settings that only it reads.
-            Section {
+            DashboardSettingsCard(anchor: .navigationMenuSearch) {
                 if let entry = CommandCatalog.entry(for: .searchMenuItems) {
                     FeatureCommandRow(entry: entry)
+                    DashboardDivider()
                 }
 
-                Toggle(isOn: $settings.menuSearchShowsAppleMenu) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.navigationMenuSearch, "Show Apple menu items")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.menuSearchShowsAppleMenu)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
+
+                DashboardDivider()
 
                 SettingsRow(
                     title: "Excluded Applications",
@@ -43,12 +55,8 @@ struct NavigationSettingsView: View {
                 }
 
                 DisabledApplicationsList(bundleIDs: $settings.menuSearchDisabledApps)
-            } header: {
-                SettingsSectionHeader(.navigationMenuSearch)
             }
             .settingsEnabled(settings.navigationEnabled)
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.navigation)
     }
 }

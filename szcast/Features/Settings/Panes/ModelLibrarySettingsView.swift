@@ -144,15 +144,10 @@ struct ModelLibrarySettingsView: View {
 
     private var headerAndBentoStrip: some View {
         VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Model Library")
-                    .font(.system(size: 22, weight: .semibold))
-                    .tracking(-0.4)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("Voice engines, local text models & BYOK routing.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(DashboardPalette.muted)
-            }
+            DashboardPageHeader(
+                "Model Library",
+                subtitle: "Voice engines, local text models & BYOK routing."
+            )
 
             HStack(spacing: 12) {
                 DashboardBentoStatCard(
@@ -209,7 +204,7 @@ struct ModelLibrarySettingsView: View {
                             .fill(installedOnly ? DashboardPalette.liveGreen : DashboardPalette.muted.opacity(0.45))
                             .frame(width: 6, height: 6)
                         Text("Installed")
-                            .font(.system(size: 11, weight: .medium))
+                            .dashboardFont(size: 11, weight: .medium)
                     }
                     .foregroundStyle(installedOnly ? DashboardPalette.selectedSegmentInk : DashboardPalette.muted)
                     .padding(.horizontal, 10)
@@ -245,7 +240,7 @@ struct ModelLibrarySettingsView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(DashboardPalette.rausch)
             Text(message)
-                .font(.system(size: 12))
+                .dashboardFont(size: 12)
                 .foregroundStyle(DashboardPalette.ink)
             Spacer()
             Button("Dismiss") {
@@ -253,7 +248,7 @@ struct ModelLibrarySettingsView: View {
                 byokErrorMessage = nil
             }
             .buttonStyle(.plain)
-            .font(.system(size: 11, weight: .medium))
+            .dashboardFont(size: 11, weight: .medium)
             .foregroundStyle(DashboardPalette.rausch)
         }
         .padding(.horizontal, 14)
@@ -269,20 +264,20 @@ struct ModelLibrarySettingsView: View {
     private var emptySearchCard: some View {
         VStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 24))
+                .dashboardFont(size: 24)
                 .foregroundStyle(DashboardPalette.muted)
             Text("No matching models")
-                .font(.system(size: 15, weight: .semibold))
+                .dashboardFont(size: 15, weight: .semibold)
                 .foregroundStyle(DashboardPalette.ink)
             Text("Try another search term or show all models.")
-                .font(.system(size: 12))
+                .dashboardFont(size: 12)
                 .foregroundStyle(DashboardPalette.muted)
             Button("Reset Filters") {
                 searchQuery = ""
                 installedOnly = false
             }
             .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .medium))
+            .dashboardFont(size: 12, weight: .medium)
             .foregroundStyle(.white)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
@@ -339,10 +334,10 @@ struct ModelLibrarySettingsView: View {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Groq · Whisper Large v3")
-                                .font(.system(size: 14, weight: .semibold))
+                                .dashboardFont(size: 14, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                             Text("Cloud BYOK · ~250ms · 100+ langs")
-                                .font(.system(size: 12))
+                                .dashboardFont(size: 12)
                                 .foregroundStyle(DashboardPalette.muted)
                         }
                         Spacer(minLength: 6)
@@ -378,14 +373,14 @@ struct ModelLibrarySettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 titleView()
-                    .font(.system(size: 11, weight: .medium))
+                    .dashboardFont(size: 11, weight: .medium)
                     .foregroundStyle(DashboardPalette.muted)
                 Circle()
                     .fill(!directKey.isEmpty || hasBYOK ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
                     .frame(width: 6, height: 6)
                 if directKey.isEmpty, hasBYOK {
                     Text("Using BYOK Groq key")
-                        .font(.system(size: 11))
+                        .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.liveGreen)
                 }
                 Spacer()
@@ -395,7 +390,7 @@ struct ModelLibrarySettingsView: View {
                     }
                 } label: {
                     Label("Key", systemImage: "arrow.up.right")
-                        .font(.system(size: 11, weight: .medium))
+                        .dashboardFont(size: 11, weight: .medium)
                         .foregroundStyle(DashboardPalette.muted)
                 }
                 .buttonStyle(.plain)
@@ -403,7 +398,7 @@ struct ModelLibrarySettingsView: View {
 
             SecureField("gsk_...", text: bSettings.groqAPIKey)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .dashboardFont(size: 12)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .background(DashboardPalette.surfaceSoft)
@@ -431,10 +426,10 @@ struct ModelLibrarySettingsView: View {
                     HStack(alignment: .top, spacing: 8) {
                         VStack(alignment: .leading, spacing: 3) {
                             Text("Deepgram · \(settings.dictationDeepgramModel)")
-                                .font(.system(size: 14, weight: .semibold))
+                                .dashboardFont(size: 14, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                             Text("Cloud BYOK · 23× speed")
-                                .font(.system(size: 12))
+                                .dashboardFont(size: 12)
                                 .foregroundStyle(DashboardPalette.muted)
                         }
                         Spacer(minLength: 6)
@@ -454,7 +449,7 @@ struct ModelLibrarySettingsView: View {
 
                 HStack {
                     SettingsRowTitle(.modelLibrarySpeech, "Deepgram model")
-                        .font(.system(size: 11, weight: .medium))
+                        .dashboardFont(size: 11, weight: .medium)
                         .foregroundStyle(DashboardPalette.muted)
                     Spacer()
                     Picker("", selection: bSettings.dictationDeepgramModel) {
@@ -471,7 +466,7 @@ struct ModelLibrarySettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
                         SettingsRowTitle(.modelLibrarySpeech, "Deepgram API key")
-                            .font(.system(size: 11, weight: .medium))
+                            .dashboardFont(size: 11, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                         Circle()
                             .fill(key.isEmpty ? DashboardPalette.rawAmber : DashboardPalette.liveGreen)
@@ -483,7 +478,7 @@ struct ModelLibrarySettingsView: View {
                             }
                         } label: {
                             Label("Key", systemImage: "arrow.up.right")
-                                .font(.system(size: 11, weight: .medium))
+                                .dashboardFont(size: 11, weight: .medium)
                                 .foregroundStyle(DashboardPalette.muted)
                         }
                         .buttonStyle(.plain)
@@ -491,7 +486,7 @@ struct ModelLibrarySettingsView: View {
 
                     SecureField("Deepgram API key", text: bSettings.deepgramAPIKey)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12))
+                        .dashboardFont(size: 12)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(DashboardPalette.surfaceSoft)
@@ -528,7 +523,7 @@ struct ModelLibrarySettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .center, spacing: 6) {
                             Text(model.title)
-                                .font(.system(size: 14, weight: .semibold))
+                                .dashboardFont(size: 14, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .lineLimit(1)
 
@@ -544,7 +539,7 @@ struct ModelLibrarySettingsView: View {
                         }
 
                         Text("\(sizeText) · \(model.coverage) · \(model.superwhisperSpeedBadge)")
-                            .font(.system(size: 12))
+                            .dashboardFont(size: 12)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                     }
@@ -565,17 +560,17 @@ struct ModelLibrarySettingsView: View {
                             if isHot {
                                 HStack(spacing: 4) {
                                     Circle().fill(DashboardPalette.liveGreen).frame(width: 6, height: 6)
-                                    Text("Loaded in memory").font(.system(size: 11, weight: .medium))
+                                    Text("Loaded in memory").dashboardFont(size: 11, weight: .medium)
                                         .foregroundStyle(DashboardPalette.liveGreen)
                                 }
                             } else if isPrewarming {
-                                Text("Warming…").font(.system(size: 11)).foregroundStyle(DashboardPalette.muted)
+                                Text("Warming…").dashboardFont(size: 11).foregroundStyle(DashboardPalette.muted)
                             } else {
                                 DashboardSecondaryPillButton("Prewarm") { coordinator.models.prewarm(model) }
                             }
                         } else if isInstalled {
                             Text("Click card to activate")
-                                .font(.system(size: 11))
+                                .dashboardFont(size: 11)
                                 .foregroundStyle(DashboardPalette.muted)
                         } else {
                             DashboardCircleIconButton(
@@ -619,7 +614,7 @@ struct ModelLibrarySettingsView: View {
 
             if !filteredBYOKTextModels.isEmpty {
                 Text("BYOK text models")
-                    .font(.system(size: 12, weight: .semibold))
+                    .dashboardFont(size: 12, weight: .semibold)
                     .foregroundStyle(DashboardPalette.muted)
 
                 LazyVGrid(columns: twoColGrid, spacing: 12) {
@@ -631,7 +626,7 @@ struct ModelLibrarySettingsView: View {
 
             if !filteredTextModels.isEmpty {
                 SettingsRowTitle(.modelLibraryTextModels, "Local text models")
-                    .font(.system(size: 12, weight: .semibold))
+                    .dashboardFont(size: 12, weight: .semibold)
                     .foregroundStyle(DashboardPalette.muted)
 
                 LazyVGrid(columns: twoColGrid, spacing: 12) {
@@ -662,12 +657,12 @@ struct ModelLibrarySettingsView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(entry.model)
-                                .font(.system(size: 13, weight: .semibold))
+                                .dashboardFont(size: 13, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .lineLimit(1)
 
                             Text("\(entry.connection.title) · \(host)")
-                                .font(.system(size: 11))
+                                .dashboardFont(size: 11)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .lineLimit(1)
                         }
@@ -722,7 +717,7 @@ struct ModelLibrarySettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .center, spacing: 6) {
                             Text(model.title)
-                                .font(.system(size: 14, weight: .semibold))
+                                .dashboardFont(size: 14, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .lineLimit(1)
 
@@ -737,7 +732,7 @@ struct ModelLibrarySettingsView: View {
 
                         HStack(spacing: 6) {
                             Text("\(sizeText) · \(model.quantizationBadge)")
-                                .font(.system(size: 12))
+                                .dashboardFont(size: 12)
                                 .foregroundStyle(DashboardPalette.muted)
                             Spacer()
                             ratingDots(filled: model.capabilityDots)
@@ -759,7 +754,7 @@ struct ModelLibrarySettingsView: View {
                                     Text("\(Int(progress * 100))%").monospacedDigit()
                                 }
                             }
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                         }
                         DashboardCircleIconButton(systemImage: "xmark", helpText: "Cancel download") {
@@ -770,7 +765,7 @@ struct ModelLibrarySettingsView: View {
                     HStack(spacing: 8) {
                         if isInstalled {
                             Text(isSelected ? "Active local model" : "Click card to activate")
-                                .font(.system(size: 11))
+                                .dashboardFont(size: 11)
                                 .foregroundStyle(DashboardPalette.muted)
                             Spacer(minLength: 0)
                             DashboardCircleIconButton(
@@ -805,7 +800,7 @@ struct ModelLibrarySettingsView: View {
                    (coordinator.s1Downloader.failedDownloadModel ?? settings.dictationLocalTextModel) == model
                 {
                     Text(msg)
-                        .font(.system(size: 11, weight: .medium))
+                        .dashboardFont(size: 11, weight: .medium)
                         .foregroundStyle(DashboardPalette.rausch)
                 }
             }
@@ -825,7 +820,7 @@ struct ModelLibrarySettingsView: View {
 
             VStack(alignment: .leading, spacing: 14) {
                 SettingsRowTitle(.modelLibraryAIModels, "Bring Your Own Key (BYOK)")
-                    .font(.system(size: 14, weight: .semibold))
+                    .dashboardFont(size: 14, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
 
                 HStack(spacing: 8) {
@@ -853,12 +848,12 @@ struct ModelLibrarySettingsView: View {
                     select: { $0.map(aiSettings.select) },
                     modelLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Default model")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                     },
                     effortLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Reasoning effort")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                     }
                 )
@@ -871,15 +866,15 @@ struct ModelLibrarySettingsView: View {
                     select: quickActionSettings.select,
                     modelLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Quick Actions model")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                         Text("Default model unless a Quick Action overrides it.")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                     },
                     effortLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Quick Actions reasoning effort")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                     }
                 )
@@ -890,15 +885,15 @@ struct ModelLibrarySettingsView: View {
                     usesSplitRows: true,
                     modelLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Dictation cleanup model")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                         Text("Used for dictation polish and light transcript touch-ups.")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                     },
                     effortLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Cleanup reasoning effort")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                     }
                 )
@@ -908,10 +903,10 @@ struct ModelLibrarySettingsView: View {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         SettingsRowTitle(.modelLibraryAIModels, "Providers")
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                         Text(providerSummary)
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                     }
@@ -937,7 +932,7 @@ struct ModelLibrarySettingsView: View {
                 MenuIconImage(icon: icon, edge: 16)
                     .foregroundStyle(DashboardPalette.ink)
                 Text(title)
-                    .font(.system(size: 11, weight: .medium))
+                    .dashboardFont(size: 11, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
             }
@@ -972,10 +967,10 @@ struct ModelLibrarySettingsView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(connection.title)
-                            .font(.system(size: 13, weight: .semibold))
+                            .dashboardFont(size: 13, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                         Text("\(host) · \(connection.models.count) models")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                     }
@@ -1190,7 +1185,7 @@ struct ModelLibrarySettingsView: View {
                     Spacer()
                     Text(Double(received) / Double(total), format: .percent.precision(.fractionLength(0)))
                 }
-                .font(.system(size: 11))
+                .dashboardFont(size: 11)
                 .foregroundStyle(DashboardPalette.muted)
                 .monospacedDigit()
             }

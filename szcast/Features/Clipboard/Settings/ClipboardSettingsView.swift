@@ -8,45 +8,85 @@ struct ClipboardSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
-            Section {
-                Toggle(isOn: $settings.clipboardEnabled) {
-                    SettingsFeatureToggleLabel(
-                        anchor: .clipboardClipboard, title: "Enable Clipboard History",
-                        subtitle: "Keep copied items ready to reuse.")
-                }
-            }
-            .settingsAnchor(.clipboardClipboard)
+        DashboardSettingsPage(tab: .clipboard) {
+            DashboardPageHeader(
+                "Clipboard History",
+                subtitle: "Keep copied items, links, images, and PDFs indexed privately on this Mac."
+            )
 
-            FeatureCommandsSection(owner: .clipboard, anchor: .clipboardCommands)
+            DashboardFeatureSwitchCard(
+                anchor: .clipboardClipboard,
+                enableTitle: "Enable Clipboard History",
+                enableSubtitle: "Keep copied items ready to reuse.",
+                isEnabled: $settings.clipboardEnabled
+            )
+
+            FeatureCommandsCard(owner: .clipboard, anchor: .clipboardCommands)
                 .settingsEnabled(settings.clipboardEnabled)
 
-            Section {
-                Picker(selection: $settings.clipboardRetention) {
-                    ForEach(ClipboardRetention.allCases) { retention in
-                        Text(retention.title).tag(retention)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .clipboardHistory) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.clipboardHistory, "Keep history for")
-                }
-                Toggle(isOn: $settings.clipboardTextSearchEnabled) {
-                    SettingsRowTitle(.clipboardHistory, "Search text in images and PDFs")
-                    Text("Recognized on this Mac while idle.")
-                }
-                Toggle(isOn: $settings.clipboardFetchLinkPreviews) {
-                    SettingsRowTitle(.clipboardHistory, "Fetch website previews for links")
-                    Text("Show title, summary, and preview image for copied URLs.")
-                }
-                Picker(selection: $settings.clipboardDefaultAction) {
-                    ForEach(ClipboardDefaultAction.allCases) { action in
-                        Text(action.title).tag(action)
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Picker("", selection: $settings.clipboardRetention) {
+                        ForEach(ClipboardRetention.allCases) { retention in
+                            Text(retention.title).tag(retention)
+                        }
                     }
-                } label: {
-                    SettingsRowTitle(.clipboardHistory, "Default action")
-                    Text("↵ does this, and Paste takes its shortcut.")
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
-            } header: {
-                SettingsSectionHeader(.clipboardHistory)
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.clipboardHistory, "Search text in images and PDFs")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Recognized on this Mac while idle.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.clipboardTextSearchEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.clipboardHistory, "Fetch website previews for links")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Show title, summary, and preview image for copied URLs.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.clipboardFetchLinkPreviews)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.clipboardHistory, "Default action")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("↵ does this, and Paste takes its shortcut.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.clipboardDefaultAction) {
+                        ForEach(ClipboardDefaultAction.allCases) { action in
+                            Text(action.title).tag(action)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
+                }
             }
             .settingsEnabled(settings.clipboardEnabled)
 
@@ -57,17 +97,20 @@ struct ClipboardSettingsView: View {
             )
             .settingsEnabled(settings.clipboardEnabled)
 
-            Section {
-                LabeledContent {
-                    Button("Clear…", role: .destructive) { confirmingClear = true }
-                } label: {
+            DashboardSettingsCard {
+                DashboardLabeledRow {
                     SettingsRowTitle(.clipboardDisabledApplications, "Clear history")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Removes every item in the history.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Button("Clear…", role: .destructive) { confirmingClear = true }
+                        .buttonStyle(.airbnbDestructive(compact: true))
                 }
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.clipboard)
         .confirmationDialog(
             "Clear clipboard history?",
             isPresented: $confirmingClear,

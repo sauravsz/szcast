@@ -261,11 +261,12 @@ struct KeePassXCScreen: PaletteScreen {
     }
 
     static func filteredEntries(service: KeePassXCService, query rawQuery: String) -> [KeePassXCEntry] {
+        let active = service.entries.filter { !KeePassXCService.isRecycleBinPath($0.path, group: $0.group) }
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if query.isEmpty {
-            return service.entries
+            return active
         }
-        let inMemory = service.entries.filter { entry in
+        let inMemory = active.filter { entry in
             entry.title.localizedCaseInsensitiveContains(query) ||
             entry.path.localizedCaseInsensitiveContains(query) ||
             (entry.group?.localizedCaseInsensitiveContains(query) ?? false) ||

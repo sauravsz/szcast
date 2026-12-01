@@ -53,18 +53,17 @@ enum AccessibilityText {
             element,
             kAXSelectedTextAttribute as CFString,
             &value)
-        if status == .success, let text = value as? String {
-            if !text.isEmpty {
-                return DetailedSelection(selection: .text(text), isExplicitlyEmpty: false)
-            }
-            return DetailedSelection(selection: .empty, isExplicitlyEmpty: true)
+        if status == .success, let text = value as? String, !text.isEmpty {
+            return DetailedSelection(selection: .text(text), isExplicitlyEmpty: false)
         }
-        if let web = webSelection(in: element), !web.isEmpty {
+        if let web = webSelection(in: element) ?? enclosingWebAreaSelection(from: element),
+            !web.isEmpty
+        {
             return DetailedSelection(selection: .text(web), isExplicitlyEmpty: false)
         }
-        return DetailedSelection(
-            selection: .empty,
-            isExplicitlyEmpty: hasZeroLengthSelectionRange(in: element))
+        let isExplicitlyEmpty = (status == .success && (value as? String)?.isEmpty == true)
+            || hasZeroLengthSelectionRange(in: element)
+        return DetailedSelection(selection: .empty, isExplicitlyEmpty: isExplicitlyEmpty)
     }
 
     private static func hasZeroLengthSelectionRange(in element: AXUIElement) -> Bool {
@@ -123,5 +122,32 @@ enum AccessibilityText {
                 &value) == .success
         else { return nil }
         return value as? String
+    }
+
+    /// Child nodes inside web views can lack marker attributes while their enclosing `AXWebArea` holds selection.
+    private static func enclosingWebAreaSelection(from element: AXUIElement) -> String? {
+        var current = element
+        for _ in 0..<8 {
+            var parentValue: CFTypeRef?
+            guard
+                AXUIElementCopyAttributeValue(
+                    current,
+                    kAXParentAttribute as CFString,
+                    &parentValue) == .success,
+                let parentValue,
+                CFGetTypeID(parentValue) == AXUIElementGetTypeID()
+            else { return nil }
+            let parent = unsafeDowncast(parentValue, to: AXUIElement.self)
+            var roleValue: CFTypeRef?
+            let role = AXUIElementCopyAttributeValue(
+                parent,
+                kAXRoleAttribute as CFString,
+                &roleValue) == .success ? (roleValue as? String) : nil
+            if role == "AXWebArea" {
+                return webSelection(in: parent)
+            }
+            current = parent
+        }
+        return nil
     }
 }

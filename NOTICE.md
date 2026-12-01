@@ -457,3 +457,10 @@ The corresponding implementations reside in:
 - `szcast/Features/Dictation/Service/AvroPhoneticConverter.swift`
 - `szcast/Features/Dictation/Service/HinglishPhoneticConverter.swift`
 
+## Bundled Typography
+
+szcast bundles the optional **Plus Jakarta Sans** variable typeface (`PlusJakartaSans[wght].ttf`, `PlusJakartaSans-Italic[wght].ttf`):
+
+- Copyright 2020 The Plus Jakarta Sans Project Authors (<https://github.com/tokotype/PlusJakartaSans>)
+- Licensed under the SIL Open Font License, Version 1.1 — see [`szcast/Resources/Fonts/OFL.txt`](szcast/Resources/Fonts/OFL.txt)
+

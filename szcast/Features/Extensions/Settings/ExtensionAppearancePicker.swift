@@ -159,7 +159,7 @@ struct SymbolTile: View {
                 .foregroundStyle(.white)
         } else {
             Image(systemName: symbol)
-                .font(.system(size: side * 0.46, weight: .medium))
+                .dashboardFont(size: side * 0.46, weight: .medium)
                 .foregroundStyle(.white)
         }
     }

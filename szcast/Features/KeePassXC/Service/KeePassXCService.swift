@@ -320,6 +320,55 @@ final class KeePassXCService: Observable {
 
     // MARK: - Entry Listing & Filtering
 
+    static func isRecycleBinPath(_ path: String, group: String? = nil) -> Bool {
+        let pathGroups = path
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .dropLast()
+        if pathGroups.contains(where: isRecycleBinGroupName) {
+            return true
+        }
+        if let group {
+            let explicitGroups = group.split(separator: "/", omittingEmptySubsequences: true)
+            if explicitGroups.contains(where: isRecycleBinGroupName) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func isRecycleBinGroupName(_ segment: Substring) -> Bool {
+        let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.caseInsensitiveCompare("Recycle Bin") == .orderedSame
+    }
+
+    static func parseEntries(
+        fromCliOutput output: String,
+        existingEntries: [KeePassXCEntry] = []
+    ) -> [KeePassXCEntry] {
+        let lines = output.components(separatedBy: .newlines)
+        var loaded: [KeePassXCEntry] = []
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Filter out empty lines, group directory lines ending in "/", and Recycle Bin items.
+            guard !trimmed.isEmpty, !trimmed.hasSuffix("/") else { continue }
+            let normalizedPath = trimmed.hasPrefix("/") ? String(trimmed.dropFirst()) : trimmed
+            guard !normalizedPath.isEmpty, !isRecycleBinPath(normalizedPath) else { continue }
+            if let existing = existingEntries.first(where: { $0.path == normalizedPath }) {
+                loaded.append(existing)
+                continue
+            }
+            let parts = normalizedPath
+                .split(separator: "/", omittingEmptySubsequences: true)
+                .map(String.init)
+            guard let title = parts.last, !title.isEmpty else { continue }
+            let group = parts.count > 1 ? parts.dropLast().joined(separator: "/") : nil
+            loaded.append(KeePassXCEntry(path: normalizedPath, title: title, group: group))
+        }
+
+        return loaded
+    }
+
     func loadEntries() async {
         guard isConfigured else {
             errorMessage = String(localized: "Please configure your KeePassXC database path in Settings.")
@@ -348,18 +397,7 @@ final class KeePassXCService: Observable {
 
         do {
             let output = try await executeCli(arguments: args, input: password.isEmpty ? nil : password)
-            let lines = output.components(separatedBy: .newlines)
-            var loaded: [KeePassXCEntry] = []
-
-            for line in lines {
-                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                // Filter out empty lines and directory/group names that end in "/"
-                guard !trimmed.isEmpty, !trimmed.hasSuffix("/") else { continue }
-                let parts = trimmed.components(separatedBy: "/")
-                let title = parts.last ?? trimmed
-                let group = parts.count > 1 ? parts.dropLast().joined(separator: "/") : nil
-                loaded.append(KeePassXCEntry(path: trimmed, title: title, group: group))
-            }
+            let loaded = Self.parseEntries(fromCliOutput: output)
 
             self.entries = loaded
             self.filteredEntries = loaded
@@ -387,29 +425,16 @@ final class KeePassXCService: Observable {
         }
         args.append(contentsOf: [db, term])
         let output = try await executeCli(arguments: args, input: password.isEmpty ? nil : password)
-        let lines = output.components(separatedBy: .newlines)
-        var result: [KeePassXCEntry] = []
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, !trimmed.hasSuffix("/") else { continue }
-            if let existing = entries.first(where: { $0.path == trimmed }) {
-                result.append(existing)
-            } else {
-                let parts = trimmed.components(separatedBy: "/")
-                let title = parts.last ?? trimmed
-                let group = parts.count > 1 ? parts.dropLast().joined(separator: "/") : nil
-                result.append(KeePassXCEntry(path: trimmed, title: title, group: group))
-            }
-        }
-        return result
+        return Self.parseEntries(fromCliOutput: output, existingEntries: entries)
     }
 
     func filterEntries(query: String) {
+        let activeEntries = entries.filter { !Self.isRecycleBinPath($0.path, group: $0.group) }
         let clean = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if clean.isEmpty {
-            filteredEntries = entries
+            filteredEntries = activeEntries
         } else {
-            let matched = entries.filter { entry in
+            let matched = activeEntries.filter { entry in
                 entry.title.localizedCaseInsensitiveContains(clean) ||
                 entry.path.localizedCaseInsensitiveContains(clean) ||
                 (entry.username.localizedCaseInsensitiveContains(clean)) ||
@@ -422,7 +447,8 @@ final class KeePassXCService: Observable {
                     guard let self = self else { return }
                     if let results = try? await self.searchCli(term: query), !results.isEmpty {
                         var combined = self.filteredEntries
-                        for r in results where !combined.contains(where: { $0.path == r.path }) {
+                        for r in results where !Self.isRecycleBinPath(r.path, group: r.group)
+                            && !combined.contains(where: { $0.path == r.path }) {
                             combined.append(r)
                         }
                         self.filteredEntries = combined

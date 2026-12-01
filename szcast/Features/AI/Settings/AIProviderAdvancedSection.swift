@@ -27,49 +27,62 @@ struct AIProviderAdvancedSection: View {
     }
 
     var body: some View {
-        Section {
-            LabeledContent {
-                HStack(spacing: Theme.Spacing.sm) {
-                    TextField("Command path", text: $path, prompt: Text("Automatic"))
-                        .labelsHidden()
-                        .font(.callout.monospaced())
-                        .autocorrectionDisabled()
-                        .focused($focus, equals: .path)
-                        .onSubmit(save)
-                    Button("Choose…", action: choose)
-                        .fixedSize()
+        VStack(alignment: .leading, spacing: 14) {
+            DashboardSettingsCard(title: "Command") {
+                DashboardLabeledRow {
+                    Text("Command path")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Empty finds \(kind.command) the way Terminal does.")
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        TextField("Command path", text: $path, prompt: Text("Automatic"))
+                            .labelsHidden()
+                            .font(.callout.monospaced())
+                            .autocorrectionDisabled()
+                            .dashboardTextInput(isFocused: focus == .path, compact: true)
+                            .frame(minWidth: 190)
+                            .focused($focus, equals: .path)
+                            .onSubmit(save)
+                        Button("Choose…", action: choose)
+                            .buttonStyle(.airbnbSecondary(compact: true))
+                            .fixedSize()
+                    }
                 }
-            } label: {
-                Text("Command path")
-                Text("Empty finds \(kind.command) the way Terminal does.")
+                .task(id: kind) { load() }
+                .onChange(of: focus) { old, new in
+                    if old != nil, old != new { save() }
+                }
             }
-            .task(id: kind) { load() }
-            .onChange(of: focus) { old, new in
-                if old != nil, old != new { save() }
+
+            DashboardSettingsCard(title: "Environment") {
+                DashboardLabeledRow {
+                    Text("Variables")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Set for \(kind.title) only, each time it starts.")
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Button("Add Variable", action: addVariable)
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                        .fixedSize()
+                        .disabled(readFailed)
+                }
+                ForEach($variables) { $variable in
+                    DashboardDivider()
+                    variableRow($variable)
+                }
+                DashboardDivider()
+                Text(footer)
+                    .font(.caption)
+                    .foregroundStyle(
+                        saveFailed || readFailed
+                            ? AnyShapeStyle(DashboardPalette.errorText)
+                            : AnyShapeStyle(DashboardPalette.muted))
             }
-        } header: {
-            Text("Command")
-        }
-        Section {
-            LabeledContent {
-                Button("Add Variable", action: addVariable)
-                    .fixedSize()
-                    .disabled(readFailed)
-            } label: {
-                Text("Variables")
-                Text("Set for \(kind.title) only, each time it starts.")
-            }
-            ForEach($variables) { $variable in
-                variableRow($variable)
-            }
-        } header: {
-            Text("Environment")
-        } footer: {
-            Text(footer)
-                .font(.caption)
-                .foregroundStyle(
-                    saveFailed || readFailed
-                        ? AnyShapeStyle(Theme.Colors.destructive) : AnyShapeStyle(.secondary))
         }
     }
 
@@ -81,6 +94,7 @@ struct AIProviderAdvancedSection: View {
                     .labelsHidden()
                     .font(.callout.monospaced())
                     .autocorrectionDisabled()
+                    .dashboardTextInput(isFocused: focus == .name(draft.id), compact: true)
                     .frame(width: Theme.Size.aiVariableName)
                     .focused($focus, equals: .name(draft.id))
                     .onSubmit(save)
@@ -90,6 +104,7 @@ struct AIProviderAdvancedSection: View {
                 )
                 .labelsHidden()
                 .font(.callout.monospaced())
+                .dashboardTextInput(isFocused: focus == .value(draft.id), compact: true)
                 .focused($focus, equals: .value(draft.id))
                 .onSubmit(save)
                 Button {

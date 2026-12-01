@@ -8,28 +8,34 @@ struct FallbacksSettingsView: View {
     private var fallbacks: [Fallback] { core.fallbackCoordinator.available }
 
     var body: some View {
-        Form {
-            Section {
+        DashboardSettingsPage(tab: .fallbacks) {
+            DashboardPageHeader(
+                "Fallbacks",
+                subtitle: "Actions offered beneath empty or unmatched searches as “Use … with”."
+            )
+
+            DashboardSettingsCard(
+                anchor: .fallbacksFallbacks,
+                trailingText: "\(fallbacks.count)",
+                footer: "Shown below every search as “Use … with”. Includes quicklinks with an {argument}."
+            ) {
                 let fallbacks = fallbacks
                 if fallbacks.isEmpty {
                     Text("Nothing to offer — their features are off.")
-                        .foregroundStyle(.secondary)
+                        .dashboardFont(size: 13)
+                        .foregroundStyle(DashboardPalette.muted)
                         .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 12)
                 } else {
                     ForEach(Array(fallbacks.enumerated()), id: \.element) { index, fallback in
+                        if index > 0 {
+                            DashboardDivider()
+                        }
                         FallbackRow(fallback: fallback, order: fallbacks, index: index)
                     }
                 }
-            } header: {
-                SettingsSectionHeader(.fallbacksFallbacks)
-            } footer: {
-                Text("Shown below every search as “Use … with”. Includes quicklinks with an {argument}.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.fallbacks)
         .releasesFocusOnOutsideClick()
     }
 }
@@ -49,20 +55,20 @@ private struct FallbackRow: View {
                 AppIconView(app: entry)
                     .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
             } trailing: {
-                Button {
+                DashboardCircleIconButton(
+                    systemImage: "chevron.up",
+                    helpText: "Move \(entry.name) up",
+                    disabled: index == 0
+                ) {
                     move(by: -1)
-                } label: {
-                    Image(systemName: "chevron.up")
                 }
-                .disabled(index == 0)
-                .accessibilityLabel("Move \(entry.name) up")
-                Button {
+                DashboardCircleIconButton(
+                    systemImage: "chevron.down",
+                    helpText: "Move \(entry.name) down",
+                    disabled: index == order.count - 1
+                ) {
                     move(by: 1)
-                } label: {
-                    Image(systemName: "chevron.down")
                 }
-                .disabled(index == order.count - 1)
-                .accessibilityLabel("Move \(entry.name) down")
                 Toggle("", isOn: enabledBinding)
                     .labelsHidden()
                     .toggleStyle(.checkbox)

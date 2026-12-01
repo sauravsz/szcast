@@ -8,21 +8,35 @@ struct CustomWindowSizesSection: View {
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        Section {
-            ForEach(store.sizes) { size in
-                CustomWindowSizeRow(
-                    size: size,
-                    showsInLauncher: settings.windowManagementShowInLauncher,
-                    onEdit: { onEdit(size) },
-                    onDelete: { delete(size) })
+        DashboardSettingsCard(
+            anchor: .windowManagementCustomSizes,
+            trailingText: store.sizes.isEmpty ? nil : "\(store.sizes.count)"
+        ) {
+            if store.sizes.isEmpty {
+                Text("No custom sizes yet.")
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.muted)
+            } else {
+                ForEach(Array(store.sizes.enumerated()), id: \.element.id) { index, size in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
+                    CustomWindowSizeRow(
+                        size: size,
+                        showsInLauncher: settings.windowManagementShowInLauncher,
+                        onEdit: { onEdit(size) },
+                        onDelete: { delete(size) })
+                }
             }
+
+            DashboardDivider()
+
             Button {
                 onEdit(nil)
             } label: {
                 SettingsRowTitle(.windowManagementCustomSizes, "New Custom Size")
             }
-        } header: {
-            SettingsSectionHeader(.windowManagementCustomSizes)
+            .buttonStyle(.airbnbPrimary(compact: true))
         }
     }
 

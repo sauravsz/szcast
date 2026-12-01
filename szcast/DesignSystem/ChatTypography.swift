@@ -73,11 +73,20 @@ struct ChatTypography: Sendable, Equatable {
     }
 
     private func resolveNSFont(size: CGFloat, weight: NSFont.Weight = .regular, family: String?) -> NSFont {
-        if let family, !family.isEmpty, let custom = NSFont(name: family, size: size) {
-            let descriptor = custom.fontDescriptor.addingAttributes([
+        if let family, !family.isEmpty {
+            if let custom = NSFont(name: family, size: size) {
+                let descriptor = custom.fontDescriptor.addingAttributes([
+                    .traits: [NSFontDescriptor.TraitKey.weight: weight]
+                ])
+                return NSFont(descriptor: descriptor, size: size) ?? custom
+            }
+            let descriptor = NSFontDescriptor(fontAttributes: [
+                .family: family,
                 .traits: [NSFontDescriptor.TraitKey.weight: weight]
             ])
-            return NSFont(descriptor: descriptor, size: size) ?? custom
+            if let resolved = NSFont(descriptor: descriptor, size: size) {
+                return resolved
+            }
         }
         return .systemFont(ofSize: size, weight: weight)
     }

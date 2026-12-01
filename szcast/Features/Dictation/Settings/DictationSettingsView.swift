@@ -66,23 +66,40 @@ struct DictationSettingsView: View {
         @Bindable var settings = settings
 
         VStack(spacing: 0) {
-            Picker("", selection: $selectedSection) {
-                ForEach(DictationSettingsSection.allCases) { section in
-                    Text(section.title).tag(section)
+            VStack(alignment: .leading, spacing: 14) {
+                DashboardPageHeader(
+                    "Dictation",
+                    subtitle: "On-device voice transcription, live preview, AI polish, dictionary & history."
+                )
+
+                HStack(spacing: 20) {
+                    ForEach(DictationSettingsSection.allCases) { section in
+                        DashboardUnderlineTab(
+                            title: section.title,
+                            isSelected: selectedSection == section
+                        ) {
+                            withAnimation(DashboardCardMotion.gentle) {
+                                selectedSection = section
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .overlay(alignment: .bottom) {
+                    DashboardDivider()
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 20)
-            .padding(.vertical, Theme.Spacing.md)
-
-            Divider()
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(DashboardPalette.canvas)
 
             if selectedSection == .insights {
                 DictationInsightsDashboardView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                Form {
+                DashboardSettingsPage(tab: .dictation) {
                     switch selectedSection {
                     case .insights:
                         EmptyView()
@@ -98,10 +115,9 @@ struct DictationSettingsView: View {
                         historySection(settings: settings)
                     }
                 }
-                .formStyle(.grouped)
             }
         }
-        .settingsScrollTarget(.dictation)
+        .background(DashboardPalette.canvas)
         .onAppear {
             syncSectionForScrollRequest(navigation.scrollRequest)
             microphoneAccess = Permissions.microphoneAccess()
@@ -157,7 +173,26 @@ struct DictationSettingsView: View {
         case .dictationDictation, .dictationCommands, .dictationAudioTools:
             selectedSection = .general
         case .dictationOutput:
-            selectedSection = .formatting
+            if case .row(_, let title) = request?.target {
+                switch title {
+                case "Input device", "Whisper mode", "Instant mic pre-roll (350ms)",
+                    "Voice isolation & echo cancellation", "Pause media automatically",
+                    "Floating pill placement", "Compact orb pill", "Media during dictation",
+                    "When finished", "Pasting method", "Auto-copy to clipboard",
+                    "Voice activity detection (VAD)", "Speaker diarization",
+                    "Capture system audio in meetings", "Start meetings muted",
+                    "Auto-stop on prolonged silence":
+                    selectedSection = .general
+                case "Self-Learning Dictionary":
+                    selectedSection = .dictionary
+                case "Audio archive retention":
+                    selectedSection = .history
+                default:
+                    selectedSection = .formatting
+                }
+            } else {
+                selectedSection = .formatting
+            }
         default:
             break
         }
@@ -169,290 +204,441 @@ struct DictationSettingsView: View {
     private func generalSection(settings: AppSettings) -> some View {
         @Bindable var bSettings = settings
 
-        Section {
-            Toggle(isOn: enabledBinding) {
-                SettingsFeatureToggleLabel(
-                    anchor: .dictationDictation, title: "Enable Dictation",
-                    subtitle: "Transcribe speech on your Mac with a local model.")
-            }
-            if microphoneAccess != .authorized {
-                HStack(alignment: .center, spacing: Theme.Spacing.lg) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .frame(width: SettingsListMetrics.iconSize)
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                        Text("Microphone access required")
-                            .foregroundStyle(.orange)
-                        Text("Needed to record your dictation.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: Theme.Spacing.lg)
-                    Button(microphoneAccess == .notDetermined ? "Grant Access…" : "Open System Settings") {
-                        if microphoneAccess == .notDetermined {
-                            Task {
-                                _ = await Permissions.requestMicrophoneAccess()
-                                microphoneAccess = Permissions.microphoneAccess()
-                            }
-                        } else {
-                            Permissions.openMicrophoneSettings()
+        DashboardFeatureSwitchCard(
+            anchor: .dictationDictation,
+            enableTitle: "Enable Dictation",
+            enableSubtitle: "Transcribe speech on your Mac with a local model.",
+            isEnabled: enabledBinding
+        )
+
+        if microphoneAccess != .authorized {
+            HStack(spacing: 12) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(DashboardPalette.errorText)
+                    .frame(width: SettingsListMetrics.iconSize)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Microphone access required")
+                        .dashboardFont(size: 13, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.errorText)
+                    Text("Needed to record your dictation.")
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+                Spacer(minLength: 12)
+                Button(microphoneAccess == .notDetermined ? "Grant Access…" : "Open System Settings") {
+                    if microphoneAccess == .notDetermined {
+                        Task {
+                            _ = await Permissions.requestMicrophoneAccess()
+                            microphoneAccess = Permissions.microphoneAccess()
                         }
+                    } else {
+                        Permissions.openMicrophoneSettings()
                     }
                 }
+                .buttonStyle(.airbnbPrimary(compact: true))
             }
+            .dashboardSurfaceCard(
+                padding: 14,
+                background: DashboardPalette.surfaceSoft,
+                stroke: DashboardPalette.errorText.opacity(0.35)
+            )
         }
-        .settingsAnchor(.dictationDictation)
 
         if settings.dictationEnabled {
             dictationHealthInspectorSection(settings: settings)
 
-            Section {
-                Picker(selection: microphoneBinding) {
-                    Text(microphones.isEmpty ? "No microphone available" : "System default").tag("")
-                    if !microphones.isEmpty { Divider() }
-                    ForEach(microphones, id: \.uniqueID) { microphone in
-                        Text(microphone.localizedName).tag(microphone.uniqueID)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .dictationCommands) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Input device")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Choose the microphone used for recording.")
-                }
-
-                Picker(selection: $bSettings.dictationMode) {
-                    ForEach(DictationMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: microphoneBinding) {
+                        Text(microphones.isEmpty ? "No microphone available" : "System default").tag("")
+                        if !microphones.isEmpty { Divider() }
+                        ForEach(microphones, id: \.uniqueID) { microphone in
+                            Text(microphone.localizedName).tag(microphone.uniqueID)
+                        }
                     }
-                } label: {
-                    SettingsRowTitle(.dictationCommands, "Recording mode")
-                    Text("Hold to talk, or press once to start and again to stop.")
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
                 }
 
-                Toggle(isOn: $bSettings.dictationDoubleTapToLock) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.dictationCommands, "Recording mode")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Hold to talk, or press once to start and again to stop.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationMode) {
+                        ForEach(DictationMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationCommands, "Double-tap to lock hands-free")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Rapidly double-tap the shortcut to record continuously without holding the key.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationDoubleTapToLock)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
                 .disabled(settings.dictationMode == .toggle)
 
-                Toggle(isOn: $bSettings.dictationWhisperMode) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Whisper mode")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Boosts microphone sensitivity for soft, sub-vocal whispered speech in quiet rooms.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationWhisperMode)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Toggle(isOn: $bSettings.dictationWarmPreRoll) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Instant mic pre-roll (350ms)")
-                    Text("Keeps a lightweight ring buffer armed so the first syllable never clips. (Shows mic indicator when enabled.)")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(
+                        """
+                        Keeps a lightweight ring buffer armed so the first syllable never clips. \
+                        (Shows mic indicator when enabled.)
+                        """
+                    )
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationWarmPreRoll)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Toggle(isOn: $bSettings.dictationVoiceProcessing) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Voice isolation & echo cancellation")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Uses Apple Voice Processing DSP on built-in and USB mics to reject speakers and fan noise.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationVoiceProcessing)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Toggle(isOn: $bSettings.dictationPauseMedia) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Pause media automatically")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Pauses Apple Music, Spotify, and browser/video Now-Playing audio while dictating, then resumes.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationPauseMedia)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Picker(selection: dictationPresetBinding) {
-                    ForEach(DictationHotkeyPreset.allCases) { preset in
-                        Text(preset.title).tag(preset)
-                    }
-                } label: {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationCommands, "Shortcut")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(dictationPresetBinding.wrappedValue.summary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: dictationPresetBinding) {
+                        ForEach(DictationHotkeyPreset.allCases) { preset in
+                            Text(preset.title).tag(preset)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
                 }
+
+                DashboardDivider()
 
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: Theme.Spacing.xs) {
-                            SettingsRowTitle(.dictationCommands, dictationPresetBinding.wrappedValue == .custom ? "Custom Hotkey" : "Assigned Key")
+                            SettingsRowTitle(
+                                .dictationCommands,
+                                dictationPresetBinding.wrappedValue == .custom ? "Custom Hotkey" : "Assigned Key"
+                            )
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
                             if coordinator.holdShortcutIssue != nil {
                                 Image(systemName: "exclamationmark.triangle.fill")
-                                    .foregroundStyle(.orange)
+                                    .foregroundStyle(DashboardPalette.errorText)
                                     .font(.caption)
                             }
                         }
                         if let issue = coordinator.holdShortcutIssue {
                             Text(issue)
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(DashboardPalette.errorText)
                         } else {
                             Text("Click to record any custom hotkey or modifier.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                                .foregroundStyle(DashboardPalette.muted)
                         }
                     }
                     Spacer()
                     ShortcutRecorder(action: .dictation)
                 }
 
-                HStack(spacing: Theme.Spacing.xs) {
+                HStack(spacing: 6) {
                     Text("Presets:")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
 
-                    Button {
+                    hotkeyPresetChip("Fn key", isActive: dictationPresetBinding.wrappedValue == .fn) {
                         hotKeys.setBinding(DictationHotkeyPreset.fn.binding, for: .dictation)
-                    } label: {
-                        Text("Fn key")
-                            .font(.caption)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(dictationPresetBinding.wrappedValue == .fn ? Theme.Colors.settingsAccent : .secondary)
-
-                    Button {
+                    hotkeyPresetChip("⌥Space", isActive: dictationPresetBinding.wrappedValue == .optionSpace) {
                         hotKeys.setBinding(DictationHotkeyPreset.optionSpace.binding, for: .dictation)
-                    } label: {
-                        Text("⌥Space")
-                            .font(.caption)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(dictationPresetBinding.wrappedValue == .optionSpace ? Theme.Colors.settingsAccent : .secondary)
-
-                    Button {
+                    hotkeyPresetChip("⌃Space", isActive: dictationPresetBinding.wrappedValue == .controlSpace) {
                         hotKeys.setBinding(DictationHotkeyPreset.controlSpace.binding, for: .dictation)
-                    } label: {
-                        Text("⌃Space")
-                            .font(.caption)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(dictationPresetBinding.wrappedValue == .controlSpace ? Theme.Colors.settingsAccent : .secondary)
-
-                    Button {
+                    hotkeyPresetChip("Record custom…", isActive: dictationPresetBinding.wrappedValue == .custom) {
                         hotKeys.recordingAction = .dictation
-                    } label: {
-                        Text("Record custom…")
-                            .font(.caption)
                     }
-                    .buttonStyle(.bordered)
-                    .tint(dictationPresetBinding.wrappedValue == .custom ? Theme.Colors.settingsAccent : .secondary)
                 }
 
                 Text("Press Escape anytime to cancel an active recording.")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
 
-                Toggle(isOn: $bSettings.dictationPlaysSounds) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationCommands, "Play sounds")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Play a sound when recording starts and stops.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationPlaysSounds)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
 
-                Picker(selection: $bSettings.dictationPillPosition) {
-                    ForEach(DictationPillPosition.allCases) { pos in
-                        Text(pos.title).tag(pos)
-                    }
-                } label: {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Floating pill placement")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Choose where the live listening capsule appears on your screen.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationPillPosition) {
+                        ForEach(DictationPillPosition.allCases) { pos in
+                            Text(pos.title).tag(pos)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
                 .accessibilityLabel("Floating pill placement")
 
-                Toggle(isOn: $bSettings.dictationCompactPill) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Compact orb pill")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Shows a minimal floating waveform orb instead of a wide live-preview bar.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationCompactPill)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
                 .accessibilityLabel("Compact orb pill")
-            } header: {
-                SettingsSectionHeader(.dictationCommands)
             }
 
-            Section {
-                Picker(selection: $bSettings.dictationOtherAudioMode) {
-                    ForEach(DictationOtherAudioMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .dictationOutput) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Media during dictation")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(settings.dictationOtherAudioMode.summary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationOtherAudioMode) {
+                        ForEach(DictationOtherAudioMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
 
-                Picker(selection: $bSettings.dictationDestination) {
-                    ForEach(DictationDestination.allCases) { destination in
-                        Text(destination.title).tag(destination)
-                    }
-                } label: {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "When finished")
-                }
-
-                Picker(selection: $bSettings.dictationPasteMode) {
-                    ForEach(DictationPasteMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Picker("", selection: $bSettings.dictationDestination) {
+                        ForEach(DictationDestination.allCases) { destination in
+                            Text(destination.title).tag(destination)
+                        }
                     }
-                } label: {
-                    SettingsRowTitle(.dictationOutput, "Pasting method")
-                    Text(settings.dictationPasteMode.summary)
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
 
-                Toggle(isOn: $bSettings.dictationAutoCopyToClipboard) {
-                    SettingsRowTitle(.dictationOutput, "Auto-copy to clipboard")
-                    Text("Copies dictation when automatic pasting is skipped or unavailable.")
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.dictationOutput, "Pasting method")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(settings.dictationPasteMode.summary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationPasteMode) {
+                        ForEach(DictationPasteMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
-            } header: {
-                SettingsSectionHeader(.dictationOutput)
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.dictationOutput, "Auto-copy to clipboard")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Copies dictation when automatic pasting is skipped or unavailable.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationAutoCopyToClipboard)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
             }
 
-            Section {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Add selected word to Dictionary")
-                        Text("Select a misheard word in any app, then press these keys.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+            DashboardSettingsCard(title: "Dictation Shortcuts") {
+                DashboardLabeledRow {
+                    Text("Add selected word to Dictionary")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Select a misheard word in any app, then press these keys.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     ShortcutRecorder(action: .dictationAddWord)
                 }
 
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Paste last dictation")
-                        Text("Pastes your most recent transcription.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    Text("Paste last dictation")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Pastes your most recent transcription.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     ShortcutRecorder(action: .dictationPasteLast)
                 }
 
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Copy last dictation")
-                        Text("Copies your most recent transcription to clipboard.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    Text("Copy last dictation")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Copies your most recent transcription to clipboard.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     ShortcutRecorder(action: .dictationCopyLast)
                 }
 
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        SettingsRowTitle(.dictationCommands, "Secondary dictation (Raw mode)")
-                        Text("Records literal verbatim text bypassing AI polish.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.dictationCommands, "Secondary dictation (Raw mode)")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Records literal verbatim text bypassing AI polish.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     ShortcutRecorder(action: .dictationSecondary)
                 }
 
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Switch transcription model")
-                        Text("Opens a quick picker for downloaded local and configured cloud models.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    Text("Switch transcription model")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Opens a quick picker for downloaded local and configured cloud models.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     ShortcutRecorder(action: .command(.switchTranscriptionModel))
                 }
 
-                Toggle(isOn: $bSettings.dictationRetainCancelled) {
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationCommands, "Retain cancelled dictations")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Transcribes and saves cancelled (Esc) recordings to history instead of discarding.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationRetainCancelled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-            } header: {
-                Text("Dictation Shortcuts")
             }
 
             livePreviewSection(settings: settings)
@@ -462,98 +648,168 @@ struct DictationSettingsView: View {
     }
 
     @ViewBuilder
+    private func hotkeyPresetChip(_ title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.plain)
+            .dashboardFont(size: 11.5, weight: isActive ? .semibold : .medium)
+            .foregroundStyle(isActive ? DashboardPalette.selectedSegmentInk : DashboardPalette.body)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(
+                Capsule().fill(isActive ? DashboardPalette.selectedSegmentBg : DashboardPalette.surfaceSoft)
+            )
+            .overlay(
+                Capsule().strokeBorder(
+                    isActive ? DashboardPalette.selectedSegmentBg : DashboardPalette.hairline,
+                    lineWidth: 1
+                )
+            )
+    }
+
+    @ViewBuilder
     private func audioIntelligenceAndCLISection(settings: AppSettings) -> some View {
         @Bindable var bSettings = settings
-        Section {
-            Toggle(isOn: $bSettings.dictationVADEnabled) {
+        DashboardSettingsCard(title: "Long Audio, Diarization & CLI") {
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Voice activity detection (VAD)")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Skips long silence via CoreML Silero VAD before ASR decoding.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationVADEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Picker(selection: $bSettings.dictationSpeakerCount) {
-                Text("Auto detect speakers").tag(0)
-                ForEach(1...12, id: \.self) { count in
-                    Text("\(count) Speaker\(count == 1 ? "" : "s")").tag(count)
-                }
-            } label: {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Speaker diarization")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Segments multi-speaker files and remote meeting participants offline.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Picker("", selection: $bSettings.dictationSpeakerCount) {
+                    Text("Auto detect speakers").tag(0)
+                    ForEach(1...12, id: \.self) { count in
+                        Text("\(count) Speaker\(count == 1 ? "" : "s")").tag(count)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 180)
             }
 
-            Toggle(isOn: $bSettings.dictationMeetingCapturesSystemAudio) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Capture system audio in meetings")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Uses macOS Process Tap (no Screen Recording permission) for remote \"Others\" track.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationMeetingCapturesSystemAudio)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationMeetingStartMuted) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Start meetings muted")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Starts Meeting Notetaker with microphone muted so only system audio records until unmuted.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationMeetingStartMuted)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Picker(selection: $bSettings.dictationAutoStopSilenceSeconds) {
-                Text("Off").tag(0.0)
-                Text("30 seconds").tag(30.0)
-                Text("60 seconds").tag(60.0)
-                Text("2 minutes").tag(120.0)
-            } label: {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Auto-stop on prolonged silence")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Automatically ends forgotten recordings after continuous silence.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Picker("", selection: $bSettings.dictationAutoStopSilenceSeconds) {
+                    Text("Off").tag(0.0)
+                    Text("30 seconds").tag(30.0)
+                    Text("60 seconds").tag(60.0)
+                    Text("2 minutes").tag(120.0)
+                }
+                .labelsHidden()
+                .frame(maxWidth: 180)
             }
 
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    SettingsRowTitle(.dictationCommands, "Notetaker & CLI")
-                    Text(
-                        CLIToolInstaller.installedURL.map { "szcast-cli installed at \($0.path)" }
-                            ?? "Open Notetaker for meetings & transcripts, or install szcast-cli into PATH."
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button("Open Notetaker…") {
-                    navigation.select(.notetaker)
-                }
-                .controlSize(.small)
-                if CLIToolInstaller.installedURL == nil {
-                    Button("Install CLI") {
-                        _ = try? CLIToolInstaller.install()
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.dictationCommands, "Notetaker & CLI")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text(
+                    CLIToolInstaller.installedURL.map { "szcast-cli installed at \($0.path)" }
+                        ?? "Open Notetaker for meetings & transcripts, or install szcast-cli into PATH."
+                )
+                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                HStack(spacing: 8) {
+                    Button("Open Notetaker…") {
+                        navigation.select(.notetaker)
                     }
-                    .controlSize(.small)
-                } else {
-                    Button("Uninstall CLI") {
-                        CLIToolInstaller.uninstall()
+                    .buttonStyle(.airbnbSecondary(compact: true))
+                    if CLIToolInstaller.installedURL == nil {
+                        Button("Install CLI") {
+                            _ = try? CLIToolInstaller.install()
+                        }
+                        .buttonStyle(.airbnbSecondary(compact: true))
+                    } else {
+                        Button("Uninstall CLI") {
+                            CLIToolInstaller.uninstall()
+                        }
+                        .buttonStyle(.airbnbSecondary(compact: true))
                     }
-                    .controlSize(.small)
                 }
             }
-        } header: {
-            Text("Long Audio, Diarization & CLI")
         }
     }
 
     @ViewBuilder
     private var audioIntelligenceModelsSection: some View {
-        Section {
+        DashboardSettingsCard(anchor: .dictationAudioTools) {
             if let supportErrorMessage {
                 HStack(spacing: Theme.Spacing.sm) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(DashboardPalette.errorText)
                     Text(supportErrorMessage)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                     Spacer()
                     Button("Dismiss") { self.supportErrorMessage = nil }
-                        .buttonStyle(.borderless)
-                        .controlSize(.small)
+                        .buttonStyle(.airbnbTertiaryLink)
                 }
+                DashboardDivider()
             }
 
-            ForEach(DictationSupportModel.allCases) { support in
+            ForEach(Array(DictationSupportModel.allCases.enumerated()), id: \.element) { index, support in
+                if index > 0 {
+                    DashboardDivider()
+                }
                 supportModelRow(support)
             }
-        } header: {
-            SettingsSectionHeader(.dictationAudioTools)
         }
     }
 
@@ -620,7 +876,7 @@ struct DictationSettingsView: View {
                     downloadSupportModel(support)
                 } label: {
                     Image(systemName: "icloud.and.arrow.down")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                 }
                 .buttonStyle(.borderless)
                 .help("Download \(support.title)")
@@ -636,36 +892,33 @@ struct DictationSettingsView: View {
     private func livePreviewSection(settings: AppSettings) -> some View {
         @Bindable var bSettings = settings
 
-        Section {
+        DashboardSettingsCard(
+            title: "Live Preview",
+            trailingText: "Runs on this Mac. Nothing you say is sent anywhere."
+        ) {
             HStack(alignment: .center, spacing: Theme.Spacing.md) {
                 Image(systemName: "text.viewfinder")
-                    .font(.system(size: 20))
-                    .foregroundStyle(Theme.Colors.settingsAccent)
+                    .dashboardFont(size: 20)
+                    .foregroundStyle(DashboardPalette.rausch)
                     .frame(width: 32, height: 32)
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text("Show words while you speak")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.Colors.textPrimary)
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
 
                         Image(systemName: "questionmark.circle")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .dashboardFont(size: 11)
+                            .foregroundStyle(DashboardPalette.muted)
                             .help("Displays real-time partial transcription inside the floating recording pill.")
 
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 6, height: 6)
-
-                        Text("Ready")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.green)
+                        DashboardStatusBadge(text: String(localized: "Ready"), style: .greenSoft)
                     }
 
                     Text("See words before you finish your dictation.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
 
                 Spacer(minLength: Theme.Spacing.md)
@@ -674,47 +927,29 @@ struct DictationSettingsView: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
             }
-            .padding(.vertical, 4)
-        } header: {
-            HStack {
-                Text("LIVE PREVIEW")
-                Spacer()
-                Text("Runs on this Mac. Nothing you say is sent anywhere.")
-                    .font(.caption2)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
-        }
 
-        Section {
+            DashboardDivider()
+
             HStack(alignment: .center, spacing: Theme.Spacing.md) {
                 Image(systemName: "globe")
-                    .font(.system(size: 20))
-                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .dashboardFont(size: 20)
+                    .foregroundStyle(DashboardPalette.ink)
                     .frame(width: 32, height: 32)
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Universal")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.Colors.textPrimary)
+                    Text("Universal Engine")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
 
                     Text("Uses on-device Apple Speech framework for live words.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
                 }
 
                 Spacer(minLength: Theme.Spacing.md)
 
-                Circle()
-                    .fill(Color.green)
-                    .frame(width: 6, height: 6)
-
-                Text("Ready")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.green)
+                DashboardStatusBadge(text: String(localized: "Ready"), style: .greenSoft)
             }
-            .padding(.vertical, 4)
-        } header: {
-            Text("PREVIEW ENGINE")
         }
     }
 
@@ -724,7 +959,7 @@ struct DictationSettingsView: View {
         let activeModelInstalled = settings.dictationTranscriptionProvider == .cloud
             || coordinator.models.isInstalled(settings.dictationModel)
 
-        Section {
+        DashboardSettingsCard(title: "Dictation Health Inspector") {
             healthStatusRow(
                 title: "Microphone permission",
                 detail: microphoneAccess == .authorized
@@ -743,6 +978,8 @@ struct DictationSettingsView: View {
                 }
             }
 
+            DashboardDivider()
+
             healthStatusRow(
                 title: "Accessibility & direct paste",
                 detail: axTrusted
@@ -754,12 +991,16 @@ struct DictationSettingsView: View {
                 Permissions.openAccessibilitySettings()
             }
 
+            DashboardDivider()
+
             healthStatusRow(
                 title: "Hotkey & Fn/Globe readiness",
                 detail: coordinator.holdShortcutIssue ?? dictationPresetBinding.wrappedValue.summary,
                 isHealthy: coordinator.holdShortcutIssue == nil,
                 actionTitle: nil
             ) {}
+
+            DashboardDivider()
 
             healthStatusRow(
                 title: "Speech & AI readiness",
@@ -772,30 +1013,30 @@ struct DictationSettingsView: View {
                 navigation.select(.modelLibrary, revealing: .section(.modelLibrarySpeech))
             }
 
+            DashboardDivider()
+
             DisclosureGroup("Last Take Telemetry & Diagnostics") {
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     if let telemetry = coordinator.lastStageTelemetry {
                         Text(telemetry.summaryLine)
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DashboardPalette.muted)
                     } else {
                         Text("Complete one dictation take to record stage latencies.")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DashboardPalette.muted)
                     }
                     HStack {
                         Button("Copy Redacted Diagnostics") {
                             Paster.copyPlainText(coordinator.redactedDiagnosticBundleJSON(), plainTextOnly: true)
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.airbnbSecondary(compact: true))
                         .accessibilityLabel("Copy redacted dictation diagnostics JSON")
                         Spacer()
                     }
                 }
                 .padding(.top, 4)
             }
-        } header: {
-            Text("Dictation Health Inspector")
         }
     }
 
@@ -809,16 +1050,17 @@ struct DictationSettingsView: View {
     ) -> some View {
         HStack(spacing: Theme.Spacing.md) {
             Image(systemName: isHealthy ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(isHealthy ? Color.green : Color.orange)
-                .font(.system(size: 13))
+                .foregroundStyle(isHealthy ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
+                .dashboardFont(size: 13)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
 
@@ -826,7 +1068,7 @@ struct DictationSettingsView: View {
 
             if let actionTitle {
                 Button(actionTitle, action: action)
-                    .controlSize(.small)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .accessibilityLabel("\(title): \(actionTitle)")
             }
         }
@@ -841,152 +1083,331 @@ struct DictationSettingsView: View {
     private func formattingSection(settings: AppSettings) -> some View {
         @Bindable var bSettings = settings
 
-        Section {
-            Toggle(isOn: $bSettings.dictationConvertSpokenEmoji) {
+        DashboardSettingsCard(title: "Formatting & Rules") {
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Convert spoken emoji")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Say a phrase followed by emoji to get its symbol (e.g. \"thumbs up emoji\" → 👍).")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationConvertSpokenEmoji)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationSpokenPunctuation) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Spoken punctuation")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Say comma, period, or new paragraph to insert it.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationSpokenPunctuation)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationRemoveFillerWords) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Remove filler words")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Strips common filler words (um, uh, hmm, mhm...) from transcriptions.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationRemoveFillerWords)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationAdaptsCapitalization) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Smart insertion")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Fits text to the spacing and capitals around your cursor.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationAdaptsCapitalization)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationAutoAppRouting) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Context-aware app styles")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Adapts tone to active app (casual in Slack/Messages, formal in Mail, syntax-aware in code editors).")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationAutoAppRouting)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationCommandModeEnabled) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Command mode (Voice edit)")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Highlight text in any app and speak an instruction to rewrite, translate, or summarize in place.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationCommandModeEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationAutoLearnDictionary) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Auto-learn corrections")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Automatically learns spelling corrections and vocabulary from your post-dictation edits.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationAutoLearnDictionary)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
             .onChange(of: settings.dictationAutoLearnDictionary) { _, enabled in
                 coordinator.dictionaryStore.selfLearningEnabled = enabled
             }
 
-            Toggle(isOn: $bSettings.dictationVoiceSubmit) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Voice submit (“Press enter”)")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Automatically presses Return after pasting when you end a dictation with “press enter” or “send message”.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationVoiceSubmit)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationCodeAndMarkdownSyntax) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Code casing & Markdown syntax")
-                Text("Formats spoken camelCase, snake_case, flags, arrows, headings, tasks, and [[wikilinks]] in code and notes apps.")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text(
+                    """
+                    Formats spoken camelCase, snake_case, flags, arrows, headings, tasks, \
+                    and [[wikilinks]] in code and notes apps.
+                    """
+                )
+                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationCodeAndMarkdownSyntax)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
-            Toggle(isOn: $bSettings.dictationVoiceCommandsEnabled) {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Voice control & Ask AI commands")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Supports standalone commands (“undo that”, “select all”, “copy that”, “new tab”) and “ask AI …” queries.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationVoiceCommandsEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
-        } header: {
-            Text("Formatting & Rules")
         }
 
-        Section {
-            Toggle(isOn: $bSettings.dictationAutoApplyTransform) {
+        DashboardSettingsCard(title: "Transforms (Custom Prompts)") {
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Auto-apply transform")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Applies your selected AI transform prompt to speech before insertion.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationAutoApplyTransform)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
             if settings.dictationAutoApplyTransform {
-                Picker(selection: Binding(
-                    get: { settings.dictationActiveTransformID ?? DictationTransform.bulletPoints.id.uuidString },
-                    set: { settings.dictationActiveTransformID = $0 }
-                )) {
-                    ForEach(coordinator.transformStore.allTransforms) { transform in
-                        Text(transform.name).tag(transform.id.uuidString)
-                    }
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Active transform")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Choose structured AI prompt applied to your dictation.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker(
+                        "",
+                        selection: Binding(
+                            get: { settings.dictationActiveTransformID ?? DictationTransform.bulletPoints.id.uuidString },
+                            set: { settings.dictationActiveTransformID = $0 }
+                        )
+                    ) {
+                        ForEach(coordinator.transformStore.allTransforms) { transform in
+                            Text(transform.name).tag(transform.id.uuidString)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
                 }
             }
-        } header: {
-            Text("Transforms (Custom Prompts)")
         }
 
-        Section {
-            Toggle(isOn: $bSettings.dictationS1Enabled) {
+        DashboardSettingsCard(title: "AI Polish (S1-mini)") {
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Enable AI Polish (S1-mini)")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Clean up and format transcriptions with on-device S1-mini AI normalization.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationS1Enabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
             }
 
             if settings.dictationS1Enabled {
-                Picker(selection: $bSettings.dictationS1Tone) {
-                    ForEach(S1Tone.allCases) { tone in
-                        Text(tone.title).tag(tone)
-                    }
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Tone")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Choose how formal your text sounds.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationS1Tone) {
+                        ForEach(S1Tone.allCases) { tone in
+                            Text(tone.title).tag(tone)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
 
-                Picker(selection: $bSettings.dictationS1Structure) {
-                    ForEach(S1Structure.allCases) { structure in
-                        Text(structure.title).tag(structure)
-                    }
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Structure")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Keep sentences or turn spoken items into prose or lists.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationS1Structure) {
+                        ForEach(S1Structure.allCases) { structure in
+                            Text(structure.title).tag(structure)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
 
-                Picker(selection: $bSettings.dictationS1Context) {
-                    ForEach(S1Context.allCases) { ctx in
-                        Text(ctx.title).tag(ctx)
-                    }
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Context")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Format dictated greetings and sign-offs as email or general prose.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationS1Context) {
+                        ForEach(S1Context.allCases) { ctx in
+                            Text(ctx.title).tag(ctx)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
 
-                Picker(selection: $bSettings.dictationBengaliMode) {
-                    ForEach(DictationBengaliMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Bengali Romanization (Banglish)")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(settings.dictationBengaliMode.summary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationBengaliMode) {
+                        ForEach(DictationBengaliMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
                 .onChange(of: settings.dictationBengaliMode) { _, newValue in
                     if newValue == .indicFlex { coordinator.activateLocalModel(.indicFlex) }
                 }
 
-                Picker(selection: $bSettings.dictationHindiMode) {
-                    ForEach(DictationHindiMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                } label: {
+                DashboardDivider()
+                DashboardLabeledRow {
                     SettingsRowTitle(.dictationOutput, "Hindi Romanization (Hinglish)")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text(settings.dictationHindiMode.summary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.dictationHindiMode) {
+                        ForEach(DictationHindiMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
                 .onChange(of: settings.dictationHindiMode) { _, newValue in
                     if newValue == .whisperApex { coordinator.activateLocalModel(.whisperApex) }
                 }
 
+                DashboardDivider()
                 DictationCleanupModelRows(
-                    usesSplitRows: false,
+                    usesSplitRows: true,
                     modelLabel: {
                         SettingsRowTitle(.dictationOutput, "Cleanup model")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
                         Text("Choose the text model used to clean up transcriptions.")
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
                     },
                     effortLabel: {
                         SettingsRowTitle(.dictationOutput, "Cleanup reasoning effort")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
                     }
                 )
 
@@ -995,11 +1416,9 @@ struct DictationSettingsView: View {
                     Button("Manage in Model Library…") {
                         navigation.select(.modelLibrary, revealing: .section(.modelLibraryAIModels))
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                 }
             }
-        } header: {
-            Text("AI Polish (S1-mini)")
         }
     }
 
@@ -1007,8 +1426,11 @@ struct DictationSettingsView: View {
 
     @ViewBuilder
     private func dictionarySection(settings: AppSettings) -> some View {
-        Section {
-            HStack(spacing: Theme.Spacing.md) {
+        DashboardSettingsCard(
+            title: "Your Words",
+            trailingText: "\(coordinator.dictionaryStore.words.count)"
+        ) {
+            HStack(spacing: 8) {
                 Button {
                     newWordCanonical = ""
                     newWordAliases = ""
@@ -1017,6 +1439,7 @@ struct DictationSettingsView: View {
                 } label: {
                     Label("Add word", systemImage: "plus")
                 }
+                .buttonStyle(.airbnbPrimary(compact: true))
 
                 Button {
                     importPasteText = ""
@@ -1024,92 +1447,114 @@ struct DictationSettingsView: View {
                 } label: {
                     Label("Import", systemImage: "square.and.arrow.down")
                 }
+                .buttonStyle(.airbnbSecondary(compact: true))
 
                 Button {
                     exportWords()
                 } label: {
                     Label("Export JSON", systemImage: "square.and.arrow.up")
                 }
+                .buttonStyle(.airbnbSecondary(compact: true))
 
                 Button {
                     exportWordsPlainText()
                 } label: {
                     Label("Export .txt", systemImage: "doc.plaintext")
                 }
+                .buttonStyle(.airbnbSecondary(compact: true))
 
                 Spacer()
             }
-            .buttonStyle(.bordered)
-        } header: {
-            Text("Your Words (\(coordinator.dictionaryStore.words.count))")
         }
 
-        Section {
-            Toggle(isOn: Binding(
-                get: { coordinator.dictionaryStore.selfLearningEnabled },
-                set: { coordinator.dictionaryStore.selfLearningEnabled = $0 }
-            )) {
+        DashboardSettingsCard(title: "Learn From…") {
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Self-Learning Dictionary")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Automatically detects when you correct a dictation and adds the corrected word.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle(
+                    "",
+                    isOn: Binding(
+                        get: { coordinator.dictionaryStore.selfLearningEnabled },
+                        set: { coordinator.dictionaryStore.selfLearningEnabled = $0 }
+                    )
+                )
+                .labelsHidden()
+                .toggleStyle(.switch)
             }
-        } header: {
-            Text("Learn From…")
         }
 
-        Section {
-            ForEach(VocabularyPackType.allCases) { pack in
+        DashboardSettingsCard(
+            title: "Vocabulary Packs",
+            footer: "Ready-made word lists for a field. Turn one on and szcast starts fixing words it gets wrong."
+        ) {
+            ForEach(Array(VocabularyPackType.allCases.enumerated()), id: \.element) { index, pack in
+                if index > 0 {
+                    DashboardDivider()
+                }
                 let isEnabled = coordinator.dictionaryStore.enabledPacks.contains(pack)
-                Toggle(isOn: Binding(
-                    get: { isEnabled },
-                    set: { enabled in
-                        if enabled {
-                            coordinator.dictionaryStore.enabledPacks.insert(pack)
-                        } else {
-                            coordinator.dictionaryStore.enabledPacks.remove(pack)
-                        }
+                DashboardLabeledRow {
+                    HStack(spacing: 6) {
+                        Text(pack.displayName)
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
+                        Text("· \(pack.fixesCount) fixes")
+                            .dashboardFont(size: 11)
+                            .foregroundStyle(DashboardPalette.muted)
                     }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack {
-                            Text(pack.displayName)
-                                .fontWeight(.medium)
-                            Text("· \(pack.fixesCount) fixes")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Text(pack.blurb + " e.g. " + pack.examples)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(pack.blurb + " e.g. " + pack.examples)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle(
+                        "",
+                        isOn: Binding(
+                            get: { isEnabled },
+                            set: { enabled in
+                                if enabled {
+                                    coordinator.dictionaryStore.enabledPacks.insert(pack)
+                                } else {
+                                    coordinator.dictionaryStore.enabledPacks.remove(pack)
+                                }
+                            }
+                        )
+                    )
+                    .labelsHidden()
+                    .toggleStyle(.switch)
                 }
             }
-        } header: {
-            Text("Vocabulary Packs")
-        } footer: {
-            Text("Ready-made word lists for a field. Turn one on and szcast starts fixing words it gets wrong.")
         }
 
         if !coordinator.dictionaryStore.words.isEmpty {
-            Section {
-                ForEach(coordinator.dictionaryStore.words) { word in
+            DashboardSettingsCard(
+                title: "Custom Terms",
+                trailingText: "\(coordinator.dictionaryStore.words.count)"
+            ) {
+                ForEach(Array(coordinator.dictionaryStore.words.enumerated()), id: \.element.id) { index, word in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: Theme.Spacing.xs) {
                                 Text(word.canonical)
-                                    .fontWeight(.medium)
+                                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                                    .foregroundStyle(DashboardPalette.ink)
                                 if word.isAutoLearned {
                                     Image(systemName: "sparkles")
                                         .font(.caption2)
-                                        .foregroundStyle(.purple)
+                                        .foregroundStyle(DashboardPalette.rausch)
                                 }
-                                Text("[\(word.category)]")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                DashboardStatusBadge(text: word.category, style: .neutral)
                             }
                             if !word.aliases.isEmpty {
                                 Text("Aliases: " + word.aliases.joined(separator: ", "))
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(DashboardPalette.muted)
                             }
                         }
                         Spacer()
@@ -1117,13 +1562,11 @@ struct DictationSettingsView: View {
                             coordinator.dictionaryStore.removeWord(id: word.id)
                         } label: {
                             Image(systemName: "trash")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(DashboardPalette.errorText)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.plain)
                     }
                 }
-            } header: {
-                Text("Custom Terms")
             }
         }
     }
@@ -1132,7 +1575,10 @@ struct DictationSettingsView: View {
 
     @ViewBuilder
     private func snippetsSection(settings: AppSettings) -> some View {
-        Section {
+        DashboardSettingsCard(
+            title: "Dictation Snippets",
+            footer: "Say a snippet's trigger keyword during dictation to expand it automatically."
+        ) {
             HStack {
                 Button {
                     newSnippetKeyword = ""
@@ -1141,25 +1587,28 @@ struct DictationSettingsView: View {
                 } label: {
                     Label("Add Snippet", systemImage: "plus")
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.airbnbPrimary(compact: true))
                 Spacer()
             }
-        } header: {
-            Text("Dictation Snippets")
-        } footer: {
-            Text("Say a snippet's trigger keyword during dictation to expand it automatically.")
         }
 
         if !snippets.isEmpty {
-            Section {
-                ForEach(snippets) { snippet in
+            DashboardSettingsCard(
+                title: "Saved Snippets",
+                trailingText: "\(snippets.count)"
+            ) {
+                ForEach(Array(snippets.enumerated()), id: \.element.id) { index, snippet in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(snippet.keyword)
-                                .fontWeight(.medium)
+                                .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                                .foregroundStyle(DashboardPalette.ink)
                             Text(snippet.expansion)
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DashboardPalette.muted)
                                 .lineLimit(2)
                         }
                         Spacer()
@@ -1167,13 +1616,11 @@ struct DictationSettingsView: View {
                             deleteSnippet(snippet.id)
                         } label: {
                             Image(systemName: "trash")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(DashboardPalette.errorText)
                         }
-                        .buttonStyle(.borderless)
+                        .buttonStyle(.plain)
                     }
                 }
-            } header: {
-                Text("Saved Snippets (\(snippets.count))")
             }
         }
     }
@@ -1184,145 +1631,156 @@ struct DictationSettingsView: View {
     private func historySection(settings: AppSettings) -> some View {
         @Bindable var bSettings = settings
 
-        Section {
-            HStack {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Search history…", text: $historySearchQuery)
-                    .textFieldStyle(.plain)
-                if !historySearchQuery.isEmpty {
-                    Button { historySearchQuery = "" } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                }
-            }
+        DashboardSettingsCard {
+            DashboardSearchPill(
+                "Search history…",
+                text: $historySearchQuery,
+                clearAccessibilityLabel: String(localized: "Clear history search")
+            )
 
-            Picker(selection: $bSettings.dictationAudioRetentionDays) {
-                Text("Text only (delete audio immediately)").tag(0)
-                Text("Keep audio for 7 days").tag(7)
-                Text("Keep audio for 14 days").tag(14)
-                Text("Keep audio for 30 days").tag(30)
-            } label: {
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Audio archive retention")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Text("Controls how long compressed .m4a recordings remain stored for replay and re-transcription.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Picker("", selection: $bSettings.dictationAudioRetentionDays) {
+                    Text("Text only (delete audio immediately)").tag(0)
+                    Text("Keep audio for 7 days").tag(7)
+                    Text("Keep audio for 14 days").tag(14)
+                    Text("Keep audio for 30 days").tag(30)
+                }
+                .labelsHidden()
+                .frame(maxWidth: 220)
             }
         }
 
         let filteredItems = coordinator.historyStore.items
 
         if !filteredItems.isEmpty {
-            Section {
-                ForEach(filteredItems) { item in
-                    let isRecovery = item.text.hasPrefix("[Dictation Recovery")
-                    let hasAudio = coordinator.historyStore.audioURL(for: item) != nil
-                    let isPlaying = coordinator.historyStore.playingItemID == item.id
-
-                    VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-                        HStack(spacing: Theme.Spacing.xs) {
-                            if isRecovery {
-                                Label("Recovery", systemImage: "exclamationmark.triangle.fill")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.orange)
-                            }
-                            Text(item.timestamp.formatted(date: .abbreviated, time: .shortened))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Text("· \(item.wordCount) words")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-
-                            if hasAudio {
-                                Button {
-                                    coordinator.historyStore.toggleAudioPlayback(for: item)
-                                } label: {
-                                    Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle")
-                                        .foregroundStyle(isPlaying ? Theme.Colors.settingsAccent : Color.secondary)
-                                }
-                                .buttonStyle(.borderless)
-                                .help(isPlaying ? "Stop audio" : "Play recording")
-
-                                if isRecovery {
-                                    Button("Retry") {
-                                        coordinator.retranscribeHistoryItem(item)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .controlSize(.mini)
-                                } else {
-                                    Menu {
-                                        ForEach(DictationModel.allCases.filter { coordinator.models.isInstalled($0) }) { m in
-                                            Button(m.title) {
-                                                coordinator.retranscribeHistoryItem(item, using: m)
-                                            }
-                                        }
-                                    } label: {
-                                        Image(systemName: "arrow.clockwise")
-                                    }
-                                    .menuStyle(.borderlessButton)
-                                    .fixedSize()
-                                    .help("Re-transcribe with another model")
-                                }
-                            }
-
-                            Button {
-                                Paster.copyPlainText(item.text)
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Copy to clipboard")
-
-                            Button {
-                                coordinator.pasteHistoryItem(item.text)
-                            } label: {
-                                Image(systemName: "arrow.right.doc.on.clipboard")
-                            }
-                            .buttonStyle(.borderless)
-                            .help("Paste into frontmost app")
-
-                            Button(role: .destructive) {
-                                coordinator.historyStore.delete(id: item.id)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .foregroundStyle(.red)
-                            }
-                            .buttonStyle(.borderless)
-                        }
-                        Text(item.text)
-                            .font(.body)
-                            .textSelection(.enabled)
-                    }
-                    .padding(.vertical, Theme.Spacing.xxs)
-                }
-                if coordinator.historyStore.hasMoreItems {
-                    HStack {
-                        Spacer()
-                        Button("Load Older Dictations") {
-                            coordinator.historyStore.loadMore()
-                        }
-                        .controlSize(.small)
-                        Spacer()
-                    }
-                }
-            } header: {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("History (\(filteredItems.count))")
+                        .dashboardFont(size: 16, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
                     Spacer()
                     Button("Clear All", role: .destructive) {
                         coordinator.historyStore.clearAll()
                     }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
-                    .font(.caption)
+                    .buttonStyle(.airbnbTertiaryLink)
+                    .foregroundStyle(DashboardPalette.errorText)
                 }
+
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
+                        if index > 0 {
+                            DashboardDivider()
+                        }
+                        let isRecovery = item.text.hasPrefix("[Dictation Recovery")
+                        let hasAudio = coordinator.historyStore.audioURL(for: item) != nil
+                        let isPlaying = coordinator.historyStore.playingItemID == item.id
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 8) {
+                                if isRecovery {
+                                    DashboardStatusBadge(text: String(localized: "Recovery"), style: .amberSoft)
+                                }
+                                Text(item.timestamp.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption2)
+                                    .foregroundStyle(DashboardPalette.muted)
+                                Text("· \(item.wordCount) words")
+                                    .font(.caption2)
+                                    .foregroundStyle(DashboardPalette.muted)
+                                Spacer()
+
+                                if hasAudio {
+                                    Button {
+                                        coordinator.historyStore.toggleAudioPlayback(for: item)
+                                    } label: {
+                                        Image(systemName: isPlaying ? "stop.circle.fill" : "play.circle")
+                                            .foregroundStyle(isPlaying ? DashboardPalette.rausch : DashboardPalette.muted)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(isPlaying ? "Stop audio" : "Play recording")
+
+                                    if isRecovery {
+                                        Button("Retry") {
+                                            coordinator.retranscribeHistoryItem(item)
+                                        }
+                                        .buttonStyle(.airbnbPrimary(compact: true))
+                                    } else {
+                                        Menu {
+                                            ForEach(DictationModel.allCases.filter { coordinator.models.isInstalled($0) }) { m in
+                                                Button(m.title) {
+                                                    coordinator.retranscribeHistoryItem(item, using: m)
+                                                }
+                                            }
+                                        } label: {
+                                            Image(systemName: "arrow.clockwise")
+                                                .foregroundStyle(DashboardPalette.muted)
+                                        }
+                                        .menuStyle(.borderlessButton)
+                                        .fixedSize()
+                                        .help("Re-transcribe with another model")
+                                    }
+                                }
+
+                                Button {
+                                    Paster.copyPlainText(item.text)
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                        .foregroundStyle(DashboardPalette.muted)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Copy to clipboard")
+
+                                Button {
+                                    coordinator.pasteHistoryItem(item.text)
+                                } label: {
+                                    Image(systemName: "arrow.right.doc.on.clipboard")
+                                        .foregroundStyle(DashboardPalette.muted)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Paste into frontmost app")
+
+                                Button(role: .destructive) {
+                                    coordinator.historyStore.delete(id: item.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(DashboardPalette.errorText)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            Text(item.text)
+                                .dashboardFont(size: 13)
+                                .foregroundStyle(DashboardPalette.ink)
+                                .textSelection(.enabled)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    if coordinator.historyStore.hasMoreItems {
+                        DashboardDivider()
+                        HStack {
+                            Spacer()
+                            Button("Load Older Dictations") {
+                                coordinator.historyStore.loadMore()
+                            }
+                            .buttonStyle(.airbnbSecondary(compact: true))
+                            Spacer()
+                        }
+                    }
+                }
+                .dashboardSurfaceCard(padding: 16, alignment: .leading)
             }
         } else {
-            Section {
+            DashboardSettingsCard {
                 Text("No dictations recorded yet.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.muted)
             }
         }
     }
@@ -1330,15 +1788,16 @@ struct DictationSettingsView: View {
     // MARK: - Sheets
 
     private var addWordSheet: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("Add Word to Dictionary")
-                .font(.headline)
+                .dashboardFont(size: 18, weight: .semibold)
+                .foregroundStyle(DashboardPalette.ink)
 
             TextField("Canonical Word (e.g. AngularJS)", text: $newWordCanonical)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput()
 
             TextField("Aliases comma-separated (e.g. angularge, ingiolarge)", text: $newWordAliases)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput()
 
             Picker("Category", selection: $newWordCategory) {
                 Text("General").tag("general")
@@ -1350,31 +1809,45 @@ struct DictationSettingsView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { showingAddWordSheet = false }
+                    .buttonStyle(.airbnbSecondary)
                 Button("Save") {
-                    let aliases = newWordAliases.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    coordinator.dictionaryStore.addWord(canonical: newWordCanonical, aliases: aliases, category: newWordCategory)
+                    let aliases = newWordAliases
+                        .components(separatedBy: ",")
+                        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    coordinator.dictionaryStore.addWord(
+                        canonical: newWordCanonical, aliases: aliases, category: newWordCategory)
                     showingAddWordSheet = false
                 }
+                .buttonStyle(.airbnbPrimary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(newWordCanonical.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding()
-        .frame(width: 400)
+        .padding(Theme.Spacing.dialogInset)
+        .background(DashboardPalette.surfaceCard)
+        .frame(width: 420)
     }
 
     private var importWordsSheet: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("Import Words")
-                .font(.headline)
+                .dashboardFont(size: 18, weight: .semibold)
+                .foregroundStyle(DashboardPalette.ink)
             Text("Bring your words in from anywhere. Nothing is added until you review it.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .dashboardFont(size: 12)
+                .foregroundStyle(DashboardPalette.muted)
 
             TextEditor(text: $importPasteText)
                 .font(.system(.body, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .padding(10)
                 .frame(height: 140)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+                .background(DashboardPalette.surfaceSoft)
+                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
 
             HStack {
                 Button("Open a File…") {
@@ -1386,46 +1859,61 @@ struct DictationSettingsView: View {
                         showingImportSheet = false
                     }
                 }
+                .buttonStyle(.airbnbSecondary)
                 Spacer()
                 Button("Cancel") { showingImportSheet = false }
+                    .buttonStyle(.airbnbSecondary)
                 Button("Import") {
                     _ = coordinator.dictionaryStore.importFromText(importPasteText)
                     showingImportSheet = false
                 }
+                .buttonStyle(.airbnbPrimary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(importPasteText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding()
-        .frame(width: 450)
+        .padding(Theme.Spacing.dialogInset)
+        .background(DashboardPalette.surfaceCard)
+        .frame(width: 460)
     }
 
     private var addSnippetSheet: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: 14) {
             Text("Add Dictation Snippet")
-                .font(.headline)
+                .dashboardFont(size: 18, weight: .semibold)
+                .foregroundStyle(DashboardPalette.ink)
 
             TextField("Spoken Keyword (e.g. my email)", text: $newSnippetKeyword)
-                .textFieldStyle(.roundedBorder)
+                .dashboardTextInput()
 
             TextEditor(text: $newSnippetExpansion)
                 .font(.body)
+                .scrollContentBackground(.hidden)
+                .padding(10)
                 .frame(height: 100)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+                .background(DashboardPalette.surfaceSoft)
+                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                )
 
             HStack {
                 Spacer()
                 Button("Cancel") { showingAddSnippetSheet = false }
+                    .buttonStyle(.airbnbSecondary)
                 Button("Save") {
                     addSnippet(keyword: newSnippetKeyword, expansion: newSnippetExpansion)
                     showingAddSnippetSheet = false
                 }
+                .buttonStyle(.airbnbPrimary)
                 .keyboardShortcut(.defaultAction)
                 .disabled(newSnippetKeyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding()
-        .frame(width: 400)
+        .padding(Theme.Spacing.dialogInset)
+        .background(DashboardPalette.surfaceCard)
+        .frame(width: 420)
     }
 
     private func exportWords() {

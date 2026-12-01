@@ -26,7 +26,9 @@ struct SettingsSidebarView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        _ = settings.appThemePreset
+        _ = settings.settingsFontFamily
+        return VStack(spacing: 0) {
             if query.isEmpty {
                 browse
             } else {
@@ -60,18 +62,21 @@ struct SettingsSidebarView: View {
                 if !visibleTabs.isEmpty {
                     Section(section.title) {
                         ForEach(visibleTabs) { tab in
+                            let isSelected = navigation.tab == tab
                             Label {
                                 Text(tab.title)
+                                    .dashboardFont(size: 13, weight: isSelected ? .semibold : .regular)
+                                    .foregroundStyle(isSelected ? DashboardPalette.ink : DashboardPalette.body)
                             } icon: {
                                 SettingsTabIcon(
                                     systemImage: tab.systemImage,
                                     tint: appearsActive
-                                        ? (navigation.tab == tab ? Color.white : Theme.Colors.settingsIconInk)
-                                        : Color.secondary)
+                                        ? (isSelected ? DashboardPalette.rausch : Theme.Colors.settingsIconInk)
+                                        : DashboardPalette.muted)
                             }
                             .tag(tab)
                             .settingsSidebarRowHighlight(
-                                isSelected: navigation.tab == tab, appearsActive: appearsActive)
+                                isSelected: isSelected, appearsActive: appearsActive)
                         }
                     }
                 }
@@ -138,10 +143,13 @@ private struct SettingsSearchResultRow: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text(entry.title).lineLimit(1)
+                Text(entry.title)
+                    .dashboardFont(size: 13, weight: isSelected ? .semibold : .regular)
+                    .lineLimit(1)
+                    .foregroundStyle(isSelected ? DashboardPalette.ink : DashboardPalette.body)
                 Text(entry.breadcrumb)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
@@ -149,8 +157,8 @@ private struct SettingsSearchResultRow: View {
             SettingsTabIcon(
                 systemImage: entry.tab.systemImage,
                 tint: appearsActive
-                    ? (isSelected ? Color.white : Theme.Colors.settingsIconInk)
-                    : Color.secondary)
+                    ? (isSelected ? DashboardPalette.rausch : Theme.Colors.settingsIconInk)
+                    : DashboardPalette.muted)
         }
         // Centred, not first-baseline: the tile sits against a two-line title and breadcrumb.
         .labelStyle(CenteredLabelStyle())

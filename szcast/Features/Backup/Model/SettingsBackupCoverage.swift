@@ -255,6 +255,8 @@ enum SettingsBackupCoverage {
             "Settings typography sizing is a display-local preference on this Mac.",
         AppSettingsKey.settingsRowSubtitleFontSize.rawValue:
             "Settings typography sizing is a display-local preference on this Mac.",
+        AppSettingsKey.settingsFontFamily.rawValue:
+            "Settings font family depends on fonts installed on this Mac.",
         AppSettingsKey.chatFontSize.rawValue:
             "AI Chat typography sizing is a display-local preference on this Mac.",
         AppSettingsKey.chatFontFamily.rawValue:

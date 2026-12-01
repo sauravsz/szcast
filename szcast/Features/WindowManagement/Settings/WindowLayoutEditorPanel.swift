@@ -33,13 +33,13 @@ struct WindowLayoutEditorPanel: View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 previewColumn
-                Divider()
+                DashboardDivider()
                 WindowLayoutInspector(draft: draft, displays: screens.map(\.display))
                     .frame(width: Theme.Size.layoutInspectorColumn)
             }
             // Stated, never intrinsic: a panel that grew as fields appeared would jump.
             .frame(height: Theme.Size.layoutEditorSheet.height)
-            Divider()
+            DashboardDivider()
             footer
         }
         .frame(width: Theme.Size.layoutEditorSheet.width)
@@ -57,7 +57,9 @@ struct WindowLayoutEditorPanel: View {
     private var previewColumn: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             Text(title)
-                .font(Theme.Typography.panelTitle)
+                .dashboardFont(size: 20, weight: .semibold)
+                .tracking(-0.18)
+                .foregroundStyle(DashboardPalette.ink)
             WindowLayoutPreview(draft: draft, screens: screens, gap: previewGap)
         }
         .padding(Theme.Spacing.xxl)
@@ -84,12 +86,12 @@ struct WindowLayoutEditorPanel: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.errorText)
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
             Button("Cancel") { dismiss() }
-                .buttonStyle(.modalAction(.cancel, fillsWidth: false))
+                .buttonStyle(.airbnbSecondary)
                 .keyboardShortcut(.cancelAction)
             Button(action: save) {
                 HStack(spacing: Theme.Spacing.sm) {
@@ -100,13 +102,13 @@ struct WindowLayoutEditorPanel: View {
                     }
                 }
             }
-            .buttonStyle(.modalAction(.primary, fillsWidth: false))
+            .buttonStyle(.airbnbPrimary)
             // Not `.defaultAction`: plain ↵ belongs to whichever field has focus.
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!draft.canSave)
         }
-        .padding(.horizontal, Theme.Spacing.xxl)
-        .padding(.vertical, Theme.Spacing.xl)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
     }
 
     private func save() {

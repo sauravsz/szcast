@@ -31,7 +31,7 @@ struct MCPSettingsSection: View {
 
                     if store.servers.isEmpty {
                         Text("No MCP servers yet.")
-                            .font(.system(size: 12))
+                            .dashboardFont(size: 12)
                             .foregroundStyle(DashboardPalette.muted)
                             .padding(.vertical, 6)
                     } else {
@@ -53,7 +53,7 @@ struct MCPSettingsSection: View {
                         ) {
                             HStack(spacing: 5) {
                                 Image(systemName: "plus")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .dashboardFont(size: 11, weight: .bold)
                                 SettingsRowTitle(.aiMCPServers, "Add MCP Server")
                             }
                         }
@@ -67,7 +67,7 @@ struct MCPSettingsSection: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .foregroundStyle(DashboardPalette.rausch)
                         Text(removalError)
-                            .font(.system(size: 12))
+                            .dashboardFont(size: 12)
                             .foregroundStyle(DashboardPalette.ink)
                     }
                     .padding(10)
@@ -133,7 +133,7 @@ private struct MCPServerRow: View {
             Button(action: onEdit) {
                 HStack(spacing: 10) {
                     Image(systemName: "wrench.and.screwdriver")
-                        .font(.system(size: 13, weight: .medium))
+                        .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                         .frame(width: 28, height: 28)
                         .background(
@@ -142,10 +142,10 @@ private struct MCPServerRow: View {
                         )
                     VStack(alignment: .leading, spacing: 2) {
                         Text(server.title)
-                            .font(.system(size: 13, weight: .semibold))
+                            .dashboardFont(size: 13, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                         Text("@\(server.slug) · \(server.transport.summary)")
-                            .font(.system(size: 11))
+                            .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                     }

@@ -17,32 +17,41 @@ struct QuickActionsSettingsView: View {
     private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        Form {
-            Section {
-                Toggle(isOn: enabledBinding) {
-                    SettingsFeatureToggleLabel(
-                        anchor: .quickActionsQuickActions, title: "Enable Quick Actions",
-                        subtitle: "Act on selected text. Nothing is read until you press a shortcut.")
-                }
-                if appSettings.quickActionsEnabled, !isTrusted {
-                    // Every shortcut fails without it; better said here than found one press later.
-                    HStack(alignment: .center, spacing: Theme.Spacing.lg) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                            .frame(width: Theme.Size.settingsRowIcon)
-                        VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                            Text("Accessibility permission required")
-                                .foregroundStyle(.orange)
-                            Text("Needed to read your selection.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: Theme.Spacing.lg)
-                        Button("Open System Settings") { Permissions.openAccessibilitySettings() }
+        DashboardSettingsPage(tab: .quickActions) {
+            DashboardPageHeader(
+                "Quick Actions",
+                subtitle: "Act on selected text immediately with AI writing presets and translation."
+            )
+
+            DashboardFeatureSwitchCard(
+                anchor: .quickActionsQuickActions,
+                enableTitle: "Enable Quick Actions",
+                enableSubtitle: "Act on selected text. Nothing is read until you press a shortcut.",
+                isEnabled: enabledBinding,
+                showsHeader: false
+            )
+
+            if appSettings.quickActionsEnabled, !isTrusted {
+                HStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DashboardPalette.errorText)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Accessibility permission required")
+                            .dashboardFont(size: 13, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.errorText)
+                        Text("Needed to read your selection.")
+                            .dashboardFont(size: 12)
+                            .foregroundStyle(DashboardPalette.muted)
                     }
+                    Spacer(minLength: 12)
+                    Button("Open System Settings") { Permissions.openAccessibilitySettings() }
+                        .buttonStyle(.airbnbPrimary(compact: true))
                 }
-            } header: {
-                SettingsSectionHeader(.quickActionsQuickActions)
+                .dashboardSurfaceCard(
+                    padding: 14,
+                    background: DashboardPalette.surfaceSoft,
+                    stroke: DashboardPalette.errorText.opacity(0.35)
+                )
             }
 
             Group {
@@ -51,8 +60,6 @@ struct QuickActionsSettingsView: View {
             }
             .settingsEnabled(appSettings.quickActionsEnabled)
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.quickActions)
         .onReceive(refreshTimer) { _ in isTrusted = Permissions.isAccessibilityTrusted() }
         .settingsEditorPanel(item: $editingAction) { action in
             InstructionsEditorPanel(
@@ -88,9 +95,23 @@ struct QuickActionsSettingsView: View {
     }
 
     private var actionsSection: some View {
-        Section {
-            ForEach(BuiltInQuickAction.allCases, content: builtInRow)
+        let builtIns = BuiltInQuickAction.allCases
+        return DashboardSettingsCard(
+            anchor: .quickActionsActions,
+            trailingText: "\(builtIns.count + customActions.actions.count)",
+            footer: "Replace writes into your document, and undo restores it. Preview shows a panel first.",
+            spacing: 0
+        ) {
+            ForEach(Array(builtIns.enumerated()), id: \.element) { index, action in
+                if index > 0 {
+                    DashboardDivider()
+                        .padding(.vertical, 6)
+                }
+                builtInRow(action)
+            }
             ForEach(customActions.actions) { action in
+                DashboardDivider()
+                    .padding(.vertical, 6)
                 SettingsRow(title: action.name, subtitle: subtitle(for: .custom(action))) {
                     SymbolImage(name: action.symbol, size: Theme.Size.quickActionHeaderIcon)
                         .frame(width: Theme.Size.settingsRowIcon)
@@ -104,17 +125,18 @@ struct QuickActionsSettingsView: View {
                     launcherToggle(title: action.name, entry: AppEntry(action))
                 }
             }
+            DashboardDivider()
+                .padding(.vertical, 8)
             Button {
                 customEditing = CustomQuickActionEditRequest(action: nil)
             } label: {
-                SettingsRowTitle(.quickActionsActions, "Add Quick Action")
+                Label {
+                    SettingsRowTitle(.quickActionsActions, "Add Quick Action")
+                } icon: {
+                    Image(systemName: "plus")
+                }
             }
-        } header: {
-            SettingsSectionHeader(.quickActionsActions)
-        } footer: {
-            Text("Replace writes into your document, and undo restores it. Preview shows a panel first.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .buttonStyle(.airbnbPrimary(compact: true))
         }
     }
 
@@ -163,21 +185,24 @@ struct QuickActionsSettingsView: View {
     }
 
     private var languageSection: some View {
-        Section {
-            Picker(selection: languageBinding) {
-                Text("Same as this Mac").tag("")
-                ForEach(core.quickActionCoordinator.offeredLanguages, id: \.minimalIdentifier) {
-                    Text(TextTranslator.displayName(of: $0)).tag($0.minimalIdentifier)
-                }
-            } label: {
+        DashboardSettingsCard(
+            anchor: .quickActionsTranslate,
+            footer: "Apple's translator, on this Mac. A language downloads on first use."
+        ) {
+            DashboardLabeledRow {
                 SettingsRowTitle(.quickActionsTranslate, "Translate to")
+                    .dashboardFont(size: appSettings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+            } control: {
+                Picker("", selection: languageBinding) {
+                    Text("Same as this Mac").tag("")
+                    ForEach(core.quickActionCoordinator.offeredLanguages, id: \.minimalIdentifier) {
+                        Text(TextTranslator.displayName(of: $0)).tag($0.minimalIdentifier)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 200)
             }
-        } header: {
-            SettingsSectionHeader(.quickActionsTranslate)
-        } footer: {
-            Text("Apple's translator, on this Mac. A language downloads on first use.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 
@@ -295,23 +320,25 @@ struct QuickActionsSettingsView: View {
 
                 QuickActionModelPicker(selection: $model)
 
+                DashboardDivider()
+
                 HStack(spacing: Theme.Spacing.md) {
                     Button("Use Default") { instructions = builtIn }
-                        .buttonStyle(.modalAction(.standard, fillsWidth: false))
+                        .buttonStyle(.airbnbSecondary)
                         .disabled(instructions == builtIn)
                     Spacer()
                     Button("Cancel") { dismiss() }
-                        .buttonStyle(.modalAction(.cancel))
+                        .buttonStyle(.airbnbSecondary(fillsWidth: true))
                         .keyboardShortcut(.cancelAction)
                     Button("Save") {
                         onSave(instructions == builtIn ? nil : instructions, model)
                         dismiss()
                     }
-                    .buttonStyle(.modalAction(.primary))
+                    .buttonStyle(.airbnbPrimary(fillsWidth: true))
                     .keyboardShortcut(.defaultAction)
                 }
             }
-            .padding(Theme.Spacing.dialogInset)
+            .padding(24)
             .frame(width: Theme.Size.editorSheetWidth)
             .settingsEditorPanelSurface()
         }

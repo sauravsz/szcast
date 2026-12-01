@@ -1,12 +1,13 @@
 import AppKit
 import SwiftUI
 
+@MainActor
 @main
 struct PaletteThemePresetTest {
     static func main() {
         print("Testing PaletteThemePreset...")
 
-        assert(PaletteThemePreset.allCases.count == 5, "Expected 5 curated presets")
+        assert(PaletteThemePreset.allCases.count == 6, "Expected 6 curated presets")
 
         for preset in PaletteThemePreset.allCases {
             assert(!preset.title.isEmpty, "Preset \(preset) title should not be empty")
@@ -31,7 +32,9 @@ struct PaletteThemePresetTest {
         // Test dynamic switching
         Theme.activePreset = .oledBlack
         assert(Theme.activePreset == .oledBlack, "activePreset should be oledBlack")
-        assert(Theme.activePreset.panelOpaqueBackground.dark == .srgbInk(0.0, alpha: 1.0), "oledBlack panelOpaqueBackground should be black")
+        assert(
+            Theme.activePreset.panelOpaqueBackground.dark == .srgbInk(0.0, alpha: 1.0),
+            "oledBlack panelOpaqueBackground should be black")
 
         Theme.activePreset = .nordicSlate
         assert(Theme.activePreset == .nordicSlate, "activePreset should be nordicSlate")
@@ -42,8 +45,25 @@ struct PaletteThemePresetTest {
         Theme.activePreset = .studioLight
         assert(Theme.activePreset == .studioLight, "activePreset should be studioLight")
 
+        Theme.activePreset = .airbnb
+        assert(Theme.activePreset == .airbnb, "activePreset should be airbnb")
+        assert(Theme.activePreset.isAirbnb, "airbnb preset should report isAirbnb")
+        assert(
+            Theme.activePreset.panelOpaqueBackground.light == .srgbInk(1.0, alpha: 1.0),
+            "airbnb light panelOpaqueBackground should be pure white")
+
         Theme.activePreset = .szcastDark
         assert(Theme.activePreset == .szcastDark, "activePreset should be szcastDark")
+
+        assert(Theme.settingsFontFamily == nil, "settingsFontFamily must default to System Default (nil)")
+        assert(BundledFontCatalog.featuredFamilies == ["Plus Jakarta Sans"])
+        let bundledDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent("szcast/Resources/Fonts", isDirectory: true)
+        BundledFontCatalog.registerFonts(in: bundledDir)
+        let featured = BundledFontCatalog.featuredAvailableFamilies()
+        let system = BundledFontCatalog.systemAvailableFamilies()
+        assert(featured.contains("Plus Jakarta Sans"), "Bundled Plus Jakarta Sans must register")
+        assert(!system.contains("Plus Jakarta Sans"), "Featured font must not duplicate in system list")
 
         print("PaletteThemePresetTest passed successfully.")
     }

@@ -10,153 +10,303 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        return Form {
-            Section {
+        DashboardSettingsPage(tab: .general) {
+            DashboardPageHeader(
+                "General",
+                subtitle: "Core launcher shortcuts, startup behavior, themes, typography & search."
+            )
+
+            DashboardSettingsCard(anchor: .generalGlobalShortcuts) {
                 SettingsRow(title: "Show Launcher", anchor: .generalGlobalShortcuts) {
                     ShortcutRecorder(action: .togglePalette)
                 }
-            } header: {
-                SettingsSectionHeader(.generalGlobalShortcuts)
             }
 
-            Section {
-                Picker(selection: $settings.language) {
-                    ForEach(AppLanguage.allCases) { language in
-                        Text(verbatim: language.title).tag(language)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .generalGeneral) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Language")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Picker("", selection: $settings.language) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(verbatim: language.title).tag(language)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
-                Toggle(isOn: $settings.launchAtLogin) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Launch at login")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.launchAtLogin)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                Toggle(isOn: $settings.showInMenuBar) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Show in menu bar")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Shortcuts still work when the menu bar icon is hidden.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.showInMenuBar)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                Toggle(isOn: $settings.automaticallyCheckForUpdates) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Automatically check for updates")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("You can still check for updates manually.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.automaticallyCheckForUpdates)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                Picker(selection: $settings.popToRootTimeout) {
-                    ForEach(PopToRootTimeout.allCases) { timeout in
-                        Text(timeout.title).tag(timeout)
-                    }
-                } label: {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Pop to Root Search")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("After the launcher closes.")
-                }
-                Picker(selection: $settings.escapeKeyBehavior) {
-                    ForEach(EscapeKeyBehavior.allCases) { behavior in
-                        Text(behavior.title).tag(behavior)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.popToRootTimeout) {
+                        ForEach(PopToRootTimeout.allCases) { timeout in
+                            Text(timeout.title).tag(timeout)
+                        }
                     }
-                } label: {
-                    SettingsRowTitle(.generalGeneral, "Escape Key Behavior")
-                    Text("When the search field is empty.")
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.generalGeneral, "Escape Key Behavior")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("When the search field is empty.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.escapeKeyBehavior) {
+                        ForEach(EscapeKeyBehavior.allCases) { behavior in
+                            Text(behavior.title).tag(behavior)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
+                }
+
                 // Empty only when TIS fails; one layout still lists, so the row stays put.
                 if !inputSources.isEmpty {
-                    Picker(selection: $settings.autoSwitchInputSourceID) {
-                        Text("None").tag(nil as String?)
-                        ForEach(inputSources) { source in
-                            Text(source.title).tag(Optional(source.id))
-                        }
-                    } label: {
+                    DashboardDivider()
+                    DashboardLabeledRow {
                         SettingsRowTitle(.generalGeneral, "Auto-switch input source")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
                         Text("While the launcher is open.")
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                    } control: {
+                        Picker("", selection: $settings.autoSwitchInputSourceID) {
+                            Text("None").tag(nil as String?)
+                            ForEach(inputSources) { source in
+                                Text(source.title).tag(Optional(source.id))
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(maxWidth: 180)
                     }
                 }
-            } header: {
-                SettingsSectionHeader(.generalGeneral)
             }
 
-            Section {
-                Picker(selection: $settings.appearance) {
-                    ForEach(AppAppearance.allCases) { appearance in
-                        Text(appearance.title).tag(appearance)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .generalAppearance) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalAppearance, "Appearance")
-                }
-                Picker(selection: $settings.iconStyle) {
-                    ForEach(IconStyle.allCases) { style in
-                        Text(style.title).tag(style)
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Picker("", selection: $settings.appearance) {
+                        ForEach(AppAppearance.allCases) { appearance in
+                            Text(appearance.title).tag(appearance)
+                        }
                     }
-                } label: {
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalAppearance, "Icon style")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Picker("", selection: $settings.iconStyle) {
+                        ForEach(IconStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
+
+                DashboardDivider()
+
                 ThemePresetSelectorRow()
-                Toggle(isOn: $settings.animationsEnabled) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalAppearance, "Show animations")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.animationsEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
+
+                DashboardDivider()
                 InterfaceSizeRow()
+                DashboardDivider()
                 LauncherTypographyRows()
+                DashboardDivider()
                 SettingsTypographyRows()
+                DashboardDivider()
+
                 WindowModeRow()
                     .background {
                         if !settings.compactMode {
                             Color.clear.settingsAnchor(.generalCompactShortcuts)
                         }
                     }
-                Toggle(isOn: $settings.openOnCursorScreen) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalAppearance, "Follow the cursor across displays")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.openOnCursorScreen)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                Toggle(isOn: $settings.paletteDraggable) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalAppearance, "Drag to move the launcher")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Move the launcher by dragging the search bar.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.paletteDraggable)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-            } header: {
-                SettingsSectionHeader(.generalAppearance)
             }
 
             if settings.compactMode { CompactShortcutsSection() }
 
             HyperKeySettingsSection()
 
-            Section {
-                Picker(selection: $settings.calcNumberStyle) {
-                    ForEach(CalcNumberStyle.allCases) { style in
-                        let sample = core.regionNumberFormat.format(for: style).localized("1,234,567.89")
-                        Text(verbatim: "\(style.title) (\(sample))").tag(style)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .generalCalculator) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalCalculator, "Number format")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("With a decimal comma, use ; to separate arguments.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.calcNumberStyle) {
+                        ForEach(CalcNumberStyle.allCases) { style in
+                            let sample = core.regionNumberFormat.format(for: style).localized("1,234,567.89")
+                            Text(verbatim: "\(style.title) (\(sample))").tag(style)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
                 }
-            } header: {
-                SettingsSectionHeader(.generalCalculator)
             }
 
-            Section {
-                Toggle(isOn: $settings.launcherShowsSuggestions) {
+            DashboardSettingsCard(anchor: .generalSearch) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalSearch, "Show suggestions")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Shows your most-used items when the search field is empty.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.launcherShowsSuggestions)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                Picker(selection: $settings.rootSearchSensitivity) {
-                    ForEach(SearchSensitivity.allCases) { sensitivity in
-                        Text(sensitivity.title).tag(sensitivity)
-                    }
-                } label: {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalSearch, "Search sensitivity")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("A lower value allows less exact matches.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.rootSearchSensitivity) {
+                        ForEach(SearchSensitivity.allCases) { sensitivity in
+                            Text(sensitivity.title).tag(sensitivity)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
-                LabeledContent {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.generalSearch, "Learned ranking")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Learned privately from the results you pick.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
                     Button("Reset…", role: .destructive) {
                         confirmingRankingReset = true
                     }
+                    .buttonStyle(.airbnbDestructive(compact: true))
                     .disabled(launcherRanking.isEmpty)
-                } label: {
-                    SettingsRowTitle(.generalSearch, "Learned ranking")
-                    Text("Learned privately from the results you pick.")
                 }
-            } header: {
-                SettingsSectionHeader(.generalSearch)
             }
 
             AllowedDeepLinksSection()
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.general)
         .confirmationDialog(
             "Reset learned launcher ranking?",
             isPresented: $confirmingRankingReset,
@@ -206,21 +356,22 @@ private struct WindowModeRow: View {
         return Button {
             settings.compactMode = compact
         } label: {
-            VStack(spacing: Theme.Spacing.xs) {
-                Image(image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: Self.preview.width, height: Self.preview.height)
-                    .clipShape(
-                        RoundedRectangle(cornerRadius: Theme.Radius.barControl, style: .continuous)
-                    )
-                    .saturation(selected ? 1 : 0)
-                Text(title)
-                    .font(.caption)
-                    .fontWeight(selected ? .semibold : .regular)
-                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            SettingsInteractiveCard(isActive: selected) {
+                VStack(spacing: 8) {
+                    Image(image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: Self.preview.width, height: Self.preview.height)
+                        .clipShape(
+                            RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        )
+                        .saturation(selected ? 1 : 0)
+                    Text(title)
+                        .dashboardFont(size: 12, weight: selected ? .semibold : .medium)
+                        .foregroundStyle(selected ? DashboardPalette.ink : DashboardPalette.muted)
+                }
             }
-            .contentShape(Rectangle())
+            .frame(width: Self.preview.width + 24)
         }
         .buttonStyle(WindowModeButtonStyle())
         .accessibilityLabel(title)
@@ -277,13 +428,21 @@ private struct InterfaceSizeRow: View {
 
     private func segment(_ size: InterfaceSize) -> some View {
         let selected = settings.interfaceSize == size
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
         return Button {
             settings.interfaceSize = size
         } label: {
             Text(verbatim: "Aa")
-                .font(.system(size: Self.glyph[size] ?? 13, weight: .medium))
-                .foregroundStyle(selected ? Color.primary : Color.secondary)
-                .settingsOptionSegment(isSelected: selected)
+                .dashboardFont(size: Self.glyph[size] ?? 13, weight: .semibold)
+                .foregroundStyle(selected ? DashboardPalette.ink : DashboardPalette.muted)
+                .frame(width: 42, height: 32)
+                .background(shape.fill(selected ? DashboardPalette.surfaceStrong : DashboardPalette.surfaceSoft))
+                .overlay(
+                    shape.strokeBorder(
+                        selected ? DashboardPalette.rausch : DashboardPalette.hairline,
+                        lineWidth: selected ? 1.5 : 1
+                    )
+                )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(size.title)
@@ -295,55 +454,86 @@ private struct InterfaceSizeRow: View {
 private struct LauncherTypographyRows: View {
     @Environment(AppSettings.self) private var settings
 
-    private var availableFontFamilies: [String] {
-        NSFontManager.shared.availableFontFamilies.sorted()
-    }
-
     var body: some View {
         @Bindable var settings = settings
-        Stepper(value: $settings.launcherRowTitleFontSize, in: 11...24, step: 1) {
-            SettingsRowTitle(.generalAppearance, "Result title font size")
-            Text("\(Int(settings.launcherRowTitleFontSize)) pt (default: 14 pt)")
-        }
-        Stepper(value: $settings.launcherRowSubtitleFontSize, in: 10...20, step: 1) {
-            SettingsRowTitle(.generalAppearance, "Subtitle font size")
-            Text("\(Int(settings.launcherRowSubtitleFontSize)) pt (default: 12 pt)")
-        }
-        Picker(selection: $settings.launcherFontFamily) {
-            Text("System Default").tag(nil as String?)
-            ForEach(availableFontFamilies, id: \.self) { family in
-                Text(family).tag(Optional(family))
+        VStack(alignment: .leading, spacing: 12) {
+            DashboardLabeledRow {
+                SettingsRowTitle(.generalAppearance, "Result title font size")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("\(Int(settings.launcherRowTitleFontSize)) pt (default: 14 pt)")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Stepper("", value: $settings.launcherRowTitleFontSize, in: 11...24, step: 1)
+                    .labelsHidden()
             }
-        } label: {
-            SettingsRowTitle(.generalAppearance, "Custom font")
-            Text("Applies to launcher search results and menus.")
-        }
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Preview")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            HStack(spacing: Theme.Spacing.md) {
-                Image(systemName: "sparkles")
-                    .frame(width: 18, height: 18)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Generate Password by Strength")
-                        .font(previewFont(size: settings.launcherRowTitleFontSize, weight: .regular))
-                    Text("Passphrase Generator")
-                        .font(previewFont(size: settings.launcherRowSubtitleFontSize, weight: .regular))
-                        .foregroundStyle(.secondary)
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.generalAppearance, "Subtitle font size")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("\(Int(settings.launcherRowSubtitleFontSize)) pt (default: 12 pt)")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Stepper("", value: $settings.launcherRowSubtitleFontSize, in: 10...20, step: 1)
+                    .labelsHidden()
+            }
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.generalAppearance, "Custom font")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Applies to launcher search results and menus.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Picker("", selection: $settings.launcherFontFamily) {
+                    BundledFontPickerOptions()
                 }
-                Spacer()
-                Text("Quick AI ⇥")
-                    .font(previewFont(size: settings.launcherRowSubtitleFontSize, weight: .medium))
-                    .foregroundStyle(.secondary)
+                .labelsHidden()
+                .frame(maxWidth: 220)
             }
-            .padding(Theme.Spacing.sm)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(Theme.Colors.controlSurface)
-            )
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("PREVIEW")
+                    .dashboardFont(size: 10, weight: .bold)
+                    .tracking(0.4)
+                    .foregroundStyle(DashboardPalette.muted)
+                HStack(spacing: Theme.Spacing.md) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(DashboardPalette.rausch)
+                        .frame(width: 18, height: 18)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Generate Password by Strength")
+                            .font(previewFont(size: settings.launcherRowTitleFontSize, weight: .regular))
+                            .foregroundStyle(DashboardPalette.ink)
+                        Text("Passphrase Generator")
+                            .font(previewFont(size: settings.launcherRowSubtitleFontSize, weight: .regular))
+                            .foregroundStyle(DashboardPalette.muted)
+                    }
+                    Spacer()
+                    Text("Quick AI ⇥")
+                        .font(previewFont(size: settings.launcherRowSubtitleFontSize, weight: .medium))
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .fill(DashboardPalette.surfaceSoft)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairlineSoft, lineWidth: 1)
+                )
+            }
+            .padding(.top, 2)
         }
-        .padding(.vertical, Theme.Spacing.xs)
     }
 
     private func previewFont(size: CGFloat, weight: Font.Weight) -> Font {
@@ -359,92 +549,191 @@ private struct SettingsTypographyRows: View {
 
     var body: some View {
         @Bindable var settings = settings
-        Stepper(value: $settings.settingsRowTitleFontSize, in: 11...22, step: 1) {
-            SettingsRowTitle(.generalAppearance, "Settings title font size")
-            Text("\(Int(settings.settingsRowTitleFontSize)) pt (default: 13 pt)")
-        }
-        Stepper(value: $settings.settingsRowSubtitleFontSize, in: 9...18, step: 1) {
-            SettingsRowTitle(.generalAppearance, "Settings subtitle font size")
-            Text("\(Int(settings.settingsRowSubtitleFontSize)) pt (default: 11 pt)")
-        }
-        VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
-            Text("Settings Preview")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
-                Text("Open in a new window")
-                    .font(.system(size: settings.settingsRowTitleFontSize, weight: .regular))
-                Text("Where the app supports it.")
-                    .font(.system(size: settings.settingsRowSubtitleFontSize, weight: .regular))
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 12) {
+            DashboardLabeledRow {
+                SettingsRowTitle(.generalAppearance, "Settings font")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Optional custom typeface across Settings panes. Keeps System Default unless chosen.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Picker("", selection: $settings.settingsFontFamily) {
+                    BundledFontPickerOptions()
+                }
+                .labelsHidden()
+                .frame(maxWidth: 220)
             }
-            .padding(Theme.Spacing.sm)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(Theme.Colors.controlSurface)
-            )
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.generalAppearance, "Settings title font size")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("\(Int(settings.settingsRowTitleFontSize)) pt (default: 13 pt)")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Stepper("", value: $settings.settingsRowTitleFontSize, in: 11...22, step: 1)
+                    .labelsHidden()
+            }
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.generalAppearance, "Settings subtitle font size")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("\(Int(settings.settingsRowSubtitleFontSize)) pt (default: 11 pt)")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Stepper("", value: $settings.settingsRowSubtitleFontSize, in: 9...18, step: 1)
+                    .labelsHidden()
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("SETTINGS PREVIEW")
+                    .dashboardFont(size: 10, weight: .bold)
+                    .tracking(0.4)
+                    .foregroundStyle(DashboardPalette.muted)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Open in a new window")
+                        .font(settingsPreviewFont(size: settings.settingsRowTitleFontSize, weight: .medium))
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Where the app supports it.")
+                        .font(settingsPreviewFont(size: settings.settingsRowSubtitleFontSize, weight: .regular))
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .fill(DashboardPalette.surfaceSoft)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.hairlineSoft, lineWidth: 1)
+                )
+            }
+            .padding(.top, 2)
         }
-        .padding(.vertical, Theme.Spacing.xs)
+    }
+
+    private func settingsPreviewFont(size: CGFloat, weight: Font.Weight) -> Font {
+        DashboardFonts.font(size: size, weight: weight, family: settings.settingsFontFamily)
     }
 }
 
 private struct ThemePresetSelectorRow: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         @Bindable var settings = settings
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SettingsRowTitle(.generalAppearance, "Theme preset")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
                 Spacer()
-                Text(settings.appThemePreset.title)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                DashboardStatusBadge(text: settings.appThemePreset.title, style: .neutral)
             }
             Text(settings.appThemePreset.subtitle)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                .foregroundStyle(DashboardPalette.muted)
                 .fixedSize(horizontal: false, vertical: true)
 
-            HStack(spacing: Theme.Spacing.sm) {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
+                spacing: 10
+            ) {
                 ForEach(PaletteThemePreset.allCases) { preset in
-                    let isSelected = settings.appThemePreset == preset
-                    Button {
+                    ThemePresetTile(
+                        preset: preset,
+                        isSelected: settings.appThemePreset == preset
+                    ) {
                         settings.appThemePreset = preset
-                    } label: {
-                        VStack(spacing: Theme.Spacing.xs) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(preset.swatchPreviewColor)
-                                    .frame(height: 28)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .strokeBorder(isSelected ? preset.swatchAccentColor : Theme.Colors.border, lineWidth: isSelected ? 2 : 1)
-                                    )
-                                Circle()
-                                    .fill(preset.swatchAccentColor)
-                                    .frame(width: 8, height: 8)
-                            }
-                            Text(preset.title)
-                                .font(.caption2.weight(isSelected ? .semibold : .regular))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(4)
-                        .background(
-                            RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                                .fill(isSelected ? Theme.Colors.selection : Color.clear)
-                        )
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(preset.title)
-                    .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                 }
             }
             .padding(.top, 2)
+
+            if settings.appThemePreset.isAirbnb && colorScheme == .dark {
+                HStack(spacing: 12) {
+                    Image(systemName: "sun.max.fill")
+                        .foregroundStyle(DashboardPalette.rausch)
+                    Text("Airbnb is designed for a pure white canvas (#FFFFFF).")
+                        .dashboardFont(size: 12, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Spacer(minLength: 8)
+                    Button("Switch to Light Appearance") {
+                        settings.appearance = .light
+                    }
+                    .buttonStyle(.airbnbPrimary(compact: true))
+                }
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .fill(DashboardPalette.rauschSoft)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+                        .strokeBorder(DashboardPalette.rauschGlowStroke, lineWidth: 1)
+                )
+            }
         }
-        .padding(.vertical, Theme.Spacing.xs)
+        .padding(.vertical, 2)
+    }
+}
+
+private struct ThemePresetTile: View {
+    let preset: PaletteThemePreset
+    let isSelected: Bool
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        let swatchShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+        let tileShape = RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 6) {
+                ZStack {
+                    swatchShape
+                        .fill(preset.swatchPreviewColor)
+                        .frame(height: 34)
+                        .overlay(
+                            swatchShape.strokeBorder(
+                                isSelected ? preset.swatchAccentColor : DashboardPalette.hairline,
+                                lineWidth: isSelected ? 2 : 1
+                            )
+                        )
+                    Circle()
+                        .fill(preset.swatchAccentColor)
+                        .frame(width: 9, height: 9)
+                }
+                Text(preset.title)
+                    .dashboardFont(size: 11.5, weight: isSelected ? .semibold : .medium)
+                    .foregroundStyle(isSelected ? DashboardPalette.ink : DashboardPalette.muted)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(8)
+            .background(
+                tileShape.fill(isSelected ? DashboardPalette.surfaceSoft : DashboardPalette.surfaceCard)
+            )
+            .airbnbElevation(
+                isHovered: isHovered,
+                isSelected: isSelected,
+                cornerRadius: DashboardPalette.subcardCornerRadius
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(preset.title)
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }

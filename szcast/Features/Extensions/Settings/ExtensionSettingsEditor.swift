@@ -7,21 +7,25 @@ extension View {
     }
 
     func extensionSettingsEditorTextField() -> some View {
-        textFieldStyle(.plain)
-            .padding(.horizontal, Theme.Spacing.lg)
-            .frame(height: Theme.Size.dialogButtonHeight)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(Theme.Colors.controlSurface))
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
+        return textFieldStyle(.plain)
+            .focusEffectDisabled()
+            .dashboardFont(size: 14)
+            .foregroundStyle(DashboardPalette.ink)
+            .padding(.horizontal, 12)
+            .frame(height: 38)
+            .background(shape.fill(DashboardPalette.surfaceCard))
+            .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
     }
 }
 
 private struct ExtensionSettingsEditorPanelSurface: ViewModifier {
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.panel, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.modalCornerRadius, style: .continuous)
         content
-            .background(Theme.Colors.panelScrim, in: shape)
-            .glassEffect(.regular, in: shape)
+            .background(DashboardPalette.surfaceCard, in: shape)
+            .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
+            .tint(DashboardPalette.rausch)
     }
 }
 
@@ -30,12 +34,15 @@ struct ExtensionSettingsEditorHeader: View {
     var subtitle: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-            Text(title).font(Theme.Typography.panelTitle)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .dashboardFont(size: 20, weight: .semibold)
+                .tracking(-0.18)
+                .foregroundStyle(DashboardPalette.ink)
             if let subtitle {
                 Text(subtitle)
-                    .font(Theme.Typography.rowTitle)
-                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .dashboardFont(size: 14)
+                    .foregroundStyle(DashboardPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -60,35 +67,58 @@ private struct ExtensionSettingsEditorButtonBody: View {
     let fillsWidth: Bool
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.settingsFontFamily) private var settingsFontFamily
     @State private var hovered = false
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
         configuration.label
-            .font(Theme.Typography.rowTrailing)
+            .font(
+                DashboardFonts.font(
+                    size: 14,
+                    weight: role == .primary ? .semibold : .medium,
+                    family: settingsFontFamily ?? Theme.settingsFontFamily
+                )
+            )
             .foregroundStyle(labelColor)
-            .padding(.horizontal, Theme.Spacing.xl)
+            .padding(.horizontal, 18)
             .frame(maxWidth: fillsWidth ? .infinity : nil)
-            .frame(height: Theme.Size.dialogButtonHeight)
-            .contentShape(Capsule())
-            .background(Capsule().fill(fill))
+            .frame(height: 38)
+            .background(shape.fill(fill))
+            .overlay(shape.strokeBorder(borderColor, lineWidth: role == .primary ? 0 : 1))
+            .clipShape(shape)
+            .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.45)
             .onHover { hovered = $0 }
+            .animation(DashboardCardMotion.gentle, value: hovered)
     }
 
     private var fill: Color {
         switch role {
         case .primary:
-            Theme.Colors.primaryAction.opacity(isHighlighted ? 0.28 : 0.20)
+            if !isEnabled { return DashboardPalette.rauschDisabled }
+            return isHighlighted ? DashboardPalette.rauschPressed : DashboardPalette.rausch
         case .standard, .cancel:
-            isHighlighted ? Theme.Colors.selection : Theme.Colors.controlSurface
+            return isHighlighted ? DashboardPalette.surfaceSoft : DashboardPalette.surfaceCard
+        }
+    }
+
+    private var borderColor: Color {
+        switch role {
+        case .primary:
+            return .clear
+        case .standard:
+            return isHighlighted ? DashboardPalette.ink : DashboardPalette.borderStrong
+        case .cancel:
+            return isHighlighted ? DashboardPalette.borderStrong : DashboardPalette.hairline
         }
     }
 
     private var labelColor: Color {
         switch role {
-        case .standard: .primary
-        case .primary: Theme.Colors.primaryAction
-        case .cancel: Theme.Colors.textSecondary
+        case .primary: return .white
+        case .standard: return DashboardPalette.ink
+        case .cancel: return DashboardPalette.ink
         }
     }
 

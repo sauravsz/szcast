@@ -26,7 +26,8 @@ struct AIChatDetailView: View {
     }
 
     var body: some View {
-        GeometryReader { geometry in
+        _ = coordinator.appSettings.appThemePreset
+        return GeometryReader { geometry in
             pane(composerHeight: ChatComposerTextView.maximumHeight(in: geometry.size.height, typography: chatTypography))
         }
         .animation(.easeOut(duration: Theme.Duration.tooltip), value: showsContext)

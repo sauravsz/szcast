@@ -8,19 +8,25 @@ struct DisabledApplicationsList: View {
     @State private var picking = false
 
     var body: some View {
-        ForEach(bundleIDs, id: \.self) { bundleID in
-            DisabledAppRow(bundleID: bundleID) {
-                bundleIDs.removeAll { $0 == bundleID }
-            }
-        }
-
-        Button("Add Application…") { picking = true }
-            .popover(isPresented: $picking, arrowEdge: .bottom) {
-                AppPickerPopover(excluded: Set(bundleIDs)) { bundleID in
-                    bundleIDs.append(bundleID)
-                    picking = false
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(bundleIDs.enumerated()), id: \.element) { index, bundleID in
+                if index > 0 {
+                    DashboardDivider()
+                }
+                DisabledAppRow(bundleID: bundleID) {
+                    bundleIDs.removeAll { $0 == bundleID }
                 }
             }
+
+            Button("Add Application…") { picking = true }
+                .buttonStyle(.airbnbSecondary(compact: true))
+                .popover(isPresented: $picking, arrowEdge: .bottom) {
+                    AppPickerPopover(excluded: Set(bundleIDs)) { bundleID in
+                        bundleIDs.append(bundleID)
+                        picking = false
+                    }
+                }
+        }
     }
 }
 
@@ -30,14 +36,12 @@ struct DisabledApplicationsSection: View {
     let footer: String
 
     var body: some View {
-        Section {
+        DashboardSettingsCard(
+            anchor: anchor,
+            trailingText: bundleIDs.isEmpty ? nil : "\(bundleIDs.count)",
+            footer: LocalizedStringResource(stringLiteral: footer)
+        ) {
             DisabledApplicationsList(bundleIDs: $bundleIDs)
-        } header: {
-            SettingsSectionHeader(anchor)
-        } footer: {
-            Text(footer)
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 }
@@ -48,24 +52,25 @@ private struct DisabledAppRow: View {
     let onRemove: () -> Void
 
     @Environment(AppIndex.self) private var appIndex
+    @Environment(AppSettings.self) private var settings
 
     var body: some View {
         let (name, icon) = AppPresentation.resolve(bundleID: bundleID, in: appIndex)
-        LabeledContent {
+        HStack(spacing: Theme.Spacing.lg) {
+            Image(nsImage: icon)
+                .resizable()
+                .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
+            Text(name)
+                .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
+                .lineLimit(1)
+            Spacer(minLength: 12)
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(DashboardPalette.mutedSoft)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Stop excluding \(name)")
-        } label: {
-            Label {
-                Text(name).lineLimit(1)
-            } icon: {
-                Image(nsImage: icon)
-                    .resizable()
-                    .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
-            }
         }
     }
 }

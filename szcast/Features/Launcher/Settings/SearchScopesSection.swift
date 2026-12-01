@@ -10,8 +10,14 @@ struct SearchScopesSection: View {
     private var isDefault: Bool { settings.searchScopes == SearchScopes.defaults }
 
     var body: some View {
-        Section {
-            ForEach(settings.searchScopes, id: \.self) { scope in
+        DashboardSettingsCard(
+            anchor: .applicationsSearchScopes,
+            trailingText: "\(settings.searchScopes.count)"
+        ) {
+            ForEach(Array(settings.searchScopes.enumerated()), id: \.element) { index, scope in
+                if index > 0 {
+                    DashboardDivider()
+                }
                 SettingsScopeRow(
                     scope: scope, path: SearchScopes.expand(scope),
                     isMissing: missing.contains(scope)
@@ -20,15 +26,17 @@ struct SearchScopesSection: View {
                 }
             }
 
-            HStack(spacing: Theme.Spacing.lg) {
+            DashboardDivider()
+
+            HStack(spacing: 10) {
                 Button("Add…", action: addScopes)
+                    .buttonStyle(.airbnbSecondary(compact: true))
                     .help("Add a folder or application to search.")
                 if !isDefault {
                     Button("Restore Defaults") { settings.searchScopes = SearchScopes.defaults }
+                        .buttonStyle(.airbnbTertiaryLink)
                 }
             }
-        } header: {
-            SettingsSectionHeader(.applicationsSearchScopes)
         }
         .onAppear(perform: refreshMissing)
         .onChange(of: settings.searchScopes) { _, _ in refreshMissing() }

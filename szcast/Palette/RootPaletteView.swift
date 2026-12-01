@@ -333,6 +333,7 @@ struct RootPaletteView: View {
     }
 
     var body: some View {
+        _ = settings.appThemePreset
         // Resolve the screen once per render, so the flat index can't drift from the rows.
         let screen = screen
         let count = screen.rows.count
@@ -388,6 +389,14 @@ struct RootPaletteView: View {
                     value: core.isDimmingPaletteForDialog
                 )
                 // Also the window's shape: without it, macOS shadows the default window outline.
+                .overlay {
+                    if !isCollapsed, settings.appThemePreset.isAirbnb {
+                        RoundedRectangle(cornerRadius: metrics.radius.panel, style: .continuous)
+                            .inset(by: -renderingOutset)
+                            .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                }
                 .clipShape(
                     RoundedRectangle(
                         cornerRadius: isCollapsed ? 0 : metrics.radius.panel, style: .continuous
@@ -814,12 +823,25 @@ struct RootPaletteView: View {
                         .padding(.horizontal, metrics.spacing.sm)
                         .padding(.vertical, metrics.spacing.xxs)
                         .background(
-                            Capsule().fill(isSelected ? Color.accentColor.opacity(0.18) : Theme.Colors.controlSurface)
+                            Capsule().fill(
+                                settings.appThemePreset.isAirbnb
+                                    ? (isSelected ? DashboardPalette.selectedSegmentBg : DashboardPalette.surfaceSoft)
+                                    : (isSelected ? Color.accentColor.opacity(0.18) : Theme.Colors.controlSurface)
+                            )
                         )
                         .overlay(
-                            Capsule().strokeBorder(isSelected ? Color.accentColor.opacity(0.55) : Theme.Colors.border.opacity(0.4), lineWidth: 0.5)
+                            Capsule().strokeBorder(
+                                settings.appThemePreset.isAirbnb
+                                    ? (isSelected ? DashboardPalette.selectedSegmentBg : DashboardPalette.hairline)
+                                    : (isSelected ? Color.accentColor.opacity(0.55) : Theme.Colors.border.opacity(0.4)),
+                                lineWidth: settings.appThemePreset.isAirbnb ? 1 : 0.5
+                            )
                         )
-                        .foregroundStyle(isSelected ? Color.accentColor : Theme.Colors.textSecondary)
+                        .foregroundStyle(
+                            settings.appThemePreset.isAirbnb
+                                ? (isSelected ? DashboardPalette.selectedSegmentInk : DashboardPalette.body)
+                                : (isSelected ? Color.accentColor : Theme.Colors.textSecondary)
+                        )
                     }
                     .buttonStyle(.plain)
                 }
@@ -872,6 +894,17 @@ struct RootPaletteView: View {
             // Every sub-screen leaves the same way, so the slot reads the same on all of them.
             if vm.mode != .launcher {
                 HeaderBackButton(help: backHelp, action: goBack)
+            } else if settings.appThemePreset.isAirbnb {
+                ZStack {
+                    Circle()
+                        .fill(DashboardPalette.rausch)
+                        .frame(width: 24, height: 24)
+                    Image(systemName: vm.mode.systemImage)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.white)
+                }
+                .frame(width: metrics.size.headerIconSlot)
+                .windowDraggable(settings.paletteDraggable, onBegan: beginDrag, onEnded: endDrag)
             } else {
                 Image(systemName: vm.mode.systemImage)
                     .font(metrics.typography.headerIcon)

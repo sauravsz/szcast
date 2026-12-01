@@ -43,23 +43,33 @@ struct CompactBar: View {
     /// The window caches its shadow from the shapes it first drew, before the buttons beaded out.
     let onSettled: () -> Void
     @Environment(PaletteState.self) private var palette
+    @Environment(AppSettings.self) private var settings
     @Environment(\.metrics) private var metrics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isRevealed = false
 
+    private var isAirbnb: Bool { settings.appThemePreset.isAirbnb }
+
     var body: some View {
         let geometry = CompactBarGeometry(metrics: metrics, count: commands.count)
         let revealed = isRevealed
+        let airbnb = isAirbnb
         Group {
-            // Glass casting its own shadow would give the window's shadow that soft halo to trace.
-            if Theme.glassCastsShadow {
-                glass(geometry: geometry, revealed: revealed)
-                    .mask { silhouette(geometry: geometry, revealed: revealed, sparing: nil) }
+            if airbnb {
+                airbnbPillBar(geometry: geometry, revealed: revealed)
             } else {
-                glass(geometry: geometry, revealed: revealed)
+                // Glass casting its own shadow would give the window's shadow that soft halo to trace.
+                Group {
+                    if Theme.glassCastsShadow {
+                        glass(geometry: geometry, revealed: revealed)
+                            .mask { silhouette(geometry: geometry, revealed: revealed, sparing: nil) }
+                    } else {
+                        glass(geometry: geometry, revealed: revealed)
+                    }
+                }
+                .overlay { scrim(geometry: geometry, revealed: revealed) }
             }
         }
-        .overlay { scrim(geometry: geometry, revealed: revealed) }
         // Above the glass rather than inside it, where a morph would smear them.
         .overlay(alignment: .topLeading) {
             ForEach(Array(commands.enumerated()), id: \.element) { index, command in
@@ -67,6 +77,46 @@ struct CompactBar: View {
             }
         }
         .task(id: palette.isVisible) { await followVisibility() }
+    }
+
+    private func airbnbPillBar(geometry: CompactBarGeometry, revealed: Bool) -> some View {
+        let capsule = Capsule(style: .continuous)
+        return ZStack(alignment: .topLeading) {
+            capsule
+                .fill(DashboardPalette.canvas)
+                .overlay(capsule.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
+                .frame(width: geometry.capsuleWidth(revealed: revealed), height: geometry.height)
+                .animation(
+                    reduceMotion ? nil : BarMotion.capsule.delay(BarMotion.revealDelay),
+                    value: revealed)
+            ForEach(Array(commands.enumerated()), id: \.element) { index, command in
+                let isSelected = selection == command
+                Button {
+                    onRun(command)
+                } label: {
+                    Circle()
+                        .fill(isSelected ? DashboardPalette.rausch : DashboardPalette.canvas)
+                        .overlay(
+                            Circle().strokeBorder(
+                                isSelected ? DashboardPalette.rausch : DashboardPalette.hairline,
+                                lineWidth: 1)
+                        )
+                        .frame(width: geometry.diameter, height: geometry.diameter)
+                        .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .focusable(false)
+                .help(command.name)
+                .accessibilityLabel(command.name)
+                .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+                .accessibilityHidden(!revealed)
+                .scaleEffect(revealed ? 1 : BarMotion.parkedScale)
+                .position(revealed ? geometry.center(of: index) : geometry.parked)
+                .allowsHitTesting(revealed)
+                .animation(travel(index), value: revealed)
+            }
+        }
+        .frame(width: geometry.width, height: geometry.height, alignment: .topLeading)
     }
 
     /// Left unmasked where it can be: any mask also clips the rim glass draws past its shape.
@@ -154,7 +204,9 @@ struct CompactBar: View {
         )
         .environment(\.symbolVariants, .none)
         .foregroundStyle(
-            selection == command ? Theme.Colors.compactShortcutSelectedInk : Theme.Colors.textSecondary
+            isAirbnb
+                ? (selection == command ? Color.white : DashboardPalette.ink)
+                : (selection == command ? Theme.Colors.compactShortcutSelectedInk : Theme.Colors.textSecondary)
         )
         .animation(fade(index)) {
             $0.opacity(revealed ? 1 : 0).blur(radius: revealed ? 0 : BarMotion.glyphBlur)

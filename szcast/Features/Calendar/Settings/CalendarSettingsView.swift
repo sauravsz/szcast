@@ -7,29 +7,41 @@ struct CalendarSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        Form {
-            FeatureSwitchSection(
+        DashboardSettingsPage(tab: .calendar) {
+            DashboardPageHeader(
+                "Calendar & My Schedule",
+                subtitle: "See upcoming events and join video calls directly from szcast."
+            )
+
+            DashboardFeatureSwitchCard(
                 anchor: .calendarCalendar,
                 enableTitle: "Join meetings from szcast",
                 enableSubtitle: enableSubtitle,
                 isEnabled: enabledBinding,
                 showsInLauncher: $settings.calendarShowInLauncher,
                 showsIcon: true,
-                showsHeader: false)
+                showsHeader: false
+            )
 
-            Section {
-                Picker(selection: $settings.calendarLauncherLimit) {
-                    ForEach(CalendarLauncherLimit.allCases) { limit in
-                        Text(limit.title).tag(limit)
-                    }
-                } label: {
+            DashboardSettingsCard {
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarCalendar, "Upcoming meetings in launcher")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Picker("", selection: $settings.calendarLauncherLimit) {
+                        ForEach(CalendarLauncherLimit.allCases) { limit in
+                            Text(limit.title).tag(limit)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
             }
             .settingsEnabled(settings.calendarEnabled && settings.calendarShowInLauncher)
 
             if settings.calendarEnabled, store.access == .notDetermined {
-                Section {
+                DashboardSettingsCard {
                     SettingsRow(
                         title: String(localized: "Calendar access is needed"),
                         subtitle: String(localized: "Needed to read events and find join links.")
@@ -37,114 +49,227 @@ struct CalendarSettingsView: View {
                         Button("Allow Calendar Access…") {
                             core.calendarCoordinator.setCalendarEnabled(true)
                         }
+                        .buttonStyle(.airbnbPrimary(compact: true))
                     }
                 }
             } else if store.access == .denied {
-                Section {
+                DashboardSettingsCard {
                     SettingsRow(
                         title: String(localized: "Calendar access is off"),
                         subtitle: String(localized: "Allow it in Privacy & Security ▸ Calendars.")
                     ) {
                         Button("Open System Settings…") { Permissions.openCalendarSettings() }
+                            .buttonStyle(.airbnbPrimary(compact: true))
                     }
                 }
             }
 
-            Section {
-                Picker(selection: $settings.joinWindowMinutes) {
-                    ForEach(JoinWindow.allCases) { window in
-                        Text(window.title).tag(window)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .calendarJoining) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarJoining, "Show the meeting card")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Before and after a meeting starts.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.joinWindowMinutes) {
+                        ForEach(JoinWindow.allCases) { window in
+                            Text(window.title).tag(window)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
-                Toggle(isOn: $settings.autoJoinMeetings) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarJoining, "Auto Join Meetings")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("As they start.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.autoJoinMeetings)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                Toggle(isOn: $settings.autoJoinNamedProvidersOnly) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarJoining, "Only join known meeting services")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.autoJoinNamedProvidersOnly)
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
                 }
-                .toggleStyle(.checkbox)
                 .settingsEnabled(settings.autoJoinMeetings)
-                Toggle(isOn: $settings.autoJoinConfirms) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarJoining, "Confirm before joining")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.autoJoinConfirms)
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
                 }
-                .toggleStyle(.checkbox)
                 .settingsEnabled(settings.autoJoinMeetings)
-                Toggle(isOn: $settings.cameraPreview) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarJoining, "Camera Preview")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Before joining a meeting.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.cameraPreview)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
-                Toggle(isOn: $settings.calendarSuggestsMeetingRecording) {
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarJoining, "Suggest meeting recording")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Offer to start Meeting Notetaker after joining a scheduled call.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.calendarSuggestsMeetingRecording)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
                 }
+
+                DashboardDivider()
+
                 MeetingBrowserPicker(selection: $settings.meetingBrowserBundleID)
-            } header: {
-                SettingsSectionHeader(.calendarJoining)
             }
             .settingsEnabled(settings.calendarEnabled)
 
-            Section {
-                Picker(selection: $settings.calendarMenuBarDisplay) {
-                    ForEach(CalendarMenuBarDisplay.allCases) { display in
-                        Text(display.title).tag(display)
-                    }
-                } label: {
+            DashboardSettingsCard(anchor: .calendarMenuBar) {
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarMenuBar, "Calendar in Menu Bar")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("Separate from the szcast icon.")
-                }
-                Picker(selection: $settings.calendarSpan) {
-                    ForEach(MeetingSpan.allCases) { span in
-                        Text(span.title).tag(span)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.calendarMenuBarDisplay) {
+                        ForEach(CalendarMenuBarDisplay.allCases) { display in
+                            Text(display.title).tag(display)
+                        }
                     }
-                } label: {
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarMenuBar, "Days to Show")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("In the menu, My Schedule and launcher search.")
-                }
-                Picker(selection: $settings.menuBarEvents) {
-                    ForEach(MenuBarEvents.allCases) { lead in
-                        Text(lead.title).tag(lead)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.calendarSpan) {
+                        ForEach(MeetingSpan.allCases) { span in
+                            Text(span.title).tag(span)
+                        }
                     }
-                } label: {
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.calendarMenuBar, "Show Upcoming Events")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
                     Text("When the next event appears.")
-                }
-                .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
-                Toggle(isOn: $settings.menuBarLinkedEventsOnly) {
-                    SettingsRowTitle(.calendarMenuBar, "Only show events with meetings")
-                }
-                .toggleStyle(.checkbox)
-                .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
-                Toggle(isOn: $settings.calendarMenuBarHidesWhenEmpty) {
-                    SettingsRowTitle(.calendarMenuBar, "Hide when there are no upcoming events")
-                }
-                .toggleStyle(.checkbox)
-                .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
-                Picker(selection: $settings.hideCurrentEvent) {
-                    ForEach(HideCurrentEvent.allCases) { hide in
-                        Text(hide.title).tag(hide)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.menuBarEvents) {
+                        ForEach(MenuBarEvents.allCases) { lead in
+                            Text(lead.title).tag(lead)
+                        }
                     }
-                } label: {
-                    SettingsRowTitle(.calendarMenuBar, "Hide Current Event")
-                    Text("Once it has started.")
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
                 }
                 .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
-            } header: {
-                SettingsSectionHeader(.calendarMenuBar)
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.calendarMenuBar, "Only show events with meetings")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.menuBarLinkedEventsOnly)
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                }
+                .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.calendarMenuBar, "Hide when there are no upcoming events")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Toggle("", isOn: $settings.calendarMenuBarHidesWhenEmpty)
+                        .labelsHidden()
+                        .toggleStyle(.checkbox)
+                }
+                .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.calendarMenuBar, "Hide Current Event")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Once it has started.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.hideCurrentEvent) {
+                        ForEach(HideCurrentEvent.allCases) { hide in
+                            Text(hide.title).tag(hide)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 180)
+                }
+                .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
             }
             .settingsEnabled(settings.calendarEnabled)
 
-            FeatureCommandsSection(owner: .calendar, anchor: .calendarCommands)
+            FeatureCommandsCard(owner: .calendar, anchor: .calendarCommands)
                 .settingsEnabled(settings.calendarEnabled)
 
             CalendarPickerSection()
                 .settingsEnabled(settings.calendarEnabled)
         }
-        .formStyle(.grouped)
-        .settingsScrollTarget(.calendar)
         .releasesFocusOnOutsideClick()
         // The snapshot reloads only while the feature runs, so a Settings grant lands here.
         .onAppear { store.refreshAccess() }
@@ -172,18 +297,27 @@ struct CalendarSettingsView: View {
 
 private struct MeetingBrowserPicker: View {
     @Binding var selection: String?
+    @Environment(AppSettings.self) private var settings
     @State private var browsers: [MeetingLauncher.Browser] = []
 
     var body: some View {
-        Picker(selection: installedSelection) {
-            Text("Default Browser").tag(String?.none)
-            Divider()
-            ForEach(browsers) { browser in
-                Text(browser.name).tag(Optional(browser.id))
-            }
-        } label: {
+        DashboardLabeledRow {
             SettingsRowTitle(.calendarJoining, "Open Meeting Links In")
+                .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                .foregroundStyle(DashboardPalette.ink)
             Text("When no meeting app handles the link.")
+                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                .foregroundStyle(DashboardPalette.muted)
+        } control: {
+            Picker("", selection: installedSelection) {
+                Text("Default Browser").tag(String?.none)
+                Divider()
+                ForEach(browsers) { browser in
+                    Text(browser.name).tag(Optional(browser.id))
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: 200)
         }
         .onAppear { browsers = MeetingLauncher.installedBrowsers() }
     }
@@ -211,20 +345,32 @@ private struct CalendarPickerSection: View {
     }
 
     var body: some View {
-        Section {
-            SettingsFilterField(prompt: "Search calendars…", query: $query)
+        DashboardSettingsCard(
+            anchor: .calendarCalendars,
+            trailingText: calendars.isEmpty ? nil : "\(calendars.count)"
+        ) {
+            DashboardSearchPill(
+                "Search calendars…",
+                text: $query,
+                clearAccessibilityLabel: String(localized: "Clear calendar search")
+            )
+
+            DashboardDivider()
 
             if calendars.isEmpty {
                 Text(emptyMessage)
-                    .foregroundStyle(.secondary)
+                    .dashboardFont(size: 13)
+                    .foregroundStyle(DashboardPalette.muted)
                     .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.vertical, 10)
             } else {
-                ForEach(calendars) { calendar in
+                ForEach(Array(calendars.enumerated()), id: \.element.id) { index, calendar in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
                     CalendarRow(calendar: calendar)
                 }
             }
-        } header: {
-            SettingsSectionHeader(.calendarCalendars)
         }
     }
 
