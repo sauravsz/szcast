@@ -118,7 +118,7 @@ final class AppCore {
                 systemPrompt: systemPrompt, userPrompt: userPrompt)
         }
         coordinator.byokGroqAPIKey = { [weak self] in
-            self?.firstEnabledBYOKGroqKey()
+            self?.aiSettings.firstEnabledBYOKGroqKey()
         }
         coordinator.ollamaConnectionConfig = { [weak self] in
             guard let conn = self?.aiSettings.connections.first(where: { $0.provider == .ollama }) else {
@@ -129,18 +129,11 @@ final class AppCore {
         return coordinator
     }()
 
-    private func firstEnabledBYOKGroqKey() -> String? {
-        for conn in aiSettings.connections where aiSettings.isRouteEnabled(.api(conn.id)) {
-            let matchesGroq = conn.provider == .groq
-                || conn.baseURL.localizedCaseInsensitiveContains("api.groq.com")
-                || conn.name.localizedCaseInsensitiveContains("groq")
-            guard matchesGroq else { continue }
-            if let key = try? AIConnectionKeychainHelper.apiKey(for: conn.id) {
-                let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty { return trimmed }
-            }
-        }
-        return nil
+    /// Resolves the active Groq key from either Dictation Settings or an enabled BYOK Groq connection.
+    var effectiveGroqAPIKey: String {
+        let direct = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !direct.isEmpty { return direct }
+        return aiSettings.firstEnabledBYOKGroqKey() ?? ""
     }
 
     private func runDefaultAITextCompletion(systemPrompt: String, userPrompt: String) async throws -> String {

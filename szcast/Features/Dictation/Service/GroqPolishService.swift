@@ -90,7 +90,7 @@ actor GroqPolishService {
         return DictationS1Polisher.cleanOutput(output) ?? trimmed
     }
 
-    private static func reasoningEffort(for model: String) -> String? {
+    static func reasoningEffort(for model: String) -> String? {
         if model.hasPrefix("openai/gpt-oss") { return "low" }
         if model.hasPrefix("qwen/qwen3") { return "none" }
         return nil

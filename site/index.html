@@ -664,7 +664,7 @@
     color: var(--body);
   }
 
-  /* ── Footer & Acknowledgements ─────────────────── */
+  /* ── Footer ──────────────────────────────────── */
   footer {
     border-top: 1px solid var(--hairline-soft);
     background: var(--surface-soft);
@@ -675,8 +675,6 @@
     justify-content: space-between;
     gap: 32px;
     flex-wrap: wrap;
-    padding-bottom: 36px;
-    border-bottom: 1px solid var(--hairline);
   }
   .foot-links {
     display: grid;
@@ -687,15 +685,6 @@
   }
   .foot-links a { color: var(--muted); }
   .foot-links a:hover { color: var(--ink); text-decoration: underline; }
-  .foot-ack {
-    padding-top: 28px;
-    font-size: 13.5px;
-    color: var(--muted);
-    line-height: 1.65;
-  }
-  .foot-ack strong { color: var(--ink); font-weight: 600; }
-  .foot-ack a { color: var(--ink); font-weight: 500; text-decoration: underline; text-decoration-color: var(--hairline); text-underline-offset: 2px; }
-  .foot-ack a:hover { text-decoration-color: var(--rausch); color: var(--rausch); }
 </style>
 </head>
 <body>
@@ -1074,10 +1063,6 @@ cd szcast
         <a href="https://github.com/sauravsz/szcast/blob/main/LICENSE">License (AGPL-3.0)</a>
         <a href="https://github.com/sauravsz/szcast/blob/main/NOTICE.md">Third-Party Notices</a>
       </div>
-    </div>
-
-    <div class="foot-ack">
-      <strong>Acknowledgements:</strong> szcast builds upon <a href="https://github.com/abue-ammar/tinycast">Tinycast</a> (AGPL-3.0) and incorporates or adapts architecture from <a href="https://github.com/saurabhav88/EnviousWispr">EnviousWispr</a> (dictation pipeline &amp; vocabulary packs), <a href="https://github.com/moona3k/macparakeet">MacParakeet</a> (transcript storage, Silero VAD, speaker diarization &amp; dual-track meeting audio), <a href="https://github.com/saragordic/rooms">Rooms</a> (MIT, window rooms &amp; layout previews), <a href="https://github.com/noahdunnagan/fsearch">fsearch</a> (MIT, out-of-process file crawl &amp; FSEvents index), <a href="https://github.com/exelban/stats">Stats</a> (system telemetry monitors), <a href="https://github.com/huberdf/FreeDisplay">FreeDisplay</a> &amp; <a href="https://github.com/Qiueyed/gamma-control">gamma-control</a> (display &amp; LUT calibration), <a href="https://github.com/raycast/extensions">Raycast Extensions</a> (extension runtime parity &amp; community utility patterns for Ente Auth, DuckDuckGo Email, Clean Keyboard, and KeePassXC), <a href="https://github.com/omicronlab/avro-pad">Avro Keyboard</a> (phonetic Banglish rules), <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a>, and <a href="https://github.com/tokotype/PlusJakartaSans">Plus Jakarta Sans</a> (OFL 1.1). Full attributions and license texts live in <a href="https://github.com/sauravsz/szcast/blob/main/NOTICE.md">NOTICE.md</a>.
     </div>
   </div>
 </footer>

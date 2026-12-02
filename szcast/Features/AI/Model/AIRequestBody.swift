@@ -82,7 +82,7 @@ enum AIRequestBody {
                 body["reasoning_effort"] = effort
             }
         }
-        if configuration.disablesThinking {
+        if configuration.disablesThinking, !configuration.isGroqEndpoint {
             body["thinking"] = ["type": "disabled"]
         }
         if !input.tools.isEmpty {

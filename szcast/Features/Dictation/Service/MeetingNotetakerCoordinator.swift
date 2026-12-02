@@ -592,11 +592,18 @@ final class MeetingNotetakerCoordinator {
         }
     }
 
+    private var effectiveGroqAPIKey: String {
+        let direct = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !direct.isEmpty { return direct }
+        return aiSettings.firstEnabledBYOKGroqKey() ?? ""
+    }
+
     private func transcribeSamples(_ samples: [Float], diarizeSpeakers: Int?) async throws -> TimedTranscript {
+        let groqKey = effectiveGroqAPIKey
         if settings.dictationTranscriptionProvider == .cloud,
             DictationCloudSpeechService.hasAPIKey(
                 for: settings.dictationCloudSpeechProvider,
-                groqAPIKey: settings.groqAPIKey,
+                groqAPIKey: groqKey,
                 deepgramAPIKey: settings.deepgramAPIKey
             )
         {
@@ -605,7 +612,7 @@ final class MeetingNotetakerCoordinator {
                 samples: samples,
                 groqAudio: groqAudio,
                 deepgramAudio: deepgramAudio,
-                groqAPIKey: settings.groqAPIKey,
+                groqAPIKey: groqKey,
                 deepgramAPIKey: settings.deepgramAPIKey,
                 groqModel: settings.dictationGroqTranscriptionModel,
                 deepgramModel: settings.dictationDeepgramModel,

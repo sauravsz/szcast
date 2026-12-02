@@ -220,6 +220,7 @@ struct AIProviderTests {
         aGatewayOffersNoneAsItsReasoningEffort()
         declaredLevelsNeverOutliveTheirDestination()
         vendorsTakeTheirOwnDeclaredLevels()
+        groqConnectionsAvoidGatewayThinkingAndInvalidEfforts()
         modelDisplayNamesPersistAndPreserveModelID()
 
         print("\(passes) passed, \(failures) failed")
@@ -745,6 +746,50 @@ struct AIProviderTests {
         expect(
             explicit.endpointURL.absoluteString == "https://example.com/chat/completions",
             "an explicit completion endpoint is not appended twice")
+    }
+
+    static func groqConnectionsAvoidGatewayThinkingAndInvalidEfforts() {
+        let groqCompat = AIConnection(
+            name: "Groq",
+            provider: .openAICompatible,
+            baseURL: AIProviderKind.groq.defaultBaseURL,
+            models: ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
+        )
+        expect(groqCompat.isGroqEndpoint, "api.groq.com under openAICompatible is recognized as Groq")
+        expect(groqCompat.matchesGroqConnection, "matchesGroqConnection catches direct Groq URL")
+        expect(
+            !groqCompat.takesThinkingField,
+            "direct Groq endpoints never send Anthropic/OpenRouter gateway thinking fields")
+
+        let groqURL = URL(string: AIProviderKind.groq.defaultBaseURL)!
+        let turn = AIRequest(messages: [AIMessage(role: .user, text: "hi")])
+
+        let gptMinimal = AIRequestBody.make(
+            turn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "openai/gpt-oss-120b", effort: "minimal"))
+        expect(
+            gptMinimal["reasoning_effort"] as? String == "low" && gptMinimal["thinking"] == nil,
+            "gpt-oss on Groq clamps minimal effort to low and omits thinking")
+
+        let gptNone = AIRequestBody.make(
+            turn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "openai/gpt-oss-120b", effort: "none", disablesThinking: true))
+        expect(
+            gptNone["reasoning_effort"] == nil && gptNone["thinking"] == nil,
+            "gpt-oss on Groq omits none effort and never emits unsupported thinking field")
+
+        let qwenNone = AIRequestBody.make(
+            turn,
+            configuration: AIHTTPConfiguration(
+                provider: .openAICompatible, baseURL: groqURL,
+                model: "qwen/qwen3.8-27b", effort: "none"))
+        expect(
+            qwenNone["reasoning_effort"] as? String == "none" && qwenNone["thinking"] == nil,
+            "qwen3 on Groq keeps reasoning_effort none cleanly without thinking")
     }
 
     static func modelCatalogBuildsProviderRequests() {

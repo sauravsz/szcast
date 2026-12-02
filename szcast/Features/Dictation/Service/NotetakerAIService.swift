@@ -79,12 +79,12 @@ enum NotetakerAIService {
         }
 
         let groqConnections = aiSettings.connections.filter { conn in
-            aiSettings.isRouteEnabled(.api(conn.id))
-                && (conn.baseURL.localizedCaseInsensitiveContains("api.groq.com")
-                    || conn.name.localizedCaseInsensitiveContains("groq"))
+            aiSettings.isRouteEnabled(.api(conn.id)) && conn.matchesGroqConnection
         }
         for conn in groqConnections {
-            if let model = conn.models.first(where: { !DictationS1Polisher.isS1Mini($0) }) {
+            if let model = conn.models.first(where: {
+                !DictationS1Polisher.isS1Mini($0) && !$0.localizedCaseInsensitiveContains("whisper")
+            }) {
                 let selection = AIModelSelection.api(
                     connection: conn.id,
                     model: model,
@@ -560,6 +560,7 @@ enum NotetakerAIService {
             let temperature: Double
             let max_tokens: Int
             let stream: Bool
+            let reasoning_effort: String?
         }
         struct Resp: Decodable {
             struct Choice: Decodable {
@@ -577,7 +578,8 @@ enum NotetakerAIService {
             ],
             temperature: 0.2,
             max_tokens: 4_096,
-            stream: false
+            stream: false,
+            reasoning_effort: GroqPolishService.reasoningEffort(for: model)
         )
 
         var request = URLRequest(url: groqEndpoint)

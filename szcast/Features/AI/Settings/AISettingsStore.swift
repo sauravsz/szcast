@@ -380,6 +380,19 @@ final class AISettingsStore {
         return !disabledRoutes.contains(source.storageKey)
     }
 
+    /// Returns the API key from the first enabled BYOK Groq connection, if configured.
+    func firstEnabledBYOKGroqKey(
+        keyStore: KeychainSecretStore = .aiAPIKeys
+    ) -> String? {
+        for conn in connections where isRouteEnabled(.api(conn.id)) && conn.matchesGroqConnection {
+            if let key = try? keyStore.secret(for: conn.id) {
+                let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+        }
+        return nil
+    }
+
     func enableRoute(_ source: AIModelSource) {
         if let kind = source.installedKind {
             setInstalledProviderEnabled(true, for: kind)

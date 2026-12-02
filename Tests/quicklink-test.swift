@@ -30,6 +30,7 @@ struct QuicklinkTests {
         archiveAcceptsAHandWrittenFile()
         raycastImport()
         faviconHostExtraction()
+        chatGPTFaviconAndStoreSync()
 
         print("\(passes)/\(passes + failures) passed")
         if failures > 0 { exit(1) }
@@ -654,6 +655,64 @@ struct QuicklinkTests {
         expect(
             QuicklinkFaviconService.extractHost(from: "shortcuts://run-shortcut?name=Test") == nil,
             "deeplink destination returns nil for host")
+    }
+
+    static func chatGPTFaviconAndStoreSync() {
+        guard let pngData = ChatGPTIconProvider.generatePNGData(),
+              let rep = NSBitmapImageRep(data: pngData) else {
+            fail("ChatGPTIconProvider renders a decodable PNG")
+            return
+        }
+        expect(rep.pixelsWide == 256 && rep.pixelsHigh == 256, "renders a 256x256 favicon")
+
+        let cornerAlpha = rep.colorAt(x: 0, y: 0)?.alphaComponent ?? 1.0
+        expect(cornerAlpha < 0.05, "squircle corners stay transparent")
+
+        var hasWhiteBadgePixel = false
+        var hasDarkRosettePixel = false
+        for y in stride(from: 64, to: 192, by: 4) {
+            for x in stride(from: 64, to: 192, by: 4) {
+                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                if color.alphaComponent > 0.9 {
+                    if color.redComponent > 0.95 && color.greenComponent > 0.95 && color.blueComponent > 0.95 {
+                        hasWhiteBadgePixel = true
+                    } else if color.redComponent < 0.15 && color.greenComponent < 0.15 && color.blueComponent < 0.15 {
+                        hasDarkRosettePixel = true
+                    }
+                }
+            }
+        }
+        expect(
+            hasWhiteBadgePixel && hasDarkRosettePixel,
+            "ChatGPT favicon draws dark OpenAI rosette ink inside the white badge")
+
+        withStore { store in
+            for defaultLink in DefaultQuicklinks.all {
+                _ = try? store.add(defaultLink)
+            }
+            let iconDir = scratchDirectory()
+            defer { try? FileManager.default.removeItem(at: iconDir) }
+
+            let chatGPTPath = QuicklinkFaviconService.iconPath(
+                for: DefaultQuicklinks.chatGPTUUID, in: iconDir)
+            let searchPath = QuicklinkFaviconService.iconPath(
+                for: DefaultQuicklinks.chatGPTWebSearchUUID, in: iconDir)
+            let stale = Data("stale-emerald-png".utf8)
+            try? stale.write(to: URL(fileURLWithPath: chatGPTPath))
+            try? stale.write(to: URL(fileURLWithPath: searchPath))
+
+            store.ensureChatGPTQuicklinkIcons(in: iconDir)
+
+            expect(
+                (try? Data(contentsOf: URL(fileURLWithPath: chatGPTPath))) == pngData,
+                "sync refreshes stale ChatGPT quicklink icon")
+            expect(
+                (try? Data(contentsOf: URL(fileURLWithPath: searchPath))) == pngData,
+                "sync refreshes stale ChatGPT Web Search quicklink icon")
+            expect(
+                store.quicklink(id: DefaultQuicklinks.chatGPTUUID)?.iconPath == chatGPTPath,
+                "ChatGPT quicklink record stores lowercase PNG path")
+        }
     }
 
     /// Writes a database the store didn't create, which is the only way to prove it reads one.

@@ -41,9 +41,10 @@ struct DictationModelSwitcherScreen: PaletteScreen {
             )
         }
 
+        let groqAPIKey = core.effectiveGroqAPIKey
         if DictationCloudSpeechService.hasAPIKey(
             for: .groq,
-            groqAPIKey: settings.groqAPIKey,
+            groqAPIKey: groqAPIKey,
             deepgramAPIKey: settings.deepgramAPIKey
         ) {
             let modelName = settings.dictationGroqTranscriptionModel
@@ -64,7 +65,7 @@ struct DictationModelSwitcherScreen: PaletteScreen {
 
         if DictationCloudSpeechService.hasAPIKey(
             for: .deepgram,
-            groqAPIKey: settings.groqAPIKey,
+            groqAPIKey: groqAPIKey,
             deepgramAPIKey: settings.deepgramAPIKey
         ) {
             let modelName = settings.dictationDeepgramModel

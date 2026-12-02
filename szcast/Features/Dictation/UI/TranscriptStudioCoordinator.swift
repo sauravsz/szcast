@@ -94,6 +94,9 @@ final class TranscriptStudioCoordinator {
         self.meetingNotetaker = meetingNotetaker
         self.openNotetakerSettings = openNotetakerSettings
         self.showMessage = showMessage
+        self.ingest.byokGroqAPIKey = { [weak aiSettings] in
+            aiSettings?.firstEnabledBYOKGroqKey()
+        }
         self.meetingNotetaker.onRecordingSaved = { [weak self] savedID in
             self?.selectedRecordID = savedID
             self?.isShowingLiveWorkspace = false

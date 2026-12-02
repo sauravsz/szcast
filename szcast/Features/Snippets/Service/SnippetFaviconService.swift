@@ -49,14 +49,13 @@ enum SnippetFaviconService {
         return false
     }
 
-    /// Ensures the high-contrast, dual-mode compatible ChatGPT icon exists and returns its EntryIcon.
+    /// Ensures the modern white-squircle ChatGPT icon exists and returns its EntryIcon.
     static func ensureChatGPTArtworkIcon() -> EntryIcon {
         let path = chatGPTIconPath
-        if !FileManager.default.fileExists(atPath: path) {
-            if let data = generateChatGPTIconPNG() {
-                try? FileManager.default.createDirectory(at: iconsDirectory, withIntermediateDirectories: true)
-                try? data.write(to: URL(fileURLWithPath: path), options: .atomic)
-            }
+        let url = URL(fileURLWithPath: path)
+        if let data = generateChatGPTIconPNG(), (try? Data(contentsOf: url)) != data {
+            try? FileManager.default.createDirectory(at: iconsDirectory, withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
         }
         if FileManager.default.fileExists(atPath: path) {
             return .artwork(path: path, extent: 24)
@@ -64,7 +63,7 @@ enum SnippetFaviconService {
         return .symbol("BrandChatGPT")
     }
 
-    /// Generates a pixel-perfect, crisp ChatGPT squircle icon (256x256) with #10A37F emerald background and white rosette.
+    /// Generates a crisp 256x256 ChatGPT white-squircle icon with black OpenAI rosette.
     static func generateChatGPTIconPNG() -> Data? {
         ChatGPTIconProvider.generatePNGData()
     }

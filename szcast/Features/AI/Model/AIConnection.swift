@@ -106,9 +106,23 @@ struct AIConnection: Codable, Equatable, Identifiable, Sendable {
         self.modelDisplayNames = modelDisplayNames
     }
 
+    static func isGroqURL(_ url: URL?) -> Bool {
+        url?.host()?.lowercased() == "api.groq.com"
+    }
+
+    var isGroqEndpoint: Bool {
+        provider == .groq || Self.isGroqURL(URL(string: baseURL))
+    }
+
+    var matchesGroqConnection: Bool {
+        isGroqEndpoint || name.localizedCaseInsensitiveContains("groq")
+    }
+
     /// A preset pointed away from its own API is a gateway, and only a gateway takes a thinking field.
+    /// Groq's direct API speaks OpenAI-compatible reasoning_effort and rejects `thinking`.
     var takesThinkingField: Bool {
-        provider.apiShape(for: URL(string: baseURL)) == .openAICompatible
+        !Self.isGroqURL(URL(string: baseURL))
+            && provider.apiShape(for: URL(string: baseURL)) == .openAICompatible
             && baseURL.trimmingCharacters(in: .whitespacesAndNewlines) != provider.defaultBaseURL
     }
 
@@ -451,8 +465,24 @@ struct AIHTTPConfiguration: Equatable, Sendable {
 
     var shape: APIShape { provider.apiShape(for: baseURL) }
 
+    var isGroqEndpoint: Bool {
+        provider == .groq || AIConnection.isGroqURL(baseURL)
+    }
+
     var requestedEffort: String? {
-        effort == AIConnection.ReasoningOptions.providerDefault ? nil : effort
+        guard effort != AIConnection.ReasoningOptions.providerDefault, let effort else {
+            return nil
+        }
+        // Groq's gpt-oss models accept only low, medium, and high; minimal/none return HTTP 400.
+        if isGroqEndpoint, model.localizedCaseInsensitiveContains("gpt-oss") {
+            switch effort {
+            case "minimal": return "low"
+            case "xhigh", "max": return "high"
+            case AIConnection.ReasoningOptions.noEffort: return nil
+            default: return effort
+            }
+        }
+        return effort
     }
 
     var endpointURL: URL {

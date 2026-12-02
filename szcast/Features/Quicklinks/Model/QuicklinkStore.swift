@@ -101,35 +101,36 @@ final class QuicklinkStore {
         defaults.set(true, forKey: Self.seededDefaultsKey)
     }
 
-    /// Guarantees that ChatGPT quicklinks have the proper high-contrast dual-mode icon.
-    func ensureChatGPTQuicklinkIcons() {
-        let chatGPTIDs = [
+    /// Guarantees that ChatGPT quicklinks have the modern white-squircle OpenAI rosette favicon.
+    func ensureChatGPTQuicklinkIcons(in directory: URL = QuicklinkFaviconService.iconsDirectory) {
+        guard let pngData = ChatGPTIconProvider.generatePNGData() else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+
+        let chatGPTIDs = Set([
             DefaultQuicklinks.chatGPTWebSearchUUID,
             DefaultQuicklinks.chatGPTUUID
-        ]
-        if let pngData = ChatGPTIconProvider.generatePNGData() {
-            let dir = QuicklinkFaviconService.iconsDirectory
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            for id in chatGPTIDs {
-                let path = QuicklinkFaviconService.iconPath(for: id)
-                try? pngData.write(to: URL(fileURLWithPath: path), options: .atomic)
-                if let link = quicklink(id: id), link.iconPath != path {
-                    var updated = link
-                    updated.iconPath = path
-                    try? update(updated)
-                }
-            }
+        ])
+        for id in chatGPTIDs {
+            syncChatGPTIcon(id: id, pngData: pngData, in: directory)
         }
-        for link in quicklinks where (link.name.localizedCaseInsensitiveContains("chatgpt") || link.link.localizedCaseInsensitiveContains("chatgpt.com")) {
-            let path = QuicklinkFaviconService.iconPath(for: link.id)
-            if link.iconPath != path {
-                if let pngData = ChatGPTIconProvider.generatePNGData() {
-                    try? pngData.write(to: URL(fileURLWithPath: path), options: .atomic)
-                }
-                var updated = link
-                updated.iconPath = path
-                try? update(updated)
-            }
+        for link in quicklinks where !chatGPTIDs.contains(link.id)
+            && (link.name.localizedCaseInsensitiveContains("chatgpt")
+                || link.link.localizedCaseInsensitiveContains("chatgpt.com"))
+        {
+            syncChatGPTIcon(id: link.id, pngData: pngData, in: directory)
+        }
+    }
+
+    private func syncChatGPTIcon(id: UUID, pngData: Data, in directory: URL) {
+        let path = QuicklinkFaviconService.iconPath(for: id, in: directory)
+        let url = URL(fileURLWithPath: path)
+        if (try? Data(contentsOf: url)) != pngData {
+            try? pngData.write(to: url, options: .atomic)
+        }
+        if let link = quicklink(id: id), link.iconPath != path {
+            var updated = link
+            updated.iconPath = path
+            try? update(updated)
         }
     }
 

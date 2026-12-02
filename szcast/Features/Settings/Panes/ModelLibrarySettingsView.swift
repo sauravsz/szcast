@@ -986,6 +986,7 @@ struct ModelLibrarySettingsView: View {
 
     private var showsCloudVoiceCards: Bool {
         let groqReady = !settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || hasEnabledBYOKGroqConnection
         let deepgramReady = !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if installedOnly && !groqReady && !deepgramReady { return false }
         return matchesSearch("groq", "whisper", "deepgram", "nova", "cloud", "byok", "api key")
@@ -1124,9 +1125,7 @@ struct ModelLibrarySettingsView: View {
         aiSettings.connections.contains { conn in
             aiSettings.isRouteEnabled(.api(conn.id))
                 && byokKeyStatuses[conn.id] == true
-                && (conn.provider == .groq
-                    || conn.baseURL.localizedCaseInsensitiveContains("api.groq.com")
-                    || conn.name.localizedCaseInsensitiveContains("groq"))
+                && conn.matchesGroqConnection
         }
     }
 

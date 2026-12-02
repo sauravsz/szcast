@@ -9,8 +9,8 @@ public enum QuicklinkFaviconService {
     }
 
     /// Standard local file path for a quicklink's favicon on disk.
-    public static func iconPath(for id: UUID) -> String {
-        iconsDirectory.appending(path: "\(id.uuidString.lowercased()).png").path
+    public static func iconPath(for id: UUID, in directory: URL = iconsDirectory) -> String {
+        directory.appending(path: "\(id.uuidString.lowercased()).png").path
     }
 
     /// Extracts a valid website hostname from a quicklink destination, stripping dynamic arguments.
@@ -47,7 +47,7 @@ public enum QuicklinkFaviconService {
     public static func fetchFavicon(for link: String, quicklinkID: UUID) async -> String? {
         guard let host = extractHost(from: link) else { return nil }
 
-        // Use proper high-contrast dual-mode compatible ChatGPT icon for all ChatGPT links
+        // Use the modern white-squircle OpenAI rosette favicon for all ChatGPT links.
         if host.contains("chatgpt") || host.contains("openai") || link.lowercased().contains("chatgpt.com") {
             let directory = iconsDirectory
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

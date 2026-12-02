@@ -167,7 +167,7 @@ struct QuicklinkPreview: View {
             VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: 0)
                 if let iconPath = quicklink.iconPath, FileManager.default.fileExists(atPath: iconPath) {
-                    EntryIconView(source: .artwork(path: iconPath, extent: Self.glyphSize))
+                    EntryIconView(source: .artwork(path: iconPath, extent: IconCache.appIconExtent))
                         .frame(width: Self.glyphSize, height: Self.glyphSize)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, metrics.spacing.xl)

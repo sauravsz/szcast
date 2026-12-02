@@ -22,6 +22,13 @@ final class MediaIngestService {
     private(set) var jobs: [BatchJob] = []
     private(set) var isProcessingBatch = false
     private(set) var activeStatusText = ""
+    @ObservationIgnored var byokGroqAPIKey: (@MainActor () -> String?)?
+
+    private func resolvedGroqAPIKey(settings: AppSettings) -> String {
+        let direct = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !direct.isEmpty { return direct }
+        return byokGroqAPIKey?() ?? ""
+    }
 
     nonisolated static func searchPodcasts(query: String) async throws -> [PodcastEpisodeResult] {
         try await MediaFetchService.searchPodcasts(query: query)
@@ -118,12 +125,13 @@ final class MediaIngestService {
                     self.jobs[nextIndex].status = .transcribing
                     self.activeStatusText = String(localized: "Transcribing \(fetched.title)…")
 
+                    let groqAPIKey = resolvedGroqAPIKey(settings: settings)
                     let timed: TimedTranscript
                     let usedModel: String
                     if settings.dictationTranscriptionProvider == .cloud,
                        DictationCloudSpeechService.hasAPIKey(
                            for: settings.dictationCloudSpeechProvider,
-                           groqAPIKey: settings.groqAPIKey,
+                           groqAPIKey: groqAPIKey,
                            deepgramAPIKey: settings.deepgramAPIKey
                        ) {
                         let result = try await DictationCloudSpeechService.transcribe(
@@ -131,7 +139,7 @@ final class MediaIngestService {
                             samples: fetched.samples,
                             groqAudio: GroqAudioService(),
                             deepgramAudio: DeepgramAudioService(),
-                            groqAPIKey: settings.groqAPIKey,
+                            groqAPIKey: groqAPIKey,
                             deepgramAPIKey: settings.deepgramAPIKey,
                             groqModel: settings.dictationGroqTranscriptionModel,
                             deepgramModel: settings.dictationDeepgramModel,
@@ -172,14 +180,14 @@ final class MediaIngestService {
                         )
                         let provider = DictationPolishProvider.resolved(
                             preferred: settings.dictationPolishProvider,
-                            groqAPIKey: settings.groqAPIKey,
+                            groqAPIKey: groqAPIKey,
                             hasOllamaModel: !settings.dictationOllamaPolishModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         )
                         text = await TranscriptAIService.polishLongTranscript(
                             text,
                             provider: provider,
                             s1Settings: s1,
-                            groqAPIKey: settings.groqAPIKey,
+                            groqAPIKey: groqAPIKey,
                             groqModel: settings.dictationGroqPolishModel,
                             ollamaModel: settings.dictationOllamaPolishModel,
                             polisher: s1Polisher,
@@ -190,7 +198,7 @@ final class MediaIngestService {
                     let isCloud = settings.dictationTranscriptionProvider == .cloud
                         && DictationCloudSpeechService.hasAPIKey(
                             for: settings.dictationCloudSpeechProvider,
-                            groqAPIKey: settings.groqAPIKey,
+                            groqAPIKey: groqAPIKey,
                             deepgramAPIKey: settings.deepgramAPIKey
                         )
                     text = AvroPhoneticConverter.normalizeIfNeeded(
