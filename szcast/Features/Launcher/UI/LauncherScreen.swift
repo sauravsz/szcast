@@ -87,41 +87,19 @@ struct LauncherScreen: PaletteScreen {
             entries: Array(results.prefix(ordered.favoriteCount)),
             files: pinsFavorites ? core.fileSearchCoordinator.favoriteFiles : [])
         results.removeFirst(ordered.favoriteCount)
-        var filteredResults = results
-        var filteredFiles = files
-        if vm.launcherCategoryFilter != .all {
-            switch vm.launcherCategoryFilter {
-            case .apps:
-                filteredResults = results.filter { $0.kind == .application }
-                filteredFiles = []
-            case .commands:
-                filteredResults = results.filter { $0.kind == .command || $0.kind == .customCommand }
-                filteredFiles = []
-            case .quicklinks:
-                filteredResults = results.filter { $0.kind == .quicklink }
-                filteredFiles = []
-            case .files:
-                filteredResults = []
-            case .systemActions:
-                filteredResults = results.filter { $0.kind == .systemAction }
-                filteredFiles = []
-            case .all:
-                break
-            }
-        }
 
         let entries =
-            pinnedFavorites.map(Row.init) + filteredResults.map(Row.entry) + filteredFiles.map(Row.file)
+            pinnedFavorites.map(Row.init) + results.map(Row.entry) + files.map(Row.file)
             + fallbacks.map { Row.fallback($0.fallback, $0.entry) }
         // At most one of them leads, so the flat index keeps a single-row offset.
         let meeting = pinsFavorites ? meeting : nil
         self.meeting = meeting
-        self.results = filteredResults
+        self.results = results
         self.weather = weather
         self.travel = travel
         self.flight = flight
         self.calc = calc
-        self.files = filteredFiles
+        self.files = files
         self.fallbacks = fallbacks
         self.color = color
         self.pinsFavorites = pinsFavorites

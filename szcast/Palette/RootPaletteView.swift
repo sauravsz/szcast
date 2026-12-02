@@ -544,7 +544,6 @@ struct RootPaletteView: View {
             .modifier(ExtensionSelectionForwarder(screen: extensionScreen, selection: vm.selection))
             // A narrower list means the old index points at a different row, or at none.
             .onChange(of: vm.clipboardFilter) { land(restoringSelection: true) }
-            .onChange(of: vm.launcherCategoryFilter) { land(restoringSelection: false) }
             // The filter is part of the query, so narrowing re-runs it rather than thinning rows.
             .onChange(of: vm.fileSearchFilter) {
                 land()
@@ -552,7 +551,6 @@ struct RootPaletteView: View {
             }
             .onChange(of: vm.mode) {
                 vm.clipboardFilter = .all
-                vm.launcherCategoryFilter = .all
                 vm.fileSearchFilter = .all
                 vm.emojiCategoryFilter = .all
                 if vm.mode != .emoji { vm.emojiShowingAIResults = false }
@@ -850,9 +848,6 @@ struct RootPaletteView: View {
                             onRun: runCompactCommand, onSettled: { hostWindow?.invalidateShadow() })
                     }
                 }
-            if vm.mode == .launcher && !isCollapsed && vm.query.isEmpty {
-                launcherCategoryScopeStrip
-            }
         }
         // Next turn, once the show's `land()` and search refocus are done, so neither undoes it.
         .onChange(of: vm.pendingArgumentEntryID) {
@@ -860,52 +855,6 @@ struct RootPaletteView: View {
         }
         .onChange(of: argumentFocused) { _, field in vm.noteEditingField(field != nil) }
         .onChange(of: quickAI.pendingAttachments.map(\.id)) { refreshAttachmentsMenu() }
-    }
-
-    private var launcherCategoryScopeStrip: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: metrics.spacing.xs) {
-                ForEach(LauncherCategoryFilter.allCases, id: \.self) { filter in
-                    let isSelected = vm.launcherCategoryFilter == filter
-                    Button {
-                        vm.launcherCategoryFilter = filter
-                        land(restoringSelection: false)
-                    } label: {
-                        HStack(spacing: metrics.spacing.xxs) {
-                            Image(systemName: filter.sfSymbol)
-                                .font(.system(size: 9, weight: .semibold))
-                            Text(filter.rawValue)
-                                .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
-                        }
-                        .padding(.horizontal, metrics.spacing.sm)
-                        .padding(.vertical, metrics.spacing.xxs)
-                        .background(
-                            Capsule().fill(
-                                settings.appThemePreset.isFunUs
-                                    ? (isSelected ? DashboardPalette.rausch : Color.white.opacity(0.08))
-                                    : (isSelected ? Color.accentColor.opacity(0.18) : Theme.Colors.controlSurface)
-                            )
-                        )
-                        .overlay(
-                            Capsule().strokeBorder(
-                                settings.appThemePreset.isFunUs
-                                    ? (isSelected ? DashboardPalette.rausch : Color.white.opacity(0.16))
-                                    : (isSelected ? Color.accentColor.opacity(0.55) : Theme.Colors.border.opacity(0.4)),
-                                lineWidth: settings.appThemePreset.isFunUs ? 1 : 0.5
-                            )
-                        )
-                        .foregroundStyle(
-                            settings.appThemePreset.isFunUs
-                                ? (isSelected ? Color.white : Color.white.opacity(0.82))
-                                : (isSelected ? Color.accentColor : Theme.Colors.textSecondary)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, metrics.spacing.md)
-            .padding(.vertical, metrics.spacing.xs)
-        }
     }
 
     private var compactCommands: [CommandID] {
