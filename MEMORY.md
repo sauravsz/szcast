@@ -503,8 +503,13 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
   - **Website Cleanup (`site/index.html`)**: Removed the footer `Acknowledgements` section and its CSS rules cleanly.
   - **Verification & Release**: `./Scripts/lint.sh` (`lint-clean`), `./Scripts/run-tests.sh` (`All 141 harness(es) passed in 260s`), live Release `/Applications/szcast.app` signed (`codesign --verify --deep --strict`) & visually verified, pushed to `origin/main`, Vercel live at `https://szcast.vercel.app`, and `v2.0.0` GitHub Release assets (`szcast-2.0.0.dmg` & `szcast-2.0.0.zip`) refreshed via `gh release upload v2.0.0 --clobber`.
 
+- **Vercel Landing Page Redesign (`site/index.html`, 2026-12-02)**:
+  - Replaced prose-heavy showcase with a crisp, scannable capability layout + live interactive previews using purposeful iOS/SwiftUI animation physics (matched-geometry spring pill sliders, Siri waveform + Liquid Glass capsule + 14-day heatmap, backtrack self-repair typewriter, live Window Layouts & Rooms snap simulator, 3D Tooling card-shuffle stack, Interactive Command Palette Sandbox with white-squircle ChatGPT Quicklinks / math / AI emoji search, and Double-Bezel CTA frames).
+  - Wired an interactive 6-preset live theme switcher matched to `PaletteThemePreset.swift` exact sRGB tokens (`fun us` default, `OLED Black`, `szcast Dark`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`), categorized real AppKit/SwiftUI screenshot explorer, clean mobile responsive pill wrapping (`< 640px`), and zero `Acknowledgements` section.
+  - Visually verified `1440x900`, full-page desktop, and `390x844` mobile renders in headless Chromium plus `./Scripts/lint.sh` (`lint-clean`).
+
 ## Active State & Next Steps
-- **Active State**: Released **szcast 2.0** (`v2.0.0`) on GitHub Releases with refreshed `szcast-2.0.0.dmg` and `szcast-2.0.0.zip`; signed Release `szcast.app` (`2.0.0`, `Szcast Self-Signed`) running at `/Applications/szcast.app` with updated ChatGPT Quicklink favicons and Groq fixes; [README.md](README.md) and `https://szcast.vercel.app` updated and live (`szcast.dev` alias remains unconfigured at external DNS).
+- **Active State**: Released **szcast 2.0** (`v2.0.0`) on GitHub Releases with refreshed `szcast-2.0.0.dmg` and `szcast-2.0.0.zip`; signed Release `szcast.app` (`2.0.0`, `Szcast Self-Signed`) running at `/Applications/szcast.app` with updated ChatGPT Quicklink favicons and Groq fixes; [README.md](README.md) and redesigned interactive `https://szcast.vercel.app` live (`szcast.dev` alias remains unconfigured at external DNS).
 - **Immediate Next Steps**:
   1. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
   2. Connect OmniRoute as a Custom OpenAI-Compatible BYOK endpoint in `Model Library → BYOK & Routing`.
