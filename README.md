@@ -33,7 +33,7 @@ All storage stays local (SQLite FTS5 databases, encrypted device-bound secrets, 
 
 ## Quick Install
 
-Download a packaged `.dmg` from [Releases](https://github.com/sauravsz/szcast/releases) once published (or build `2.0.0` directly from source below), mount it, and move **szcast** to `/Applications`.
+Download **`szcast-2.0.0.dmg`** from [Releases](https://github.com/sauravsz/szcast/releases/tag/v2.0.0) (or build `2.0.0` directly from source below), mount it, and move **szcast** to `/Applications`.
 
 ```bash
 xattr -cr /Applications/szcast.app
