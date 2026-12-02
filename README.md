@@ -44,8 +44,6 @@ Pure AppKit + SwiftUI with local SQLite FTS5 storage, device-bound sealed secret
   <img src="docs/images/dictation-insights.png" alt="Dictation Intelligence dashboard" width="415">
 </p>
 
-More screenshots: [szcast.vercel.app](https://szcast.vercel.app) · [docs/images/](docs/images/)
-
 ## Install & Build
 
 Download **`szcast-2.0.0.dmg`** from [v2.0.0 Releases](https://github.com/sauravsz/szcast/releases/tag/v2.0.0), move **szcast.app** to `/Applications`, and clear quarantine once (self-signed, non-notarized):
