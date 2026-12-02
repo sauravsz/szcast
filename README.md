@@ -40,15 +40,11 @@ Pure AppKit + SwiftUI with local SQLite FTS5 storage, device-bound sealed secret
 | **Launcher & Extensions** | `getattrlistbulk` + FSEvents file search (`⌘Y` Quick Look, `⌘K`/`⌘O` Open With), FTS5 clipboard + OCR, 3-level snippet folders, Markdown notes, window layouts & **Rooms**, and embedded JSC `@raycast/api` runtime |
 
 <p align="center">
-  <img src="docs/images/appearance.png" alt="Appearance settings and 6 full-Settings presets" width="415">
+  <img src="docs/images/appearance.png" alt="Appearance settings and full-Settings presets" width="415">
   <img src="docs/images/dictation-insights.png" alt="Dictation Intelligence dashboard" width="415">
 </p>
-<p align="center">
-  <img src="docs/images/model-library-voice.png" alt="Model Library Voice tab" width="415">
-  <img src="docs/images/notetaker-templates.png" alt="Flow Meeting Notetaker templates" width="415">
-</p>
 
-More surfaces and screenshots: [szcast.vercel.app](https://szcast.vercel.app) · [docs/](docs/)
+More screenshots: [szcast.vercel.app](https://szcast.vercel.app) · [docs/images/](docs/images/)
 
 ## Install & Build
 
