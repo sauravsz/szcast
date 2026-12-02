@@ -27,7 +27,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
     case dictionary
     case extensionCommand
     case focusTimer
-    case enteAuth
+    case totp
     case duckDuckGoEmail
     case keesz
     case systemStats
@@ -63,7 +63,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .dictionary: return "book.closed"
         case .extensionCommand: return "puzzlepiece.extension"
         case .focusTimer: return "timer"
-        case .enteAuth: return "key.fill"
+        case .totp: return "key.fill"
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
         case .keesz: return "lock.fill"
         case .systemStats: return "gauge.with.needle"
@@ -98,7 +98,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         // Replaced by the command's own `searchBarPlaceholder` whenever it declares one.
         case .extensionCommand: return String(localized: "Search…")
         case .focusTimer: return String(localized: "Focus Timer")
-        case .enteAuth: return String(localized: "Search 2FA accounts…")
+        case .totp: return String(localized: "Search TOTP & 2FA accounts…")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email Protection…")
         case .keesz: return String(localized: "Search KeeSZ passwords…")
         case .systemStats: return String(localized: "System Stats & Resource Monitor…")

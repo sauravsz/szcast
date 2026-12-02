@@ -111,19 +111,19 @@ struct ExtendedFeaturesSettingsView: View {
                     targetTab: .duckDuckGoEmail
                 )
 
-                // 6. Ente Auth (2FA)
+                // 6. TOTP (2FA)
                 featureCard(
-                    title: "Ente Auth (2FA)",
-                    subtitle: "Offline RFC 6238 TOTP authenticator with instant code generation.",
+                    title: "TOTP (2FA)",
+                    subtitle: "Offline TOTP, HOTP & Steam authenticator with encrypted storage and universal import.",
                     systemImage: "key.fill",
                     isOn: Binding(
-                        get: { settings.enteAuthEnabled },
+                        get: { settings.totpEnabled },
                         set: {
-                            settings.enteAuthEnabled = $0
+                            settings.totpEnabled = $0
                             core.applyExtendedFeaturesPresence()
                         }
                     ),
-                    targetTab: .enteAuth
+                    targetTab: .totp
                 )
 
                 // 7. KeeSZ
@@ -172,7 +172,7 @@ struct ExtendedFeaturesSettingsView: View {
             settings.cleanKeyboardEnabled,
             settings.displayTweaksEnabled,
             settings.duckDuckGoEmailEnabled,
-            settings.enteAuthEnabled,
+            settings.totpEnabled,
             settings.keeszEnabled,
             settings.statsEnabled
         ].filter(\.self).count

@@ -74,7 +74,7 @@ website/media/
 website/worker/worker-configuration.d.ts
 website/.dev.vars
 
-# KeeSZ & Ente Auth Secrets & Databases
+# KeeSZ & TOTP Secrets & Databases
 *.kdbx
 *.kdb
 *.keyx
@@ -82,8 +82,11 @@ website/.dev.vars
 *.key
 *-secrets*
 *keesz*secrets*
-EnteAuth/
-*ente*auth*
+.secrets.sealed
+*.secrets.sealed
+/TOTP/
+*.2fas
+*.1pux
 accounts.json
 totp-secrets*
 

@@ -324,9 +324,9 @@ final class LauncherCoordinator {
             settingsCoordinator.showChangelog()
         case .focusTimer:
             paletteCoordinator.togglePalette(mode: .focusTimer, seeding: searchQuery)
-        case .enteAuth:
-            guard core.settings.enteAuthEnabled else { return }
-            paletteCoordinator.togglePalette(mode: .enteAuth, seeding: searchQuery)
+        case .totp:
+            guard core.settings.totpEnabled else { return }
+            paletteCoordinator.togglePalette(mode: .totp, seeding: searchQuery)
         case .captureScreenText:
             dismissPalette()
             ScreenCaptureService.shared.capture(mode: .textOCR, showMessage: { [weak core] msg in

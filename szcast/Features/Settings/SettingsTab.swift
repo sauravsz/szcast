@@ -1,7 +1,7 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
-        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, enteAuth, duckDuckGoEmail, keesz, stats, extendedFeatures
+        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp, duckDuckGoEmail, keesz, stats, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 
@@ -46,7 +46,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .backup: "backup"
         case .changelog: "changelog"
         case .about: "about"
-        case .enteAuth: "ente-auth"
+        case .totp: "totp"
         case .duckDuckGoEmail: "duckduckgo-email"
         case .cleanKeyboard: "clean-keyboard"
         case .keesz: "keesz"
@@ -83,7 +83,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .backup: return String(localized: "Backup")
         case .changelog: return String(localized: "Changelog")
         case .about: return String(localized: "About")
-        case .enteAuth: return String(localized: "Ente Auth")
+        case .totp: return String(localized: "TOTP")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email")
         case .keesz: return String(localized: "KeeSZ")
         case .stats: return String(localized: "System Stats")
@@ -119,7 +119,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .backup: return "arrow.up.arrow.down.circle"
         case .changelog: return "clock.arrow.circlepath"
         case .about: return "info.circle"
-        case .enteAuth: return "key.fill"
+        case .totp: return "key.fill"
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
         case .keesz: return "lock.fill"
         case .stats: return "gauge.with.needle"
@@ -169,7 +169,7 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .cleanKeyboard,
                 .displayTweaks,
                 .duckDuckGoEmail,
-                .enteAuth,
+                .totp,
                 .keesz,
                 .stats
             ]

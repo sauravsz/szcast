@@ -54,7 +54,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
         guard isVisible, !core.isShowingDialog, !core.isCapturingSelection,
-            !core.keeSZService.isAuthenticatingTouchID, NSApp.modalWindow == nil
+            !core.keeSZService.isAuthenticatingTouchID, !core.totpStore.isPresentingExternalPicker,
+            NSApp.modalWindow == nil
         else {
             return
         }
@@ -489,6 +490,10 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             }
             if core.palette.mode == .snippetEditor, !core.palette.isComposing {
                 core.snippetCoordinator.cancelSnippetEditing()
+                return true
+            }
+            if core.palette.mode == .totp, !core.palette.isComposing, core.totpStore.isFormActive {
+                core.totpStore.cancelActiveFlow()
                 return true
             }
             if core.palette.mode == .keesz, !core.palette.isComposing {

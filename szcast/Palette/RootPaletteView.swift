@@ -138,8 +138,8 @@ struct RootPaletteView: View {
                 screen: extensionScreen, extensions: extensions, vm: vm, openActions: openActions)
         case .focusTimer:
             return FocusTimerScreen(coordinator: core.focusTimerCoordinator, core: core, vm: vm)
-        case .enteAuth:
-            return EnteAuthScreen(store: core.enteAuthStore, core: core, vm: vm)
+        case .totp:
+            return TOTPScreen(store: core.totpStore, core: core, vm: vm)
         case .duckDuckGoEmail:
             return DuckDuckGoEmailScreen(service: core.duckDuckGoEmailService, core: core, vm: vm)
         case .keesz:
@@ -1777,6 +1777,7 @@ struct RootPaletteView: View {
     private var hasBackStep: Bool {
         vm.canGoBack
             || (vm.mode == .snippets && vm.snippetFolderPath != nil)
+            || (vm.mode == .totp && core.totpStore.isFormActive)
             || (vm.mode == .extensionCommand && extensions.navigationDepth > 1)
     }
 
@@ -1805,6 +1806,10 @@ struct RootPaletteView: View {
         }
         if vm.mode == .snippetEditor {
             core.snippetCoordinator.cancelSnippetEditing()
+            return
+        }
+        if vm.mode == .totp, core.totpStore.isFormActive {
+            core.totpStore.cancelActiveFlow()
             return
         }
         if vm.mode == .extensionCommand {

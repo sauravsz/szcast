@@ -145,9 +145,9 @@ extension SettingsAnchor {
     static let cleanKeyboardCommands = Self(tab: .cleanKeyboard, title: "Commands")
     static let cleanKeyboardSafety = Self(tab: .cleanKeyboard, title: "Safety Unlock")
 
-    static let enteAuthEnteAuth = Self(tab: .enteAuth, title: "Ente Auth")
-    static let enteAuthCommands = Self(tab: .enteAuth, title: "Commands")
-    static let enteAuthAccounts = Self(tab: .enteAuth, title: "Accounts")
+    static let totpTOTP = Self(tab: .totp, title: "TOTP")
+    static let totpCommands = Self(tab: .totp, title: "Commands")
+    static let totpAccounts = Self(tab: .totp, title: "Accounts")
 
     static let duckDuckGoEmailCommands = Self(tab: .duckDuckGoEmail, title: "Commands")
     static let duckDuckGoEmailAccount = Self(tab: .duckDuckGoEmail, title: "Account & Token")

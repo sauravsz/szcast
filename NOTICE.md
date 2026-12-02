@@ -400,19 +400,6 @@ The corresponding implementations reside in:
 - `szcast/Features/DisplayTweaks/UI/`
 - `szcast/Features/SystemActions/Service/SystemActionRunner.swift` (display mirroring toggle)
 
-## Ente Auth & 2FA Authenticator
-
-szcast's native 2FA authenticator suite adopts architecture and workflow patterns from:
-
-- **ente-auth** (<https://github.com/raycast/extensions/tree/main/extensions/ente-auth>) by `chkpwd` and the Ente team: RFC 6238 / RFC 4226 TOTP token calculation, countdown urgency indicators, and automatic `ente_auth.txt` discovery and import.
-- **Ente Auth Alfred Workflow**: Direct-copy TOTP shortcuts, frecency ranking, and single-keystroke `Hyper + T` invocation.
-
-The corresponding implementations reside in:
-- `szcast/Features/EnteAuth/Model/EnteAuthAccount.swift`
-- `szcast/Features/EnteAuth/Service/TOTPEngine.swift`
-- `szcast/Features/EnteAuth/Service/EnteAuthStore.swift`
-- `szcast/Features/EnteAuth/UI/EnteAuthScreen.swift`
-
 ## DuckDuckGo Email Protection
 
 szcast's native `@duck.com` private email alias generator adopts architecture and API patterns from:

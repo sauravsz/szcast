@@ -32,7 +32,7 @@ enum DefaultHotKeys {
     static var bindings: [(HotKeyAction, HotKeyBinding)] {
         [
             (.command(.captureScreenText), optionShiftCombo(kVK_ANSI_2)),
-            (.command(.enteAuth), combo(kVK_ANSI_T)),
+            (.command(.totp), combo(kVK_ANSI_T)),
             (.command(.generateDuckAddress), combo(kVK_ANSI_D)),
             (.command(.switchTranscriptionModel), combo(kVK_ANSI_P)),
             (.command(.searchSnippets), combo(kVK_ANSI_S)),

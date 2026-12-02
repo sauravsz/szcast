@@ -69,7 +69,7 @@ enum CommandID: String, CaseIterable, Sendable {
     case askAIAboutScreenArea = "command:ask-ai-about-screen-area"
     case scanQRCode = "command:scan-qr-code"
     case cleanClipboardURL = "command:clean-clipboard-url"
-    case enteAuth = "command:ente-auth"
+    case totp = "command:totp"
     case generateDuckAddress = "command:generate-duck-address"
     case cleanKeyboard = "command:clean-keyboard"
     case keesz = "command:keesz"
@@ -176,7 +176,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .askAIAboutScreenArea: return "Ask AI About Screen Area"
         case .scanQRCode: return "Scan QR Code"
         case .cleanClipboardURL: return "Clean URL in Clipboard"
-        case .enteAuth: return "Ente Auth (2FA)"
+        case .totp: return "TOTP (2FA)"
         case .generateDuckAddress: return "Generate DuckDuckGo Email"
         case .cleanKeyboard: return "Clean Keyboard Mode"
         case .keesz: return "KeeSZ"
@@ -258,7 +258,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .askAIAboutScreenArea: return "viewfinder"
         case .scanQRCode: return "qrcode.viewfinder"
         case .cleanClipboardURL: return "link.badge.plus"
-        case .enteAuth: return "key.fill"
+        case .totp: return "key.fill"
         case .generateDuckAddress: return "envelope.badge.shield.half.filled"
         case .cleanKeyboard: return "lock.shield"
         case .keesz: return "lock.fill"
@@ -332,7 +332,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .captureScreenText: ["ocr", "screen text", "grab text", "text recognition"]
         case .scanQRCode: ["qr", "scan qr", "barcode", "scan barcode"]
         case .cleanClipboardURL: ["clean url", "clean link", "sanitize url", "strip tracking"]
-        case .enteAuth: ["2fa", "totp", "ente", "authenticator", "otp", "auth"]
+        case .totp: ["2fa", "totp", "hotp", "steam", "authenticator", "otp", "auth"]
         case .generateDuckAddress: ["duck", "duckduckgo", "email", "alias", "private email", "duck address"]
         case .cleanKeyboard: ["clean keyboard", "lock keyboard", "wipe keyboard", "clean"]
         case .keesz: ["keesz", "kdbx", "kdb", "password", "passwords", "credentials", "vault"]

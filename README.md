@@ -36,7 +36,7 @@ Pure AppKit + SwiftUI with local SQLite FTS5 storage, device-bound sealed secret
 | **Model Library & AI** | 3-tab library (**Voice**, **Text Models** with local `.gguf` + editable BYOK names, **BYOK & Routing** for OpenAI, Gemini, Groq, Ollama, Custom URL), auto **Selected Text** capture, **Agent Mode**, `WKWebView` Artifacts, 6 web search providers, Quick Actions, and AI **Emoji Search** (`Tab` / `AI ⇥`) |
 | **Appearance & Settings** | 6 full-Settings theme presets (`szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, `fun us`) with Light Appearance adaptation, optional **Plus Jakarta Sans** font, consolidated **General**, and **Launch szcast** in **Commands** |
 | **Hardware & Telemetry** | **Display Tweaks** (per-display CoreGraphics RGB LUT curves & `.gammaset` import) and **System Stats** (Mach/IOKit CPU, RAM, disk, battery, Upload-over-Download menu bar monitor) |
-| **Vaults & Utilities** | **KeeSZ** (standalone `.kdbx` / `.kdb` password manager with Touch ID, folders, 2FA & Recycle Bin), offline **Ente Auth** 2FA, **DuckDuckGo Email** aliases, **Clean Keyboard Mode**, Vision OCR / QR scanner, Focus Timer, Flights, and Travel |
+| **Vaults & Utilities** | **KeeSZ** (standalone `.kdbx` / `.kdb` password manager with Touch ID, folders, 2FA & Recycle Bin), offline **TOTP** (TOTP, HOTP & Steam 2FA with universal import), **DuckDuckGo Email** aliases, **Clean Keyboard Mode**, Vision OCR / QR scanner, Focus Timer, Flights, and Travel |
 | **Launcher & Extensions** | `getattrlistbulk` + FSEvents file search (`⌘Y` Quick Look, `⌘K`/`⌘O` Open With), FTS5 clipboard + OCR, 3-level snippet folders, Markdown notes, window layouts & **Rooms**, and embedded JSC `@raycast/api` runtime |
 
 <p align="center">

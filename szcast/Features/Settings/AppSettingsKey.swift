@@ -203,7 +203,7 @@ enum AppSettingsKey: String, CaseIterable {
     case chatFontSize = "chatFontSize"
     case chatFontFamily = "chatFontFamily"
     case chatCodeFontFamily = "chatCodeFontFamily"
-    case enteAuthEnabled = "enteAuthEnabled"
+    case totpEnabled = "totpEnabled"
     case keeszEnabled = "keeszEnabled"
     case duckDuckGoEmailEnabled = "duckDuckGoEmailEnabled"
     case cleanKeyboardEnabled = "cleanKeyboardEnabled"

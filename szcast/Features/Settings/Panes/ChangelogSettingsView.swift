@@ -99,7 +99,7 @@ enum ChangelogData {
                         "Exhaustive 4-phase design system audit standardizing layout margins and insets to Theme.Spacing tokens across 491 UI files.",
                         "Resolved AI model checklist bounds overhang and clipped bottom checkboxes in provider settings.",
                         "Added horizontal safe-inset padding to AI chat sidebar rows, eliminating window boundary title collisions.",
-                        "Harmonized settings card rows and form sections in Quicklinks, KeeSZ, Clean Keyboard, and Ente Auth."
+                        "Harmonized settings card rows and form sections in Quicklinks, KeeSZ, Clean Keyboard, and TOTP."
                     ]
                 ),
                 ChangelogCategory(
@@ -185,13 +185,13 @@ enum ChangelogData {
             version: "1.1.4",
             date: "November 19, 2026",
             isLatest: false,
-            summary: "Codebase resilience and hardening overhaul: sensitive credential concealment across KeeSZ and Ente Auth, zero-error Push-to-Talk cancellation, Settings taxonomy reorganization, and RunLoop timer protection.",
+            summary: "Codebase resilience and hardening overhaul: sensitive credential concealment across KeeSZ and TOTP, zero-error Push-to-Talk cancellation, Settings taxonomy reorganization, and RunLoop timer protection.",
             categories: [
                 ChangelogCategory(
                     name: "Privacy & Sensitive Pasteboard Concealment",
                     icon: "lock.shield",
                     items: [
-                        "Added pasteboard concealment markers (org.nspasteboard.ConcealedType, TransientType) for KeeSZ and Ente Auth passwords and TOTP codes to prevent leakage into unencrypted SQLite clipboard history.",
+                        "Added pasteboard concealment markers (org.nspasteboard.ConcealedType, TransientType) for KeeSZ and TOTP passwords and verification codes to prevent leakage into unencrypted SQLite clipboard history.",
                         "URLSanitizer redirect target scheme validation enforcing http:// and https:// prefix checks to prevent malicious redirects.",
                         "S1-mini download integrity verification checking HTTP 200 response codes and minimum file sizes (>10MB) before installation."
                     ]
@@ -212,7 +212,7 @@ enum ChangelogData {
                     items: [
                         "Suppressed false-alarm error alerts on rapid modifier tap cancellations under 100ms in Push-to-Talk dictation mode.",
                         "Scheduled Clean Keyboard countdown and unlock timers in RunLoop.main .common modes so mouse tracking does not stall unlock sequences.",
-                        "Eliminated force unwraps across Calendar meeting URLs, Ente Auth candidate directories, and Dictation Insights application breakdown."
+                        "Eliminated force unwraps across Calendar meeting URLs, TOTP import paths, and Dictation Insights application breakdown."
                     ]
                 )
             ]
@@ -383,7 +383,7 @@ enum ChangelogData {
                     name: "Productivity Suites & Icon Standardization",
                     icon: "square.grid.2x2",
                     items: [
-                        "Standardized Ente Auth, KeeSZ, DuckDuckGo Email, Finder Actions, Display Tweaks, and Clean Keyboard into native grouped cards.",
+                        "Standardized TOTP, KeeSZ, DuckDuckGo Email, Finder Actions, Display Tweaks, and Clean Keyboard into native grouped cards.",
                         "Vibrant Raycast-style squircle icons and custom snippet favicons.",
                         "Concurrent operation safety for KeeSZ and Finder actions to prevent stalls."
                     ]
@@ -448,13 +448,13 @@ enum ChangelogData {
             version: "1.0.6",
             date: "November 12, 2026",
             isLatest: false,
-            summary: "Built-in security and everyday productivity tools: Ente Auth 2FA, KeeSZ, Finder Actions, DuckDuckGo Email, and Clean Keyboard.",
+            summary: "Built-in security and everyday productivity tools: TOTP 2FA, KeeSZ, Finder Actions, DuckDuckGo Email, and Clean Keyboard.",
             categories: [
                 ChangelogCategory(
                     name: "Built-In Productivity Suites",
                     icon: "lock.shield",
                     items: [
-                        "Ente Auth 2FA (Hyper + T): instant TOTP codes with live countdown and auto-discovery from ente_auth.txt.",
+                        "TOTP 2FA (Hyper + T): instant TOTP codes with live countdown and backup import.",
                         "KeeSZ Password Vault: instant credential lookups with window resumption and dedicated shortcuts (⌘C, ⌘T, ⌘B, ⌘U).",
                         "Finder File Actions (Hyper + M): move or copy selected Finder files to pinned or recent destinations.",
                         "DuckDuckGo Email (Hyper + D): generate private @duck.com forwarding addresses on demand.",

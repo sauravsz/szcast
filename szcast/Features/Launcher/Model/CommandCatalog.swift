@@ -85,7 +85,7 @@ extension SettingsTab {
             .transcriptStudio, .recordMeeting, .transcribeMediaURL
         ]
         case .cleanKeyboard: [.cleanKeyboard]
-        case .enteAuth: [.enteAuth]
+        case .totp: [.totp]
         case .duckDuckGoEmail: [.generateDuckAddress]
         case .keesz: [.keesz]
         case .stats: [.systemStats]

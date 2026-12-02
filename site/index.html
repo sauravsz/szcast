@@ -1049,7 +1049,7 @@
   .flow-catchup.is-shown { display: grid; gap: 8px; }
   .flow-catchup h4 { margin: 0; font-size: 13px; color: var(--ink); }
 
-  /* ── Sample KeeSZ Vault + Ente 2FA Peek (Synthetic Demo Only) */
+  /* ── Sample KeeSZ Vault + TOTP 2FA Peek (Synthetic Demo Only) */
   .vault-stage {
     position: relative;
     background: var(--backdrop);
@@ -1985,7 +1985,7 @@
                 <ul class="stack-pts">
                   <li>Create and manage standalone <code>.kdbx</code> vault files natively inside KeeSZ</li>
                   <li>Unlock passwords fast with Touch ID — everything stays local</li>
-                  <li>Includes offline Ente Auth 2FA codes and DuckDuckGo email aliases</li>
+                  <li>Includes offline TOTP two-factor codes with universal backup import and DuckDuckGo email aliases</li>
                 </ul>
               </div>
             </div>
@@ -2080,13 +2080,13 @@
         </div>
       </div>
 
-      <!-- Lab 6: Sample KeeSZ Vault + Ente Auth 2FA Peek (100% Fictional Demo Data) -->
+      <!-- Lab 6: Sample KeeSZ Vault + TOTP 2FA Peek (100% Fictional Demo Data) -->
       <div class="bezel reveal" style="--delay:120ms">
         <div class="bezel-core lab-inner">
           <div class="lab-top">
             <div class="lab-title">
-              <h3>KeeSZ Vault &amp; Ente Auth 2FA Peek</h3>
-              <p>Sample placeholder entries — local Touch ID unlock &amp; 30s 2FA timers.</p>
+              <h3>KeeSZ Vault &amp; TOTP Peek</h3>
+              <p>Sample placeholder entries — local Touch ID unlock &amp; 30s two-step timers.</p>
             </div>
             <button type="button" class="cta-ghost nav-sm" id="vault-toggle">Lock Demo</button>
           </div>
@@ -2098,7 +2098,7 @@
               <div class="v-row"><div><b>Local Docs Sync</b><small>docs.example.org</small></div><span class="kbd">••••••••</span></div>
             </div>
             <div class="vault-col">
-              <div class="vault-lbl">Ente Auth · Sample 2FA</div>
+              <div class="vault-lbl">TOTP · Sample 2FA</div>
               <div class="v-row">
                 <div><b>Example CI</b><small class="totp-code" data-sample-code="482 190">482 190</small></div>
                 <div class="totp-ring-wrap">
@@ -2220,7 +2220,7 @@
         <h3>Hardware, Vaults &amp; Themes <span>Native</span></h3>
         <ul class="feat-list">
           <li><b>KeeSZ Vault</b> — Standalone password manager with Touch ID, 2FA, folders &amp; generator</li>
-          <li><b>Ente Auth &amp; DDG Email</b> — offline RFC TOTP rings (<kbd class="kbd">Hyper+T</kbd>), disposable aliases</li>
+          <li><b>TOTP &amp; DDG Email</b> — offline two-factor rings (<kbd class="kbd">Hyper+T</kbd>), universal import &amp; disposable aliases</li>
           <li><b>Display Tweaks</b> — per-display RGB Black/Mid/White LUT sliders + <code>.gammaset</code></li>
           <li><b>System Stats</b> — menu bar Upload-above-Download speed, CPU, RAM, battery</li>
           <li><b>Screen Utilities</b> — Vision OCR + QR scanner, Clean Keyboard tap lock</li>
@@ -2927,7 +2927,7 @@ cd szcast
     if (flowFeed) flowFeed.style.display = showCatch ? 'none' : 'grid';
   });
 
-  /* ── Lab 6: Sample KeeSZ + Ente 2FA Peek (Synthetic Demo) ─ */
+  /* ── Lab 6: Sample KeeSZ + TOTP 2FA Peek (Synthetic Demo) ─ */
   var vaultStage = document.getElementById('vault-stage');
   var touchUnlock = document.getElementById('touch-unlock');
   var vaultToggle = document.getElementById('vault-toggle');

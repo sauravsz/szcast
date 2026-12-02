@@ -113,7 +113,7 @@ enum SettingsSearchCatalog {
         general + appearance + applications + systemSettings + systemActions + commands + quicklinks
         + appleShortcuts + clipboard + snippets + fileSearch + windowManagement
         + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
-        + modelLibrary + extensions + backup + displayTweaks + enteAuth + duckDuckGoEmail
+        + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
         + keesz + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
@@ -798,10 +798,10 @@ enum SettingsSearchCatalog {
             keywords: ["clean", "keyboard", "lock", "keys", "cleaning", "wipe"])
     ]
 
-    private static let enteAuth: [SettingsSearchEntry] = [
+    private static let totp: [SettingsSearchEntry] = [
         .init(
-            pane: .enteAuth,
-            keywords: ["2fa", "totp", "authenticator", "ente", "code", "token", "otpauth"])
+            pane: .totp,
+            keywords: ["2fa", "totp", "hotp", "steam", "authenticator", "code", "token", "otpauth", "qr"])
     ]
 
     private static let duckDuckGoEmail: [SettingsSearchEntry] = [

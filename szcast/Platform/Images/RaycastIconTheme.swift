@@ -71,7 +71,7 @@ enum RaycastIconTheme {
             return tintGreen
         }
 
-        // Security / Keys / Passwords / Ente / KeeSZ
+        // Security / Keys / Passwords / TOTP / KeeSZ
         if clean.contains("key") || clean.contains("lock") || clean.contains("shield") {
             return tintGreen
         }

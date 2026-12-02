@@ -417,7 +417,7 @@ final class AppCore {
     @ObservationIgnored private(set) lazy var focusTimerCoordinator = FocusTimerCoordinator(
         settings: settings, sensory: sensoryCoordinator,
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
-    @ObservationIgnored private(set) lazy var enteAuthStore = EnteAuthStore()
+    @ObservationIgnored private(set) lazy var totpStore = TOTPStore()
     @ObservationIgnored private(set) lazy var duckDuckGoEmailService = DuckDuckGoEmailService()
     @ObservationIgnored private(set) lazy var cleanKeyboardService: CleanKeyboardService = {
         let service = CleanKeyboardService.shared
@@ -1311,7 +1311,7 @@ final class AppCore {
     }
 
     func applyExtendedFeaturesPresence() {
-        appIndex.setCommandsVisible([.enteAuth], settings.enteAuthEnabled)
+        appIndex.setCommandsVisible([.totp], settings.totpEnabled)
         appIndex.setCommandsVisible([.keesz], settings.keeszEnabled)
         appIndex.setCommandsVisible([.generateDuckAddress], settings.duckDuckGoEmailEnabled)
         appIndex.setCommandsVisible([.cleanKeyboard], settings.cleanKeyboardEnabled)

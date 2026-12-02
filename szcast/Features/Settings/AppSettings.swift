@@ -297,9 +297,9 @@ final class AppSettings {
         didSet { defaults.set(statsRefreshInterval, forKey: Key.statsRefreshInterval.rawValue) }
     }
 
-    /// Whether Ente Auth 2FA is enabled.
-    var enteAuthEnabled: Bool {
-        didSet { defaults.set(enteAuthEnabled, forKey: Key.enteAuthEnabled.rawValue) }
+    /// Whether built-in TOTP (2FA) authenticator is enabled.
+    var totpEnabled: Bool {
+        didSet { defaults.set(totpEnabled, forKey: Key.totpEnabled.rawValue) }
     }
 
     /// Whether KeeSZ password search is enabled.
@@ -1171,16 +1171,9 @@ final class AppSettings {
     private static func runExtendedFeaturesMigration(defaults: UserDefaults) {
         guard defaults.object(forKey: Key.extendedFeaturesV1Migrated.rawValue) == nil else { return }
 
-        // 1. Ente Auth: check if accounts file exists and has accounts
-        let enteDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("szcast", isDirectory: true)
-            .appendingPathComponent("EnteAuth", isDirectory: true)
-            .appendingPathComponent("accounts.json")
-        var hasEnte = false
-        if let enteDir, let data = try? Data(contentsOf: enteDir) {
-            hasEnte = (try? JSONSerialization.jsonObject(with: data)) is [Any] && !((try? JSONSerialization.jsonObject(with: data)) as? [Any] ?? []).isEmpty
-        }
-        defaults.set(hasEnte, forKey: Key.enteAuthEnabled.rawValue)
+        // 1. TOTP: check if sealed TOTP secrets exist
+        let hasTOTP = (try? KeychainSecretStore.totpSecrets.hasSecret(for: "accounts.v1")) ?? false
+        defaults.set(hasTOTP, forKey: Key.totpEnabled.rawValue)
 
         // 2. KeeSZ: check if databasePath is non-empty
         let hasKeeSZ = !(defaults.string(forKey: "keesz.databasePath") ?? "").isEmpty
@@ -1215,7 +1208,7 @@ final class AppSettings {
     init() {
         Self.runExtendedFeaturesMigration(defaults: defaults)
 
-        enteAuthEnabled = defaults.bool(forKey: Key.enteAuthEnabled.rawValue)
+        totpEnabled = defaults.bool(forKey: Key.totpEnabled.rawValue)
         keeszEnabled = defaults.bool(forKey: Key.keeszEnabled.rawValue)
         duckDuckGoEmailEnabled = defaults.bool(forKey: Key.duckDuckGoEmailEnabled.rawValue)
         cleanKeyboardEnabled = defaults.bool(forKey: Key.cleanKeyboardEnabled.rawValue)

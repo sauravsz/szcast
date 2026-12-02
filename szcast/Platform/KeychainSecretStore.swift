@@ -30,6 +30,8 @@ struct KeychainSecretStore: Sendable {
     static let duckDuckGoToken = KeychainSecretStore(scope: "duckduckgo-token")
     /// KeeSZ database secrets (never cached globally here so Touch ID / deletion flows always query live state).
     static let keeSZSecrets = KeychainSecretStore(scope: "keesz-secrets", cachesInMemory: false)
+    /// Standalone TOTP 2FA accounts payload stored sealed inside SealedSecretVault.
+    static let totpSecrets = KeychainSecretStore(scope: "totp-secrets", cachesInMemory: false)
     /// Hugging Face API user token for gated models (SraVaani, Canary, etc.).
     static let huggingFaceToken = KeychainSecretStore(scope: "huggingface-token")
 

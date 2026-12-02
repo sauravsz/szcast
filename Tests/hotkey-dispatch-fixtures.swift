@@ -5,7 +5,7 @@ enum CommandID: String, CaseIterable, Sendable {
     /// Named so DefaultHotKeys compiles against the stub; no behaviour attaches to it.
     case searchSnippets
     case captureScreenText
-    case enteAuth
+    case totp
     case generateDuckAddress
     case cleanKeyboard
     case keesz

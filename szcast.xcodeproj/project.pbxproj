@@ -50,10 +50,14 @@
 		C1C4E3A20009000000000002 /* DisplayTweaksService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10009000000000002 /* DisplayTweaksService.swift */; };
 		C1C4E3A20009000000000003 /* GammaCurveCanvas.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10009000000000003 /* GammaCurveCanvas.swift */; };
 		C1C4E3A20009000000000004 /* DisplayTweaksSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10009000000000004 /* DisplayTweaksSettingsView.swift */; };
-		C1C4E3A2000A000000000001 /* EnteAuthAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000001 /* EnteAuthAccount.swift */; };
+		C1C4E3A2000A000000000001 /* TOTPAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000001 /* TOTPAccount.swift */; };
 		C1C4E3A2000A000000000002 /* TOTPEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000002 /* TOTPEngine.swift */; };
-		C1C4E3A2000A000000000003 /* EnteAuthStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000003 /* EnteAuthStore.swift */; };
-		C1C4E3A2000A000000000004 /* EnteAuthScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000004 /* EnteAuthScreen.swift */; };
+		C1C4E3A2000A000000000011 /* TOTPCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000011 /* TOTPCrypto.swift */; };
+		C1C4E3A2000A000000000012 /* TOTPEncryptedBackupDecoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000012 /* TOTPEncryptedBackupDecoder.swift */; };
+		C1C4E3A2000A000000000013 /* TOTPImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000013 /* TOTPImporter.swift */; };
+		C1C4E3A2000A000000000003 /* TOTPStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000003 /* TOTPStore.swift */; };
+		C1C4E3A2000A000000000014 /* TOTPQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000014 /* TOTPQRScanner.swift */; };
+		C1C4E3A2000A000000000004 /* TOTPScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000004 /* TOTPScreen.swift */; };
 		C1C4E3A2000C000000000001 /* DuckDuckGoEmailService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000C000000000001 /* DuckDuckGoEmailService.swift */; };
 		C1C4E3A2000C000000000002 /* DuckDuckGoEmailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000C000000000002 /* DuckDuckGoEmailScreen.swift */; };
 		C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */; };
@@ -77,7 +81,7 @@
 		C1C4E3A2000E000000000021 /* KeeSZPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000021 /* KeeSZPanels.swift */; };
 		C1C4E3A2000E000000000022 /* VaultCreateFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000022 /* VaultCreateFormView.swift */; };
 		C1C4E3A2000E000000000023 /* VaultEntryEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000023 /* VaultEntryEditorView.swift */; };
-		C1C4E3A2000A000000000005 /* EnteAuthSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000005 /* EnteAuthSettingsView.swift */; };
+		C1C4E3A2000A000000000005 /* TOTPSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000005 /* TOTPSettingsView.swift */; };
 		C1C4E3A2000C000000000003 /* DuckDuckGoEmailSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000C000000000003 /* DuckDuckGoEmailSettingsView.swift */; };
 		C1C4E3A2000D000000000003 /* CleanKeyboardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000003 /* CleanKeyboardSettingsView.swift */; };
 		C1C4E3A2000E000000000004 /* KeeSZSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000004 /* KeeSZSettingsView.swift */; };
@@ -1185,10 +1189,14 @@
 		C1C4E3A10009000000000002 /* DisplayTweaksService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayTweaksService.swift; sourceTree = "<group>"; };
 		C1C4E3A10009000000000003 /* GammaCurveCanvas.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GammaCurveCanvas.swift; sourceTree = "<group>"; };
 		C1C4E3A10009000000000004 /* DisplayTweaksSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayTweaksSettingsView.swift; sourceTree = "<group>"; };
-		C1C4E3A1000A000000000001 /* EnteAuthAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnteAuthAccount.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000001 /* TOTPAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPAccount.swift; sourceTree = "<group>"; };
 		C1C4E3A1000A000000000002 /* TOTPEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPEngine.swift; sourceTree = "<group>"; };
-		C1C4E3A1000A000000000003 /* EnteAuthStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnteAuthStore.swift; sourceTree = "<group>"; };
-		C1C4E3A1000A000000000004 /* EnteAuthScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnteAuthScreen.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000011 /* TOTPCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPCrypto.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000012 /* TOTPEncryptedBackupDecoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPEncryptedBackupDecoder.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000013 /* TOTPImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPImporter.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000003 /* TOTPStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPStore.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000014 /* TOTPQRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPQRScanner.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000004 /* TOTPScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPScreen.swift; sourceTree = "<group>"; };
 		C1C4E3A1000C000000000001 /* DuckDuckGoEmailService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuckDuckGoEmailService.swift; sourceTree = "<group>"; };
 		C1C4E3A1000C000000000002 /* DuckDuckGoEmailScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuckDuckGoEmailScreen.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardService.swift; sourceTree = "<group>"; };
@@ -1212,7 +1220,7 @@
 		C1C4E3A1000E000000000021 /* KeeSZPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZPanels.swift; sourceTree = "<group>"; };
 		C1C4E3A1000E000000000022 /* VaultCreateFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultCreateFormView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000E000000000023 /* VaultEntryEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultEntryEditorView.swift; sourceTree = "<group>"; };
-		C1C4E3A1000A000000000005 /* EnteAuthSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnteAuthSettingsView.swift; sourceTree = "<group>"; };
+		C1C4E3A1000A000000000005 /* TOTPSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000C000000000003 /* DuckDuckGoEmailSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuckDuckGoEmailSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000003 /* CleanKeyboardSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000E000000000004 /* KeeSZSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZSettingsView.swift; sourceTree = "<group>"; };
@@ -3751,20 +3759,24 @@
 			path = UI;
 			sourceTree = "<group>";
 		};
-		C1C4E3A0000A000000000001 /* EnteAuth */ = {
+		C1C4E3A0000A000000000001 /* TOTP */ = {
 			isa = PBXGroup;
 			children = (
 				C1C4E3A0000A000000000010 /* Model */,
 				C1C4E3A0000A000000000020 /* Service */,
 				C1C4E3A0000A000000000030 /* UI */,
 			);
-			path = EnteAuth;
+			path = TOTP;
 			sourceTree = "<group>";
 		};
 		C1C4E3A0000A000000000010 /* Model */ = {
 			isa = PBXGroup;
 			children = (
-				C1C4E3A1000A000000000001 /* EnteAuthAccount.swift */,
+				C1C4E3A1000A000000000001 /* TOTPAccount.swift */,
+				C1C4E3A1000A000000000002 /* TOTPEngine.swift */,
+				C1C4E3A1000A000000000011 /* TOTPCrypto.swift */,
+				C1C4E3A1000A000000000012 /* TOTPEncryptedBackupDecoder.swift */,
+				C1C4E3A1000A000000000013 /* TOTPImporter.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -3772,8 +3784,8 @@
 		C1C4E3A0000A000000000020 /* Service */ = {
 			isa = PBXGroup;
 			children = (
-				C1C4E3A1000A000000000002 /* TOTPEngine.swift */,
-				C1C4E3A1000A000000000003 /* EnteAuthStore.swift */,
+				C1C4E3A1000A000000000003 /* TOTPStore.swift */,
+				C1C4E3A1000A000000000014 /* TOTPQRScanner.swift */,
 			);
 			path = Service;
 			sourceTree = "<group>";
@@ -3781,8 +3793,8 @@
 		C1C4E3A0000A000000000030 /* UI */ = {
 			isa = PBXGroup;
 			children = (
-				C1C4E3A1000A000000000004 /* EnteAuthScreen.swift */,
-				C1C4E3A1000A000000000005 /* EnteAuthSettingsView.swift */,
+				C1C4E3A1000A000000000004 /* TOTPScreen.swift */,
+				C1C4E3A1000A000000000005 /* TOTPSettingsView.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -4035,7 +4047,7 @@
 				C1C4E3A00005000000000001 /* Hardware */,
 				C1C4E3A00006000000000001 /* ScreenCapture */,
 				C1C4E3A00009000000000001 /* DisplayTweaks */,
-				C1C4E3A0000A000000000001 /* EnteAuth */,
+				C1C4E3A0000A000000000001 /* TOTP */,
 				C1C4E3A0000C000000000001 /* DuckDuckGoEmail */,
 				C1C4E3A0000D000000000001 /* CleanKeyboard */,
 				C1C4E3A0000E000000000001 /* KeeSZ */,
@@ -5348,10 +5360,14 @@
 				C1C4E3A20009000000000002 /* DisplayTweaksService.swift in Sources */,
 				C1C4E3A20009000000000003 /* GammaCurveCanvas.swift in Sources */,
 				C1C4E3A20009000000000004 /* DisplayTweaksSettingsView.swift in Sources */,
-				C1C4E3A2000A000000000001 /* EnteAuthAccount.swift in Sources */,
+				C1C4E3A2000A000000000001 /* TOTPAccount.swift in Sources */,
 				C1C4E3A2000A000000000002 /* TOTPEngine.swift in Sources */,
-				C1C4E3A2000A000000000003 /* EnteAuthStore.swift in Sources */,
-				C1C4E3A2000A000000000004 /* EnteAuthScreen.swift in Sources */,
+				C1C4E3A2000A000000000011 /* TOTPCrypto.swift in Sources */,
+				C1C4E3A2000A000000000012 /* TOTPEncryptedBackupDecoder.swift in Sources */,
+				C1C4E3A2000A000000000013 /* TOTPImporter.swift in Sources */,
+				C1C4E3A2000A000000000003 /* TOTPStore.swift in Sources */,
+				C1C4E3A2000A000000000014 /* TOTPQRScanner.swift in Sources */,
+				C1C4E3A2000A000000000004 /* TOTPScreen.swift in Sources */,
 				C1C4E3A2000C000000000001 /* DuckDuckGoEmailService.swift in Sources */,
 				C1C4E3A2000C000000000002 /* DuckDuckGoEmailScreen.swift in Sources */,
 				C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */,
@@ -5375,7 +5391,7 @@
 				C1C4E3A2000E000000000021 /* KeeSZPanels.swift in Sources */,
 				C1C4E3A2000E000000000022 /* VaultCreateFormView.swift in Sources */,
 				C1C4E3A2000E000000000023 /* VaultEntryEditorView.swift in Sources */,
-				C1C4E3A2000A000000000005 /* EnteAuthSettingsView.swift in Sources */,
+				C1C4E3A2000A000000000005 /* TOTPSettingsView.swift in Sources */,
 				C1C4E3A2000C000000000003 /* DuckDuckGoEmailSettingsView.swift in Sources */,
 				C1C4E3A2000D000000000003 /* CleanKeyboardSettingsView.swift in Sources */,
 				C1C4E3A2000E000000000004 /* KeeSZSettingsView.swift in Sources */,
