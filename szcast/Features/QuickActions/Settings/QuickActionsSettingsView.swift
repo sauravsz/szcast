@@ -180,6 +180,7 @@ struct QuickActionsSettingsView: View {
         Toggle("", isOn: launcherBinding(entry))
             .labelsHidden()
             .toggleStyle(.checkbox)
+            .tint(DashboardPalette.switchTint)
             .launcherVisibilityHelp()
             .accessibilityLabel("Show \(title) in launcher")
     }

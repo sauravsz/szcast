@@ -210,6 +210,7 @@ struct StatsSettingsView: View {
                     Toggle("", isOn: isOn)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 Text(subtitle)
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
@@ -233,6 +234,7 @@ struct StatsSettingsView: View {
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .tint(DashboardPalette.switchTint)
         }
     }
 }

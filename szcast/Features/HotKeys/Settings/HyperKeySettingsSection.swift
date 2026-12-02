@@ -93,6 +93,7 @@ struct HyperKeySettingsSection: View {
                 Toggle("", isOn: $settings.hyperKeyIncludesShift)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
             // Flipping it re-points recorded chords, so it needs a chord to mean.
             .settingsEnabled(settings.hyperKey != .none)
@@ -116,6 +117,7 @@ struct HyperKeySettingsSection: View {
                     Toggle("", isOn: $settings.hyperKeySecureInputCompatibility)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
             }
         }

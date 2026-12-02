@@ -1104,6 +1104,7 @@ struct AIProvidersPanel: View {
         )
         .labelsHidden()
         .toggleStyle(.switch)
+        .tint(DashboardPalette.switchTint)
         .disabled(unsupported)
     }
 

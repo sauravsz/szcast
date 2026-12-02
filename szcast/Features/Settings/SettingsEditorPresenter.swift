@@ -267,6 +267,7 @@ final class SettingsEditorPresenter: NSObject {
             NSSize(width: max(1, fitting.width), height: max(1, fitting.height)))
 
         let panel = Panel(content: hosting, cornerRadius: DashboardPalette.modalCornerRadius)
+        panel.appearance = core.settings.appThemePreset.forcedAppearance
         panel.cancelHandler = { [weak self] in self?.dismiss(id: request.id) }
         let blocker = BlockingPanel(
             target: panel, cornerRadius: blockerCornerRadius(for: parent))
@@ -421,6 +422,8 @@ extension View {
             .environment(core.installedAI)
             .scrollContentBackground(.hidden)
             .tint(DashboardPalette.rausch)
+            .preferredColorScheme(core.settings.appThemePreset.forcedColorScheme)
+            .environment(\.paletteThemePreset, core.settings.appThemePreset)
             .environment(\.settingsFontFamily, core.settings.settingsFontFamily)
             .font(DashboardFonts.font(size: 13, family: core.settings.settingsFontFamily))
             .motionScope()

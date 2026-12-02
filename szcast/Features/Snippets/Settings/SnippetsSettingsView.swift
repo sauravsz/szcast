@@ -613,6 +613,7 @@ private struct SnippetsLibraryBrowser: View {
                         })
                 )
                 .toggleStyle(.switch)
+                .tint(DashboardPalette.switchTint)
                 .controlSize(.mini)
             }
         }

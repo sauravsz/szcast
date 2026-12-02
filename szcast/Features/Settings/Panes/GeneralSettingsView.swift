@@ -41,6 +41,7 @@ struct GeneralSettingsView: View {
                     Toggle("", isOn: $settings.launchAtLogin)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -56,6 +57,7 @@ struct GeneralSettingsView: View {
                     Toggle("", isOn: $settings.showInMenuBar)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -71,6 +73,7 @@ struct GeneralSettingsView: View {
                     Toggle("", isOn: $settings.automaticallyCheckForUpdates)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -168,6 +171,7 @@ struct GeneralSettingsView: View {
                     Toggle("", isOn: $settings.launcherShowsSuggestions)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()

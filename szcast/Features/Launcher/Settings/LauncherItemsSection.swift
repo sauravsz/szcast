@@ -137,6 +137,7 @@ struct LauncherItemRow: View {
             Toggle("", isOn: itemBinding)
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
                 .launcherVisibilityHelp()
                 .accessibilityLabel("Show \(entry.name) in launcher")
         }

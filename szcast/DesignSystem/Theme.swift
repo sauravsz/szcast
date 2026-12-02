@@ -516,31 +516,27 @@ enum Theme {
         static let roomCardShadow = adaptive(
             dark: .srgbInk(0, alpha: 0.25), light: .srgbInk(0, alpha: 0.25))
         static let roomCardDot = ramp(dark: 0.25, light: 0.25)
-        static let settingsAccentNS = NSColor(name: nil) {
-            $0.isDark
-                ? NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 1.0)
-                : NSColor(srgbRed: 1.0, green: 0.22, blue: 0.36, alpha: 1.0)
+        static var settingsAccentNS: NSColor {
+            DashboardPalette.resolved.accentNS
         }
-        /// Coral-rose accent (#FF385C light, coral-rose dark) used for Settings accents.
-        static let settingsAccent = Color(nsColor: settingsAccentNS)
-        static let settingsAccentPressed = adaptive(
-            dark: NSColor(srgbRed: 0.90, green: 0.14, blue: 0.29, alpha: 1.0),
-            light: NSColor(srgbRed: 0.878, green: 0.043, blue: 0.255, alpha: 1.0))
-        /// Monochrome ink for unselected Settings sidebar icons (#222222 light, soft white dark).
-        static let settingsIconInk = adaptive(
-            dark: NSColor(srgbRed: 0.96, green: 0.96, blue: 0.97, alpha: 1.0),
-            light: NSColor(srgbRed: 0.133, green: 0.133, blue: 0.133, alpha: 1.0))
-        static let searchFlash = settingsAccent.opacity(0.35)
-        static let accent = settingsAccent
+        /// Active Settings accent (adapts dynamically to `Theme.activePreset` and macOS appearance).
+        static var settingsAccent: Color { DashboardPalette.rausch }
+        static var settingsAccentPressed: Color { DashboardPalette.rauschPressed }
+        static var settingsOnAccent: Color { DashboardPalette.onAccent }
+        static var settingsSwitchTint: Color { DashboardPalette.switchTint }
+        /// Monochrome ink for unselected Settings sidebar icons and headings.
+        static var settingsIconInk: Color { DashboardPalette.ink }
+        static var searchFlash: Color { settingsAccent.opacity(0.35) }
+        static var accent: Color { settingsAccent }
         static let checkerLight = Color(nsColor: .srgbInk(1, alpha: 0.22))
         static let checkerDark = Color(nsColor: .srgbInk(0, alpha: 0.22))
         /// The violet of the app mark, used only to tint the About support callout.
         static let brand = Color(red: 0.525, green: 0.231, blue: 1.0)
         /// The palette's drop guides while dragging, and once a release would snap it home.
         static let dropGuide = ramp(dark: 0.35, light: 0.35)
-        static let dropGuideArmed = settingsAccent
-        /// A dialog's standard default action; uses coral-rose consistently across dialogs & Settings.
-        static let primaryAction = settingsAccent
+        static var dropGuideArmed: Color { settingsAccent }
+        /// A dialog's standard default action; tracks the active Settings theme accent.
+        static var primaryAction: Color { settingsAccent }
         static let destructive = Color.red
         static let success = Color.green
         static let warning = Color.orange
@@ -548,9 +544,9 @@ enum Theme {
         static let composerSendInk = adaptive(dark: .srgbInk(0, alpha: 0.85), light: .srgbInk(1, alpha: 1))
         /// The window's own page, for a card that must hide the transcript it floats over.
         static let windowSurface = Color(nsColor: .windowBackgroundColor)
-        static let dropTarget = settingsAccent
+        static var dropTarget: Color { settingsAccent }
         /// Progress tint: the message pill's spinner while the work behind it is still running.
-        static let progress = settingsAccent
+        static var progress: Color { settingsAccent }
         /// The command output window's page: a flat surface the log sits directly on.
         static let terminalSurface = adaptive(
             dark: .srgbInk(0.07, alpha: 1), light: .srgbInk(0.99, alpha: 1))
@@ -591,18 +587,18 @@ extension View {
         cornerRadius: CGFloat = DashboardPalette.cardCornerRadius,
         padding: CGFloat = 16,
         alignment: Alignment = .leading,
-        background: Color = DashboardPalette.surfaceCard,
-        stroke: Color = DashboardPalette.hairline
+        background: Color? = nil,
+        stroke: Color? = nil
     ) -> some View {
-        self
-            .padding(padding)
-            .frame(maxWidth: .infinity, alignment: alignment)
-            .background(background)
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(stroke, lineWidth: 1)
+        modifier(
+            DashboardSurfaceCardModifier(
+                cornerRadius: cornerRadius,
+                padding: padding,
+                alignment: alignment,
+                background: background,
+                stroke: stroke
             )
+        )
     }
 
     /// Single-tier hover elevation (hairline stroke + `2px/6px` & `4px/8px` soft lift).
@@ -611,7 +607,47 @@ extension View {
         isSelected: Bool = false,
         cornerRadius: CGFloat = DashboardPalette.cardCornerRadius
     ) -> some View {
-        self
+        modifier(
+            DashboardCardElevationModifier(
+                isHovered: isHovered,
+                isSelected: isSelected,
+                cornerRadius: cornerRadius
+            )
+        )
+    }
+}
+
+private struct DashboardSurfaceCardModifier: ViewModifier {
+    @Environment(\.paletteThemePreset) private var themePreset
+    let cornerRadius: CGFloat
+    let padding: CGFloat
+    let alignment: Alignment
+    let background: Color?
+    let stroke: Color?
+
+    func body(content: Content) -> some View {
+        let _ = themePreset
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: alignment)
+            .background(background ?? DashboardPalette.surfaceCard)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(stroke ?? DashboardPalette.hairline, lineWidth: 1)
+            )
+    }
+}
+
+private struct DashboardCardElevationModifier: ViewModifier {
+    @Environment(\.paletteThemePreset) private var themePreset
+    let isHovered: Bool
+    let isSelected: Bool
+    let cornerRadius: CGFloat
+
+    func body(content: Content) -> some View {
+        let _ = themePreset
+        content
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
@@ -638,81 +674,121 @@ extension View {
 
 // MARK: - Adaptive Dashboard Palette Tokens
 
-/// Shared adaptive coral-rose/ink/surface palette calibrated for uniform macOS Settings and dashboards.
+private struct ResolvedSettingsPalette: @unchecked Sendable {
+    let canvasNS: NSColor
+    let canvas: Color
+    let surfaceCard: Color
+    let surfaceSoft: Color
+    let surfaceStrong: Color
+    let hairline: Color
+    let hairlineSoft: Color
+    let hairlineHover: Color
+    let accentNS: NSColor
+    let accent: Color
+    let accentPressed: Color
+    let accentDisabled: Color
+    let accentSoft: Color
+    let accentGlowStroke: Color
+    let onAccent: Color
+    let switchTint: Color
+    let ink: Color
+    let body: Color
+    let muted: Color
+    let mutedSoft: Color
+    let selectedSegmentBg: Color
+    let selectedSegmentInk: Color
+    let labStage: Color
+
+    init(spec: SettingsPaletteSpec) {
+        func pair(_ dark: NSColor, _ light: NSColor) -> NSColor {
+            NSColor(name: nil) { $0.isDark ? dark : light }
+        }
+        let canvasColor = pair(spec.darkCanvas, spec.lightCanvas)
+        let accentColor = pair(spec.darkAccent, spec.lightAccent)
+        canvasNS = canvasColor
+        canvas = Color(nsColor: canvasColor)
+        surfaceCard = Color(nsColor: pair(spec.darkCard, spec.lightCard))
+        surfaceSoft = Color(nsColor: pair(spec.darkSoft, spec.lightSoft))
+        surfaceStrong = Color(nsColor: pair(spec.darkStrong, spec.lightStrong))
+        hairline = Color(nsColor: pair(spec.darkHairline, spec.lightHairline))
+        hairlineSoft = Color(nsColor: pair(spec.darkHairlineSoft, spec.lightHairlineSoft))
+        hairlineHover = Color(nsColor: pair(spec.darkHairlineHover, spec.lightHairlineHover))
+        accentNS = accentColor
+        accent = Color(nsColor: accentColor)
+        accentPressed = Color(nsColor: pair(spec.darkAccentPressed, spec.lightAccentPressed))
+        accentDisabled = Color(nsColor: pair(spec.darkAccentDisabled, spec.lightAccentDisabled))
+        accentSoft = Color(nsColor: pair(spec.darkAccentSoft, spec.lightAccentSoft))
+        accentGlowStroke = Color(nsColor: pair(spec.darkAccentGlowStroke, spec.lightAccentGlowStroke))
+        onAccent = Color(nsColor: pair(spec.darkOnAccent, spec.lightOnAccent))
+        switchTint = Color(nsColor: pair(spec.darkSwitchTint, spec.lightSwitchTint))
+        ink = Color(nsColor: pair(spec.darkInk, spec.lightInk))
+        body = Color(nsColor: pair(spec.darkBody, spec.lightBody))
+        muted = Color(nsColor: pair(spec.darkMuted, spec.lightMuted))
+        mutedSoft = Color(nsColor: pair(spec.darkMutedSoft, spec.lightMutedSoft))
+        selectedSegmentBg = Color(nsColor: pair(spec.darkSelectedSegmentBg, spec.lightSelectedSegmentBg))
+        selectedSegmentInk = Color(nsColor: pair(spec.darkSelectedSegmentInk, spec.lightSelectedSegmentInk))
+        labStage = Color(nsColor: pair(spec.darkSoft, spec.lightCard))
+    }
+}
+
+/// Shared adaptive palette tracking the active `PaletteThemePreset` across macOS Settings and dashboards.
 enum DashboardPalette {
     static let cardCornerRadius: CGFloat = 14
     static let subcardCornerRadius: CGFloat = 12
     static let controlCornerRadius: CGFloat = 8
     static let modalCornerRadius: CGFloat = 20
 
-    /// Single brand accent: coral-rose (#FF385C light, bright coral-rose dark).
-    static let rausch = Theme.Colors.settingsAccent
-    static let rauschPressed = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.90, green: 0.14, blue: 0.29, alpha: 1.0),
-        light: NSColor(srgbRed: 0.878, green: 0.043, blue: 0.255, alpha: 1.0)
+    private static let cache: [PaletteThemePreset: ResolvedSettingsPalette] = Dictionary(
+        uniqueKeysWithValues: PaletteThemePreset.allCases.map { ($0, ResolvedSettingsPalette(spec: $0.settingsSpec)) }
     )
-    static let rauschDisabled = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 0.30),
-        light: NSColor(srgbRed: 1.0, green: 0.820, blue: 0.855, alpha: 1.0)
-    )
-    static let rauschSoft = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 0.15),
-        light: NSColor(srgbRed: 1.0, green: 0.22, blue: 0.36, alpha: 0.10)
-    )
-    static let rauschGlowStroke = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 0.42),
-        light: NSColor(srgbRed: 1.0, green: 0.22, blue: 0.36, alpha: 0.32)
-    )
+
+    fileprivate static var resolved: ResolvedSettingsPalette {
+        cache[Theme.activePreset] ?? cache[.szcastDark]!
+    }
+
+    static func tokens(for preset: PaletteThemePreset) -> (
+        canvas: NSColor, card: NSColor, accent: NSColor, onAccent: NSColor, switchTint: NSColor
+    ) {
+        let p = cache[preset] ?? cache[.szcastDark]!
+        return (
+            canvas: p.canvasNS,
+            card: NSColor(p.surfaceCard),
+            accent: p.accentNS,
+            onAccent: NSColor(p.onAccent),
+            switchTint: NSColor(p.switchTint)
+        )
+    }
+
+    /// Active theme accent (retains the `rausch` token name across Settings views).
+    static var rausch: Color { resolved.accent }
+    static var rauschPressed: Color { resolved.accentPressed }
+    static var rauschDisabled: Color { resolved.accentDisabled }
+    static var rauschSoft: Color { resolved.accentSoft }
+    static var rauschGlowStroke: Color { resolved.accentGlowStroke }
+    /// High-contrast foreground ink rendered on top of solid `rausch` fills.
+    static var onAccent: Color { resolved.onAccent }
+    /// Switch/checkbox tint calibrated so active thumbs remain legible on bright accents (e.g. OLED White).
+    static var switchTint: Color { resolved.switchTint }
+
     static let errorText = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 1.0, green: 0.47, blue: 0.35, alpha: 1.0),
         light: NSColor(srgbRed: 0.757, green: 0.208, blue: 0.082, alpha: 1.0)
     )
     static let legalLink = Color(red: 0.259, green: 0.545, blue: 1.0)
 
-    static let ink = Theme.Colors.settingsIconInk
-    static let body = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.80, green: 0.80, blue: 0.82, alpha: 1.0),
-        light: NSColor(srgbRed: 0.247, green: 0.247, blue: 0.247, alpha: 1.0)
-    )
-    static let muted = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.58, green: 0.58, blue: 0.61, alpha: 1.0),
-        light: NSColor(srgbRed: 0.416, green: 0.416, blue: 0.416, alpha: 1.0)
-    )
-    static let mutedSoft = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.43, green: 0.43, blue: 0.46, alpha: 1.0),
-        light: NSColor(srgbRed: 0.573, green: 0.573, blue: 0.573, alpha: 1.0)
-    )
-    static let canvasNS = NSColor(name: nil) {
-        $0.isDark
-            ? NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0)
-            : NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
-    }
-    static let canvas = Color(nsColor: canvasNS)
-    static let surfaceCard = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.110, green: 0.110, blue: 0.122, alpha: 1.0),
-        light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
-    )
-    static let surfaceSoft = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.141, green: 0.141, blue: 0.157, alpha: 1.0),
-        light: NSColor(srgbRed: 0.969, green: 0.969, blue: 0.969, alpha: 1.0)
-    )
-    static let surfaceStrong = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.176, green: 0.176, blue: 0.196, alpha: 1.0),
-        light: NSColor(srgbRed: 0.949, green: 0.949, blue: 0.949, alpha: 1.0)
-    )
-    static let hairline = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.10),
-        light: NSColor(srgbRed: 0.867, green: 0.867, blue: 0.867, alpha: 1.0)
-    )
-    static let hairlineSoft = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.06),
-        light: NSColor(srgbRed: 0.922, green: 0.922, blue: 0.922, alpha: 1.0)
-    )
-    static let hairlineHover = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 0.24),
-        light: NSColor(srgbRed: 0.757, green: 0.757, blue: 0.757, alpha: 1.0)
-    )
-    static let borderStrong = hairlineHover
+    static var ink: Color { resolved.ink }
+    static var body: Color { resolved.body }
+    static var muted: Color { resolved.muted }
+    static var mutedSoft: Color { resolved.mutedSoft }
+    static var canvasNS: NSColor { resolved.canvasNS }
+    static var canvas: Color { resolved.canvas }
+    static var surfaceCard: Color { resolved.surfaceCard }
+    static var surfaceSoft: Color { resolved.surfaceSoft }
+    static var surfaceStrong: Color { resolved.surfaceStrong }
+    static var hairline: Color { resolved.hairline }
+    static var hairlineSoft: Color { resolved.hairlineSoft }
+    static var hairlineHover: Color { resolved.hairlineHover }
+    static var borderStrong: Color { hairlineHover }
     static let elevationKeyShadow = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.20),
         light: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.04)
@@ -722,15 +798,9 @@ enum DashboardPalette {
         light: NSColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.10)
     )
     static let modalScrim = Color.black.opacity(0.50)
-    static let labStage = Color(red: 0.118, green: 0.118, blue: 0.133)
-    static let selectedSegmentBg = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.95, green: 0.95, blue: 0.97, alpha: 1.0),
-        light: NSColor(srgbRed: 0.133, green: 0.133, blue: 0.133, alpha: 1.0)
-    )
-    static let selectedSegmentInk = Theme.Colors.adaptive(
-        dark: NSColor(srgbRed: 0.10, green: 0.10, blue: 0.12, alpha: 1.0),
-        light: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0)
-    )
+    static var labStage: Color { resolved.labStage }
+    static var selectedSegmentBg: Color { resolved.selectedSegmentBg }
+    static var selectedSegmentInk: Color { resolved.selectedSegmentInk }
     static let activeFlame = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 1.0, green: 0.62, blue: 0.26, alpha: 1.0),
         light: NSColor(srgbRed: 0.88, green: 0.44, blue: 0.06, alpha: 1.0)

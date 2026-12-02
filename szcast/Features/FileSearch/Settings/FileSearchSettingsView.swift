@@ -201,6 +201,7 @@ private struct FileSearchScopesSection: View {
                 Toggle("", isOn: $settings.fileSearchIncludesHiddenFiles)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()

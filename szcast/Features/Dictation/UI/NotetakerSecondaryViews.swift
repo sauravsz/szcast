@@ -59,6 +59,7 @@ struct NoAIProvidersBanner: View {
 
             Toggle("Allow fallback to szcast AI providers", isOn: $useFallbacks)
                 .toggleStyle(.switch)
+                .tint(DashboardPalette.switchTint)
                 .controlSize(.small)
         }
         .dashboardSurfaceCard(
@@ -460,6 +461,7 @@ struct NotetakerPreferencesForm: View {
                     Toggle("", isOn: $bSettings.notetakerUseFallbackProviders)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -513,6 +515,7 @@ struct NotetakerPreferencesForm: View {
                     Toggle("", isOn: $bSettings.notetakerDetectCalls)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -528,6 +531,7 @@ struct NotetakerPreferencesForm: View {
                     Toggle("", isOn: $bSettings.notetakerAutoStartOnCall)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.notetakerDetectCalls)
 
@@ -544,6 +548,7 @@ struct NotetakerPreferencesForm: View {
                     Toggle("", isOn: $bSettings.notetakerStopWhenCallEnds)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.notetakerDetectCalls)
 
@@ -580,6 +585,7 @@ struct NotetakerPreferencesForm: View {
                     Toggle("", isOn: $bSettings.dictationMeetingCapturesSystemAudio)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -595,6 +601,7 @@ struct NotetakerPreferencesForm: View {
                     Toggle("", isOn: $bSettings.dictationMeetingStartMuted)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
             }
             .settingsEnabled(settings.notetakerEnabled)
@@ -604,7 +611,7 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerImport, "Import transcripts & media")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Import Otter, Granola, Markdown, SRT/VTT, audio/video files, or install szcast-cli.")
+                    Text("Import Markdown, TXT, SRT/VTT, audio/video files, or install szcast-cli.")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {

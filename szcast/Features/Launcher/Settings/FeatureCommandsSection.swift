@@ -39,6 +39,7 @@ struct FeatureCommandRow: View {
             Toggle("", isOn: visibilityBinding)
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
                 .launcherVisibilityHelp()
                 .accessibilityLabel("Show \(entry.name) in launcher")
         }

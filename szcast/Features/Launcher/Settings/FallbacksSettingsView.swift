@@ -66,6 +66,7 @@ private struct FallbackRow: View {
                 Toggle("", isOn: enabledBinding)
                     .labelsHidden()
                     .toggleStyle(.checkbox)
+                    .tint(DashboardPalette.switchTint)
                     .accessibilityLabel("Offer \(entry.name) as a fallback")
             }
         }

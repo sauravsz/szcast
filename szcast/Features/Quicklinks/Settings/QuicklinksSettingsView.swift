@@ -124,6 +124,7 @@ struct QuicklinksSettingsView: View {
                 Toggle("", isOn: $settings.quicklinkOpensNewWindow)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -139,6 +140,7 @@ struct QuicklinksSettingsView: View {
                 Toggle("", isOn: $settings.quicklinkPassesSelectedText)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -154,6 +156,7 @@ struct QuicklinksSettingsView: View {
                 Toggle("", isOn: $settings.quicklinkConfirmsBeforeDelete)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -169,6 +172,7 @@ struct QuicklinksSettingsView: View {
                 Toggle("", isOn: $settings.quicklinkAutoFetchFavicons)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
         }
     }
@@ -290,6 +294,7 @@ private struct QuicklinkSettingsRow: View {
             Toggle("", isOn: $isEnabled)
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
                 .help("Enabled")
                 .accessibilityLabel("Enable \(quicklink.name)")
         }

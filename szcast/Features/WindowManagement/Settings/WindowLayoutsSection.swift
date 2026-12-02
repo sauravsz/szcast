@@ -26,6 +26,7 @@ struct WindowLayoutsSection: View {
                 Toggle("", isOn: $settings.windowLayoutsShowInLauncher)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             if store.layouts.count > Self.filterThreshold {
@@ -146,6 +147,7 @@ private struct WindowLayoutSettingsRow: View {
             )
             .labelsHidden()
             .toggleStyle(.checkbox)
+            .tint(DashboardPalette.switchTint)
             .launcherVisibilityHelp()
             .accessibilityLabel("Show \(layout.name) in launcher")
         }

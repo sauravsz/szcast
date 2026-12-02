@@ -407,6 +407,7 @@ struct ExtensionsSettingsView: View {
                 Toggle("", isOn: storeOnlyBinding)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
         }
     }
@@ -738,6 +739,7 @@ private struct CommandRows: View {
                 )
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
                 .help("Show in launcher")
                 .accessibilityLabel("Show \(command.title) in launcher")
             }

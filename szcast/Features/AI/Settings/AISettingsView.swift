@@ -164,6 +164,7 @@ struct AISettingsView: View {
                     Toggle("", isOn: appSettings.aiEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 Divider().overlay(DashboardPalette.hairline)

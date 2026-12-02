@@ -2,7 +2,7 @@ import AppKit
 
 enum StatsMenuBarContent: Equatable {
     case stackedMetric(label: String, value: String)
-    case networkSpeed(download: String, upload: String)
+    case networkSpeed(upload: String, download: String)
     case battery(percentage: Int, isCharging: Bool, isACConnected: Bool, hasBattery: Bool)
 }
 
@@ -57,13 +57,18 @@ enum StatsMenuBarRenderer {
             let topW = NSAttributedString(string: label, attributes: [.font: labelFont]).size().width
             let botW = NSAttributedString(string: value, attributes: [.font: valueFont]).size().width
             return ceil(max(topW, botW))
-        case let .networkSpeed(download, upload):
-            let topW = NSAttributedString(string: download, attributes: [.font: networkFont]).size().width
-            let botW = NSAttributedString(string: upload, attributes: [.font: networkFont]).size().width
+        case let .networkSpeed(upload, download):
+            let rows = networkSpeedRows(upload: upload, download: download)
+            let topW = NSAttributedString(string: rows.top, attributes: [.font: networkFont]).size().width
+            let botW = NSAttributedString(string: rows.bottom, attributes: [.font: networkFont]).size().width
             return ceil(max(topW, botW))
         case .battery:
             return ceil(batteryBodySize.width + 2 + batteryNubSize.width)
         }
+    }
+
+    static func networkSpeedRows(upload: String, download: String) -> (top: String, bottom: String) {
+        (top: upload, bottom: download)
     }
 
     static func draw(
@@ -93,7 +98,7 @@ enum StatsMenuBarRenderer {
             topStr.draw(with: labelRect)
             botStr.draw(with: valueRect)
 
-        case let .networkSpeed(download, upload):
+        case let .networkSpeed(upload, download):
             let style = NSMutableParagraphStyle()
             style.alignment = .right
             let attrs: [NSAttributedString.Key: Any] = [
@@ -102,8 +107,9 @@ enum StatsMenuBarRenderer {
                 .paragraphStyle: style
             ]
             let rowHeight = contentHeight / 2.0
-            let topStr = NSAttributedString(string: download, attributes: attrs)
-            let botStr = NSAttributedString(string: upload, attributes: attrs)
+            let rows = networkSpeedRows(upload: upload, download: download)
+            let topStr = NSAttributedString(string: rows.top, attributes: attrs)
+            let botStr = NSAttributedString(string: rows.bottom, attributes: attrs)
             topStr.draw(with: NSRect(x: horizontalPadding, y: baseY + rowHeight + 1, width: contentWidth, height: rowHeight))
             botStr.draw(with: NSRect(x: horizontalPadding, y: baseY + 1, width: contentWidth, height: rowHeight))
 

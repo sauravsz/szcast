@@ -20,6 +20,7 @@ struct RoomsSection: View {
                 Toggle("", isOn: $settings.windowRoomsShowInLauncher)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -104,6 +105,7 @@ private struct RoomSettingsRow: View {
             )
             .labelsHidden()
             .toggleStyle(.checkbox)
+            .tint(DashboardPalette.switchTint)
             .launcherVisibilityHelp()
             .accessibilityLabel("Show \(room.name) in launcher")
         }

@@ -185,7 +185,7 @@ struct NotetakerBrowserListView: View {
                 .popover(isPresented: $showImportPopover, arrowEdge: .bottom) {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
                         importMenuButton(
-                            title: "Import Transcript (Otter, Granola, MD, SRT)",
+                            title: "Import Transcript (MD, SRT, TXT)",
                             icon: "doc.badge.plus"
                         ) {
                             showImportPopover = false

@@ -44,15 +44,15 @@ enum ChangelogData {
             version: "2.0.0",
             date: "December 2, 2026",
             isLatest: true,
-            summary: "Major 2.0 release: redesigned Settings & modals with dark fun us & Studio Dark themes, dedicated Appearance pane & consolidated General settings, optional Plus Jakarta Sans typography, 3-tab Model Library with editable BYOK names & modal setup, AI-powered Emoji Search, Flow Meeting Notetaker, Native AI Agent Mode & automatic Selected Text, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
+            summary: "Major 2.0 release: redesigned Settings & modals with full-window theming across all 6 presets (fun us, OLED Black, Nordic Slate, Warm Espresso, Studio Dark, szcast Dark) and Light Appearance adaptation, dedicated Appearance pane & consolidated General settings, optional Plus Jakarta Sans typography, 3-tab Model Library, AI Emoji Search, Flow Meeting Notetaker, Native AI Agent Mode, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
             categories: [
                 ChangelogCategory(
                     name: "Design System & Settings Overhaul",
                     icon: "paintbrush.pointed",
                     items: [
-                        "Redesigned every Settings pane and editor modal around modern card surfaces, subtle hairlines, and coral-rose (#FF385C) primary controls.",
-                        "Added dark-mode fun us (\"the always inspired theme\") and Studio Dark palette presets alongside a dedicated Appearance section under Core Features.",
-                        "Consolidated Fallbacks, Navigation, and Permissions into General, and moved the Launch szcast global shortcut to the top of Commands.",
+                        "Redesigned every Settings pane and editor modal around modern card surfaces, subtle hairlines, and dynamic preset accent colors (DashboardPalette).",
+                        "Applied all 6 Theme presets (szcast Dark, OLED Black, Nordic Slate, Warm Espresso, Studio Dark, and fun us — \"the always inspired theme\") across the entire Settings UI with automatic Light Appearance switching and calibrated high-contrast OLED controls.",
+                        "Added a dedicated Appearance section under Core Features, consolidated Fallbacks, Navigation, and Permissions into General, and moved Launch szcast to the top of Commands.",
                         "Bundled Plus Jakarta Sans (OFL 1.1) as an optional font across Settings, Custom Typography, and AI Chat while keeping System Default as default."
                     ]
                 ),
@@ -79,7 +79,8 @@ enum ChangelogData {
                     icon: "lock.shield",
                     items: [
                         "Added device-bound SealedSecretVault (AES-GCM + HKDF) eliminating legacy Keychain ACL prompts across rebuilds on self-signed installations.",
-                        "Updated KeeSZ (KeePassXC) with Touch ID unlock and automatic Recycle Bin exclusion, plus in-palette searchable Open With (⌘K / ⌘O)."
+                        "Updated KeeSZ (KeePassXC) with Touch ID unlock and automatic Recycle Bin exclusion, plus in-palette searchable Open With (⌘K / ⌘O).",
+                        "Reversed System Stats menu bar network throughput to show upload above download and streamlined transcript/file menu bar labels."
                     ]
                 )
             ]
@@ -576,6 +577,7 @@ enum ChangelogData {
 // MARK: - View
 
 struct ChangelogSettingsView: View {
+    @Environment(\.paletteThemePreset) private var themePreset
     @State private var searchQuery = ""
     @State private var selectedFilter = "All"
     @State private var copiedNotice: String?
@@ -616,6 +618,7 @@ struct ChangelogSettingsView: View {
     }
 
     var body: some View {
+        let _ = themePreset
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 headerView

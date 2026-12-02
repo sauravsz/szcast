@@ -375,6 +375,7 @@ struct QuicklinkEditorView: View {
             }
         }
         .toggleStyle(.checkbox)
+        .tint(DashboardPalette.switchTint)
         .focusable()
         .focused($focusedControl, equals: focus)
         .onKeyPress(.space) {

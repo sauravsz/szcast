@@ -60,6 +60,7 @@ struct RaycastImportSelection: View {
                         }
                     }
                     .toggleStyle(.checkbox)
+                    .tint(DashboardPalette.switchTint)
                 }
             }
             Button(selection == .all ? "Deselect All" : "Select All") {

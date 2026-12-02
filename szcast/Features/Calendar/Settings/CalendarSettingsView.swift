@@ -95,6 +95,7 @@ struct CalendarSettingsView: View {
                     Toggle("", isOn: $settings.autoJoinMeetings)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -107,6 +108,7 @@ struct CalendarSettingsView: View {
                     Toggle("", isOn: $settings.autoJoinNamedProvidersOnly)
                         .labelsHidden()
                         .toggleStyle(.checkbox)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.autoJoinMeetings)
 
@@ -120,6 +122,7 @@ struct CalendarSettingsView: View {
                     Toggle("", isOn: $settings.autoJoinConfirms)
                         .labelsHidden()
                         .toggleStyle(.checkbox)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.autoJoinMeetings)
 
@@ -136,6 +139,7 @@ struct CalendarSettingsView: View {
                     Toggle("", isOn: $settings.cameraPreview)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -151,6 +155,7 @@ struct CalendarSettingsView: View {
                     Toggle("", isOn: $settings.calendarSuggestsMeetingRecording)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -226,6 +231,7 @@ struct CalendarSettingsView: View {
                     Toggle("", isOn: $settings.menuBarLinkedEventsOnly)
                         .labelsHidden()
                         .toggleStyle(.checkbox)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
 
@@ -239,6 +245,7 @@ struct CalendarSettingsView: View {
                     Toggle("", isOn: $settings.calendarMenuBarHidesWhenEmpty)
                         .labelsHidden()
                         .toggleStyle(.checkbox)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.calendarMenuBarDisplay != .disabled)
 
@@ -390,6 +397,7 @@ private struct CalendarRow: View {
             Toggle("", isOn: binding)
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
                 .accessibilityLabel("Include \(calendar.title) in meetings")
         }
     }

@@ -213,8 +213,10 @@ struct ChatPresetEditorPanel: View {
             }
             Toggle("Artifacts Preview Mode", isOn: $artifactsEnabled)
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
             Toggle("Agent Mode (Tools & Workspace)", isOn: $agentModeEnabled)
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
             if agentModeEnabled {
                 HStack {
                     TextField("Default work folder (optional)", text: $preferredWorkDirectoryPath)
@@ -248,6 +250,7 @@ struct ChatPresetEditorPanel: View {
             .disabled(!toolScope.isEnabled)
         }
         .toggleStyle(.checkbox)
+        .tint(DashboardPalette.switchTint)
     }
 
     private var buttons: some View {

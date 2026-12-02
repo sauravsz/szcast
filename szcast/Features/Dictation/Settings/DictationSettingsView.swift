@@ -299,6 +299,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationDoubleTapToLock)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .disabled(settings.dictationMode == .toggle)
 
@@ -315,6 +316,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationWhisperMode)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -335,6 +337,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationWarmPreRoll)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -350,6 +353,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationVoiceProcessing)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -365,6 +369,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationPauseMedia)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -453,6 +458,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationPlaysSounds)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -488,6 +494,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationCompactPill)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .accessibilityLabel("Compact orb pill")
             }
@@ -558,6 +565,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationAutoCopyToClipboard)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
             }
 
@@ -638,6 +646,7 @@ struct DictationSettingsView: View {
                     Toggle("", isOn: $bSettings.dictationRetainCancelled)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
             }
 
@@ -681,6 +690,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationVADEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -716,6 +726,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationMeetingCapturesSystemAudio)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -731,6 +742,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationMeetingStartMuted)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -926,6 +938,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationLivePreviewEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1095,6 +1108,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationConvertSpokenEmoji)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1110,6 +1124,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationSpokenPunctuation)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1125,6 +1140,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationRemoveFillerWords)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1140,6 +1156,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationAdaptsCapitalization)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1155,6 +1172,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationAutoAppRouting)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1170,6 +1188,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationCommandModeEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1185,6 +1204,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationAutoLearnDictionary)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
             .onChange(of: settings.dictationAutoLearnDictionary) { _, enabled in
                 coordinator.dictionaryStore.selfLearningEnabled = enabled
@@ -1203,6 +1223,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationVoiceSubmit)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1223,6 +1244,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationCodeAndMarkdownSyntax)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -1238,6 +1260,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationVoiceCommandsEnabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
         }
 
@@ -1253,6 +1276,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationAutoApplyTransform)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             if settings.dictationAutoApplyTransform {
@@ -1294,6 +1318,7 @@ struct DictationSettingsView: View {
                 Toggle("", isOn: $bSettings.dictationS1Enabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             if settings.dictationS1Enabled {
@@ -1485,6 +1510,7 @@ struct DictationSettingsView: View {
                 )
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .tint(DashboardPalette.switchTint)
             }
         }
 
@@ -1525,6 +1551,7 @@ struct DictationSettingsView: View {
                     )
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
                 }
             }
         }

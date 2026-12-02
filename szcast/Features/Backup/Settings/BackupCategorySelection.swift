@@ -45,6 +45,7 @@ struct BackupCategorySelection: View {
                         }
                     }
                     .toggleStyle(.checkbox)
+                    .tint(DashboardPalette.switchTint)
                 }
             }
             Button(selection.isEmpty ? "Select All" : "Deselect All") {

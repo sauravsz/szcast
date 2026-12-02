@@ -189,6 +189,7 @@ struct BackupSettingsView: View {
                     Toggle("", isOn: settingsFileSync)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 if core.settings.settingsFileEnabled {

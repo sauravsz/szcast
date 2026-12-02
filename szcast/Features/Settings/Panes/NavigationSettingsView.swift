@@ -39,6 +39,7 @@ struct NavigationSectionContent: View {
                     Toggle("", isOn: $settings.menuSearchShowsAppleMenu)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()

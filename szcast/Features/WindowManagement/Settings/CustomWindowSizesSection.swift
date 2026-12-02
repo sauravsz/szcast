@@ -84,6 +84,7 @@ private struct CustomWindowSizeRow: View {
             )
             .labelsHidden()
             .toggleStyle(.checkbox)
+            .tint(DashboardPalette.switchTint)
             .launcherVisibilityHelp()
             .accessibilityLabel("Show \(size.name) in launcher")
         }

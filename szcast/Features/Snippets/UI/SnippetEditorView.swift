@@ -261,6 +261,7 @@ struct SnippetEditorView: View {
             }
         }
         .toggleStyle(.checkbox)
+        .tint(DashboardPalette.switchTint)
         .font(metrics.typography.rowTitle)
         .foregroundStyle(Theme.Colors.textPrimary)
         .frame(maxWidth: .infinity, alignment: .leading)

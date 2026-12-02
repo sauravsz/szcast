@@ -151,6 +151,7 @@ private struct CustomCommandSettingsRow: View {
             Toggle("", isOn: $isEnabled)
                 .labelsHidden()
                 .toggleStyle(.checkbox)
+                .tint(DashboardPalette.switchTint)
                 .help("Enabled")
                 .accessibilityLabel("Enable \(command.name)")
         }

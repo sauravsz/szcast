@@ -125,6 +125,7 @@ struct DictationInsightsDashboardView: View {
     }
 
     var body: some View {
+        let _ = settings.appThemePreset
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 16) {
                 headerBand
@@ -403,11 +404,13 @@ private struct TimeWindowPillButton: View {
 }
 
 private struct RauschActionOrbButton: View {
+    @Environment(\.paletteThemePreset) private var themePreset
     let copiedNotice: Bool
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
+        let _ = themePreset
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: copiedNotice ? "checkmark" : "square.and.arrow.up")
@@ -417,7 +420,7 @@ private struct RauschActionOrbButton: View {
                     .lineLimit(1)
                     .fixedSize()
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(DashboardPalette.onAccent)
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(

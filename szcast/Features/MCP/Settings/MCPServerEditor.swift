@@ -176,6 +176,7 @@ struct MCPServerEditor: View {
                             Toggle("Offer this server's tools", isOn: $isEnabled)
                                 .labelsHidden()
                                 .toggleStyle(.switch)
+                                .tint(DashboardPalette.switchTint)
                         }
                         DashboardDivider()
                         field("Trust") {

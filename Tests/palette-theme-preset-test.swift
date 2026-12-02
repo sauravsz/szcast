@@ -62,6 +62,78 @@ struct PaletteThemePresetTest {
             Theme.activePreset.panelOpaqueBackground.dark == NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0),
             "funUs panelOpaqueBackground should be warm charcoal dark")
 
+        // Test Settings preset palettes, light-mode switching, and OLED/bright accent contrast
+        for preset in PaletteThemePreset.allCases {
+            let spec = preset.settingsSpec
+            let srgbDarkCanvas = spec.darkCanvas.usingColorSpace(.sRGB)!
+            let srgbLightCanvas = spec.lightCanvas.usingColorSpace(.sRGB)!
+            let srgbDarkAccent = spec.darkAccent.usingColorSpace(.sRGB)!
+            let srgbLightAccent = spec.lightAccent.usingColorSpace(.sRGB)!
+            let srgbDarkOnAccent = spec.darkOnAccent.usingColorSpace(.sRGB)!
+            let srgbLightOnAccent = spec.lightOnAccent.usingColorSpace(.sRGB)!
+            let srgbDarkSwitch = spec.darkSwitchTint.usingColorSpace(.sRGB)!
+
+            if preset.forcesDark {
+                assert(preset.forcedColorScheme == .dark, "\(preset) must force dark color scheme")
+                assert(preset.forcedAppearance?.name == .darkAqua, "\(preset) must force darkAqua")
+                assert(spec.forcesDark, "\(preset) settingsSpec must record forcesDark")
+                assert(srgbLightCanvas == srgbDarkCanvas, "\(preset) must stay dark in light mode")
+                assert(srgbLightAccent == srgbDarkAccent, "\(preset) accent must stay dark-calibrated")
+            } else {
+                assert(preset.forcedColorScheme == nil, "\(preset) must follow system appearance")
+                assert(preset.forcedAppearance == nil, "\(preset) must not lock darkAqua")
+                assert(!spec.forcesDark, "\(preset) settingsSpec must allow light appearance")
+                assert(
+                    srgbLightCanvas.redComponent > 0.95 && srgbLightCanvas.greenComponent > 0.95,
+                    "\(preset) must switch to light canvas")
+                assert(srgbLightAccent != srgbDarkAccent, "\(preset) must adapt accent for light contrast")
+            }
+
+            assert(
+                srgbDarkOnAccent.alphaComponent == 1.0 && srgbLightOnAccent.alphaComponent == 1.0,
+                "\(preset) onAccent must be opaque")
+            assert(srgbDarkSwitch.alphaComponent == 1.0, "\(preset) switchTint must be opaque")
+        }
+
+        let oledSpec = PaletteThemePreset.oledBlack.settingsSpec
+        assert(oledSpec.darkCanvas == .srgbInk(0.0, alpha: 1.0), "OLED Black canvas must be pure black")
+        assert(oledSpec.darkCard.usingColorSpace(.sRGB)!.redComponent > 0.04, "OLED Black cards must separate")
+        assert(oledSpec.darkAccent.usingColorSpace(.sRGB)!.brightnessComponent > 0.95, "OLED Black accent must be white")
+        assert(
+            oledSpec.darkOnAccent.usingColorSpace(.sRGB)!.brightnessComponent < 0.1,
+            "OLED Black dark onAccent must be dark to prevent white-on-white")
+        assert(
+            oledSpec.darkSwitchTint.usingColorSpace(.sRGB)!.brightnessComponent < 0.5,
+            "OLED Black switchTint must leave white thumb distinct")
+        assert(
+            oledSpec.lightAccent.usingColorSpace(.sRGB)!.brightnessComponent < 0.2,
+            "OLED Black light accent must be dark monochrome")
+        assert(
+            oledSpec.lightOnAccent.usingColorSpace(.sRGB)!.brightnessComponent > 0.95,
+            "OLED Black light onAccent must be white")
+
+        let studioSpec = PaletteThemePreset.studioDark.settingsSpec
+        assert(
+            studioSpec.darkOnAccent.usingColorSpace(.sRGB)!.brightnessComponent < 0.15,
+            "Studio Dark silver accent must pair with dark ink")
+        assert(
+            studioSpec.darkSwitchTint.usingColorSpace(.sRGB)!.brightnessComponent < 0.65,
+            "Studio Dark switchTint must contrast white switch thumb")
+
+        let darkAppearance = NSAppearance(named: .darkAqua)!
+        var nordicCanvas: NSColor?
+        var espressoCanvas: NSColor?
+        Theme.activePreset = .nordicSlate
+        darkAppearance.performAsCurrentDrawingAppearance {
+            nordicCanvas = DashboardPalette.canvasNS.usingColorSpace(.sRGB)
+        }
+        Theme.activePreset = .warmEspresso
+        darkAppearance.performAsCurrentDrawingAppearance {
+            espressoCanvas = DashboardPalette.canvasNS.usingColorSpace(.sRGB)
+        }
+        assert(nordicCanvas != nil && espressoCanvas != nil && nordicCanvas != espressoCanvas,
+               "Switching Theme.activePreset must update DashboardPalette.canvasNS")
+
         Theme.activePreset = .szcastDark
         assert(Theme.activePreset == .szcastDark, "activePreset should be szcastDark")
 

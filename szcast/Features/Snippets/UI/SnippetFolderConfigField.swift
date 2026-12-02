@@ -77,6 +77,7 @@ struct SnippetFolderConfigField: View {
                     .font(metrics.typography.rowTitle)
             }
             .toggleStyle(.checkbox)
+            .tint(DashboardPalette.switchTint)
         }
     }
 }

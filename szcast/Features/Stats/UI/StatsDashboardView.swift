@@ -6,6 +6,7 @@ struct StatsDashboardView: View {
     var monitor: StatsMonitor = .shared
 
     var body: some View {
+        let _ = settings.appThemePreset
         let snap = monitor.snapshot
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {

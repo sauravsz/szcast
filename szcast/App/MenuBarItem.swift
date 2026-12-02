@@ -53,7 +53,7 @@ struct MenuBarMenu: View {
                     AppCore.shared.transcriptStudio.showWindow()
                 }
             }
-            Button("Import Meeting Transcript (Otter/Granola)…") {
+            Button("Import Meeting Transcript…") {
                 notetaker.promptImportTranscript()
             }
             Button("Transcribe URL / Podcast…") {
@@ -62,7 +62,7 @@ struct MenuBarMenu: View {
         }
         if AppCore.shared.settings.dictationEnabled {
             Divider()
-            Button("Transcribe Audio/Video File…") {
+            Button("Transcribe File…") {
                 AppCore.shared.dictationCoordinator.transcribeFile()
             }
             Button("Copy Last Dictation") {

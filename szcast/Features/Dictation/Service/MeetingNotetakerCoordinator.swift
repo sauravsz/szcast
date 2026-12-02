@@ -360,7 +360,7 @@ final class MeetingNotetakerCoordinator {
 
     func promptImportTranscript() {
         let panel = NSOpenPanel()
-        panel.title = String(localized: "Import Meeting Transcript (Otter, Granola, Text, Markdown)")
+        panel.title = String(localized: "Import Meeting Transcript (Text, Markdown, SRT)")
         var types: [UTType] = [.plainText]
         if let md = UTType(filenameExtension: "md") { types.append(md) }
         if let srt = UTType(filenameExtension: "srt") { types.append(srt) }

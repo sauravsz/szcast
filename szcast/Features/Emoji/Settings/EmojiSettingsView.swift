@@ -80,6 +80,7 @@ struct EmojiSettingsView: View {
                     Toggle("", isOn: $settings.emojiSaveAIKeywords)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
             }
 

@@ -158,6 +158,7 @@ struct WindowLayoutInspector: View {
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .toggleStyle(.switch)
+                .tint(DashboardPalette.switchTint)
                 .controlSize(.small)
         }
         .accessibilityElement(children: .combine)

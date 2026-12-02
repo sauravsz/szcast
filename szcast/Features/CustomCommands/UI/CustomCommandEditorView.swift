@@ -222,6 +222,7 @@ struct CustomCommandEditorView: View {
                     .formFieldChrome(focused: focusedField == .argumentName(id))
                     Toggle("Optional", isOn: $argument.isOptional)
                         .toggleStyle(.checkbox)
+                        .tint(DashboardPalette.switchTint)
                         .focusable()
                         .focused($focusedControl, equals: .argumentOptional(id))
                         .onKeyPress(.space) {
@@ -310,6 +311,7 @@ struct CustomCommandEditorView: View {
             }
         }
         .toggleStyle(.checkbox)
+        .tint(DashboardPalette.switchTint)
         .focusable()
         .focused($focusedControl, equals: focus)
         .onKeyPress(.space) {

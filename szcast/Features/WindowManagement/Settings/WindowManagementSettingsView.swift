@@ -168,6 +168,7 @@ struct WindowManagementSettingsView: View {
                 Toggle("", isOn: $settings.windowWrapsDisplays)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -183,6 +184,7 @@ struct WindowManagementSettingsView: View {
                 Toggle("", isOn: $settings.windowKeepsProportions)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
 
             DashboardDivider()
@@ -262,6 +264,7 @@ private struct WindowCommandSettingsRow: View {
             )
             .labelsHidden()
             .toggleStyle(.checkbox)
+            .tint(DashboardPalette.switchTint)
             .launcherVisibilityHelp()
             .accessibilityLabel("Show \(command.name) in launcher")
         }

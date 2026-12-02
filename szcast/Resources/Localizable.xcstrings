@@ -87220,106 +87220,106 @@
         }
       }
     },
-    "Import Meeting Transcript (Otter, Granola, Text, Markdown)" : {
+    "Import Meeting Transcript (Text, Markdown, SRT)" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meeting-Transkript importieren (Otter, Granola, Text, Markdown)"
+            "value" : "Meeting-Transkript importieren (Text, Markdown, SRT)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importar transcripción de reunión (Otter, Granola, texto, Markdown)"
+            "value" : "Importar transcripción de reunión (texto, Markdown, SRT)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer une transcription de réunion (Otter, Granola, texte, Markdown)"
+            "value" : "Importer une transcription de réunion (texte, Markdown, SRT)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会議の文字起こしを読み込む (Otter, Granola, テキスト, Markdown)"
+            "value" : "会議の文字起こしを読み込む (テキスト, Markdown, SRT)"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "회의 전사본 가져오기 (Otter, Granola, 텍스트, Markdown)"
+            "value" : "회의 전사본 가져오기 (텍스트, Markdown, SRT)"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importar transcrição de reunião (Otter, Granola, texto, Markdown)"
+            "value" : "Importar transcrição de reunião (texto, Markdown, SRT)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Импортировать расшифровку встречи (Otter, Granola, текст, Markdown)"
+            "value" : "Импортировать расшифровку встречи (текст, Markdown, SRT)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导入会议转录文本（Otter、Granola、纯文本、Markdown）"
+            "value" : "导入会议转录文本（纯文本、Markdown、SRT）"
           }
         }
       }
     },
-    "Import Meeting Transcript (Otter/Granola)…" : {
+    "Import Meeting Transcript…" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meeting-Transkript importieren (Otter/Granola)…"
+            "value" : "Meeting-Transkript importieren…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importar transcripción de reunión (Otter/Granola)…"
+            "value" : "Importar transcripción de reunión…"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importer une transcription de réunion (Otter/Granola)…"
+            "value" : "Importer une transcription de réunion…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会議の文字起こしを読み込む (Otter/Granola)…"
+            "value" : "会議の文字起こしを読み込む…"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "회의 전사본 가져오기 (Otter/Granola)…"
+            "value" : "회의 전사본 가져오기…"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Importar transcrição de reunião (Otter/Granola)…"
+            "value" : "Importar transcrição de reunião…"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Импортировать расшифровку встречи (Otter/Granola)…"
+            "value" : "Импортировать расшифровку встречи…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "导入会议转录文本 (Otter/Granola)…"
+            "value" : "导入会议转录文本…"
           }
         }
       }
@@ -176234,54 +176234,54 @@
         }
       }
     },
-    "Transcribe Audio/Video File…" : {
+    "Transcribe File…" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Audio-/Videodatei transkribieren…"
+            "value" : "Datei transkribieren…"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transcribir archivo de audio/video…"
+            "value" : "Transcribir archivo…"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transcrire un fichier audio/vidéo…"
+            "value" : "Transcrire un fichier…"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オーディオ／動画ファイルを文字起こし…"
+            "value" : "ファイルを文字起こし…"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "오디오/비디오 파일 전사…"
+            "value" : "파일 전사…"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transcrever arquivo de áudio/vídeo…"
+            "value" : "Transcrever arquivo…"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Расшифровать аудио-/видеофайл…"
+            "value" : "Расшифровать файл…"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "转录音频/视频文件…"
+            "value" : "转录文件…"
           }
         }
       }

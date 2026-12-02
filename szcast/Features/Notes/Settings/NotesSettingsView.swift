@@ -31,6 +31,7 @@ struct NotesSettingsView: View {
                     Toggle("", isOn: $settings.notesRendersMarkdown)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.notesEnabled)
 
@@ -44,6 +45,7 @@ struct NotesSettingsView: View {
                     Toggle("", isOn: $settings.notesShowsFormattingBar)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.notesEnabled && settings.notesRendersMarkdown)
 
@@ -60,6 +62,7 @@ struct NotesSettingsView: View {
                     Toggle("", isOn: $settings.notesShowsInMenuBar)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.notesEnabled)
 

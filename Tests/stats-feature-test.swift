@@ -119,6 +119,13 @@ struct StatsFeatureTests {
             print("Live Disk (\(v.name)): freeGB=\(String(format: "%.2f", v.freeGB)) / totalGB=\(String(format: "%.2f", v.totalGB))")
         }
 
+        // 9. Menu bar network speed row ordering (upload on top, download on bottom)
+        let networkRows = StatsMenuBarRenderer.networkSpeedRows(upload: "12 KB/s", download: "4 KB/s")
+        expect(
+            networkRows.top == "12 KB/s" && networkRows.bottom == "4 KB/s",
+            "Menu bar network rows place upload on top and download on bottom"
+        )
+
         if failures > 0 {
             print("FAILED: \(failures) failures in stats feature test")
             exit(1)

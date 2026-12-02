@@ -52,6 +52,7 @@ struct ClipboardSettingsView: View {
                     Toggle("", isOn: $settings.clipboardTextSearchEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -67,6 +68,7 @@ struct ClipboardSettingsView: View {
                     Toggle("", isOn: $settings.clipboardFetchLinkPreviews)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()

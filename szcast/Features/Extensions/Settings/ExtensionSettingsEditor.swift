@@ -20,7 +20,10 @@ extension View {
 }
 
 private struct ExtensionSettingsEditorPanelSurface: ViewModifier {
+    @Environment(\.paletteThemePreset) private var themePreset
+
     func body(content: Content) -> some View {
+        let _ = themePreset
         let shape = RoundedRectangle(cornerRadius: DashboardPalette.modalCornerRadius, style: .continuous)
         content
             .background(DashboardPalette.surfaceCard, in: shape)
@@ -68,9 +71,11 @@ private struct ExtensionSettingsEditorButtonBody: View {
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.settingsFontFamily) private var settingsFontFamily
+    @Environment(\.paletteThemePreset) private var themePreset
     @State private var hovered = false
 
     var body: some View {
+        let _ = themePreset
         let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
         configuration.label
             .font(
@@ -116,7 +121,7 @@ private struct ExtensionSettingsEditorButtonBody: View {
 
     private var labelColor: Color {
         switch role {
-        case .primary: return .white
+        case .primary: return DashboardPalette.onAccent
         case .standard: return DashboardPalette.ink
         case .cancel: return DashboardPalette.ink
         }

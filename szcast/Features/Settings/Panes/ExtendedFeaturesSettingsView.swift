@@ -201,6 +201,7 @@ struct ExtendedFeaturesSettingsView: View {
                     Toggle("", isOn: isOn)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 Text(subtitle)

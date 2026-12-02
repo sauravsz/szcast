@@ -134,8 +134,8 @@ final class StatsMenuBarManager: NSObject {
             let downStr = StatsFormatting.speed(snapshot.network.downloadBytesPerSecond)
             let upStr = StatsFormatting.speed(snapshot.network.uploadBytesPerSecond)
             StatsMenuBarRenderer.apply(
-                content: .networkSpeed(download: downStr, upload: upStr),
-                accessibilityText: "Network down \(downStr), up \(upStr)",
+                content: .networkSpeed(upload: upStr, download: downStr),
+                accessibilityText: "Network up \(upStr), down \(downStr)",
                 horizontalPadding: horizontalPadding,
                 to: item
             )

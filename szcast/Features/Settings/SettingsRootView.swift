@@ -39,6 +39,8 @@ struct SettingsRootView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .tint(Theme.Colors.settingsAccent)
+        .preferredColorScheme(settings.appThemePreset.forcedColorScheme)
+        .environment(\.paletteThemePreset, settings.appThemePreset)
         .environment(\.settingsFontFamily, fontFamily)
         .font(DashboardFonts.font(size: 13, family: fontFamily))
         .frame(minWidth: 840, minHeight: 600)
@@ -49,10 +51,12 @@ struct SettingsRootView: View {
                 configureWindow(window)
             }
         )
-        .onChange(of: settings.appThemePreset) { _, _ in
+        .onChange(of: settings.appThemePreset) { _, preset in
+            hostWindow?.appearance = preset.forcedAppearance
             hostWindow?.backgroundColor = DashboardPalette.canvasNS
         }
         .onChange(of: settings.appearance) { _, _ in
+            hostWindow?.appearance = settings.appThemePreset.forcedAppearance
             hostWindow?.backgroundColor = DashboardPalette.canvasNS
         }
         .onChange(of: columnVisibility) { _, new in
@@ -78,6 +82,7 @@ struct SettingsRootView: View {
         window.titleVisibility = .visible
         window.titlebarAppearsTransparent = false
         window.isOpaque = true
+        window.appearance = settings.appThemePreset.forcedAppearance
         window.backgroundColor = DashboardPalette.canvasNS
     }
 }

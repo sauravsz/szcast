@@ -29,6 +29,7 @@ struct AboutView: View {
     private static let iconSize: CGFloat = 88
 
     var body: some View {
+        let _ = core.settings.appThemePreset
         VStack(spacing: 0) {
             DashboardSettingsPage(tab: .about, spacing: 20, maxContentWidth: 720) {
                 hero

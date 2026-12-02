@@ -2,10 +2,12 @@ import SwiftUI
 
 struct AppearanceSettingsView: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.paletteThemePreset) private var paletteThemePreset
 
     var body: some View {
+        _ = paletteThemePreset
         @Bindable var settings = settings
-        DashboardSettingsPage(tab: .appearance) {
+        return DashboardSettingsPage(tab: .appearance) {
             DashboardPageHeader(
                 "Appearance",
                 subtitle: "Themes, interface scale, typography, and launcher window chrome."
@@ -56,6 +58,7 @@ struct AppearanceSettingsView: View {
                     Toggle("", isOn: $settings.animationsEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -83,6 +86,7 @@ struct AppearanceSettingsView: View {
                     Toggle("", isOn: $settings.openOnCursorScreen)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
 
                 DashboardDivider()
@@ -98,6 +102,7 @@ struct AppearanceSettingsView: View {
                     Toggle("", isOn: $settings.paletteDraggable)
                         .labelsHidden()
                         .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
                 }
             }
 
@@ -108,11 +113,13 @@ struct AppearanceSettingsView: View {
 
 private struct WindowModeRow: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.paletteThemePreset) private var paletteThemePreset
 
     private static let preview = CGSize(width: 135, height: 80)
 
     var body: some View {
-        SettingsRow(
+        _ = paletteThemePreset
+        return SettingsRow(
             title: "Window mode",
             subtitle: String(localized: "Choose how the launcher opens."),
             subtitleLineLimit: 2, alignment: .top, anchor: .appearanceAppearance
@@ -180,13 +187,15 @@ private struct WindowModeButtonStyle: ButtonStyle {
 /// Three glyph steps read as a legend; a true-to-scale "Aa" would look identical at 1.1.
 private struct InterfaceSizeRow: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.paletteThemePreset) private var paletteThemePreset
 
     private static let glyph: [InterfaceSize: CGFloat] = [
         .standard: 11, .large: 14, .larger: 17
     ]
 
     var body: some View {
-        SettingsRow(
+        _ = paletteThemePreset
+        return SettingsRow(
             title: "Interface size",
             subtitle: String(localized: "Resizes the launcher and its panels, but not Settings."),
             anchor: .appearanceAppearance
@@ -226,10 +235,12 @@ private struct InterfaceSizeRow: View {
 
 private struct LauncherTypographyRows: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.paletteThemePreset) private var paletteThemePreset
 
     var body: some View {
+        _ = paletteThemePreset
         @Bindable var settings = settings
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             DashboardLabeledRow {
                 SettingsRowTitle(.appearanceAppearance, "Result title font size")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
@@ -319,10 +330,12 @@ private struct LauncherTypographyRows: View {
 
 private struct SettingsTypographyRows: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.paletteThemePreset) private var paletteThemePreset
 
     var body: some View {
+        _ = paletteThemePreset
         @Bindable var settings = settings
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             DashboardLabeledRow {
                 SettingsRowTitle(.appearanceAppearance, "Settings font")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
@@ -441,12 +454,14 @@ private struct ThemePresetTile: View {
     let isSelected: Bool
     let action: () -> Void
 
+    @Environment(\.paletteThemePreset) private var paletteThemePreset
     @State private var isHovered = false
 
     var body: some View {
+        _ = paletteThemePreset
         let swatchShape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         let tileShape = RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous)
-        Button(action: action) {
+        return Button(action: action) {
             VStack(spacing: 6) {
                 ZStack {
                     swatchShape

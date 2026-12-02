@@ -319,7 +319,7 @@ struct ModelLibrarySettingsView: View {
             }
             .buttonStyle(.plain)
             .dashboardFont(size: 12, weight: .medium)
-            .foregroundStyle(.white)
+            .foregroundStyle(DashboardPalette.onAccent)
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .background(Capsule().fill(DashboardPalette.rausch))
