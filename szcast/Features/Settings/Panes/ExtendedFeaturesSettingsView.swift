@@ -132,13 +132,13 @@ struct ExtendedFeaturesSettingsView: View {
                     subtitle: "Offline password database search and autofill.",
                     systemImage: "lock.fill",
                     isOn: Binding(
-                        get: { settings.keepassxcEnabled },
+                        get: { settings.keeszEnabled },
                         set: {
-                            settings.keepassxcEnabled = $0
+                            settings.keeszEnabled = $0
                             core.applyExtendedFeaturesPresence()
                         }
                     ),
-                    targetTab: .keepassxc
+                    targetTab: .keesz
                 )
 
                 // 8. System Stats
@@ -173,7 +173,7 @@ struct ExtendedFeaturesSettingsView: View {
             settings.displayTweaksEnabled,
             settings.duckDuckGoEmailEnabled,
             settings.enteAuthEnabled,
-            settings.keepassxcEnabled,
+            settings.keeszEnabled,
             settings.statsEnabled
         ].filter(\.self).count
     }

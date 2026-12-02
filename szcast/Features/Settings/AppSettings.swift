@@ -302,9 +302,9 @@ final class AppSettings {
         didSet { defaults.set(enteAuthEnabled, forKey: Key.enteAuthEnabled.rawValue) }
     }
 
-    /// Whether KeePassXC password search is enabled.
-    var keepassxcEnabled: Bool {
-        didSet { defaults.set(keepassxcEnabled, forKey: Key.keepassxcEnabled.rawValue) }
+    /// Whether KeeSZ password search is enabled.
+    var keeszEnabled: Bool {
+        didSet { defaults.set(keeszEnabled, forKey: Key.keeszEnabled.rawValue) }
     }
 
     /// Whether DuckDuckGo Email Protection address generator is enabled.
@@ -1182,9 +1182,9 @@ final class AppSettings {
         }
         defaults.set(hasEnte, forKey: Key.enteAuthEnabled.rawValue)
 
-        // 2. KeePassXC: check if databasePath is non-empty
-        let hasKeePass = !(defaults.string(forKey: "keepassxc.databasePath") ?? "").isEmpty
-        defaults.set(hasKeePass, forKey: Key.keepassxcEnabled.rawValue)
+        // 2. KeeSZ: check if databasePath is non-empty
+        let hasKeeSZ = !(defaults.string(forKey: "keesz.databasePath") ?? "").isEmpty
+        defaults.set(hasKeeSZ, forKey: Key.keeszEnabled.rawValue)
 
         // 3. DuckDuckGo Email: check if Keychain has token
         let hasDDG = (try? KeychainSecretStore.duckDuckGoToken.hasSecret(for: "account")) ?? false
@@ -1216,7 +1216,7 @@ final class AppSettings {
         Self.runExtendedFeaturesMigration(defaults: defaults)
 
         enteAuthEnabled = defaults.bool(forKey: Key.enteAuthEnabled.rawValue)
-        keepassxcEnabled = defaults.bool(forKey: Key.keepassxcEnabled.rawValue)
+        keeszEnabled = defaults.bool(forKey: Key.keeszEnabled.rawValue)
         duckDuckGoEmailEnabled = defaults.bool(forKey: Key.duckDuckGoEmailEnabled.rawValue)
         cleanKeyboardEnabled = defaults.bool(forKey: Key.cleanKeyboardEnabled.rawValue)
         statsEnabled = defaults.object(forKey: Key.statsEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsEnabled.rawValue)

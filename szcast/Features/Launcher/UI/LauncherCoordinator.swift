@@ -373,9 +373,9 @@ final class LauncherCoordinator {
             guard core.settings.cleanKeyboardEnabled else { return }
             dismissPalette()
             core.cleanKeyboardService.startCleaning(duration: 60)
-        case .keepassxc:
-            guard core.settings.keepassxcEnabled else { return }
-            paletteCoordinator.togglePalette(mode: .keepassxc, seeding: searchQuery)
+        case .keesz:
+            guard core.settings.keeszEnabled else { return }
+            paletteCoordinator.togglePalette(mode: .keesz, seeding: searchQuery)
         case .systemStats:
             guard core.settings.statsEnabled else { return }
             paletteCoordinator.togglePalette(mode: .systemStats)

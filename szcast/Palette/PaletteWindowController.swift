@@ -54,7 +54,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
         guard isVisible, !core.isShowingDialog, !core.isCapturingSelection,
-            !core.keepassXCService.isAuthenticatingTouchID
+            !core.keeSZService.isAuthenticatingTouchID, NSApp.modalWindow == nil
         else {
             return
         }
@@ -154,18 +154,30 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             if character == "v" {
                 return self.attachPastedFile() ? nil : event
             }
-            if self.handleKeePassXCShortcut(character: character) {
+            if self.handleKeeSZShortcut(character: character) {
                 return nil
             }
             return event
         }
     }
 
-    private func handleKeePassXCShortcut(character: String) -> Bool {
-        guard core.palette.mode == .keepassxc, !core.palette.menuOpen else { return false }
-        let service = core.keepassXCService
-        guard service.isConfigured, service.isUnlocked else { return false }
-        guard let target = KeePassXCScreen.activeEntry(
+    private func handleKeeSZShortcut(character: String) -> Bool {
+        guard core.palette.mode == .keesz, !core.palette.menuOpen else { return false }
+        let service = core.keeSZService
+        guard service.isConfigured, service.isUnlocked, !service.isFormActive else { return false }
+
+        switch character.lowercased() {
+        case "n":
+            service.beginCreateEntry()
+            return true
+        case "l":
+            service.lockVault()
+            return true
+        default:
+            break
+        }
+
+        guard let target = KeeSZScreen.activeEntry(
             service: service, query: core.palette.query, selection: core.palette.selection)
         else { return false }
 
@@ -181,6 +193,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             return true
         case "u":
             service.handleShortcutOpenURL(entry: target)
+            return true
+        case "e":
+            service.beginEditEntry(target)
             return true
         default:
             return false
@@ -228,7 +243,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     private func schedulePopToRoot() {
         guard !core.extensions.isSigningIn else { return }
-        if core.keepassXCService.resumedEntry != nil { return }
+        if core.keeSZService.resumedEntry != nil { return }
         popToRootTimer?.invalidate()
         let timeout = core.settings.popToRootTimeout
         guard timeout != .immediately else {
@@ -254,8 +269,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// Skip the Pop to Root Search delay, for a close that means to reset as well as hide.
     func popToRootNow() {
-        if core.keepassXCService.resumedEntry != nil {
-            core.keepassXCService.clearResumedEntry()
+        if core.keeSZService.resumedEntry != nil {
+            core.keeSZService.clearResumedEntry()
         }
         popToRootTimer?.invalidate()
         popToRootTimer = nil
@@ -264,7 +279,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// True while a hidden palette keeps its screen: a reset is pending, or a sign-in holds it.
     func consumePreservedState() -> Bool {
-        if core.keepassXCService.resumedEntry != nil {
+        if core.keeSZService.resumedEntry != nil {
             queryWasPreserved = true
             return true
         }
@@ -476,9 +491,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                 core.snippetCoordinator.cancelSnippetEditing()
                 return true
             }
-            if core.palette.mode == .keepassxc, !core.palette.isComposing {
-                if core.keepassXCService.resumedEntry != nil {
-                    core.keepassXCService.clearResumedEntry()
+            if core.palette.mode == .keesz, !core.palette.isComposing {
+                if core.keeSZService.isFormActive {
+                    core.keeSZService.cancelFormFlow()
+                    return true
+                }
+                if core.keeSZService.resumedEntry != nil {
+                    core.keeSZService.clearResumedEntry()
                     return true
                 }
             }
@@ -516,13 +535,24 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                 }
                 return true
             }
+            if core.palette.mode == .keesz,
+                core.keeSZService.isFormActive,
+                let draft = core.keeSZService.editorDraft,
+                event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter,
+                event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+                !core.palette.isComposing
+            {
+                let service = core.keeSZService
+                Task { @MainActor in _ = await service.saveEntryDraft(draft) }
+                return true
+            }
             if self.core.palette.mode == .emoji, let zoom = Self.emojiGridZoom(from: event) {
                 self.core.palette.noteEmojiGridZoom(zoom)
                 return true
             }
-            if self.core.palette.mode == .keepassxc,
+            if self.core.palette.mode == .keesz,
                 let character = Self.commandCharacter(from: event),
-                self.handleKeePassXCShortcut(character: character)
+                self.handleKeeSZShortcut(character: character)
             {
                 return true
             }

@@ -74,12 +74,14 @@ website/media/
 website/worker/worker-configuration.d.ts
 website/.dev.vars
 
-# KeePassXC & Ente Auth Secrets & Databases
+# KeeSZ & Ente Auth Secrets & Databases
 *.kdbx
 *.kdb
+*.keyx
 *.keyfile
 *.key
-*keepassxc*secrets*
+*-secrets*
+*keesz*secrets*
 EnteAuth/
 *ente*auth*
 accounts.json

@@ -79,7 +79,7 @@ enum ChangelogData {
                     icon: "lock.shield",
                     items: [
                         "Added device-bound SealedSecretVault (AES-GCM + HKDF) eliminating legacy Keychain ACL prompts across rebuilds on self-signed installations.",
-                        "Updated KeeSZ (KeePassXC) with Touch ID unlock and automatic Recycle Bin exclusion, plus in-palette searchable Open With (⌘K / ⌘O).",
+                        "Updated KeeSZ with Touch ID unlock and automatic Recycle Bin exclusion, plus in-palette searchable Open With (⌘K / ⌘O).",
                         "Reversed System Stats menu bar network throughput to show upload above download and streamlined transcript/file menu bar labels."
                     ]
                 )
@@ -99,7 +99,7 @@ enum ChangelogData {
                         "Exhaustive 4-phase design system audit standardizing layout margins and insets to Theme.Spacing tokens across 491 UI files.",
                         "Resolved AI model checklist bounds overhang and clipped bottom checkboxes in provider settings.",
                         "Added horizontal safe-inset padding to AI chat sidebar rows, eliminating window boundary title collisions.",
-                        "Harmonized settings card rows and form sections in Quicklinks, KeePassXC, Clean Keyboard, and Ente Auth."
+                        "Harmonized settings card rows and form sections in Quicklinks, KeeSZ, Clean Keyboard, and Ente Auth."
                     ]
                 ),
                 ChangelogCategory(
@@ -185,13 +185,13 @@ enum ChangelogData {
             version: "1.1.4",
             date: "November 19, 2026",
             isLatest: false,
-            summary: "Codebase resilience and hardening overhaul: sensitive credential concealment across KeePassXC and Ente Auth, zero-error Push-to-Talk cancellation, Settings taxonomy reorganization, and RunLoop timer protection.",
+            summary: "Codebase resilience and hardening overhaul: sensitive credential concealment across KeeSZ and Ente Auth, zero-error Push-to-Talk cancellation, Settings taxonomy reorganization, and RunLoop timer protection.",
             categories: [
                 ChangelogCategory(
                     name: "Privacy & Sensitive Pasteboard Concealment",
                     icon: "lock.shield",
                     items: [
-                        "Added pasteboard concealment markers (org.nspasteboard.ConcealedType, TransientType) for KeePassXC and Ente Auth passwords and TOTP codes to prevent leakage into unencrypted SQLite clipboard history.",
+                        "Added pasteboard concealment markers (org.nspasteboard.ConcealedType, TransientType) for KeeSZ and Ente Auth passwords and TOTP codes to prevent leakage into unencrypted SQLite clipboard history.",
                         "URLSanitizer redirect target scheme validation enforcing http:// and https:// prefix checks to prevent malicious redirects.",
                         "S1-mini download integrity verification checking HTTP 200 response codes and minimum file sizes (>10MB) before installation."
                     ]
@@ -276,7 +276,7 @@ enum ChangelogData {
                     items: [
                         "Added automatic wake and display reconfiguration observers to re-apply custom gamma curves on screen resume or monitor reconnect.",
                         "Eliminated hardcoded local path references in favor of clean internal Gamma Control profile defaults.",
-                        "Resolved Swift concurrency data race warnings in KeePassXC CLI execution and cleaned Mach port invalidation in Clean Keyboard."
+                        "Resolved Swift concurrency data race warnings in KeeSZ vault operations and cleaned Mach port invalidation in Clean Keyboard."
                     ]
                 )
             ]
@@ -383,9 +383,9 @@ enum ChangelogData {
                     name: "Productivity Suites & Icon Standardization",
                     icon: "square.grid.2x2",
                     items: [
-                        "Standardized Ente Auth, KeePassXC, DuckDuckGo Email, Finder Actions, Display Tweaks, and Clean Keyboard into native grouped cards.",
+                        "Standardized Ente Auth, KeeSZ, DuckDuckGo Email, Finder Actions, Display Tweaks, and Clean Keyboard into native grouped cards.",
                         "Vibrant Raycast-style squircle icons and custom snippet favicons.",
-                        "Concurrent pipe draining for KeePassXC and Finder actions to prevent process deadlocks."
+                        "Concurrent operation safety for KeeSZ and Finder actions to prevent stalls."
                     ]
                 )
             ]
@@ -448,14 +448,14 @@ enum ChangelogData {
             version: "1.0.6",
             date: "November 12, 2026",
             isLatest: false,
-            summary: "Built-in security and everyday productivity tools: Ente Auth 2FA, KeePassXC, Finder Actions, DuckDuckGo Email, and Clean Keyboard.",
+            summary: "Built-in security and everyday productivity tools: Ente Auth 2FA, KeeSZ, Finder Actions, DuckDuckGo Email, and Clean Keyboard.",
             categories: [
                 ChangelogCategory(
                     name: "Built-In Productivity Suites",
                     icon: "lock.shield",
                     items: [
                         "Ente Auth 2FA (Hyper + T): instant TOTP codes with live countdown and auto-discovery from ente_auth.txt.",
-                        "KeePassXC Password Vault: instant credential lookups with window resumption and dedicated shortcuts (⌘C, ⌘T, ⌘B, ⌘U).",
+                        "KeeSZ Password Vault: instant credential lookups with window resumption and dedicated shortcuts (⌘C, ⌘T, ⌘B, ⌘U).",
                         "Finder File Actions (Hyper + M): move or copy selected Finder files to pinned or recent destinations.",
                         "DuckDuckGo Email (Hyper + D): generate private @duck.com forwarding addresses on demand.",
                         "Clean Keyboard Mode: low-level keystroke blocking via CGEventTap with floating countdown HUD."

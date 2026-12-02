@@ -371,7 +371,7 @@ enum SettingsBackupCoverage {
             "Display LUT calibration data is hardware-specific to this Mac.",
         AppSettingsKey.enteAuthEnabled.rawValue:
             "Extended feature toggle state.",
-        AppSettingsKey.keepassxcEnabled.rawValue:
+        AppSettingsKey.keeszEnabled.rawValue:
             "Extended feature toggle state.",
         AppSettingsKey.duckDuckGoEmailEnabled.rawValue:
             "Extended feature toggle state.",

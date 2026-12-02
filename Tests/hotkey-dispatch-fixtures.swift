@@ -8,7 +8,7 @@ enum CommandID: String, CaseIterable, Sendable {
     case enteAuth
     case generateDuckAddress
     case cleanKeyboard
-    case keepassxc
+    case keesz
     case switchTranscriptionModel
     var name: String { rawValue }
     var hotKeyAction: HotKeyAction? { .command(self) }

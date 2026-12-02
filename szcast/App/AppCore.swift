@@ -424,13 +424,24 @@ final class AppCore {
         _ = CleanKeyboardWindowController(service: service)
         return service
     }()
-    @ObservationIgnored private(set) lazy var keepassXCService: KeePassXCService = {
-        let service = KeePassXCService()
+    @ObservationIgnored private(set) lazy var keeSZService: KeeSZService = {
+        let service = KeeSZService()
         service.onHidePalette = { [weak self] in
             self?.paletteCoordinator.hidePalette(restoreFocus: false)
         }
         service.onShowMessage = { [weak self] msg in
             self?.showMessage(msg, tone: .success)
+        }
+        service.onShowError = { [weak self] msg in
+            self?.showMessage(msg, tone: .danger)
+        }
+        service.onConfirm = { [weak self] title, message, confirmTitle in
+            guard let self else { return false }
+            return await self.confirm(
+                title: title,
+                message: message,
+                symbol: "exclamationmark.triangle",
+                confirmTitle: confirmTitle)
         }
         return service
     }()
@@ -1301,7 +1312,7 @@ final class AppCore {
 
     func applyExtendedFeaturesPresence() {
         appIndex.setCommandsVisible([.enteAuth], settings.enteAuthEnabled)
-        appIndex.setCommandsVisible([.keepassxc], settings.keepassxcEnabled)
+        appIndex.setCommandsVisible([.keesz], settings.keeszEnabled)
         appIndex.setCommandsVisible([.generateDuckAddress], settings.duckDuckGoEmailEnabled)
         appIndex.setCommandsVisible([.cleanKeyboard], settings.cleanKeyboardEnabled)
         appIndex.setCommandsVisible([.systemStats], settings.statsEnabled)

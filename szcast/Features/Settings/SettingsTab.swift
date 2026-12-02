@@ -1,7 +1,7 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
-        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, enteAuth, duckDuckGoEmail, keepassxc, stats, extendedFeatures
+        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, enteAuth, duckDuckGoEmail, keesz, stats, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 
@@ -49,7 +49,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .enteAuth: "ente-auth"
         case .duckDuckGoEmail: "duckduckgo-email"
         case .cleanKeyboard: "clean-keyboard"
-        case .keepassxc: "keepassxc"
+        case .keesz: "keesz"
         case .stats: "stats"
         case .extendedFeatures: "extended-features"
         }
@@ -85,7 +85,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .about: return String(localized: "About")
         case .enteAuth: return String(localized: "Ente Auth")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email")
-        case .keepassxc: return String(localized: "KeeSZ")
+        case .keesz: return String(localized: "KeeSZ")
         case .stats: return String(localized: "System Stats")
         case .extendedFeatures: return String(localized: "Extended Features")
         }
@@ -121,7 +121,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .about: return "info.circle"
         case .enteAuth: return "key.fill"
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
-        case .keepassxc: return "lock.fill"
+        case .keesz: return "lock.fill"
         case .stats: return "gauge.with.needle"
         case .extendedFeatures: return "sparkles.rectangle.stack"
         }
@@ -170,7 +170,7 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .displayTweaks,
                 .duckDuckGoEmail,
                 .enteAuth,
-                .keepassxc,
+                .keesz,
                 .stats
             ]
         case .systemsAndAbout:

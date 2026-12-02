@@ -58,13 +58,29 @@
 		C1C4E3A2000C000000000002 /* DuckDuckGoEmailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000C000000000002 /* DuckDuckGoEmailScreen.swift */; };
 		C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */; };
 		C1C4E3A2000D000000000002 /* CleanKeyboardWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000002 /* CleanKeyboardWindowController.swift */; };
-		C1C4E3A2000E000000000001 /* KeePassXCEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000001 /* KeePassXCEntry.swift */; };
-		C1C4E3A2000E000000000002 /* KeePassXCService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000002 /* KeePassXCService.swift */; };
-		C1C4E3A2000E000000000003 /* KeePassXCScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000003 /* KeePassXCScreen.swift */; };
+		C1C4E3A2000E000000000001 /* KeeSZEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000001 /* KeeSZEntry.swift */; };
+		C1C4E3A2000E000000000011 /* KdbxAesCipher.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000011 /* KdbxAesCipher.swift */; };
+		C1C4E3A2000E000000000012 /* KdbxArgon2.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000012 /* KdbxArgon2.swift */; };
+		C1C4E3A2000E000000000013 /* KdbxBlake2b.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000013 /* KdbxBlake2b.swift */; };
+		C1C4E3A2000E000000000014 /* KdbxChaCha20.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000014 /* KdbxChaCha20.swift */; };
+		C1C4E3A2000E000000000015 /* KdbxCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000015 /* KdbxCodec.swift */; };
+		C1C4E3A2000E000000000016 /* KdbxKeyFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000016 /* KdbxKeyFile.swift */; };
+		C1C4E3A2000E000000000017 /* KdbxPasswordGenerator.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000017 /* KdbxPasswordGenerator.swift */; };
+		C1C4E3A2000E000000000018 /* KdbxSalsa20.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000018 /* KdbxSalsa20.swift */; };
+		C1C4E3A2000E000000000019 /* KdbxTotpParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000019 /* KdbxTotpParser.swift */; };
+		C1C4E3A2000E00000000001A /* KdbxTwofish.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E00000000001A /* KdbxTwofish.swift */; };
+		C1C4E3A2000E00000000001B /* KdbxVariantDictionary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E00000000001B /* KdbxVariantDictionary.swift */; };
+		C1C4E3A2000E00000000001C /* KdbxVault.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E00000000001C /* KdbxVault.swift */; };
+		C1C4E3A2000E00000000001D /* KdbxXmlCodec.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E00000000001D /* KdbxXmlCodec.swift */; };
+		C1C4E3A2000E000000000002 /* KeeSZService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000002 /* KeeSZService.swift */; };
+		C1C4E3A2000E000000000003 /* KeeSZScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000003 /* KeeSZScreen.swift */; };
+		C1C4E3A2000E000000000021 /* KeeSZPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000021 /* KeeSZPanels.swift */; };
+		C1C4E3A2000E000000000022 /* VaultCreateFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000022 /* VaultCreateFormView.swift */; };
+		C1C4E3A2000E000000000023 /* VaultEntryEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000023 /* VaultEntryEditorView.swift */; };
 		C1C4E3A2000A000000000005 /* EnteAuthSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000005 /* EnteAuthSettingsView.swift */; };
 		C1C4E3A2000C000000000003 /* DuckDuckGoEmailSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000C000000000003 /* DuckDuckGoEmailSettingsView.swift */; };
 		C1C4E3A2000D000000000003 /* CleanKeyboardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000003 /* CleanKeyboardSettingsView.swift */; };
-		C1C4E3A2000E000000000004 /* KeePassXCSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000004 /* KeePassXCSettingsView.swift */; };
+		C1C4E3A2000E000000000004 /* KeeSZSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000004 /* KeeSZSettingsView.swift */; };
 		C1C4E3A20011000000000001 /* PaletteThemePreset.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10011000000000001 /* PaletteThemePreset.swift */; };
 		C1C4E3A2000F000000000001 /* DictationBengaliMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000F000000000001 /* DictationBengaliMode.swift */; };
 		C1C4E3A2000F000000000002 /* AvroPhoneticConverter.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000F000000000002 /* AvroPhoneticConverter.swift */; };
@@ -1177,13 +1193,29 @@
 		C1C4E3A1000C000000000002 /* DuckDuckGoEmailScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuckDuckGoEmailScreen.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardService.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000002 /* CleanKeyboardWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardWindowController.swift; sourceTree = "<group>"; };
-		C1C4E3A1000E000000000001 /* KeePassXCEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePassXCEntry.swift; sourceTree = "<group>"; };
-		C1C4E3A1000E000000000002 /* KeePassXCService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePassXCService.swift; sourceTree = "<group>"; };
-		C1C4E3A1000E000000000003 /* KeePassXCScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePassXCScreen.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000001 /* KeeSZEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZEntry.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000011 /* KdbxAesCipher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxAesCipher.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000012 /* KdbxArgon2.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxArgon2.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000013 /* KdbxBlake2b.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxBlake2b.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000014 /* KdbxChaCha20.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxChaCha20.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000015 /* KdbxCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxCodec.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000016 /* KdbxKeyFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxKeyFile.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000017 /* KdbxPasswordGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxPasswordGenerator.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000018 /* KdbxSalsa20.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxSalsa20.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000019 /* KdbxTotpParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxTotpParser.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E00000000001A /* KdbxTwofish.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxTwofish.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E00000000001B /* KdbxVariantDictionary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxVariantDictionary.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E00000000001C /* KdbxVault.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxVault.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E00000000001D /* KdbxXmlCodec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxXmlCodec.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000002 /* KeeSZService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZService.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000003 /* KeeSZScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZScreen.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000021 /* KeeSZPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZPanels.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000022 /* VaultCreateFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultCreateFormView.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000023 /* VaultEntryEditorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VaultEntryEditorView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000A000000000005 /* EnteAuthSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EnteAuthSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000C000000000003 /* DuckDuckGoEmailSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuckDuckGoEmailSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000003 /* CleanKeyboardSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardSettingsView.swift; sourceTree = "<group>"; };
-		C1C4E3A1000E000000000004 /* KeePassXCSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeePassXCSettingsView.swift; sourceTree = "<group>"; };
+		C1C4E3A1000E000000000004 /* KeeSZSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A10011000000000001 /* PaletteThemePreset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteThemePreset.swift; sourceTree = "<group>"; };
 		C1C4E3A10013000000000001 /* EmojiPrimaryAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiPrimaryAction.swift; sourceTree = "<group>"; };
 		C1C4E3A10013000000000002 /* CustomEmojiKeywordStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomEmojiKeywordStore.swift; sourceTree = "<group>"; };
@@ -3874,20 +3906,33 @@
 			path = Settings;
 			sourceTree = "<group>";
 		};
-		C1C4E3A0000E000000000001 /* KeePassXC */ = {
+		C1C4E3A0000E000000000001 /* KeeSZ */ = {
 			isa = PBXGroup;
 			children = (
 				C1C4E3A0000E000000000010 /* Model */,
 				C1C4E3A0000E000000000020 /* Service */,
 				C1C4E3A0000E000000000030 /* UI */,
 			);
-			path = KeePassXC;
+			path = KeeSZ;
 			sourceTree = "<group>";
 		};
 		C1C4E3A0000E000000000010 /* Model */ = {
 			isa = PBXGroup;
 			children = (
-				C1C4E3A1000E000000000001 /* KeePassXCEntry.swift */,
+				C1C4E3A1000E000000000001 /* KeeSZEntry.swift */,
+				C1C4E3A1000E000000000011 /* KdbxAesCipher.swift */,
+				C1C4E3A1000E000000000012 /* KdbxArgon2.swift */,
+				C1C4E3A1000E000000000013 /* KdbxBlake2b.swift */,
+				C1C4E3A1000E000000000014 /* KdbxChaCha20.swift */,
+				C1C4E3A1000E000000000015 /* KdbxCodec.swift */,
+				C1C4E3A1000E000000000016 /* KdbxKeyFile.swift */,
+				C1C4E3A1000E000000000017 /* KdbxPasswordGenerator.swift */,
+				C1C4E3A1000E000000000018 /* KdbxSalsa20.swift */,
+				C1C4E3A1000E000000000019 /* KdbxTotpParser.swift */,
+				C1C4E3A1000E00000000001A /* KdbxTwofish.swift */,
+				C1C4E3A1000E00000000001B /* KdbxVariantDictionary.swift */,
+				C1C4E3A1000E00000000001C /* KdbxVault.swift */,
+				C1C4E3A1000E00000000001D /* KdbxXmlCodec.swift */,
 			);
 			path = Model;
 			sourceTree = "<group>";
@@ -3895,7 +3940,7 @@
 		C1C4E3A0000E000000000020 /* Service */ = {
 			isa = PBXGroup;
 			children = (
-				C1C4E3A1000E000000000002 /* KeePassXCService.swift */,
+				C1C4E3A1000E000000000002 /* KeeSZService.swift */,
 			);
 			path = Service;
 			sourceTree = "<group>";
@@ -3903,8 +3948,11 @@
 		C1C4E3A0000E000000000030 /* UI */ = {
 			isa = PBXGroup;
 			children = (
-				C1C4E3A1000E000000000003 /* KeePassXCScreen.swift */,
-				C1C4E3A1000E000000000004 /* KeePassXCSettingsView.swift */,
+				C1C4E3A1000E000000000003 /* KeeSZScreen.swift */,
+				C1C4E3A1000E000000000004 /* KeeSZSettingsView.swift */,
+				C1C4E3A1000E000000000021 /* KeeSZPanels.swift */,
+				C1C4E3A1000E000000000022 /* VaultCreateFormView.swift */,
+				C1C4E3A1000E000000000023 /* VaultEntryEditorView.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -3990,7 +4038,7 @@
 				C1C4E3A0000A000000000001 /* EnteAuth */,
 				C1C4E3A0000C000000000001 /* DuckDuckGoEmail */,
 				C1C4E3A0000D000000000001 /* CleanKeyboard */,
-				C1C4E3A0000E000000000001 /* KeePassXC */,
+				C1C4E3A0000E000000000001 /* KeeSZ */,
 				C1C4E3A00014000000000001 /* Stats */,
 				C1C4E3A00004000000000001 /* Flights */,
 				87070A80E9E3AB3E4B0A9E54 /* AI */,
@@ -5308,13 +5356,29 @@
 				C1C4E3A2000C000000000002 /* DuckDuckGoEmailScreen.swift in Sources */,
 				C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */,
 				C1C4E3A2000D000000000002 /* CleanKeyboardWindowController.swift in Sources */,
-				C1C4E3A2000E000000000001 /* KeePassXCEntry.swift in Sources */,
-				C1C4E3A2000E000000000002 /* KeePassXCService.swift in Sources */,
-				C1C4E3A2000E000000000003 /* KeePassXCScreen.swift in Sources */,
+				C1C4E3A2000E000000000001 /* KeeSZEntry.swift in Sources */,
+				C1C4E3A2000E000000000011 /* KdbxAesCipher.swift in Sources */,
+				C1C4E3A2000E000000000012 /* KdbxArgon2.swift in Sources */,
+				C1C4E3A2000E000000000013 /* KdbxBlake2b.swift in Sources */,
+				C1C4E3A2000E000000000014 /* KdbxChaCha20.swift in Sources */,
+				C1C4E3A2000E000000000015 /* KdbxCodec.swift in Sources */,
+				C1C4E3A2000E000000000016 /* KdbxKeyFile.swift in Sources */,
+				C1C4E3A2000E000000000017 /* KdbxPasswordGenerator.swift in Sources */,
+				C1C4E3A2000E000000000018 /* KdbxSalsa20.swift in Sources */,
+				C1C4E3A2000E000000000019 /* KdbxTotpParser.swift in Sources */,
+				C1C4E3A2000E00000000001A /* KdbxTwofish.swift in Sources */,
+				C1C4E3A2000E00000000001B /* KdbxVariantDictionary.swift in Sources */,
+				C1C4E3A2000E00000000001C /* KdbxVault.swift in Sources */,
+				C1C4E3A2000E00000000001D /* KdbxXmlCodec.swift in Sources */,
+				C1C4E3A2000E000000000002 /* KeeSZService.swift in Sources */,
+				C1C4E3A2000E000000000003 /* KeeSZScreen.swift in Sources */,
+				C1C4E3A2000E000000000021 /* KeeSZPanels.swift in Sources */,
+				C1C4E3A2000E000000000022 /* VaultCreateFormView.swift in Sources */,
+				C1C4E3A2000E000000000023 /* VaultEntryEditorView.swift in Sources */,
 				C1C4E3A2000A000000000005 /* EnteAuthSettingsView.swift in Sources */,
 				C1C4E3A2000C000000000003 /* DuckDuckGoEmailSettingsView.swift in Sources */,
 				C1C4E3A2000D000000000003 /* CleanKeyboardSettingsView.swift in Sources */,
-				C1C4E3A2000E000000000004 /* KeePassXCSettingsView.swift in Sources */,
+				C1C4E3A2000E000000000004 /* KeeSZSettingsView.swift in Sources */,
 				C1C4E3A20011000000000001 /* PaletteThemePreset.swift in Sources */,
 				C1C4E3A20013000000000001 /* EmojiPrimaryAction.swift in Sources */,
 				C1C4E3A20013000000000002 /* CustomEmojiKeywordStore.swift in Sources */,

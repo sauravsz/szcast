@@ -88,8 +88,8 @@ enum AppStyleRouter {
             return categoryFromWindowContext(windowTitle: windowTitle, documentURL: documentURL)
         }
         // Strict redaction: never inspect title/URL for credential or 2FA apps.
-        if bundleID.contains("keepass") || bundleID.contains("ente") || bundleID.contains("1password")
-            || bundleID.contains("bitwarden") || bundleID.contains("keychain") {
+        if bundleID.contains("keesz") || bundleID.contains("keepass") || bundleID.contains("ente")
+            || bundleID.contains("1password") || bundleID.contains("bitwarden") || bundleID.contains("keychain") {
             return .general
         }
 

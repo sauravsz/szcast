@@ -152,9 +152,9 @@ extension SettingsAnchor {
     static let duckDuckGoEmailCommands = Self(tab: .duckDuckGoEmail, title: "Commands")
     static let duckDuckGoEmailAccount = Self(tab: .duckDuckGoEmail, title: "Account & Token")
 
-    static let keepassxcKeePassXC = Self(tab: .keepassxc, title: "KeeSZ")
-    static let keepassxcCommands = Self(tab: .keepassxc, title: "Commands")
-    static let keepassxcDatabase = Self(tab: .keepassxc, title: "Database & Master Password")
+    static let keeszVault = Self(tab: .keesz, title: "KeeSZ")
+    static let keeszCommands = Self(tab: .keesz, title: "Commands")
+    static let keeszDatabase = Self(tab: .keesz, title: "Database & Master Password")
 
     static let stats = Self(tab: .stats, title: "System Stats")
     static let statsModules = Self(tab: .stats, title: "Modules")

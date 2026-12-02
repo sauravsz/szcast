@@ -72,7 +72,7 @@ enum CommandID: String, CaseIterable, Sendable {
     case enteAuth = "command:ente-auth"
     case generateDuckAddress = "command:generate-duck-address"
     case cleanKeyboard = "command:clean-keyboard"
-    case keepassxc = "command:keepassxc"
+    case keesz = "command:keesz"
     case systemStats = "command:system-stats"
     case dictationInsights = "command:dictation-insights"
     case switchTranscriptionModel = "command:switch-transcription-model"
@@ -179,7 +179,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .enteAuth: return "Ente Auth (2FA)"
         case .generateDuckAddress: return "Generate DuckDuckGo Email"
         case .cleanKeyboard: return "Clean Keyboard Mode"
-        case .keepassxc: return "KeeSZ"
+        case .keesz: return "KeeSZ"
         case .systemStats: return "System Stats"
         case .dictationInsights: return "Dictation Insights"
         case .switchTranscriptionModel: return "Switch Transcription Model"
@@ -261,7 +261,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .enteAuth: return "key.fill"
         case .generateDuckAddress: return "envelope.badge.shield.half.filled"
         case .cleanKeyboard: return "lock.shield"
-        case .keepassxc: return "lock.fill"
+        case .keesz: return "lock.fill"
         case .systemStats: return "gauge.with.needle"
         case .dictationInsights: return "chart.bar.xaxis"
         case .switchTranscriptionModel: return "cpu"
@@ -335,7 +335,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .enteAuth: ["2fa", "totp", "ente", "authenticator", "otp", "auth"]
         case .generateDuckAddress: ["duck", "duckduckgo", "email", "alias", "private email", "duck address"]
         case .cleanKeyboard: ["clean keyboard", "lock keyboard", "wipe keyboard", "clean"]
-        case .keepassxc: ["keesz", "keepass", "keepassxc", "kdbx", "password", "passwords", "credentials", "vault"]
+        case .keesz: ["keesz", "kdbx", "kdb", "password", "passwords", "credentials", "vault"]
         case .systemStats: ["stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"]
         case .dictationInsights: ["insights", "wpm", "words per minute", "dictation insights", "dictation dashboard", "streak"]
         case .switchTranscriptionModel: [

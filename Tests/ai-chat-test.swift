@@ -2071,7 +2071,7 @@ extension AIChatTests {
             loadedMemory.contains("line 200") && !loadedMemory.contains("line 201"),
             "workspace MEMORY.md enforces 200-line ceiling")
 
-        // File index + mentions + KeePassXC/Ente redaction
+        // File index + mentions + KeeSZ/Ente redaction
         try? FileManager.default.createDirectory(
             at: workDir.appendingPathComponent(".git", isDirectory: true), withIntermediateDirectories: true)
         try? Data("ignored".utf8).write(to: workDir.appendingPathComponent(".git/config"))
@@ -2084,8 +2084,8 @@ extension AIChatTests {
         expect(
             AgentPathSafety.isForbiddenSensitivePath("/Users/me/vault.kdbx")
                 && AgentPathSafety.isForbiddenSensitivePath("/Users/me/accounts.json")
-                && AgentPathSafety.containsForbiddenSensitiveCommand("keepassxc-cli ls db.kdbx"),
-            "path and command safety blocks KeePassXC and Ente Auth targets")
+                && AgentPathSafety.containsForbiddenSensitiveCommand("cat db.kdbx"),
+            "path and command safety blocks KeeSZ and Ente Auth targets")
 
         // Tool execution: Read / Write / Edit / AskUserQuestion / spawn_subagent
         let store = ChatHistoryStore(directory: root)

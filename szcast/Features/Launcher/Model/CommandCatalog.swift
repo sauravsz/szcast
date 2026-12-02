@@ -87,7 +87,7 @@ extension SettingsTab {
         case .cleanKeyboard: [.cleanKeyboard]
         case .enteAuth: [.enteAuth]
         case .duckDuckGoEmail: [.generateDuckAddress]
-        case .keepassxc: [.keepassxc]
+        case .keesz: [.keesz]
         case .stats: [.systemStats]
         default: []
         }

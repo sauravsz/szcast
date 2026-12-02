@@ -38,7 +38,7 @@ struct SettingsDetailView: View {
             case .about: AboutView()
             case .enteAuth: EnteAuthSettingsView()
             case .duckDuckGoEmail: DuckDuckGoEmailSettingsView()
-            case .keepassxc: KeePassXCSettingsView()
+            case .keesz: KeeSZSettingsView()
             case .stats: StatsSettingsView()
             case .extendedFeatures: ExtendedFeaturesSettingsView()
             }

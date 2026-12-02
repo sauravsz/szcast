@@ -98,8 +98,8 @@ enum DictationInsertionContext {
     static func readWindowMetadata(for app: NSRunningApplication?) -> (windowTitle: String?, documentURL: String?) {
         guard let app else { return (nil, nil) }
         let bundle = (app.bundleIdentifier ?? "").lowercased()
-        if bundle.contains("keepass") || bundle.contains("ente") || bundle.contains("1password")
-            || bundle.contains("bitwarden") || bundle.contains("keychain") {
+        if bundle.contains("keesz") || bundle.contains("keepass") || bundle.contains("ente")
+            || bundle.contains("1password") || bundle.contains("bitwarden") || bundle.contains("keychain") {
             return (nil, nil)
         }
         let appElement = AXUIElementCreateApplication(app.processIdentifier)

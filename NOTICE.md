@@ -433,17 +433,6 @@ The corresponding implementations reside in:
 - `szcast/Features/CleanKeyboard/Service/CleanKeyboardService.swift`
 - `szcast/Features/CleanKeyboard/UI/CleanKeyboardWindowController.swift`
 
-## KeePassXC Password Manager
-
-szcast's native KeePassXC password manager integration is inspired by:
-
-- **keepassxc** (<https://github.com/raycast/extensions/tree/main/extensions/keepassxc>) by `kudrykv`: CLI integration with `/opt/homebrew/bin/keepassxc-cli`, local database search and attribute inspection, and persistent account window resumption across palette toggles with direct keystrokes (`⌘C` password, `⌘T` TOTP, `⌘B` username, `⌘U` URL).
-
-The corresponding implementations reside in:
-- `szcast/Features/KeePassXC/Model/KeePassXCEntry.swift`
-- `szcast/Features/KeePassXC/Service/KeePassXCService.swift`
-- `szcast/Features/KeePassXC/UI/KeePassXCScreen.swift`
-
 ## Indic Phonetic Romanization & Transliteration
 
 szcast's native Bengali (Banglish) and Hindi (Hinglish) phonetic romanization engines adopt phonetic mappings and rule sets inspired by:

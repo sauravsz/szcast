@@ -15,7 +15,7 @@ struct SettingsSidebarView: View {
     private func isTabVisible(_ tab: SettingsTab) -> Bool {
         switch tab {
         case .enteAuth: return settings.enteAuthEnabled
-        case .keepassxc: return settings.keepassxcEnabled
+        case .keesz: return settings.keeszEnabled
         case .duckDuckGoEmail: return settings.duckDuckGoEmailEnabled
         case .displayTweaks: return settings.displayTweaksEnabled
         case .calendar: return settings.calendarEnabled

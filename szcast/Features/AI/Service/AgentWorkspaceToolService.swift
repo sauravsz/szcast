@@ -453,7 +453,7 @@ enum AgentWorkspaceToolService {
         else { return .failure(call.id, "Missing command.") }
 
         guard !AgentPathSafety.containsForbiddenSensitiveCommand(command) else {
-            return .failure(call.id, "Shell commands targeting Keychain, KeePassXC, or Ente Auth are blocked.")
+            return .failure(call.id, "Shell commands targeting Keychain, KeeSZ vaults, or Ente Auth are blocked.")
         }
 
         let cwd = context.workDirectory ?? FileManager.default.homeDirectoryForCurrentUser

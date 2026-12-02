@@ -28,8 +28,8 @@ struct KeychainSecretStore: Sendable {
     static let deepgramAPIKeys = KeychainSecretStore(scope: "deepgram-api-keys")
     /// DuckDuckGo Email Protection API token.
     static let duckDuckGoToken = KeychainSecretStore(scope: "duckduckgo-token")
-    /// KeePassXC database secrets (never cached globally here so Touch ID / deletion flows always query live state).
-    static let keepassXCSecrets = KeychainSecretStore(scope: "keepassxc-secrets", cachesInMemory: false)
+    /// KeeSZ database secrets (never cached globally here so Touch ID / deletion flows always query live state).
+    static let keeSZSecrets = KeychainSecretStore(scope: "keesz-secrets", cachesInMemory: false)
     /// Hugging Face API user token for gated models (SraVaani, Canary, etc.).
     static let huggingFaceToken = KeychainSecretStore(scope: "huggingface-token")
 

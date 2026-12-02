@@ -29,7 +29,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
     case focusTimer
     case enteAuth
     case duckDuckGoEmail
-    case keepassxc
+    case keesz
     case systemStats
     case switchTranscriptionModel
 
@@ -65,7 +65,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .focusTimer: return "timer"
         case .enteAuth: return "key.fill"
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
-        case .keepassxc: return "lock.fill"
+        case .keesz: return "lock.fill"
         case .systemStats: return "gauge.with.needle"
         case .switchTranscriptionModel: return "cpu"
         }
@@ -100,7 +100,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .focusTimer: return String(localized: "Focus Timer")
         case .enteAuth: return String(localized: "Search 2FA accounts…")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email Protection…")
-        case .keepassxc: return String(localized: "Search KeeSZ passwords…")
+        case .keesz: return String(localized: "Search KeeSZ passwords…")
         case .systemStats: return String(localized: "System Stats & Resource Monitor…")
         case .switchTranscriptionModel: return String(localized: "Filter transcription models…")
         }

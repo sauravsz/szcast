@@ -209,12 +209,13 @@ enum WorkDirectoryFileIndex {
 /// Workspace path canonicalization and mandatory credential/secret redaction guards.
 enum AgentPathSafety {
     private static let forbiddenPathFragments = [
-        ".kdbx", ".kdb", "keepassxc", "enteauth", "com.sauravsz.szcast.keepassxc",
-        "com.sauravsz.szcast.enteauth", "/.ssh/", "/library/keychains/"
+        ".kdbx", ".kdb", ".keyx", ".keyfile", "keesz", "enteauth",
+        "com.sauravsz.szcast.keesz", "com.sauravsz.szcast.enteauth",
+        "/.ssh/", "/library/keychains/"
     ]
 
     private static let forbiddenCommandPatterns = [
-        "keepassxc-cli", ".kdbx", "accounts.json", "enteauth",
+        ".kdbx", ".kdb", ".keyx", "keesz", "accounts.json", "enteauth",
         "security find-generic-password", "security find-internet-password",
         "security dump-keychain"
     ]

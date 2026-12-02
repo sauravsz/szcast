@@ -33,7 +33,7 @@ enum HyperKeyConflictPolicy {
 
     static let secureInputSuspects: Set<String> = [
         "com.1password.1password", "com.agilebits.onepassword7", "com.agilebits.onepassword",
-        "com.bitwarden.desktop", "org.keepassxc.keepassxc", "com.googlecode.iterm2",
+        "com.bitwarden.desktop", "com.googlecode.iterm2",
         "com.mitchellh.ghostty", "dev.warp.Warp-Stable", "net.kovidgoyal.kitty",
         "com.github.wez.wezterm"
     ]

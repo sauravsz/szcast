@@ -142,8 +142,8 @@ struct RootPaletteView: View {
             return EnteAuthScreen(store: core.enteAuthStore, core: core, vm: vm)
         case .duckDuckGoEmail:
             return DuckDuckGoEmailScreen(service: core.duckDuckGoEmailService, core: core, vm: vm)
-        case .keepassxc:
-            return KeePassXCScreen(service: core.keepassXCService, core: core, vm: vm)
+        case .keesz:
+            return KeeSZScreen(service: core.keeSZService, core: core, vm: vm)
         case .systemStats:
             return StatsScreen(core: core, vm: vm)
         case .switchTranscriptionModel:

@@ -700,7 +700,7 @@ struct DictationTest {
         assertTrue(
             AppStyleRouter.category(for: "com.google.Chrome", windowTitle: "Fix #42 · Pull Request", documentURL: "https://github.com/org/repo/pull/42") == .code
                 && AppStyleRouter.category(for: "com.apple.Safari", windowTitle: "Inbox", documentURL: "https://mail.google.com/mail/u/0/#inbox") == .email
-                && AppStyleRouter.category(for: "org.keepassxc.keepassxc", windowTitle: "github.com", documentURL: "https://github.com") == .general,
+                && AppStyleRouter.category(for: "com.1password.1password", windowTitle: "github.com", documentURL: "https://github.com") == .general,
             "Browser URL/title routing detects code/email while strictly redacting credential apps"
         )
         assertTrue(
