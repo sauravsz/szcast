@@ -53,15 +53,41 @@ struct TOTPTests {
 
     static func testRFC6238TOTPVectors() {
         let sha1Secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
-        expect(TOTPEngine.generateCode(secret: sha1Secret, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 8, algorithm: .sha1) == "94287082", "RFC 6238 T=59s SHA1")
-        expect(TOTPEngine.generateCode(secret: sha1Secret, timestamp: Date(timeIntervalSince1970: 1_111_111_109), period: 30, digits: 8, algorithm: .sha1) == "07081804", "RFC 6238 T=1111111109s SHA1")
-        expect(TOTPEngine.generateCode(secret: sha1Secret, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 6, algorithm: .sha1) == "287082", "RFC 6238 6-digit SHA1")
+        expect(
+            TOTPEngine.generateCode(
+                secret: sha1Secret, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 8, algorithm: .sha1
+            ) == "94287082",
+            "RFC 6238 T=59s SHA1"
+        )
+        expect(
+            TOTPEngine.generateCode(
+                secret: sha1Secret, timestamp: Date(timeIntervalSince1970: 1_111_111_109), period: 30, digits: 8, algorithm: .sha1
+            ) == "07081804",
+            "RFC 6238 T=1111111109s SHA1"
+        )
+        expect(
+            TOTPEngine.generateCode(
+                secret: sha1Secret, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 6, algorithm: .sha1
+            ) == "287082",
+            "RFC 6238 6-digit SHA1"
+        )
 
         // RFC 6238 SHA256 (32-byte key "12345678901234567890123456789012") & SHA512 (64-byte key)
         let key256 = TOTPEngine.encodeBase32(Data("12345678901234567890123456789012".utf8))
-        expect(TOTPEngine.generateCode(secret: key256, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 8, algorithm: .sha256) == "46119246", "RFC 6238 T=59s SHA256")
-        let key512 = TOTPEngine.encodeBase32(Data("1234567890123456789012345678901234567890123456789012345678901234".utf8))
-        expect(TOTPEngine.generateCode(secret: key512, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 8, algorithm: .sha512) == "90693936", "RFC 6238 T=59s SHA512")
+        expect(
+            TOTPEngine.generateCode(
+                secret: key256, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 8, algorithm: .sha256
+            ) == "46119246",
+            "RFC 6238 T=59s SHA256"
+        )
+        let key512Raw = "1234567890123456789012345678901234567890123456789012345678901234"
+        let key512 = TOTPEngine.encodeBase32(Data(key512Raw.utf8))
+        expect(
+            TOTPEngine.generateCode(
+                secret: key512, timestamp: Date(timeIntervalSince1970: 59), period: 30, digits: 8, algorithm: .sha512
+            ) == "90693936",
+            "RFC 6238 T=59s SHA512"
+        )
     }
 
     static func testRFC4226HOTPVectors() {
@@ -84,13 +110,18 @@ struct TOTPTests {
             kind: .steam
         )
         let allowed = Set("23456789BCDFGHJKMNPQRTVWXY")
-        expect(code.count == 5 && code.allSatisfy { allowed.contains($0) }, "Steam Guard emits 5-char custom alphabet code: \(code)")
+        expect(
+            code.count == 5 && code.allSatisfy { allowed.contains($0) },
+            "Steam Guard emits 5-char custom alphabet code: \(code)"
+        )
     }
 
     // MARK: - URI & Google Migration
 
     static func testOTPAuthURIsAndSerialization() {
-        let totpURI = "otpauth://totp/GitHub:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=GitHub&algorithm=SHA256&digits=8&period=60&tags=Work,Code"
+        let totpURI =
+            "otpauth://totp/GitHub:alice%40example.com?secret=JBSWY3DPEHPK3PXP"
+            + "&issuer=GitHub&algorithm=SHA256&digits=8&period=60&tags=Work,Code"
         let acc = TOTPImporter.parseOTPAuthURI(totpURI)
         expect(acc != nil, "Parses extended TOTP URI")
         if let acc {
@@ -98,7 +129,10 @@ struct TOTPTests {
             expect(acc.kind == .totp && acc.algorithm == .sha256 && acc.digits == 8 && acc.period == 60, "Parses TOTP params")
             expect(acc.tags == ["Work", "Code"], "Parses tags")
             let roundTrip = TOTPImporter.parseOTPAuthURI(acc.otpAuthURI())
-            expect(roundTrip?.secret == acc.secret && roundTrip?.digits == 8 && roundTrip?.algorithm == .sha256, "Serializes round-trip TOTP URI")
+            expect(
+                roundTrip?.secret == acc.secret && roundTrip?.digits == 8 && roundTrip?.algorithm == .sha256,
+                "Serializes round-trip TOTP URI"
+            )
         }
 
         let hotpURI = "otpauth://hotp/SSH:root@box?secret=GEZDGNBVGY3TQOJQ&counter=42&digits=6"
@@ -152,8 +186,18 @@ struct TOTPTests {
         let result = try? TOTPImporter.parseText(uri)
         expect(result?.accounts.count == 2, "Google migration URI decodes 2 accounts")
         if let first = result?.accounts.first, let second = result?.accounts.last {
-            expect(first.issuer == "Acme" && first.username == "alice@acme.test" && first.algorithm == .sha256 && first.digits == 8 && first.kind == .totp, "First migration account decoded")
-            expect(second.issuer == "Bastion" && second.kind == .hotp && second.counter == 7 && second.digits == 6, "Second HOTP migration account decoded")
+            expect(
+                first.issuer == "Acme"
+                    && first.username == "alice@acme.test"
+                    && first.algorithm == .sha256
+                    && first.digits == 8
+                    && first.kind == .totp,
+                "First migration account decoded"
+            )
+            expect(
+                second.issuer == "Bastion" && second.kind == .hotp && second.counter == 7 && second.digits == 6,
+                "Second HOTP migration account decoded"
+            )
         }
     }
 
@@ -169,14 +213,26 @@ struct TOTPTests {
             "version": 3,
             "groups": [{"uuid": "g1", "name": "Work"}],
             "entries": [
-              {"type": "totp", "name": "dev@aegis.test", "issuer": "GitLab", "favorite": true, "groups": ["g1"], "note": "Work Git", "info": {"secret": "JBSWY3DPEHPK3PXP", "algo": "SHA256", "digits": 6, "period": 30}},
-              {"type": "steam", "name": "gamer", "issuer": "Steam", "info": {"secret": "JBSWY3DPEHPK3PXP", "algo": "SHA1", "digits": 5, "period": 30}}
+              {
+                "type": "totp", "name": "dev@aegis.test", "issuer": "GitLab",
+                "favorite": true, "groups": ["g1"], "note": "Work Git",
+                "info": {"secret": "JBSWY3DPEHPK3PXP", "algo": "SHA256", "digits": 6, "period": 30}
+              },
+              {
+                "type": "steam", "name": "gamer", "issuer": "Steam",
+                "info": {"secret": "JBSWY3DPEHPK3PXP", "algo": "SHA1", "digits": 5, "period": 30}
+              }
             ]
           }
         }
         """
         let aegis = try? TOTPImporter.parseText(aegisJSON)
-        expect(aegis?.accounts.count == 2 && aegis?.accounts.first?.isFavorite == true && aegis?.accounts.first?.tags == ["Work"], "Aegis plaintext JSON imports entries, groups, and favorite")
+        expect(
+            aegis?.accounts.count == 2
+                && aegis?.accounts.first?.isFavorite == true
+                && aegis?.accounts.first?.tags == ["Work"],
+            "Aegis plaintext JSON imports entries, groups, and favorite"
+        )
 
         // 2FAS v4 plaintext + source Link fallback
         let twoFASJSON = """
@@ -201,20 +257,32 @@ struct TOTPTests {
         }
         """
         let twoFAS = try? TOTPImporter.parseText(twoFASJSON)
-        expect(twoFAS?.accounts.count == 1 && twoFAS?.accounts.first?.issuer == "Bank" && twoFAS?.accounts.first?.username == "alice" && twoFAS?.accounts.first?.tags == ["Finance"], "2FAS v4 imports group and fallback URI labels")
+        expect(
+            twoFAS?.accounts.count == 1
+                && twoFAS?.accounts.first?.issuer == "Bank"
+                && twoFAS?.accounts.first?.username == "alice"
+                && twoFAS?.accounts.first?.tags == ["Finance"],
+            "2FAS v4 imports group and fallback URI labels"
+        )
 
         // Bitwarden plaintext JSON
         let bitwardenJSON = """
         {
           "encrypted": false,
           "folders": [{"id": "f1", "name": "Cloud"}],
-          "items": [
-            {"name": "AWS Root", "folderId": "f1", "notes": "Hardware alt", "login": {"username": "root@aws.test", "totp": "JBSWY3DPEHPK3PXP"}}
-          ]
+          "items": [{
+            "name": "AWS Root", "folderId": "f1", "notes": "Hardware alt",
+            "login": {"username": "root@aws.test", "totp": "JBSWY3DPEHPK3PXP"}
+          }]
         }
         """
         let bitwarden = try? TOTPImporter.parseText(bitwardenJSON)
-        expect(bitwarden?.accounts.count == 1 && bitwarden?.accounts.first?.tags == ["Cloud"] && bitwarden?.accounts.first?.notes == "Hardware alt", "Bitwarden plaintext JSON imports folders and notes")
+        expect(
+            bitwarden?.accounts.count == 1
+                && bitwarden?.accounts.first?.tags == ["Cloud"]
+                && bitwarden?.accounts.first?.notes == "Hardware alt",
+            "Bitwarden plaintext JSON imports folders and notes"
+        )
 
         // Proton Authenticator plaintext & Proton Pass JSON
         let protonAuth = """
@@ -227,7 +295,10 @@ struct TOTPTests {
         }
         """
         let pa = try? TOTPImporter.parseText(protonAuth)
-        expect(pa?.accounts.count == 2 && pa?.accounts.last?.kind == .steam, "Proton Authenticator imports TOTP and Steam entries")
+        expect(
+            pa?.accounts.count == 2 && pa?.accounts.last?.kind == .steam,
+            "Proton Authenticator imports TOTP and Steam entries"
+        )
 
         let protonPass = """
         {
@@ -243,18 +314,32 @@ struct TOTPTests {
         }
         """
         let pp = try? TOTPImporter.parseText(protonPass)
-        expect(pp?.accounts.count == 1 && pp?.accounts.first?.tags == ["Personal"], "Proton Pass JSON imports vault name tag and TOTP")
+        expect(
+            pp?.accounts.count == 1 && pp?.accounts.first?.tags == ["Personal"],
+            "Proton Pass JSON imports vault name tag and TOTP"
+        )
 
         // LastPass, Raivo, andOTP
-        let lastPass = #"{"accounts":[{"issuerName":"Linear","userName":"dev@co.test","secret":"JBSWY3DPEHPK3PXP","algorithm":"SHA1","digits":6,"timeStep":30}]}"#
+        let lastPass =
+            #"{"accounts":[{"issuerName":"Linear","userName":"dev@co.test","secret":"JBSWY3DPEHPK3PXP","#
+            + #""algorithm":"SHA1","digits":6,"timeStep":30}]}"#
         expect((try? TOTPImporter.parseText(lastPass))?.accounts.count == 1, "LastPass JSON imports cleanly")
 
-        let raivo = #"[{"kind":"totp","issuer":"Npm","account":"pkg","secret":"JBSWY3DPEHPK3PXP","algorithm":"SHA1","digits":6,"timer":30}]"#
+        let raivo =
+            #"[{"kind":"totp","issuer":"Npm","account":"pkg","secret":"JBSWY3DPEHPK3PXP","#
+            + #""algorithm":"SHA1","digits":6,"timer":30}]"#
         expect((try? TOTPImporter.parseText(raivo))?.accounts.count == 1, "Raivo JSON imports cleanly")
 
-        let andOTP = #"[{"type":"HOTP","issuer":"Router","label":"admin","secret":"JBSWY3DPEHPK3PXP","counter":5,"tags":["Home"]}]"#
+        let andOTP =
+            #"[{"type":"HOTP","issuer":"Router","label":"admin","#
+            + #""secret":"JBSWY3DPEHPK3PXP","counter":5,"tags":["Home"]}]"#
         let parsedAnd = try? TOTPImporter.parseText(andOTP)
-        expect(parsedAnd?.accounts.count == 1 && parsedAnd?.accounts.first?.kind == .hotp && parsedAnd?.accounts.first?.counter == 5, "andOTP array imports HOTP and tags")
+        expect(
+            parsedAnd?.accounts.count == 1
+                && parsedAnd?.accounts.first?.kind == .hotp
+                && parsedAnd?.accounts.first?.counter == 5,
+            "andOTP array imports HOTP and tags"
+        )
     }
 
     static func testCSVProviders() {
@@ -264,11 +349,21 @@ struct TOTPTests {
         NoOTP,https://example.com,bob,pw,,
         """
         let apple = try? TOTPImporter.parseText(appleCSV)
-        expect(apple?.accounts.count == 1 && apple?.accounts.first?.issuer == "GitHub" && apple?.accounts.first?.notes == "comma, in note", "Apple Passwords CSV handles quoted fields and OTPAuth")
+        expect(
+            apple?.accounts.count == 1
+                && apple?.accounts.first?.issuer == "GitHub"
+                && apple?.accounts.first?.notes == "comma, in note",
+            "Apple Passwords CSV handles quoted fields and OTPAuth"
+        )
 
-        let bwCSV = "folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp\nWork,1,login,Cloudflare,,[],https://dash.cloudflare.com,cf@work.test,pw,JBSWY3DPEHPK3PXP"
+        let bwCSV =
+            "folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp\n"
+            + "Work,1,login,Cloudflare,,[],https://dash.cloudflare.com,cf@work.test,pw,JBSWY3DPEHPK3PXP"
         let bw = try? TOTPImporter.parseText(bwCSV)
-        expect(bw?.accounts.count == 1 && bw?.accounts.first?.tags == ["Work"], "Bitwarden CSV imports Base32 secret and folder tag")
+        expect(
+            bw?.accounts.count == 1 && bw?.accounts.first?.tags == ["Work"],
+            "Bitwarden CSV imports Base32 secret and folder tag"
+        )
     }
 
     static func testOnePasswordZIPArchive() {
@@ -298,7 +393,12 @@ struct TOTPTests {
             "export.data": Data(exportDataJSON.utf8)
         ])
         let parsed = try? TOTPImporter.parseData(zip, fileName: "backup.1pux")
-        expect(parsed?.accounts.count == 1 && parsed?.accounts.first?.tags == ["Infra"] && parsed?.accounts.first?.username == "admin@prod.test", "1Password .1pux ZIP archive extracts nested OTP section")
+        expect(
+            parsed?.accounts.count == 1
+                && parsed?.accounts.first?.tags == ["Infra"]
+                && parsed?.accounts.first?.username == "admin@prod.test",
+            "1Password .1pux ZIP archive extracts nested OTP section"
+        )
     }
 
     // MARK: - Cryptographic Vectors & Encrypted Backups
@@ -331,7 +431,10 @@ struct TOTPTests {
         let slotNonce = Data(repeating: 0x33, count: 12)
         let wrappedSlot = aesGCMEncrypt(key: slotKey, nonce: slotNonce, plaintext: rootKey, aad: Data())
         let dbNonce = Data(repeating: 0x44, count: 12)
-        let dbPlain = Data(#"{"entries":[{"type":"totp","name":"aegis-enc","issuer":"Sealed","info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"period":30}}]}"#.utf8)
+        let dbPlainStr =
+            #"{"entries":[{"type":"totp","name":"aegis-enc","issuer":"Sealed","#
+            + #""info":{"secret":"JBSWY3DPEHPK3PXP","algo":"SHA1","digits":6,"period":30}}]}"#
+        let dbPlain = Data(dbPlainStr.utf8)
         let encryptedDB = aesGCMEncrypt(key: rootKey, nonce: dbNonce, plaintext: dbPlain, aad: Data())
 
         let aegisEncObj: [String: Any] = [
@@ -352,38 +455,59 @@ struct TOTPTests {
         expectThrowsPasswordRequired { try TOTPImporter.parseData(aegisData) }
         expectThrowsIncorrectPassword { try TOTPImporter.parseData(aegisData, password: "wrong") }
         let aegisDecrypted = try? TOTPImporter.parseData(aegisData, password: password)
-        expect(aegisDecrypted?.accounts.count == 1 && aegisDecrypted?.accounts.first?.issuer == "Sealed", "Aegis encrypted backup decrypts and imports")
+        expect(
+            aegisDecrypted?.accounts.count == 1 && aegisDecrypted?.accounts.first?.issuer == "Sealed",
+            "Aegis encrypted backup decrypts and imports"
+        )
 
         // 2. 2FAS Encrypted (.2fas)
         let twoFASSalt = Data(repeating: 0x55, count: 16)
         let twoFASNonce = Data(repeating: 0x66, count: 12)
-        let twoFASKey = Data((try? TOTPCrypto.pbkdf2SHA256(password: Array(password.utf8), salt: [UInt8](twoFASSalt), iterations: 10_000)) ?? [])
-        let twoFASServices = Data(#"[{"name":"2FAS Vault","secret":"JBSWY3DPEHPK3PXP","otp":{"account":"enc@2fas.test","tokenType":"TOTP","digits":6,"period":30,"algorithm":"SHA1"}}]"#.utf8)
+        let twoFASKey = Data(
+            (try? TOTPCrypto.pbkdf2SHA256(password: Array(password.utf8), salt: [UInt8](twoFASSalt), iterations: 10_000)) ?? []
+        )
+        let twoFASStr =
+            #"[{"name":"2FAS Vault","secret":"JBSWY3DPEHPK3PXP","#
+            + #""otp":{"account":"enc@2fas.test","tokenType":"TOTP","digits":6,"period":30,"algorithm":"SHA1"}}]"#
+        let twoFASServices = Data(twoFASStr.utf8)
         let twoFASEnc = aesGCMEncrypt(key: twoFASKey, nonce: twoFASNonce, plaintext: twoFASServices, aad: Data())
         var combined2FAS = twoFASEnc.ciphertext
         combined2FAS.append(twoFASEnc.tag)
+        let twoFASCombined = "\(combined2FAS.base64EncodedString()):"
+            + "\(twoFASSalt.base64EncodedString()):\(twoFASNonce.base64EncodedString())"
         let twoFASPayload = """
-        {"schemaVersion":4,"reference":"encrypted","servicesEncrypted":"\(combined2FAS.base64EncodedString()):\(twoFASSalt.base64EncodedString()):\(twoFASNonce.base64EncodedString())"}
+        {"schemaVersion":4,"reference":"encrypted","servicesEncrypted":"\(twoFASCombined)"}
         """
         expectThrowsPasswordRequired { try TOTPImporter.parseText(twoFASPayload) }
         let twoFASDecrypted = try? TOTPImporter.parseText(twoFASPayload, password: password)
-        expect(twoFASDecrypted?.accounts.count == 1 && twoFASDecrypted?.accounts.first?.username == "enc@2fas.test", "2FAS encrypted backup decrypts cleanly")
+        expect(
+            twoFASDecrypted?.accounts.count == 1 && twoFASDecrypted?.accounts.first?.username == "enc@2fas.test",
+            "2FAS encrypted backup decrypts cleanly"
+        )
 
         // 3. Bitwarden Password-Protected JSON (both PBKDF2 and Argon2id)
         for kdfType in [0, 1] {
             let saltStr = "c2FsdC1zdHJpbmctMTZieXRlcyE="
             let seed: [UInt8]
             if kdfType == 0 {
-                seed = (try? TOTPCrypto.pbkdf2SHA256(password: Array(password.utf8), salt: Array(saltStr.utf8), iterations: 5_000)) ?? []
+                seed = (try? TOTPCrypto.pbkdf2SHA256(
+                    password: Array(password.utf8), salt: Array(saltStr.utf8), iterations: 5_000
+                )) ?? []
             } else {
                 let hashed = Array(SHA256.hash(data: Data(saltStr.utf8)))
-                seed = (try? KdbxArgon2.derive(password: Array(password.utf8), salt: hashed, variant: .argon2id, memoryBytes: 1 * 1024 * 1024, iterations: 1, parallelism: 1)) ?? []
+                seed = (try? KdbxArgon2.derive(
+                    password: Array(password.utf8), salt: hashed,
+                    variant: .argon2id, memoryBytes: 1 * 1024 * 1024, iterations: 1, parallelism: 1
+                )) ?? []
             }
             let ikm = SymmetricKey(data: Data(seed))
             let encKey = HKDF<SHA256>.expand(pseudoRandomKey: ikm, info: Data("enc".utf8), outputByteCount: 32)
             let macKey = HKDF<SHA256>.expand(pseudoRandomKey: ikm, info: Data("mac".utf8), outputByteCount: 32)
             let checkStr = makeBitwardenEncString(Data("uuid-validation".utf8), encKey: encKey, macKey: macKey)
-            let vaultPlain = Data(#"{"folders":[],"items":[{"name":"Bitwarden Enc","login":{"username":"bw@enc.test","totp":"JBSWY3DPEHPK3PXP"}}]}"#.utf8)
+            let vaultStr =
+                #"{"folders":[],"items":[{"name":"Bitwarden Enc","#
+                + #""login":{"username":"bw@enc.test","totp":"JBSWY3DPEHPK3PXP"}}]}"#
+            let vaultPlain = Data(vaultStr.utf8)
             let dataStr = makeBitwardenEncString(vaultPlain, encKey: encKey, macKey: macKey)
             let bwObj: [String: Any] = [
                 "encrypted": true,
@@ -399,15 +523,26 @@ struct TOTPTests {
             let bwData = (try? JSONSerialization.data(withJSONObject: bwObj)) ?? Data()
             expectThrowsIncorrectPassword { try TOTPImporter.parseData(bwData, password: "bad") }
             let parsedBW = try? TOTPImporter.parseData(bwData, password: password)
-            expect(parsedBW?.accounts.count == 1 && parsedBW?.accounts.first?.issuer == "Bitwarden Enc", "Bitwarden encrypted kdfType=\(kdfType) decrypts cleanly")
+            expect(
+                parsedBW?.accounts.count == 1 && parsedBW?.accounts.first?.issuer == "Bitwarden Enc",
+                "Bitwarden encrypted kdfType=\(kdfType) decrypts cleanly"
+            )
         }
 
         // 4. Proton Authenticator Encrypted JSON
         let protonSalt = Data(repeating: 0x77, count: 16)
         let protonNonce = Data(repeating: 0x88, count: 12)
-        let protonKey = Data((try? KdbxArgon2.derive(password: Array(password.utf8), salt: [UInt8](protonSalt), variant: .argon2id, memoryBytes: 19 * 1024 * 1024, iterations: 2, parallelism: 1)) ?? [])
-        let protonInner = Data(#"{"version":1,"entries":[{"content":{"entry_type":"Totp","uri":"otpauth://totp/Proton:p@enc.test?secret=JBSWY3DPEHPK3PXP&issuer=Proton"}}]}"#.utf8)
-        let protonSealed = aesGCMEncrypt(key: protonKey, nonce: protonNonce, plaintext: protonInner, aad: Data("proton.authenticator.export.v1".utf8))
+        let protonKey = Data((try? KdbxArgon2.derive(
+            password: Array(password.utf8), salt: [UInt8](protonSalt),
+            variant: .argon2id, memoryBytes: 19 * 1024 * 1024, iterations: 2, parallelism: 1
+        )) ?? [])
+        let protonInnerStr =
+            #"{"version":1,"entries":[{"content":{"entry_type":"Totp","#
+            + #""uri":"otpauth://totp/Proton:p@enc.test?secret=JBSWY3DPEHPK3PXP&issuer=Proton"}}]}"#
+        let protonInner = Data(protonInnerStr.utf8)
+        let protonSealed = aesGCMEncrypt(
+            key: protonKey, nonce: protonNonce, plaintext: protonInner, aad: Data("proton.authenticator.export.v1".utf8)
+        )
         var protonContent = Data(protonNonce)
         protonContent.append(protonSealed.ciphertext)
         protonContent.append(protonSealed.tag)
@@ -415,13 +550,18 @@ struct TOTPTests {
         {"version":1,"salt":"\(protonSalt.base64EncodedString())","content":"\(protonContent.base64EncodedString())"}
         """
         let protonDecrypted = try? TOTPImporter.parseText(protonEncJSON, password: password)
-        expect(protonDecrypted?.accounts.count == 1 && protonDecrypted?.accounts.first?.username == "p@enc.test", "Proton Authenticator encrypted export decrypts cleanly")
+        expect(
+            protonDecrypted?.accounts.count == 1 && protonDecrypted?.accounts.first?.username == "p@enc.test",
+            "Proton Authenticator encrypted export decrypts cleanly"
+        )
 
         // 5. andOTP Encrypted Binary (.aes)
         let andIterations: UInt32 = 2_000
         let andSalt = [UInt8](repeating: 0x99, count: 12)
         let andNonce = Data(repeating: 0xAA, count: 12)
-        let andKey = Data((try? TOTPCrypto.pbkdf2SHA1(password: Array(password.utf8), salt: andSalt, iterations: Int(andIterations))) ?? [])
+        let andKey = Data(
+            (try? TOTPCrypto.pbkdf2SHA1(password: Array(password.utf8), salt: andSalt, iterations: Int(andIterations))) ?? []
+        )
         let andPlain = Data(#"[{"type":"TOTP","issuer":"BinaryEnc","label":"user","secret":"JBSWY3DPEHPK3PXP"}]"#.utf8)
         let andSealed = aesGCMEncrypt(key: andKey, nonce: andNonce, plaintext: andPlain, aad: Data())
         var andBinary = Data([
@@ -434,14 +574,23 @@ struct TOTPTests {
         andBinary.append(andSealed.tag)
         expectThrowsPasswordRequired { try TOTPImporter.parseData(andBinary) }
         let andDecrypted = try? TOTPImporter.parseData(andBinary, fileName: "backup.aes", password: password)
-        expect(andDecrypted?.accounts.count == 1 && andDecrypted?.accounts.first?.issuer == "BinaryEnc", "andOTP binary .aes backup decrypts cleanly")
+        expect(
+            andDecrypted?.accounts.count == 1 && andDecrypted?.accounts.first?.issuer == "BinaryEnc",
+            "andOTP binary .aes backup decrypts cleanly"
+        )
 
         // 6. Encrypted Argon2id + SecretStream JSON Backup
         let streamSalt = Data(repeating: 0xBB, count: 16)
         let streamHeader = Data(repeating: 0xCC, count: 24)
         let streamMemBytes: UInt64 = 16_384 // 16 KiB fast test vector
-        let streamKey = Data((try? KdbxArgon2.derive(password: Array(password.utf8), salt: [UInt8](streamSalt), variant: .argon2id, memoryBytes: streamMemBytes, iterations: 1, parallelism: 1)) ?? [])
-        let streamPlain = Data("otpauth://totp/Stream:sealed@test?secret=JBSWY3DPEHPK3PXP&issuer=Stream\notpauth://hotp/Counter:h@test?secret=GEZDGNBVGY3TQOJQ&counter=3".utf8)
+        let streamKey = Data((try? KdbxArgon2.derive(
+            password: Array(password.utf8), salt: [UInt8](streamSalt),
+            variant: .argon2id, memoryBytes: streamMemBytes, iterations: 1, parallelism: 1
+        )) ?? [])
+        let streamLines =
+            "otpauth://totp/Stream:sealed@test?secret=JBSWY3DPEHPK3PXP&issuer=Stream\n"
+            + "otpauth://hotp/Counter:h@test?secret=GEZDGNBVGY3TQOJQ&counter=3"
+        let streamPlain = Data(streamLines.utf8)
         let streamCiphertext = secretStreamEncryptSingleMessage(plaintext: streamPlain, header: streamHeader, key: streamKey)
         let streamJSON: [String: Any] = [
             "version": 1,
@@ -456,7 +605,10 @@ struct TOTPTests {
         let streamData = (try? JSONSerialization.data(withJSONObject: streamJSON)) ?? Data()
         expectThrowsIncorrectPassword { try TOTPImporter.parseData(streamData, password: "wrong-password") }
         let streamDecrypted = try? TOTPImporter.parseData(streamData, password: password)
-        expect(streamDecrypted?.accounts.count == 2 && streamDecrypted?.accounts.last?.counter == 3, "Argon2id + SecretStream backup decrypts multiple URI lines")
+        expect(
+            streamDecrypted?.accounts.count == 2 && streamDecrypted?.accounts.last?.counter == 3,
+            "Argon2id + SecretStream backup decrypts multiple URI lines"
+        )
     }
 
     // MARK: - Store Persistence & Merge
@@ -477,9 +629,16 @@ struct TOTPTests {
         expect(skipMerge.skipped == 1 && store.accounts.count == 2, "SkipDuplicates skips matching secret")
 
         // Update matching entry
-        let updAcc1 = TOTPAccount(issuer: "GitHub", username: "a@a.com", secret: "JBSWY3DPEHPK3PXP", tags: ["Work"], isFavorite: true)
+        let updAcc1 = TOTPAccount(
+            issuer: "GitHub", username: "a@a.com", secret: "JBSWY3DPEHPK3PXP", tags: ["Work"], isFavorite: true
+        )
         let updMerge = store.importMerged([updAcc1], formatLabel: "Test", policy: .updateExisting)
-        expect(updMerge.updated == 1 && store.accounts.first?.tags == ["Work"] && store.accounts.first?.isFavorite == true, "UpdateExisting merges tags & favorite")
+        expect(
+            updMerge.updated == 1
+                && store.accounts.first?.tags == ["Work"]
+                && store.accounts.first?.isFavorite == true,
+            "UpdateExisting merges tags & favorite"
+        )
 
         // Keep all copies
         let keepMerge = store.importMerged([dupAcc1], formatLabel: "Test", policy: .keepAll)
