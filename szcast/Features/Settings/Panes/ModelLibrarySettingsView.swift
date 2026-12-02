@@ -917,7 +917,6 @@ struct ModelLibrarySettingsView: View {
     @ViewBuilder
     private func byokConnectionRow(_ connection: AIConnection) -> some View {
         let hasKey = byokKeyStatuses[connection.id] == true
-        let host = connectionHostLabel(connection.baseURL)
         let icon = AIModelOption.icon(
             for: connection.provider, model: connection.models.first ?? ""
         )
@@ -935,7 +934,7 @@ struct ModelLibrarySettingsView: View {
                         Text(connection.title)
                             .dashboardFont(size: 13, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("\(host) · \(connection.models.count) models")
+                        Text("\(connection.models.count) models")
                             .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -1238,12 +1237,6 @@ struct ModelLibrarySettingsView: View {
 
     private func syncAISelection() {
         aiSettings.reconcile(subscription: subscription, installedAI: installedAI)
-    }
-
-    private func connectionHostLabel(_ baseURL: String) -> String {
-        guard let url = URL(string: baseURL), let host = url.host() else { return baseURL }
-        if let port = url.port { return "\(host):\(port)" }
-        return host
     }
 
     private func removeBYOKModel(_ model: String, from connection: AIConnection) {
