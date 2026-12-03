@@ -44,24 +44,25 @@ enum ChangelogData {
             version: "2.0.1",
             date: "December 3, 2026",
             isLatest: true,
-            summary: "Dictation pause protection, clause-aware self-corrections that keep opening sentences and lead-ins intact across all audio and cleanup models, conditional deterministic restart toggle when AI Polish is off, cleaner launcher root search without top category pills, and native vault/2FA manager upgrades.",
+            summary:
+                "Your opening sentences stay safe when you pause while speaking, "
+                + "self-corrections keep your sentence intact, and vault and 2FA previews are clearer.",
             categories: [
                 ChangelogCategory(
-                    name: "Dictation Pause Protection & Cleanup",
+                    name: "Voice Dictation",
                     icon: "waveform.and.mic",
                     items: [
-                        "Replaced destructive mid-recording pause slicing with non-advancing pause boundaries (after 10s speech + 1.5s quiet) and contiguous chunk validation, while disabling mid-clip pause splits during hold-to-talk.",
-                        "Protected soft opening phrases across audio conditioning noise gates, lowered energy VAD fallback thresholds to retain soft starts before pauses, and added pre-connect WebSocket PCM buffering for Deepgram streaming.",
-                        "Rewrote deterministic backtrack resolution to splice replacements onto local clauses and matching entity/time slots cleanly instead of wiping sentence prefixes, and removed \"or rather\" from aggressive restarts.",
-                        "When AI Polish is on (default), full text goes to AI cleanup first with deterministic fallback on unresolved cues and stronger opening-sentence guards; added a conditional Resolve self-corrections toggle shown when AI Polish is off."
+                        "Pausing between sentences no longer cuts off your opening words with any voice or cleanup model.",
+                        "Spoken corrections like “no wait” or “actually make that” update the right part instead of wiping earlier words.",
+                        "Added a toggle to control automatic word corrections when AI Polish is turned off."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Launcher, Vault & 2FA Improvements",
+                    name: "Vaults, 2FA & Search",
                     icon: "sparkles",
                     items: [
-                        "Removed the horizontal category filter pill bar from root launcher search for a cleaner search header.",
-                        "Replaced external vault dependencies with a native pure-Swift vault manager and rebuilt the 2FA authenticator with RFC 6238/4226/Steam support, universal encrypted/plaintext imports, QR scanning, and memory scrubbing."
+                        "Cleaner home search with extra category tabs removed from the top bar.",
+                        "Password vaults now work natively inside szcast with no extra tools needed, alongside an upgraded 2FA code manager."
                     ]
                 )
             ]
@@ -71,43 +72,42 @@ enum ChangelogData {
             version: "2.0.0",
             date: "December 2, 2026",
             isLatest: false,
-            summary: "Major 2.0 release: redesigned Settings & modals with full-window theming across all 6 presets (fun us, OLED Black, Nordic Slate, Warm Espresso, Studio Dark, szcast Dark) and Light Appearance adaptation, dedicated Appearance pane & consolidated General settings, optional Plus Jakarta Sans typography, 3-tab Model Library, AI Emoji Search, Flow Meeting Notetaker, Native AI Agent Mode, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
+            summary:
+                "A fresh redesign across Settings, 6 color themes that match Light or Dark mode, "
+                + "AI emoji search, built-in meeting notes, and Touch ID vaults.",
             categories: [
                 ChangelogCategory(
-                    name: "Design System & Settings Overhaul",
+                    name: "Look & Settings",
                     icon: "paintbrush.pointed",
                     items: [
-                        "Redesigned every Settings pane and editor modal around modern card surfaces, subtle hairlines, and dynamic preset accent colors (DashboardPalette).",
-                        "Applied all 6 Theme presets (szcast Dark, OLED Black, Nordic Slate, Warm Espresso, Studio Dark, and fun us — \"the always inspired theme\") across the entire Settings UI with automatic Light Appearance switching and calibrated high-contrast OLED controls.",
-                        "Added a dedicated Appearance section under Core Features, consolidated Fallbacks, Navigation, and Permissions into General, and moved Launch szcast to the top of Commands.",
-                        "Bundled Plus Jakarta Sans (OFL 1.1) as an optional font across Settings, Custom Typography, and AI Chat while keeping System Default as default."
+                        "Every Settings page and popup now uses clean rounded cards and follows all 6 color themes, including Light Mode.",
+                        "Added a dedicated Appearance page for themes and font sizes, and simplified General and Commands.",
+                        "Added optional Plus Jakarta Sans font alongside your Mac’s default system font."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "AI Workspace, Emoji Search & Model Library",
+                    name: "AI, Emoji & Model Library",
                     icon: "sparkles",
                     items: [
-                        "Added AI-backed Emoji Search powered by the selected AI model, blending instant AI results on Tab or automatically when local matches are sparse.",
-                        "Reorganized Model Library into Voice, Text Models (local GGUF + mirrored BYOK), and BYOK & Routing with dedicated Default AI, Quick Actions, and Dictation Cleanup routing.",
-                        "Simplified Groq and Deepgram Voice cards with modal API key setup, streamlined Hinglish Apex & Banglish Apex cards, and added editable display names for BYOK text models.",
-                        "Automatic Selected Text capture into Quick AI, Launcher, and AI Chat plus Native Agent Mode with sandboxed tools, @{{variable}} prompts, WKWebView Artifact previews, Ollama auto-discovery, and live Web Search."
+                        "Search emojis by describing what you mean — press Tab for instant AI suggestions.",
+                        "Reorganized Model Library into Voice, Text Models, and API Keys with simpler Groq and Deepgram setup.",
+                        "Selected text pulls straight into Quick AI and AI Chat, alongside built-in Agent Mode and Web Search."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Meeting Notetaker & Offline Speech",
+                    name: "Meeting Notes & Voice",
                     icon: "waveform.and.mic",
                     items: [
-                        "Embedded Flow-style Meeting Notetaker (Past notes, Media & URLs, Templates, Ask All) with CoreAudio call detection, dual-track recording, and clickable [MM:SS] seeks.",
-                        "Added SraVaani 1.0 (65+ Indian languages), Hinglish Apex, Banglish Apex, and 8 GB M1 tuning (20 ms vDSP silence trimming, deferred llama-server wake, deterministic self-repairs)."
+                        "Added Meeting Notetaker to record your mic and call audio, summarize what you missed live, and jump to timestamps.",
+                        "Added regional Indian voice models and smoother performance for 8 GB Macs."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Security, KeeSZ Vault & Launcher Polish",
+                    name: "Passwords & Mac Controls",
                     icon: "lock.shield",
                     items: [
-                        "Added device-bound SealedSecretVault (AES-GCM + HKDF) eliminating legacy Keychain ACL prompts across rebuilds on self-signed installations.",
-                        "Updated KeeSZ with Touch ID unlock and automatic Recycle Bin exclusion, plus in-palette searchable Open With (⌘K / ⌘O).",
-                        "Reversed System Stats menu bar network throughput to show upload above download and streamlined transcript/file menu bar labels."
+                        "Unlock your KeeSZ password vault with Touch ID without repeated keychain popups after updates.",
+                        "Added Open With search (⌘K / ⌘O) for files and clearer upload and download speeds in the menu bar."
                     ]
                 )
             ]
@@ -117,38 +117,24 @@ enum ChangelogData {
             version: "1.1.6",
             date: "November 23, 2026",
             isLatest: false,
-            summary: "Exhaustive 4-phase design system audit and layout padding remediation across 491 presentation files, dynamic dictation pill frame expansion, and unified Retina hairline dividers.",
+            summary:
+                "Cleaner spacing across every window, a wider live dictation pill for long rewrites, "
+                + "and Settings text size sliders.",
             categories: [
                 ChangelogCategory(
-                    name: "Layout & Padding Remediation",
+                    name: "Clean Layout & Look",
                     icon: "ruler",
                     items: [
-                        "Exhaustive 4-phase design system audit standardizing layout margins and insets to Theme.Spacing tokens across 491 UI files.",
-                        "Resolved AI model checklist bounds overhang and clipped bottom checkboxes in provider settings.",
-                        "Added horizontal safe-inset padding to AI chat sidebar rows, eliminating window boundary title collisions.",
-                        "Harmonized settings card rows and form sections in Quicklinks, KeeSZ, Clean Keyboard, and TOTP."
+                        "Evened out margins, dividers, and button spacing across Settings cards and chat sidebars.",
+                        "Fixed cut-off checkboxes in AI provider settings."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Dictation & Command Mode",
-                    icon: "waveform",
-                    items: [
-                        "Dynamic horizontal frame expansion (up to 360pt) for dictation HUD during command and rewrite modes, eliminating preview truncation.",
-                        "Standardized Dictation Insights telemetry cards, velocity streaks, and transformation inspector to design tokens."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Retina Hairline Hygiene",
-                    icon: "square.split.2x1",
-                    items: [
-                        "Normalized split dividers, card borders, and rules to Theme.Size.hairline across Calendar, Extensions, Clipboard, Dictionary, and Onboarding."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Settings Typography Controls",
+                    name: "Dictation & Text Size",
                     icon: "textformat.size",
                     items: [
-                        "Configurable title and subtitle font sizes for Settings panes in General -> Appearance with dynamic live preview and search catalog indexing."
+                        "The floating dictation pill now widens automatically during rewrite commands so long previews aren’t cut off.",
+                        "Added controls in Settings → Appearance to resize Settings titles and subtitles."
                     ]
                 )
             ]
@@ -158,51 +144,30 @@ enum ChangelogData {
             version: "1.1.5",
             date: "November 21, 2026",
             isLatest: false,
-            summary: "Comprehensive UI/UX modernization suite: Stats system hardware monitors, Raycast-parity Emoji & Symbols, Side-by-Side Diff Inspector, Developer Previews, Category Scoping, and Deep Snippet Body Search.",
+            summary:
+                "Menu bar system monitors, an emoji picker with colon shortcuts, side-by-side text compare, "
+                + "and deeper snippet search.",
             categories: [
                 ChangelogCategory(
-                    name: "Hardware Telemetry & Menu Bar Monitors",
+                    name: "Menu Bar System Stats",
                     icon: "cpu",
                     items: [
-                        "Integrated native Stats engine monitoring CPU usage, RAM allocation, Disk capacity, Battery health, and Network throughput.",
-                        "Interactive 30-sample quadratic Bezier sparkline graphs in the Stats Dashboard with real-time hardware telemetry.",
-                        "Individual togglable menu bar status items for CPU, RAM, Disk, and Network with configurable update intervals."
+                        "Monitor CPU, memory, disk space, battery health, and internet speeds from your menu bar and Stats view."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Raycast-Parity Emoji & Symbols",
+                    name: "Emoji Picker",
                     icon: "face.smiling",
                     items: [
-                        "Replaced legacy emoji picker with full Raycast feature parity: semantic search across 1,800+ Unicode glyphs.",
-                        "Custom search keywords persisted in user storage via ⌘E.",
-                        "Inline colon autocomplete (:) directly inside text fields, tone modifiers (⌥⌘C / ⌥⌘V), and grid zooming (⌘- / ⌘+ / ⌘0)."
+                        "Search over 1,800 emojis by meaning, type : inside any app for inline suggestions, pick skin tones, and zoom the grid."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Productivity & Developer Previews",
+                    name: "Text Tools & Snippets",
                     icon: "wrench.and.screwdriver",
                     items: [
-                        "Interactive Text Transformer with 15+ conversion formats, live character/word/byte metrics, and Side-by-Side Diff Inspector (⌘D).",
-                        "Rich developer previews with syntax highlighting and line number gutters for clipboard code snippets.",
-                        "Interactive Color Swatch preview card with one-click Hex, RGBA, HSL, and NSColor copy pills."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Deep Snippet Body Search & Excerpt Previews",
-                    icon: "text.magnifyingglass",
-                    items: [
-                        "Deep multi-term search across snippet body text, keywords, and folders with word-boundary weighting (without loose fuzzy matches).",
-                        "Direct phrase, keyword, and Unicode symbol matching across multi-line code blocks and templates.",
-                        "Clean whitespace-normalized single-line body excerpt previews inside the Snippets library list."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Ergonomics & Tactile Feedback",
-                    icon: "hand.tap",
-                    items: [
-                        "Launcher category scope filter chips: All, Apps, Commands, Quicklinks, Snippets, Files, Actions.",
-                        "Structured split Action Panel (⌘K) with direct AI code block injection ('Insert at Cursor' and 'Run in Terminal').",
-                        "Tactile haptic feedback and animated checkmark completion pulse on speech dictation finish."
+                        "Convert text across 15+ formats, compare changes side by side (⌘D), preview colors, and highlight code snippets.",
+                        "Search inside full snippet text and run or paste AI code replies directly from the action panel (⌘K)."
                     ]
                 )
             ]
@@ -212,34 +177,24 @@ enum ChangelogData {
             version: "1.1.4",
             date: "November 19, 2026",
             isLatest: false,
-            summary: "Codebase resilience and hardening overhaul: sensitive credential concealment across KeeSZ and TOTP, zero-error Push-to-Talk cancellation, Settings taxonomy reorganization, and RunLoop timer protection.",
+            summary:
+                "Copied passwords and 2FA codes stay hidden from clipboard history, cleaner Settings groups, "
+                + "and smoother Push-to-Talk shortcuts.",
             categories: [
                 ChangelogCategory(
-                    name: "Privacy & Sensitive Pasteboard Concealment",
+                    name: "Privacy & Protection",
                     icon: "lock.shield",
                     items: [
-                        "Added pasteboard concealment markers (org.nspasteboard.ConcealedType, TransientType) for KeeSZ and TOTP passwords and verification codes to prevent leakage into unencrypted SQLite clipboard history.",
-                        "URLSanitizer redirect target scheme validation enforcing http:// and https:// prefix checks to prevent malicious redirects.",
-                        "S1-mini download integrity verification checking HTTP 200 response codes and minimum file sizes (>10MB) before installation."
+                        "Passwords and 2FA codes stay private when copied and never appear in clipboard history.",
+                        "Checks web links before opening and verifies downloaded AI files before installing."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Settings Taxonomy & Organization",
+                    name: "Simpler Settings & Stability",
                     icon: "slider.horizontal.3",
                     items: [
-                        "Restructured Settings into 4 clean sections: General, Core Features, Extended Features Hub, and System & About.",
-                        "Core Features sorted alphabetically: AI, Applications, Clipboard, Commands, Dictation, Emoji & Symbols, Fallbacks, File Search, Notes, Quick Actions, Quicklinks, Snippets, Window Management.",
-                        "Moved Apple Shortcuts to Extended Features and System Settings & Actions to General.",
-                        "Persistent migration logic for modular Extended Features gating with dynamic sidebar filtering."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Stability & Concurrency Hardening",
-                    icon: "checkmark.shield",
-                    items: [
-                        "Suppressed false-alarm error alerts on rapid modifier tap cancellations under 100ms in Push-to-Talk dictation mode.",
-                        "Scheduled Clean Keyboard countdown and unlock timers in RunLoop.main .common modes so mouse tracking does not stall unlock sequences.",
-                        "Eliminated force unwraps across Calendar meeting URLs, TOTP import paths, and Dictation Insights application breakdown."
+                        "Grouped Settings into General, Core Features, Extended Features, and About.",
+                        "Quick accidental key taps no longer trigger errors in Push-to-Talk mode, and Clean Keyboard unlocks reliably."
                     ]
                 )
             ]
@@ -249,25 +204,15 @@ enum ChangelogData {
             version: "1.1.3",
             date: "November 17, 2026",
             isLatest: false,
-            summary: "Indic Speech Recognition Suite featuring Whisper-Hindi2Hinglish-Apex, Indic-Transcribe-Flex, SraVaani-1.0 (65 languages), SraVaani-0.5-live, and native Bengali language support with zero impact on S1-mini cleanup latency.",
+            summary:
+                "Speak naturally in Hindi, Bengali, or 65 Indian languages and get instant Romanized text.",
             categories: [
                 ChangelogCategory(
-                    name: "Indic Speech Recognition Suite",
+                    name: "Indian Languages & Hinglish",
                     icon: "waveform.badge.mic",
                     items: [
-                        "Added Whisper-Hindi2Hinglish-Apex direct acoustic model emitting natural conversational Hinglish from Hindi speech.",
-                        "Added Indic-Transcribe-Flex Canary model emitting Romanized Banglish directly from Bengali speech.",
-                        "Integrated ARTPARK-IISc SraVaani-1.0 flagship FastConformer-TDT covering 65 Indian languages and regional dialects.",
-                        "Integrated ARTPARK-IISc SraVaani-0.5-live streaming cache-aware CTC model for low-latency live speech preview."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Performance & Latency Invariants",
-                    icon: "bolt.fill",
-                    items: [
-                        "Direct acoustic Romanization feeds native Latin text straight to S1-mini, bypassing LLM transliteration overhead and preserving ~150ms speech cleanup speed.",
-                        "Supported authenticated Hugging Face user tokens in Keychain for on-demand streaming of gated Indic checkpoints.",
-                        "Added native Bengali (bn) language option to the Dictation language catalog."
+                        "Added voice models that turn spoken Hindi directly into Hinglish and Bengali into Banglish.",
+                        "Added SraVaani (65 Indian languages), faster live previews, and Bengali language support."
                     ]
                 )
             ]
@@ -277,33 +222,23 @@ enum ChangelogData {
             version: "1.1.2",
             date: "November 16, 2026",
             isLatest: false,
-            summary: "Responsive modifier key toggle detection (eliminated Fn key drop and Push-to-Talk speech onset clipping), universal Launcher shortcut dismissal across all active modes, full Ollama removal in favor of direct local llama-server, and DisplayTweaks sleep resilience.",
+            summary:
+                "More forgiving Fn/Globe key taps, faster Hold-to-Talk start so first syllables aren’t clipped, "
+                + "and automatic display profile restore.",
             categories: [
                 ChangelogCategory(
-                    name: "HotKey & Dictation Responsiveness",
+                    name: "Faster Shortcuts & Dictation",
                     icon: "keyboard",
                     items: [
-                        "Expanded modifier single-tap threshold from 250ms to 650ms so deliberate human Fn/Globe taps are never dropped as abandoned holds.",
-                        "Reduced Push-to-Talk activation delay from 250ms to 40ms for uncontended hold keys, preventing speech onset clipping and audio dropouts.",
-                        "Resolved Launcher toggle shortcut (Command + Space) to dismiss szcast immediately when visible from any screen (Clipboard, AI, Calculator, etc.)."
+                        "Fn/Globe taps work reliably without missing quick presses, and Hold-to-Talk starts sooner so your first word stays intact.",
+                        "Pressing ⌘Space now closes szcast from any view, and offline AI cleanup skips waiting if disabled."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Dictation Offline Architecture",
-                    icon: "mic.fill",
-                    items: [
-                        "Completely decoupled transcription polish from Ollama (localhost:11434), running directly through dedicated local llama-server on port 51143.",
-                        "Pointed primary S1-mini GGUF download directly to GitHub Release assets with direct Hugging Face fallback.",
-                        "Polishing returns raw transcripts in 0ms if the local inference daemon is stopped, eliminating network hang and timeout freezes."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Hardware Display Tweaks & System Health",
+                    name: "Display Wake Recovery",
                     icon: "sun.max",
                     items: [
-                        "Added automatic wake and display reconfiguration observers to re-apply custom gamma curves on screen resume or monitor reconnect.",
-                        "Eliminated hardcoded local path references in favor of clean internal Gamma Control profile defaults.",
-                        "Resolved Swift concurrency data race warnings in KeeSZ vault operations and cleaned Mach port invalidation in Clean Keyboard."
+                        "Custom screen brightness and warmth profiles automatically re-apply when waking from sleep or plugging in a monitor."
                     ]
                 )
             ]
@@ -313,33 +248,17 @@ enum ChangelogData {
             version: "1.1.1",
             date: "November 16, 2026",
             isLatest: false,
-            summary: "Native Gamma Control 3-point inspector with exact Black/Middle/White calibration, restored Settings window navigation title, unified 20pt form margin alignment, and official dark vector brand icons.",
+            summary:
+                "Simpler Display Tweaks with Black, Midtone, and White sliders, clearer Settings titles, "
+                + "and updated AI app icons.",
             categories: [
                 ChangelogCategory(
-                    name: "Settings Navigation & Titlebar",
-                    icon: "macwindow",
-                    items: [
-                        "Restored visible pane titles (AI, Display Tweaks, Clean Keyboard, Notes) beside the < | > navigation buttons across all settings tabs.",
-                        "Eliminated manual platter offset overrides in favor of native AppKit and SwiftUI toolbar title layout with solid dark chrome.",
-                        "Aligned content margins across Dictation Insights, Changelog, and settings pickers to 20pt native form insets."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Hardware Display Tweaks & Gamma Control",
+                    name: "Settings & Display Tweaks",
                     icon: "sun.max",
                     items: [
-                        "Rebuilt Display Tweaks with a native 3-point inspector matching Gamma Control profiles: [ Black | Middle | White ].",
-                        "Exact luminance and per-channel RGB controls: 0.05 Black Point, 1.00 Gray Balance, and 0.89 White Point Luminance.",
-                        "Direct import and bidirectional hardware LUT synchronization with Gamma Control .gammaset files.",
-                        "Added 5-box checkerboard calibration targets, 256-step grayscale ramp, and RGB spectrum gradient strips."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Brand & Visual Polish",
-                    icon: "sparkles",
-                    items: [
-                        "Integrated official dark vector squircle OpenAI and ChatGPT icon artwork.",
-                        "Replaced white-background screenshots with transparent alpha assets across documentation and web surfaces."
+                        "Restored clear page titles beside the Back and Forward buttons across every Settings screen.",
+                        "Added Black, Midtone, and White color sliders, .gammaset profile import, and test strips to Display Tweaks.",
+                        "Updated OpenAI and ChatGPT icons with clean dark styling."
                     ]
                 )
             ]
@@ -349,43 +268,24 @@ enum ChangelogData {
             version: "1.1.0",
             date: "November 16, 2026",
             isLatest: false,
-            summary: "Wispr Flow-style Dictation Insights Dashboard, 21.5pt toolbar navigation gap, Display Tweaks Gamma Control reference preset, zero-lag persistent local S1-mini & Parakeet models, and 840x600 window constraints.",
+            summary:
+                "Added the Dictation Insights dashboard with WPM speed and streaks, smoother Display Tweaks dimming, "
+                + "and instant-ready voice models.",
             categories: [
                 ChangelogCategory(
-                    name: "Dictation Insights Dashboard",
+                    name: "Dictation Insights & Speed",
                     icon: "chart.bar.xaxis",
                     items: [
-                        "Real-time speech analytics dashboard driven 100% by local dictation metrics (DictationHistoryStore).",
-                        "Words Per Minute (WPM) circular arc gauge with percentile ranking (Top 0.1% tier).",
-                        "AI normalization metrics: fixes made by S1-mini, words corrected, and domain dictionary overrides.",
-                        "Cumulative words dictated counter with complete book equivalents (100k words per book) and desktop usage indicator.",
-                        "Desktop application breakdown with untruncated app names (AI Prompts, Work Messages, Personal Messages, Documents, Emails, Other Tasks).",
-                        "Interactive 16-week speech cadence streak calendar with historical month navigation and current streak counter."
+                        "See your speaking speed (WPM), words dictated, 16-week streaks, and where you dictate most (apps, email, chat).",
+                        "Voice models can stay ready in memory so dictating starts without waiting."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Settings Navigation & Layout",
+                    name: "Display & Window Comfort",
                     icon: "macwindow",
                     items: [
-                        "Enforced exact 21.5pt spacing between sidebar divider and < | > navigation buttons via AppKit NSToolbarPlatterView frame tracking.",
-                        "Enforced 840x600 minimum window layout constraints preventing narrow sliver clipping on resize.",
-                        "Opaque settings titlebar and navigation headers eliminating background transparency bleed-through."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Hardware Display Tweaks",
-                    icon: "sun.max",
-                    items: [
-                        "Integrated Gamma Control reference hardware profile (0.05 Black Point Luminance, 0.89 White Point Luminance).",
-                        "Direct hardware LUT transfer curve scaling via CGSetDisplayTransferByTable, ensuring Blacks and Whites sliders directly control deep shadow floors and peak glare without banding."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Zero-Latency Dictation Daemons",
-                    icon: "bolt.fill",
-                    items: [
-                        "Local S1-mini normalization engine stays hot in Metal GPU memory (~460 MB RAM) across app launches.",
-                        "Pre-warmed offline Parakeet v3 ASR engine eliminating first-dictation cold start delays entirely."
+                        "Smoothed Blacks and Whites sliders in Display Tweaks to reduce glare without harsh banding.",
+                        "Set a comfortable minimum Settings window size and solid headers so text stays crisp."
                     ]
                 )
             ]
@@ -395,24 +295,15 @@ enum ChangelogData {
             version: "1.0.9-hotfix",
             date: "November 15, 2026",
             isLatest: false,
-            summary: "Dedicated hotfix eliminating titlebar transparency bleed-through, duplicate embossed ghost shadows, and process execution pipe deadlocks.",
+            summary:
+                "Fixed see-through Settings titlebars, doubled title shadows, and freezes in vault and Finder actions.",
             categories: [
                 ChangelogCategory(
-                    name: "Window UI & Chrome Polish",
+                    name: "Visual & Stability Fixes",
                     icon: "macwindow",
                     items: [
-                        "Solid native macOS window background opacity applied to titlebar and detail headers.",
-                        "AppKit title visibility hidden to eliminate duplicate embossed ghost text behind SwiftUI navigation title.",
-                        "Automatic split view persistence preventing accidental sidebar collapse."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Productivity Suites & Icon Standardization",
-                    icon: "square.grid.2x2",
-                    items: [
-                        "Standardized TOTP, KeeSZ, DuckDuckGo Email, Finder Actions, Display Tweaks, and Clean Keyboard into native grouped cards.",
-                        "Vibrant Raycast-style squircle icons and custom snippet favicons.",
-                        "Concurrent operation safety for KeeSZ and Finder actions to prevent stalls."
+                        "Made Settings headers solid so scrolled content stays cleanly behind them, and removed doubled title text.",
+                        "Organized TOTP, password vaults, Finder actions, Display Tweaks, and Clean Keyboard into cleaner cards."
                     ]
                 )
             ]
@@ -422,32 +313,24 @@ enum ChangelogData {
             version: "1.0.8",
             date: "November 15, 2026",
             isLatest: false,
-            summary: "URL tracking stripper, screen OCR & QR code scanner, developer transformers, meeting countdown HUD, and live intelligence cards.",
+            summary:
+                "Strip tracking tags from links, grab text or QR codes anywhere on screen, "
+                + "and see upcoming meetings in your menu bar.",
             categories: [
                 ChangelogCategory(
-                    name: "URL Sanitizer & Privacy",
-                    icon: "link.badge.plus",
-                    items: [
-                        "Pure offline tracking parameter stripper (utm_*, fbclid, gclid, si, twclid, msclkid, tag, ref).",
-                        "Recursive redirect unwrap across Google (/url?q=), Slack, and Microsoft SafeLinks.",
-                        "Root search evaluation (clean <url>, sanitize <url>) and ⇧⌘C context menu action."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Screen OCR & Vision Scanner",
+                    name: "Privacy Links & Screen Grab",
                     icon: "text.viewfinder",
                     items: [
-                        "Direct-to-memory screen marquee capture (⌥⇧2 global shortcut) via Apple Vision framework.",
-                        "Instant text extraction and QR code detection straight to clipboard with non-blocking HUD."
+                        "Automatically removes tracking codes from copied links, or clean any URL straight from search.",
+                        "Select any part of your screen (⌥⇧2) to copy text or scan a QR code straight to your clipboard."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Developer Tools & Live Intelligence",
+                    name: "Menu Bar Meetings & Quick Cards",
                     icon: "wrench.and.screwdriver",
                     items: [
-                        "Cryptographic hashing (sha256, sha512, md5), string encoders (base64, urlencode), and JWT inspector.",
-                        "Menu bar meeting countdown HUD with 1-click join for Zoom, Google Meet, Teams, and Telemost.",
-                        "Keyless Open-Meteo weather card, MapKit transit route estimator, and FlightRadar24 flight status."
+                        "Shows your next Zoom, Google Meet, Teams, or Telemost meeting in the menu bar with one-click join.",
+                        "Added live weather, travel times, flight tracking, and text encoding tools right inside search."
                     ]
                 )
             ]
@@ -457,15 +340,16 @@ enum ChangelogData {
             version: "1.0.7",
             date: "November 13, 2026",
             isLatest: false,
-            summary: "Atomic single-shot paste pipeline after S1-mini cleanup, quiet floating glass pill, and streamlined document safety.",
+            summary:
+                "Smoother dictation: see your words inside the floating pill while talking, "
+                + "then paste cleanly once you finish.",
             categories: [
                 ChangelogCategory(
-                    name: "Dictation Architecture",
+                    name: "Cleaner Dictation",
                     icon: "waveform",
                     items: [
-                        "Inhibited document chunk injection during recording; live speech preview is displayed strictly within the floating pill HUD.",
-                        "Single-shot atomic paste via ⌘V after local S1-mini normalization and post-polish canonicalization finish.",
-                        "Deprecated legacy typewriter and streaming modes to prevent document tampering."
+                        "Live speech preview stays inside the floating pill instead of shifting text around in your app while you speak.",
+                        "Finished text is cleaned up and pasted in a single smooth step."
                     ]
                 )
             ]
@@ -475,17 +359,17 @@ enum ChangelogData {
             version: "1.0.6",
             date: "November 12, 2026",
             isLatest: false,
-            summary: "Built-in security and everyday productivity tools: TOTP 2FA, KeeSZ, Finder Actions, DuckDuckGo Email, and Clean Keyboard.",
+            summary:
+                "Added built-in two-factor codes, a password vault, quick Finder file moves, "
+                + "private email aliases, and Clean Keyboard mode.",
             categories: [
                 ChangelogCategory(
-                    name: "Built-In Productivity Suites",
+                    name: "Built-In Everyday Tools",
                     icon: "lock.shield",
                     items: [
-                        "TOTP 2FA (Hyper + T): instant TOTP codes with live countdown and backup import.",
-                        "KeeSZ Password Vault: instant credential lookups with window resumption and dedicated shortcuts (⌘C, ⌘T, ⌘B, ⌘U).",
-                        "Finder File Actions (Hyper + M): move or copy selected Finder files to pinned or recent destinations.",
-                        "DuckDuckGo Email (Hyper + D): generate private @duck.com forwarding addresses on demand.",
-                        "Clean Keyboard Mode: low-level keystroke blocking via CGEventTap with floating countdown HUD."
+                        "Offline two-factor codes (Hyper + T) with live countdown timers and backup import.",
+                        "Password vault with quick copy shortcuts and Finder Move/Copy actions (Hyper + M).",
+                        "Create private @duck.com email aliases (Hyper + D) and lock your keyboard briefly while cleaning it."
                     ]
                 )
             ]
@@ -495,16 +379,15 @@ enum ChangelogData {
             version: "1.0.5",
             date: "November 12, 2026",
             isLatest: false,
-            summary: "Dynamic font scaling, rich inline Markdown images in Notes, instant alias space triggers, and snippet tags/folders.",
+            summary:
+                "Adjustable text size, inline images in Notes, instant command aliases, and snippet folders.",
             categories: [
                 ChangelogCategory(
-                    name: "Typography & Snippets",
+                    name: "Notes, Snippets & Text Size",
                     icon: "textformat",
                     items: [
-                        "Global dynamic font scaling (12pt-22pt) across launcher rows, details, and AI chat.",
-                        "Instant alias execution: typing an alias followed by Space immediately expands and selects the command.",
-                        "Inline rendering for Markdown images in Notes via TextKit 2 NSTextAttachment with caret reveal.",
-                        "Snippet default action configuration (Paste, Copy, Copy & Paste), duplication (⌘D), and YAML folder grouping."
+                        "Adjust text size (12pt–22pt) across search results, details, and AI chat.",
+                        "Type any command alias plus Space to open it right away, group snippets in folders, and view images inside Notes."
                     ]
                 )
             ]
@@ -514,14 +397,15 @@ enum ChangelogData {
             version: "1.0.4",
             date: "November 11, 2026",
             isLatest: false,
-            summary: "Audio and video file transcription directly from the menu bar, plus Bengali and Hindi phonetic romanization.",
+            summary:
+                "Turn audio or video files into text from the menu bar, and get Banglish or Hinglish output.",
             categories: [
                 ChangelogCategory(
-                    name: "Speech & Romanization",
+                    name: "File Transcription & Languages",
                     icon: "mic.fill",
                     items: [
-                        "Media file transcription via local Neural Engine or cloud Groq models with instant clipboard copy.",
-                        "Phonetic Bengali & Hindi romanization (Banglish & Hinglish) via local S1-mini LLM and 0ms Avro rules."
+                        "Pick any audio or video file from the menu bar to turn it into text and copy it cleanly.",
+                        "Turn spoken Bengali and Hindi into easy-to-read Banglish and Hinglish."
                     ]
                 )
             ]
@@ -531,14 +415,15 @@ enum ChangelogData {
             version: "1.0.3",
             date: "November 10, 2026",
             isLatest: false,
-            summary: "Liquid Glass macOS UI with continuous transparency slider and one-key display mirroring.",
+            summary:
+                "Translucent Liquid Glass look with a transparency slider and one-click display mirroring.",
             categories: [
                 ChangelogCategory(
-                    name: "Liquid Glass Design",
+                    name: "Liquid Glass Look",
                     icon: "sparkles",
                     items: [
-                        "Translucent vibrancy and refraction across launcher and settings with 0-100% transparency slider.",
-                        "One-key hardware display mirroring toggle."
+                        "Adjust window glass transparency smoothly from 0% to 100%.",
+                        "Toggle display mirroring with a single command."
                     ]
                 )
             ]
@@ -548,15 +433,16 @@ enum ChangelogData {
             version: "1.0.2",
             date: "November 10, 2026",
             isLatest: false,
-            summary: "EnviousWispr advanced dictation suite integration with embedded llama-server and domain vocabulary packs.",
+            summary:
+                "Added offline AI voice cleanup, domain word packs for better spelling, "
+                + "and automatic music dimming while dictating.",
             categories: [
                 ChangelogCategory(
-                    name: "Advanced Dictation",
+                    name: "Voice Cleanup & Music Dimming",
                     icon: "waveform.badge.plus",
                     items: [
-                        "Offline S1-mini speech normalization via embedded llama-server with 280ms inference.",
-                        "5 domain vocabulary packs: Tech, Medical, Legal, Brands, Names (1,537 phonetic aliases).",
-                        "Automatic audio ducking for Apple Music and Spotify while recording."
+                        "Clean up spoken grammar and punctuation completely offline.",
+                        "Added 5 word packs (Tech, Medical, Legal, Brands, Names) plus automatic Apple Music and Spotify dimming while speaking."
                     ]
                 )
             ]
@@ -566,15 +452,15 @@ enum ChangelogData {
             version: "1.0.1",
             date: "November 9, 2026",
             isLatest: false,
-            summary: "Live web search with inline citations in AI chat, Pomodoro focus timer with sensory audio cues, and quicklink favicons.",
+            summary:
+                "Live web search inside AI Chat, a menu bar Pomodoro focus timer, and sharper Quicklink icons.",
             categories: [
                 ChangelogCategory(
-                    name: "AI Search & Focus",
+                    name: "Web Search & Focus Timer",
                     icon: "globe",
                     items: [
-                        "Multi-provider web search (Tavily, Exa, Jina) with numbered citations in AI chat.",
-                        "Focus timer with menu bar countdown item, sound cues, and full-screen confetti celebration.",
-                        "High-resolution quicklink favicon fetching and disk caching."
+                        "Search the live web right inside AI Chat with clickable source links.",
+                        "Added Focus Timer in the menu bar with gentle sound cues and confetti when finished, plus sharper Quicklink icons."
                     ]
                 )
             ]
@@ -584,16 +470,15 @@ enum ChangelogData {
             version: "1.0.0",
             date: "November 8, 2026",
             isLatest: false,
-            summary: "Initial standalone release of szcast: keyboard-first native macOS productivity launcher.",
+            summary:
+                "First release of szcast: a fast, native Mac launcher for apps, files, clipboard, notes, and extensions.",
             categories: [
                 ChangelogCategory(
-                    name: "Core Foundation",
+                    name: "Core Launcher",
                     icon: "terminal",
                     items: [
-                        "Keyboard-driven search across applications, system settings, files, and custom shell commands.",
-                        "Embedded JavaScriptCore runtime for native Raycast extension compatibility.",
-                        "Local SQLite FTS5 clipboard history with text/image filtering and quick paste.",
-                        "Quick Look previews (⌘Y) and multi-display window grid snapping."
+                        "Search apps, files, System Settings, and custom commands from your keyboard.",
+                        "Searchable clipboard history (text and images), Quick Look previews (⌘Y), window snapping, and community extensions."
                     ]
                 )
             ]
