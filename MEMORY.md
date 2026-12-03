@@ -532,9 +532,8 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
   - **Release `v2.0.1` & Plain-English Docs**: Bumped version to `2.0.1` across `project.yml`, `Szcast.xcodeproj/project.pbxproj`, `SzcastCLI.swift`, `AboutView.swift`, `ChangelogSettingsView.swift`, `README.md`, and `site/index.html`; separated KeeSZ Password Vault and TOTP 2FA Authenticator into dedicated animated preview windows on `site/index.html` and separate capability rows in `README.md`; simplified all 19 changelog entries (`1.0.0`–`2.0.1`) in `ChangelogSettingsView.swift` and on GitHub Releases; rewrote `README.md` and `site/index.html` into plain, beginner-friendly language; and updated `docs/README.md` + `docs/features/dictation.md` to add a new-user index, list `dictation.md` and `mcp.md`, and document `2.0.1` pause protection and self-correction invariants. Live mid-sentence pause dictation verified twice on `/Applications/szcast.app` (`2.0.1`).
 
 ## Active State & Next Steps
-- **Active State**: Source committed and pushed on `origin/main` as `v2.0.1`, Vercel live at `https://szcast.vercel.app`, signed Release `szcast 2.0.1` installed and running at `/Applications/szcast.app`, and GitHub Release `v2.0.1` published with `szcast-2.0.1.dmg` & `szcast-2.0.1.zip`.
+- **Active State**: Source pushed on `origin/main` (`79cb7efc`, plus session wrap-up memory commit), `v2.0.1` release tag intentionally kept at exact build commit `f99af9e1` with `szcast-2.0.1.dmg` & `szcast-2.0.1.zip` published, Vercel live at `https://szcast.vercel.app`, and signed Release `szcast 2.0.1` installed and running at `/Applications/szcast.app` (live pause dictation verified twice by user).
 - **Immediate Next Steps**:
-  1. Decide whether to leave `v2.0.1` tag on `f99af9e1` (exact build commit; recommended) or fast-forward it to include post-release docs commits.
-  2. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
+  1. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
 
 Attribution: AGPL-3.0. Copyright © 2026 Abue Ammar in LICENSE; NOTICE.md keeps third-party material.
