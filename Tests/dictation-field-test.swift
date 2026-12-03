@@ -378,7 +378,8 @@ struct DictationFieldTest {
             fixture.settings.dictationDestination = .paste
             fixture.coordinator.pressed()
             try await wait { fixture.capture.isRecording }
-            fixture.capture.onPauseChunk?(56_000, [Float](repeating: 0.05, count: 56_000))
+            fixture.capture.snapshotSamples = [Float](repeating: 0.05, count: 56_000)
+            fixture.capture.onPauseBoundary?(56_000)
             try await wait { fixture.models.pending != nil }
             fixture.models.finish("Alpha clause.")
             try await wait { !fixture.models.transcribing && fixture.models.finished }
@@ -397,6 +398,54 @@ struct DictationFieldTest {
             expect(
                 fixture.coordinator.lastStageTelemetry != nil,
                 "Coordinator records per-stage latency telemetry snapshot"
+            )
+        }
+
+        // 3. Push-to-talk never splits or skips audio on pause boundaries, and respects deterministic toggle when AI Polish is off.
+        do {
+            Permissions.accessibilityTrusted = true
+            defer { Permissions.accessibilityTrusted = false }
+            let fixture = Fixture()
+            fixture.settings.dictationMode = .pushToTalk
+            fixture.hotKeys.dictationBinding = .init(shortcut: 49, holdKey: nil)
+            fixture.settings.dictationDestination = .copy
+            fixture.settings.dictationAutoAppRouting = false
+            fixture.settings.dictationS1Enabled = false
+            fixture.settings.dictationDeterministicBacktracks = true
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.capture.snapshotSamples = [Float](repeating: 0.05, count: 56_000)
+            fixture.capture.onPauseBoundary?(56_000)
+            try await Task.sleep(for: .milliseconds(25))
+            expect(
+                fixture.models.pending == nil,
+                "Push-to-talk ignores speculative pause boundary so opening sentences never split"
+            )
+            fixture.capture.simulatedSamples = [Float](repeating: 0.05, count: 80_000)
+            fixture.coordinator.released()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("Call John, sorry I mean Sarah.")
+            try await wait {
+                Paster.copies.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "Call Sarah."
+            }
+            expect(
+                Paster.copies.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "Call Sarah.",
+                "Deterministic backtrack resolution works cleanly when AI Polish is off and toggle is on"
+            )
+
+            fixture.settings.dictationDeterministicBacktracks = false
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.capture.simulatedSamples = [Float](repeating: 0.05, count: 80_000)
+            fixture.coordinator.released()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("Call John, sorry I mean Sarah.")
+            try await wait {
+                Paster.copies.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "Call John, sorry I mean Sarah."
+            }
+            expect(
+                Paster.copies.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "Call John, sorry I mean Sarah.",
+                "Deterministic backtrack resolution stays off when user disables toggle while AI Polish is off"
             )
         }
     }
@@ -477,14 +526,14 @@ struct DictationFieldTest {
         let fixture = Fixture()
         _ = fixture.coordinator
         let onSamples = fixture.capture.onSamples
-        let onPauseChunk = fixture.capture.onPauseChunk
-        expect(onSamples != nil && onPauseChunk != nil, "Coordinator attaches capture sample callbacks")
+        let onPauseBoundary = fixture.capture.onPauseBoundary
+        expect(onSamples != nil && onPauseBoundary != nil, "Coordinator attaches capture sample callbacks")
 
         let chunk = [Float](repeating: 0.02, count: 1_600)
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             DispatchQueue(label: "test.dictation.audioCollectorQueue").async {
                 onSamples?(chunk)
-                onPauseChunk?(32_000, [Float](repeating: 0.02, count: 24_000))
+                onPauseBoundary?(32_000)
                 continuation.resume()
             }
         }
@@ -626,6 +675,7 @@ final class AppSettings {
     var dictationRemoveFillerWords = false
     var dictationAutoCopyToClipboard = false
     var dictationS1Enabled = false
+    var dictationDeterministicBacktracks = true
     var dictationS1Tone = S1Tone.casual
     var dictationS1Structure = S1Structure.prose
     var dictationS1Context = S1Context.general
@@ -686,7 +736,7 @@ final class DictationCapture {
     static weak var latest: DictationCapture?
     var onLevels: (([Float]) -> Void)?
     var onSamples: (@Sendable ([Float]) -> Void)?
-    var onPauseChunk: (@Sendable (_ rangeEndSample: Int, _ chunk: [Float]) -> Void)?
+    var onPauseBoundary: (@Sendable (_ candidateEndSample: Int) -> Void)?
     var onLimit: (() -> Void)?
     var onSilenceWarning: ((Bool) -> Void)?
     var onClippingWarning: ((Bool) -> Void)?
@@ -715,6 +765,12 @@ final class DictationCapture {
     }
     var snapshotSamples: [Float] = []
     func snapshot() -> [Float] { snapshotSamples }
+    func slice(from startSample: Int, upTo candidateEndSample: Int) -> (endSample: Int, samples: [Float])? {
+        let lower = max(0, startSample)
+        let upper = min(snapshotSamples.count, candidateEndSample)
+        guard upper > lower else { return nil }
+        return (upper, Array(snapshotSamples[lower..<upper]))
+    }
     func stop() async -> [Float] {
         isRecording = false
         stopCount += 1

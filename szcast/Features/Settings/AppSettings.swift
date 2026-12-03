@@ -561,6 +561,10 @@ final class AppSettings {
         didSet { defaults.set(dictationS1Enabled, forKey: Key.dictationS1Enabled.rawValue) }
     }
 
+    var dictationDeterministicBacktracks: Bool {
+        didSet { defaults.set(dictationDeterministicBacktracks, forKey: Key.dictationDeterministicBacktracks.rawValue) }
+    }
+
     var dictationS1Tone: S1Tone {
         didSet { defaults.set(dictationS1Tone.rawValue, forKey: Key.dictationS1Tone.rawValue) }
     }
@@ -1414,6 +1418,9 @@ final class AppSettings {
         dictationS1Enabled =
             defaults.object(forKey: Key.dictationS1Enabled.rawValue) == nil
             || defaults.bool(forKey: Key.dictationS1Enabled.rawValue)
+        dictationDeterministicBacktracks =
+            defaults.object(forKey: Key.dictationDeterministicBacktracks.rawValue) == nil
+            || defaults.bool(forKey: Key.dictationDeterministicBacktracks.rawValue)
         dictationS1Tone =
             defaults.string(forKey: Key.dictationS1Tone.rawValue)
             .flatMap(S1Tone.init(rawValue:)) ?? .semiFormal

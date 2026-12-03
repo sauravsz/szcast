@@ -102,7 +102,7 @@ final class DictationCoordinator {
     @ObservationIgnored private var autoLearnTask: Task<Void, Never>?
     @ObservationIgnored private var speculativeTask: Task<Void, Never>?
     @ObservationIgnored private var speculativeCoveredSample = 0
-    @ObservationIgnored private var speculativeChunks: [(text: String, words: [TranscriptWord], segments: [TranscriptSegment])] = []
+    @ObservationIgnored private var speculativeChunks: [(startSample: Int, endSample: Int, text: String, words: [TranscriptWord], segments: [TranscriptSegment])] = []
     @ObservationIgnored private var captureStartInstant: Double = 0
     @ObservationIgnored private var deepgramStream: DeepgramStreamingSession?
     @ObservationIgnored private var deepgramStreamActive = false
@@ -155,7 +155,7 @@ final class DictationCoordinator {
         capture.onSamples = Self.makeSampleHandler(
             coordinator: self, livePreview: livePreviewCoordinator
         )
-        capture.onPauseChunk = Self.makePauseChunkHandler(coordinator: self)
+        capture.onPauseBoundary = Self.makePauseBoundaryHandler(coordinator: self)
         livePreviewCoordinator.onPreviewText = { [weak self] preview in
             Task { @MainActor [weak self] in
                 guard let self, phase == .listening else { return }
@@ -182,12 +182,12 @@ final class DictationCoordinator {
         }
     }
 
-    nonisolated static func makePauseChunkHandler(
+    nonisolated static func makePauseBoundaryHandler(
         coordinator: DictationCoordinator
-    ) -> @Sendable (Int, [Float]) -> Void {
-        { [weak coordinator] rangeEndSample, chunk in
+    ) -> @Sendable (Int) -> Void {
+        { [weak coordinator] candidateEndSample in
             Task { @MainActor [weak coordinator] in
-                coordinator?.handlePauseChunk(rangeEndSample: rangeEndSample, chunk: chunk)
+                coordinator?.handlePauseBoundary(candidateEndSample: candidateEndSample)
             }
         }
     }
@@ -557,7 +557,10 @@ final class DictationCoordinator {
            settings.dictationCloudSpeechProvider == .deepgram,
            !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
-            let stream = deepgramStream ?? DeepgramStreamingSession()
+            if let existingStream = deepgramStream {
+                Task { await existingStream.cancel() }
+            }
+            let stream = DeepgramStreamingSession()
             deepgramStream = stream
             deepgramStreamActive = true
             let dgKey = settings.deepgramAPIKey
@@ -599,17 +602,21 @@ final class DictationCoordinator {
         }
     }
 
-    private func handlePauseChunk(rangeEndSample: Int, chunk: [Float]) {
+    private func handlePauseBoundary(candidateEndSample: Int) {
         guard phase == .listening,
+              isHandsFreeLocked || settings.dictationMode == .toggle || field != nil,
               settings.dictationEnabled,
               settings.dictationTranscriptionProvider == .local,
               !rawModeSession,
               commandModeSelectedText == nil,
               speculativeTask == nil,
               !models.transcribing,
-              rangeEndSample > speculativeCoveredSample,
-              chunk.count >= 24_000,
-              isHandsFreeLocked || rangeEndSample >= 56_000 || (CFAbsoluteTimeGetCurrent() - captureStartInstant) >= 3.5
+              candidateEndSample > speculativeCoveredSample
+        else { return }
+
+        let startSample = speculativeCoveredSample
+        guard let slice = capture.slice(from: startSample, upTo: candidateEndSample),
+              slice.endSample > startSample
         else { return }
 
         let resolved = resolvedLocalModelAndLanguage()
@@ -618,15 +625,16 @@ final class DictationCoordinator {
         let language = resolved.language
         let whisperMode = settings.dictationWhisperMode
         let current = token
-        let offsetSeconds = Double(speculativeCoveredSample) / Double(DictationWire.sampleRate)
+        let offsetSeconds = Double(startSample) / Double(DictationWire.sampleRate)
 
         speculativeTask = Task { [weak self] in
             guard let self else { return }
             defer { self.speculativeTask = nil }
             let conditioned = await Task.detached(priority: .userInitiated) {
-                DictationAudioChunks.conditionForTranscription(chunk, whisperMode: whisperMode)
+                DictationAudioChunks.conditionForTranscription(slice.samples, whisperMode: whisperMode)
             }.value
             guard !Task.isCancelled, token == current else { return }
+            guard conditioned.count >= 1_600 else { return }
             guard let timed = try? await models.transcribeTimed(
                 conditioned,
                 model: model,
@@ -649,11 +657,10 @@ final class DictationCoordinator {
                     }
                 )
             }
-            speculativeCoveredSample = rangeEndSample
+            guard startSample == speculativeCoveredSample else { return }
+            speculativeCoveredSample = slice.endSample
             let clean = timed.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !clean.isEmpty {
-                speculativeChunks.append((clean, shiftedWords, shiftedSegments))
-            }
+            speculativeChunks.append((startSample, slice.endSample, clean, shiftedWords, shiftedSegments))
         }
     }
 
@@ -727,8 +734,21 @@ final class DictationCoordinator {
             }
 
             let frontApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
-            let coveredOffset = (speculativeCoveredSample > 0
-                && speculativeCoveredSample <= rawSamples.count
+            let hasContiguousCoverage: Bool = {
+                guard speculativeCoveredSample > 0,
+                      speculativeCoveredSample <= rawSamples.count,
+                      !speculativeChunks.isEmpty
+                else { return false }
+                var expectedStart = 0
+                for chunk in speculativeChunks {
+                    guard chunk.startSample == expectedStart, chunk.endSample > chunk.startSample else {
+                        return false
+                    }
+                    expectedStart = chunk.endSample
+                }
+                return expectedStart == speculativeCoveredSample
+            }()
+            let coveredOffset = (hasContiguousCoverage
                 && settings.dictationTranscriptionProvider == .local
                 && !rawModeSession
                 && commandModeSelectedText == nil) ? speculativeCoveredSample : 0
@@ -755,7 +775,7 @@ final class DictationCoordinator {
                 let asrStart = CFAbsoluteTimeGetCurrent()
                 var timed = TimedTranscript(text: "")
                 if coveredOffset > 0 {
-                    var combinedTexts = speculativeChunks.map(\.text)
+                    var combinedTexts = speculativeChunks.map(\.text).filter { !$0.isEmpty }
                     var combinedWords = speculativeChunks.flatMap(\.words)
                     var combinedSegments = speculativeChunks.flatMap(\.segments)
                     if hasSubstantialTail {
@@ -843,7 +863,15 @@ final class DictationCoordinator {
 
                 var processed = transcript
                 processed = DictationTextFormatter.stripHallucinations(processed)
-                processed = DictationTextFormatter.resolveBacktracks(processed)
+                let willRunAIPolish = !rawModeSession && (
+                    self.commandModeSelectedText != nil
+                        || (settings.dictationVoiceCommandsEnabled && DictationTextFormatter.extractAskAIQuery(processed) != nil)
+                        || (settings.dictationAutoApplyTransform && transformStore.transform(with: settings.dictationActiveTransformID) != nil)
+                        || settings.dictationS1Enabled
+                )
+                if !willRunAIPolish && settings.dictationDeterministicBacktracks {
+                    processed = DictationTextFormatter.resolveBacktracks(processed)
+                }
                 processed = DictationTextFormatter.collapseRepetitions(processed)
                 if settings.dictationConvertSpokenEmoji {
                     processed = DictationTextFormatter.convertSpokenEmoji(processed)
@@ -867,10 +895,13 @@ final class DictationCoordinator {
                     documentURL: windowMeta.documentURL
                 )
 
+                let metaCandidate = (willRunAIPolish && DictationTextFormatter.hasExplicitBacktrackCue(processed))
+                    ? DictationTextFormatter.resolveBacktracks(processed)
+                    : processed
                 if settings.dictationVoiceCommandsEnabled,
                    !rawModeSession,
                    self.commandModeSelectedText == nil,
-                   let metaCommand = DictationTextFormatter.extractVoiceMetaCommand(processed) {
+                   let metaCommand = DictationTextFormatter.extractVoiceMetaCommand(metaCandidate) {
                     let executed = executeVoiceMetaCommand(
                         metaCommand,
                         frontApp: effectiveApp,
@@ -998,6 +1029,10 @@ final class DictationCoordinator {
                         groq: groqPolish,
                         aiCleanup: aiTextCompletion
                     )
+                    // Resolve any leftover explicit restart cues if AI Polish skipped or couldn't run.
+                    if DictationTextFormatter.hasExplicitBacktrackCue(processed) {
+                        processed = DictationTextFormatter.resolveBacktracks(processed)
+                    }
                     // Authoritative post-pass: ensure user custom words, vocabulary packs, snippets, and symbols survive normalization
                     processed = dictionaryStore.applyDictionaryAndPacks(processed)
                     processed = dictionaryStore.applySnippets(processed)
@@ -1532,7 +1567,9 @@ final class DictationCoordinator {
     ) -> String {
         var processed = transcript
         processed = DictationTextFormatter.stripHallucinations(processed)
-        processed = DictationTextFormatter.resolveBacktracks(processed)
+        if settings.dictationS1Enabled || settings.dictationDeterministicBacktracks {
+            processed = DictationTextFormatter.resolveBacktracks(processed)
+        }
         processed = DictationTextFormatter.collapseRepetitions(processed)
         if settings.dictationConvertSpokenEmoji {
             processed = DictationTextFormatter.convertSpokenEmoji(processed)
@@ -1755,7 +1792,9 @@ final class DictationCoordinator {
 
             var processed = transcript
             processed = DictationTextFormatter.stripHallucinations(processed)
-            processed = DictationTextFormatter.resolveBacktracks(processed)
+            if !settings.dictationS1Enabled && settings.dictationDeterministicBacktracks {
+                processed = DictationTextFormatter.resolveBacktracks(processed)
+            }
             processed = DictationTextFormatter.collapseRepetitions(processed)
             if settings.dictationConvertSpokenEmoji {
                 processed = DictationTextFormatter.convertSpokenEmoji(processed)
@@ -1799,6 +1838,9 @@ final class DictationCoordinator {
                     groq: groqPolish,
                     aiCleanup: aiTextCompletion
                 )
+                if DictationTextFormatter.hasExplicitBacktrackCue(processed) {
+                    processed = DictationTextFormatter.resolveBacktracks(processed)
+                }
                 processed = dictionaryStore.applyDictionaryAndPacks(processed)
                 processed = dictionaryStore.applySnippets(processed)
             }

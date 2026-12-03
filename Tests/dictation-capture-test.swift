@@ -129,6 +129,7 @@ struct DictationCaptureTest {
         capture.setMuted(true)
         assertTrue(capture.isMuted, "Capture mute state toggles cleanly")
         capture.setMuted(false)
+        assertTrue(capture.slice(from: 0, upTo: 32_000) == nil, "Idle capture returns nil slice without advancing cursors")
         _ = DictationCapture.isClamshellModeActive()
 
         let systemTap = SystemAudioTapCapture()

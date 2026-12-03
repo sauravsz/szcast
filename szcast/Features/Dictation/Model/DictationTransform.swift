@@ -25,7 +25,7 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
         name: "Clean & Polish",
         summary: "Default transcription cleaning with filler removal and smart punctuation.",
-        systemPrompt: "Clean dictated speech for direct paste. Output only the cleaned text. Delete disfluencies, filler words (um, uh, like), and repetitions. Resolve speech repairs. Apply standard capitalization, spelling, and sentence boundaries. Keep everything else verbatim.",
+        systemPrompt: "Clean dictated speech for direct paste. Output only the cleaned text. Preserve every spoken sentence across pauses without dropping opening clauses. Delete disfluencies, filler words (um, uh, like), and accidental repetitions, resolve explicit speech repairs while keeping lead-in words and earlier sentences intact, and apply standard capitalization, spelling, and sentence boundaries.",
         isBuiltIn: true
     )
 

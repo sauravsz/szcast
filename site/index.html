@@ -900,6 +900,7 @@
   .stack-item[data-pos="0"] { transform: translate3d(0, 0, 0) rotate(0deg); z-index: 3; opacity: 1; }
   .stack-item[data-pos="1"] { transform: translate3d(0, 10px, -40px) scale(0.95); z-index: 2; opacity: 0.72; }
   .stack-item[data-pos="2"] { transform: translate3d(0, 18px, -80px) scale(0.90); z-index: 1; opacity: 0.4; }
+  .stack-item[data-pos="3"] { transform: translate3d(0, 26px, -120px) scale(0.85); z-index: 0; opacity: 0.14; pointer-events: none; }
   .stack-tag { font-size: 11px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
   .stack-item h4 { margin: 5px 0 8px; font-size: 15.5px; color: var(--ink); }
   .stack-pts {
@@ -1049,49 +1050,104 @@
   .flow-catchup.is-shown { display: grid; gap: 8px; }
   .flow-catchup h4 { margin: 0; font-size: 13px; color: var(--ink); }
 
-  /* ── Sample KeeSZ Vault + TOTP 2FA Peek (Synthetic Demo Only) */
-  .vault-stage {
+  /* ── Sample KeeSZ Vault Window (Synthetic Demo Only) ───── */
+  .vault-win {
     position: relative;
     background: var(--backdrop);
     border: 1px solid var(--hairline-soft);
     border-radius: 14px;
     padding: 14px;
-    min-height: 220px;
+    min-height: 248px;
     display: grid;
-    grid-template-columns: 1.05fr 0.95fr;
     gap: 10px;
+    align-content: start;
     overflow: hidden;
   }
-  @media (max-width: 560px) { .vault-stage { grid-template-columns: 1fr; } }
-  .vault-col { display: grid; gap: 7px; align-content: start; transition: filter 0.45s var(--ios-sheet), opacity 0.4s var(--ios-sheet); }
-  .vault-stage.is-locked .vault-col { filter: blur(6px); opacity: 0.42; user-select: none; pointer-events: none; }
+  .vault-body {
+    display: grid;
+    gap: 9px;
+    transition: filter 0.45s var(--ios-sheet), opacity 0.4s var(--ios-sheet), transform 0.45s var(--ios-spring);
+  }
+  .vault-win.is-locked .vault-body {
+    filter: blur(6px);
+    opacity: 0.42;
+    transform: scale(0.985);
+    user-select: none;
+    pointer-events: none;
+  }
+  .vault-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
   .vault-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .vault-chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .vault-chip {
+    border: 1px solid var(--hairline-soft);
+    background: var(--card);
+    color: var(--muted);
+    border-radius: 9999px;
+    padding: 3px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.25s var(--ios-sheet), color 0.25s var(--ios-sheet), border-color 0.25s var(--ios-sheet), transform 0.3s var(--ios-spring);
+  }
+  .vault-chip.is-active { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
+  .vault-chip:active { transform: scale(0.94); }
+  .vault-rows { display: grid; gap: 7px; }
   .v-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 7px 9px;
-    border-radius: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
     background: var(--card);
     border: 1px solid var(--hairline-soft);
     font-size: 12px;
+    transition: transform 0.35s var(--ios-spring), border-color 0.25s var(--ios-sheet), opacity 0.25s var(--ios-sheet);
   }
-  .v-row b { display: block; color: var(--ink); font-size: 12px; }
+  .v-row:hover { border-color: var(--hairline); transform: translateY(-1px); }
+  .v-row.is-hidden { display: none; }
+  .v-row b { display: block; color: var(--ink); font-size: 12.5px; }
   .v-row small { color: var(--muted); font-size: 10.5px; }
-  .totp-ring-wrap { position: relative; width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; }
-  .totp-ring-svg { transform: rotate(-90deg); }
-  .totp-ring-track { fill: none; stroke: var(--soft); stroke-width: 3; }
-  .totp-ring-fill {
-    fill: none;
-    stroke: var(--accent);
-    stroke-width: 3;
-    stroke-linecap: round;
-    stroke-dasharray: 62.83;
-    transition: stroke-dashoffset 0.9s linear;
+  .v-actions { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+  .v-secret {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--body);
+    padding: 3px 7px;
+    border-radius: 6px;
+    background: var(--soft);
+    border: 1px solid var(--hairline-soft);
   }
-  .totp-sec { position: absolute; font-size: 9px; font-weight: 700; color: var(--ink); }
-  .totp-code { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--accent); cursor: pointer; }
+  .v-btn {
+    border: 1px solid var(--hairline-soft);
+    background: var(--soft);
+    color: var(--muted);
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s, background-color 0.2s, transform 0.25s var(--ios-spring);
+  }
+  .v-btn:hover { color: var(--ink); border-color: var(--accent); }
+  .v-btn:active { transform: scale(0.93); }
+  .v-btn.is-done { color: #34d399; border-color: rgba(52, 211, 153, 0.5); }
+  .vault-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--hairline-soft);
+    font-size: 11px;
+    color: var(--muted);
+  }
   .touch-veil {
     position: absolute;
     inset: 0;
@@ -1105,7 +1161,7 @@
     backdrop-filter: blur(4px);
     transition: opacity 0.4s var(--ios-sheet), transform 0.45s var(--ios-spring);
   }
-  .vault-stage:not(.is-locked) .touch-veil { opacity: 0; transform: scale(1.06); pointer-events: none; }
+  .vault-win:not(.is-locked) .touch-veil { opacity: 0; transform: scale(1.06); pointer-events: none; }
   .touch-btn {
     position: relative;
     width: 58px;
@@ -1124,6 +1180,114 @@
   .touch-btn:hover { transform: scale(1.08); }
   .touch-btn:active { transform: scale(0.92); }
   .touch-cap { font-size: 12px; font-weight: 600; color: var(--ink); }
+
+  /* ── Sample TOTP 2FA Authenticator Window (Synthetic Demo) */
+  .totp-stage {
+    position: relative;
+    background: var(--backdrop);
+    border: 1px solid var(--hairline-soft);
+    border-radius: 14px;
+    padding: 14px;
+    min-height: 248px;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    overflow: hidden;
+  }
+  .totp-panel { display: none; gap: 9px; }
+  .totp-panel.is-shown { display: grid; animation: previewPop 0.38s var(--ios-out); }
+  .totp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 10.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .totp-live-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--body);
+  }
+  .totp-ring-wrap { position: relative; width: 30px; height: 30px; display: grid; place-items: center; flex-shrink: 0; }
+  .totp-ring-svg { transform: rotate(-90deg); }
+  .totp-ring-track { fill: none; stroke: var(--soft); stroke-width: 3; }
+  .totp-ring-fill {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-dasharray: 62.83;
+    transition: stroke-dashoffset 0.9s linear, stroke 0.3s var(--ios-sheet);
+  }
+  .totp-ring-wrap.is-expiring .totp-ring-fill { stroke: #f59e0b; }
+  .totp-ring-wrap.is-expiring .totp-sec { color: #f59e0b; }
+  .totp-sec { position: absolute; font-size: 9px; font-weight: 700; color: var(--ink); transition: color 0.3s; }
+  .totp-code {
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    cursor: pointer;
+    transition: transform 0.25s var(--ios-spring), color 0.2s;
+  }
+  .totp-code:hover { transform: scale(1.03); }
+  .totp-code.is-rolling { animation: previewPop 0.35s var(--ios-spring); }
+  .totp-scan-box {
+    position: relative;
+    border-radius: 10px;
+    background: var(--card);
+    border: 1px solid var(--hairline-soft);
+    padding: 14px;
+    display: grid;
+    grid-template-columns: 74px 1fr;
+    gap: 14px;
+    align-items: center;
+    overflow: hidden;
+  }
+  .qr-frame {
+    position: relative;
+    width: 74px;
+    height: 74px;
+    border-radius: 10px;
+    border: 1.5px solid var(--accent);
+    background: var(--backdrop);
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+  .qr-beam {
+    position: absolute;
+    left: 4px;
+    right: 4px;
+    height: 2px;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent-glow);
+    animation: qrScan 2.2s var(--ios-sheet) infinite alternate;
+  }
+  @keyframes qrScan {
+    0% { transform: translateY(-24px); }
+    100% { transform: translateY(24px); }
+  }
+  .totp-import-meta { display: grid; gap: 4px; }
+  .totp-import-meta b { font-size: 13px; color: var(--ink); }
+  .totp-import-meta span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .totp-import-pill {
+    justify-self: start;
+    margin-top: 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #34d399;
+  }
 
   /* ── Display Tweaks Live Calibration Lab ──────────────────── */
   .disp-split {
@@ -1773,8 +1937,8 @@
     </div>
     <div class="nav-actions">
       <a class="cta-ghost nav-sm hide-sm" href="https://github.com/sauravsz/szcast">GitHub</a>
-      <a class="cta nav-cta" href="https://github.com/sauravsz/szcast/releases/tag/v2.0.0">
-        <span>Get 2.0</span>
+      <a class="cta nav-cta" href="https://github.com/sauravsz/szcast/releases/tag/v2.0.1">
+        <span>Get 2.0.1</span>
         <span class="cta-orb" aria-hidden="true">↗</span>
       </a>
       <button class="burger" id="burger" aria-label="Toggle menu" aria-expanded="false">
@@ -1789,7 +1953,7 @@
   <a href="#features">Features</a>
   <a href="#captures">Screenshots</a>
   <a href="#install">Install</a>
-  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.0">Releases ↗</a>
+  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.1">Releases ↗</a>
 </div>
 
 <header class="hero" id="top">
@@ -1801,7 +1965,7 @@
     <h1>Command speed, <em>built with warmth</em>.</h1>
     <p class="hero-sub">Speak rough thoughts into clean text offline, catch up on calls without bots, and command your Mac from one keystroke.</p>
     <div class="hero-ctas">
-      <a class="cta" href="https://github.com/sauravsz/szcast/releases/tag/v2.0.0">
+      <a class="cta" href="https://github.com/sauravsz/szcast/releases/tag/v2.0.1">
         <span>Download DMG</span>
         <span class="cta-orb" aria-hidden="true">↓</span>
       </a>
@@ -1895,8 +2059,8 @@
         <div class="bezel-core lab-inner">
           <div class="lab-top">
             <div class="lab-title">
-              <h3>Offline Core ML Dictation &amp; Self-Repair</h3>
-              <p>350 ms pre-roll, 20 ms vDSP silence strip, local backtrack repair, 7 Core ML models.</p>
+              <h3>Offline Dictation &amp; Self-Repair</h3>
+              <p>Pause-safe speech capture, clause-aware self-corrections that preserve opening sentences, and 7 local voice models.</p>
             </div>
             <div class="seg-bar" id="dict-bar">
               <div class="seg-slider" aria-hidden="true"></div>
@@ -1980,16 +2144,27 @@
             </div>
             <div class="stack-item" data-pos="1">
               <div>
-                <div class="stack-tag">Privacy Vaults</div>
-                <h4>Full Encrypted Vaults &amp; Private 2FA</h4>
+                <div class="stack-tag">Password Vault</div>
+                <h4>KeeSZ Standalone KeePass Manager</h4>
                 <ul class="stack-pts">
-                  <li>Create and manage standalone <code>.kdbx</code> vault files natively inside KeeSZ</li>
-                  <li>Unlock passwords fast with Touch ID — everything stays local</li>
-                  <li>Includes offline TOTP two-factor codes with universal backup import and DuckDuckGo email aliases</li>
+                  <li>Create and edit encrypted vault files directly inside KeeSZ</li>
+                  <li>Unlock fast with Touch ID and clear copied secrets automatically</li>
+                  <li>Includes folder filters, inline editor, and passphrase generator</li>
                 </ul>
               </div>
             </div>
             <div class="stack-item" data-pos="2">
+              <div>
+                <div class="stack-tag">Two-Factor Auth</div>
+                <h4>Offline TOTP 2FA Authenticator</h4>
+                <ul class="stack-pts">
+                  <li>Live 30-second countdown rings with one-tap concealed copy</li>
+                  <li>Scan setup QR codes from files, clipboard images, or screen captures</li>
+                  <li>Import encrypted and plain backup bundles cleanly on your Mac</li>
+                </ul>
+              </div>
+            </div>
+            <div class="stack-item" data-pos="3">
               <div>
                 <div class="stack-tag">Display &amp; System Tools</div>
                 <h4>Screen Color Tweaks &amp; Menu Bar Stats</h4>
@@ -2045,7 +2220,7 @@
       </div>
 
       <!-- Lab 5: Flow Notetaker Live Call Catch-Up -->
-      <div class="bezel reveal" style="--delay:60ms">
+      <div class="bezel lab-wide reveal" style="--delay:60ms">
         <div class="bezel-core lab-inner">
           <div class="lab-top">
             <div class="lab-title">
@@ -2080,45 +2255,140 @@
         </div>
       </div>
 
-      <!-- Lab 6: Sample KeeSZ Vault + TOTP 2FA Peek (100% Fictional Demo Data) -->
-      <div class="bezel reveal" style="--delay:120ms">
+      <!-- Lab 6A: Dedicated KeeSZ Password Vault Window (100% Fictional Demo Data) -->
+      <div class="bezel reveal" style="--delay:60ms">
         <div class="bezel-core lab-inner">
           <div class="lab-top">
             <div class="lab-title">
-              <h3>KeeSZ Vault &amp; TOTP Peek</h3>
-              <p>Sample placeholder entries — local Touch ID unlock &amp; 30s two-step timers.</p>
+              <h3>KeeSZ Password Vault</h3>
+              <p>Standalone KeePass vaults with Touch ID unlock and password generator.</p>
             </div>
-            <button type="button" class="cta-ghost nav-sm" id="vault-toggle">Lock Demo</button>
+            <button type="button" class="cta-ghost nav-sm" id="vault-toggle">Unlock Demo</button>
           </div>
-          <div class="vault-stage is-locked" id="vault-stage">
-            <div class="vault-col">
-              <div class="vault-lbl">KeeSZ · demo-vault.kdbx</div>
-              <div class="v-row"><div><b>Acme Dev Portal</b><small>dev.example.org</small></div><span class="kbd">••••••••</span></div>
-              <div class="v-row"><div><b>Sandbox Hub</b><small>sandbox.example.net</small></div><span class="kbd">••••••••</span></div>
-              <div class="v-row"><div><b>Local Docs Sync</b><small>docs.example.org</small></div><span class="kbd">••••••••</span></div>
-            </div>
-            <div class="vault-col">
-              <div class="vault-lbl">TOTP · Sample 2FA</div>
-              <div class="v-row">
-                <div><b>Example CI</b><small class="totp-code" data-sample-code="482 190">482 190</small></div>
-                <div class="totp-ring-wrap">
-                  <svg class="totp-ring-svg" width="28" height="28" viewBox="0 0 28 28"><circle class="totp-ring-track" cx="14" cy="14" r="10"/><circle class="totp-ring-fill" cx="14" cy="14" r="10"/></svg>
-                  <span class="totp-sec">22</span>
+          <div class="vault-win is-locked" id="vault-stage">
+            <div class="vault-body">
+              <div class="vault-bar">
+                <div class="vault-lbl">KeeSZ · demo-vault</div>
+                <div class="vault-chips" id="vault-folders" role="tablist">
+                  <button type="button" class="vault-chip is-active" data-folder="all" role="tab">All</button>
+                  <button type="button" class="vault-chip" data-folder="eng" role="tab">Engineering</button>
+                  <button type="button" class="vault-chip" data-folder="work" role="tab">Work</button>
                 </div>
               </div>
-              <div class="v-row">
-                <div><b>Staging Test</b><small class="totp-code" data-sample-code="915 304">915 304</small></div>
-                <div class="totp-ring-wrap">
-                  <svg class="totp-ring-svg" width="28" height="28" viewBox="0 0 28 28"><circle class="totp-ring-track" cx="14" cy="14" r="10"/><circle class="totp-ring-fill" cx="14" cy="14" r="10"/></svg>
-                  <span class="totp-sec">22</span>
+              <div class="vault-rows" id="vault-rows">
+                <div class="v-row" data-folder="eng">
+                  <div><b>Acme Dev Portal</b><small>dev.example.org · Engineering</small></div>
+                  <div class="v-actions">
+                    <span class="v-secret" data-mask="••••••••••" data-plain="timber-cloud-94">••••••••••</span>
+                    <button type="button" class="v-btn" data-vault-reveal>Show</button>
+                    <button type="button" class="v-btn" data-vault-copy="timber-cloud-94">Copy</button>
+                  </div>
                 </div>
+                <div class="v-row" data-folder="work">
+                  <div><b>Sandbox Hub</b><small>sandbox.example.net · Work</small></div>
+                  <div class="v-actions">
+                    <span class="v-secret" data-mask="••••••••••" data-plain="slate-lantern-27">••••••••••</span>
+                    <button type="button" class="v-btn" data-vault-reveal>Show</button>
+                    <button type="button" class="v-btn" data-vault-copy="slate-lantern-27">Copy</button>
+                  </div>
+                </div>
+                <div class="v-row" data-folder="eng">
+                  <div><b>Local Docs Sync</b><small>docs.example.org · Engineering</small></div>
+                  <div class="v-actions">
+                    <span class="v-secret" data-mask="••••••••••" data-plain="amber-brook-51">••••••••••</span>
+                    <button type="button" class="v-btn" data-vault-reveal>Show</button>
+                    <button type="button" class="v-btn" data-vault-copy="amber-brook-51">Copy</button>
+                  </div>
+                </div>
+              </div>
+              <div class="vault-foot">
+                <span>Generated: <code id="vault-gen-pass">river-spark-83</code></span>
+                <button type="button" class="v-btn" id="vault-gen-btn">Regenerate</button>
               </div>
             </div>
             <div class="touch-veil">
               <button type="button" class="touch-btn" id="touch-unlock" aria-label="Touch ID unlock sample vault">
                 <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .13-5.22-1.8-8"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
               </button>
-              <span class="touch-cap">Tap Touch ID to peek Sample Demo</span>
+              <span class="touch-cap">Tap Touch ID to unlock KeeSZ Demo</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Lab 6B: Dedicated TOTP 2FA Authenticator Window (100% Fictional Demo Data) -->
+      <div class="bezel reveal" style="--delay:120ms">
+        <div class="bezel-core lab-inner">
+          <div class="lab-top">
+            <div class="lab-title">
+              <h3>TOTP 2FA Authenticator</h3>
+              <p>Offline 30-second countdown codes, QR screen scan, and backup imports.</p>
+            </div>
+            <div class="seg-bar" id="totp-bar" role="tablist">
+              <div class="seg-slider" aria-hidden="true"></div>
+              <button class="seg-btn is-active" data-totp-tab="codes" role="tab">Live Codes</button>
+              <button class="seg-btn" data-totp-tab="import" role="tab">QR &amp; Import</button>
+            </div>
+          </div>
+          <div class="totp-stage">
+            <div class="totp-panel is-shown" id="totp-codes-panel">
+              <div class="totp-head">
+                <span>Offline Two-Factor · Sample Codes</span>
+                <span class="totp-live-badge"><span class="pulse-dot" aria-hidden="true"></span> Click any code to copy</span>
+              </div>
+              <div class="vault-rows">
+                <div class="v-row">
+                  <div><b>Example CI</b><small>deploy@example.org</small></div>
+                  <div class="v-actions">
+                    <span class="totp-code" data-sample-code="482 190">482 190</span>
+                    <div class="totp-ring-wrap">
+                      <svg class="totp-ring-svg" width="30" height="30" viewBox="0 0 28 28"><circle class="totp-ring-track" cx="14" cy="14" r="10"/><circle class="totp-ring-fill" cx="14" cy="14" r="10"/></svg>
+                      <span class="totp-sec">22</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="v-row">
+                  <div><b>Staging Test</b><small>qa@example.net</small></div>
+                  <div class="v-actions">
+                    <span class="totp-code" data-sample-code="915 304">915 304</span>
+                    <div class="totp-ring-wrap">
+                      <svg class="totp-ring-svg" width="30" height="30" viewBox="0 0 28 28"><circle class="totp-ring-track" cx="14" cy="14" r="10"/><circle class="totp-ring-fill" cx="14" cy="14" r="10"/></svg>
+                      <span class="totp-sec">22</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="v-row">
+                  <div><b>Sandbox Git</b><small>builder@example.org</small></div>
+                  <div class="v-actions">
+                    <span class="totp-code" data-sample-code="607 248">607 248</span>
+                    <div class="totp-ring-wrap">
+                      <svg class="totp-ring-svg" width="30" height="30" viewBox="0 0 28 28"><circle class="totp-ring-track" cx="14" cy="14" r="10"/><circle class="totp-ring-fill" cx="14" cy="14" r="10"/></svg>
+                      <span class="totp-sec">22</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="totp-panel" id="totp-import-panel">
+              <div class="vault-bar">
+                <div class="vault-lbl">Universal Backup &amp; QR Setup</div>
+                <div class="vault-chips" id="totp-import-modes" role="tablist">
+                  <button type="button" class="vault-chip is-active" data-import-mode="qr" role="tab">Screen QR</button>
+                  <button type="button" class="vault-chip" data-import-mode="file" role="tab">Backup File</button>
+                  <button type="button" class="vault-chip" data-import-mode="uri" role="tab">Setup Link</button>
+                </div>
+              </div>
+              <div class="totp-scan-box">
+                <div class="qr-frame" aria-hidden="true">
+                  <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--ink);opacity:0.8"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><path d="M15 15h2v2h-2zM19 15h2v2h-2zM15 19h2v2h-2zM19 19h2v2h-2z"/></svg>
+                  <div class="qr-beam"></div>
+                </div>
+                <div class="totp-import-meta">
+                  <b id="totp-import-title">Screen Capture QR Scan</b>
+                  <span id="totp-import-desc">Drag over any two-factor QR code on screen or paste from clipboard — detected and saved privately offline.</span>
+                  <span class="totp-import-pill" id="totp-import-status">✓ Detected Demo Portal (30s two-factor code)</span>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -2172,8 +2442,8 @@
   <div class="wrap">
     <div class="sec-head reveal">
       <p class="sec-kicker">What szcast Does</p>
-      <h2>Everything built in Swift 6</h2>
-      <p>Scannable by surface — zero Electron wrappers, zero telemetry.</p>
+      <h2>Everything built cleanly for Mac</h2>
+      <p>Fast native tools for daily workflows — everything stays private on your device.</p>
     </div>
 
     <div class="matrix-grid">
@@ -2219,8 +2489,9 @@
       <div class="feat-group reveal" style="--delay:180ms">
         <h3>Hardware, Vaults &amp; Themes <span>Native</span></h3>
         <ul class="feat-list">
-          <li><b>KeeSZ Vault</b> — Standalone password manager with Touch ID, 2FA, folders &amp; generator</li>
-          <li><b>TOTP &amp; DDG Email</b> — offline two-factor rings (<kbd class="kbd">Hyper+T</kbd>), universal import &amp; disposable aliases</li>
+          <li><b>KeeSZ Password Vault</b> — Standalone KeePass password manager with Touch ID, folders, 2FA &amp; generator</li>
+          <li><b>TOTP Authenticator</b> — Offline two-step rings (<kbd class="kbd">Hyper+T</kbd>), screen QR scan &amp; universal backup import</li>
+          <li><b>DuckDuckGo Email</b> — One-tap disposable private email aliases from the launcher</li>
           <li><b>Display Tweaks</b> — per-display RGB Black/Mid/White LUT sliders + <code>.gammaset</code></li>
           <li><b>System Stats</b> — menu bar Upload-above-Download speed, CPU, RAM, battery</li>
           <li><b>Screen Utilities</b> — Vision OCR + QR scanner, Clean Keyboard tap lock</li>
@@ -2365,7 +2636,7 @@
         <li class="step-card" data-step="1">
           <button type="button" class="step-trigger" aria-expanded="false">
             <div class="step-trigger-copy">
-              <strong>Download v2.0.0 DMG</strong>
+              <strong>Download v2.0.1 DMG</strong>
               <span>From GitHub Releases (macOS 26+ Apple silicon).</span>
             </div>
             <span class="step-chev">Release <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg></span>
@@ -2375,13 +2646,13 @@
               <div class="step-stage">
                 <div class="rel-pop">
                   <div class="rel-meta">
-                    <span class="rel-tag"><span class="pulse-dot" aria-hidden="true"></span> Latest Release · v2.0.0</span>
-                    <b>szcast-2.0.0.dmg</b>
+                    <span class="rel-tag"><span class="pulse-dot" aria-hidden="true"></span> Latest Release · v2.0.1</span>
+                    <b>szcast-2.0.1.dmg</b>
                     <small>github.com/sauravsz/szcast/releases/latest</small>
                   </div>
                   <div class="rel-actions">
                     <a class="cta-ghost nav-sm" href="https://github.com/sauravsz/szcast/releases/latest" target="_blank" rel="noopener">GitHub Releases ↗</a>
-                    <a class="cta nav-cta" href="https://github.com/sauravsz/szcast/releases/latest/download/szcast-2.0.0.dmg">
+                    <a class="cta nav-cta" href="https://github.com/sauravsz/szcast/releases/latest/download/szcast-2.0.1.dmg">
                       <span>Download DMG</span>
                       <span class="cta-orb" aria-hidden="true">↓</span>
                     </a>
@@ -2406,7 +2677,7 @@
                 <div class="mini-win">
                   <div class="mini-bar">
                     <span class="lights"><i></i><i></i><i></i></span>
-                    <span>szcast-2.0.0.dmg</span>
+                    <span>szcast-2.0.1.dmg</span>
                     <span>Finder</span>
                   </div>
                   <div class="dmg-canvas">
@@ -2828,7 +3099,7 @@ cd szcast
     var items = stack.querySelectorAll('.stack-item');
     items.forEach(function (el) {
       var pos = parseInt(el.getAttribute('data-pos'), 10);
-      el.setAttribute('data-pos', String((pos + 2) % items.length));
+      el.setAttribute('data-pos', String((pos + items.length - 1) % items.length));
     });
   }
   if (stack && shuffleBtn) {
@@ -2927,16 +3198,16 @@ cd szcast
     if (flowFeed) flowFeed.style.display = showCatch ? 'none' : 'grid';
   });
 
-  /* ── Lab 6: Sample KeeSZ + TOTP 2FA Peek (Synthetic Demo) ─ */
+  /* ── Lab 6A: Sample KeeSZ Password Vault Window (Synthetic) */
   var vaultStage = document.getElementById('vault-stage');
   var touchUnlock = document.getElementById('touch-unlock');
   var vaultToggle = document.getElementById('vault-toggle');
-  var totpFills = document.querySelectorAll('.totp-ring-fill');
-  var totpSecs = document.querySelectorAll('.totp-sec');
-  var totpCodes = document.querySelectorAll('[data-sample-code]');
-  var samplePairs = [['482 190', '915 304'], ['604 821', '139 572'], ['731 046', '548 219']];
-  var samplePairIdx = 0;
-  var demoSec = 22;
+  var vaultFolders = document.querySelectorAll('#vault-folders .vault-chip');
+  var vaultRows = document.querySelectorAll('#vault-rows .v-row');
+  var vaultGenPass = document.getElementById('vault-gen-pass');
+  var vaultGenBtn = document.getElementById('vault-gen-btn');
+  var sampleGenerated = ['river-spark-83', 'cedar-pulse-46', 'moss-haven-19', 'pebble-flare-62'];
+  var sampleGenIdx = 0;
 
   function setVaultLocked(locked) {
     if (!vaultStage || !vaultToggle) return;
@@ -2953,8 +3224,108 @@ cd szcast
   }
   setVaultLocked(true);
 
+  vaultFolders.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var folder = chip.getAttribute('data-folder');
+      vaultFolders.forEach(function (c) { c.classList.toggle('is-active', c === chip); });
+      vaultRows.forEach(function (row) {
+        var match = folder === 'all' || row.getAttribute('data-folder') === folder;
+        row.classList.toggle('is-hidden', !match);
+      });
+    });
+  });
+
+  document.querySelectorAll('[data-vault-reveal]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var secretEl = btn.parentElement && btn.parentElement.querySelector('.v-secret');
+      if (!secretEl) return;
+      var showing = secretEl.textContent === secretEl.getAttribute('data-plain');
+      secretEl.textContent = showing ? secretEl.getAttribute('data-mask') : secretEl.getAttribute('data-plain');
+      btn.textContent = showing ? 'Show' : 'Hide';
+    });
+  });
+
+  document.querySelectorAll('[data-vault-copy]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var secret = btn.getAttribute('data-vault-copy') || '';
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(secret).catch(function () {});
+      }
+      btn.textContent = '✓ Copied';
+      btn.classList.add('is-done');
+      setTimeout(function () {
+        btn.textContent = 'Copy';
+        btn.classList.remove('is-done');
+      }, 1200);
+    });
+  });
+
+  if (vaultGenBtn && vaultGenPass) {
+    vaultGenBtn.addEventListener('click', function () {
+      sampleGenIdx = (sampleGenIdx + 1) % sampleGenerated.length;
+      vaultGenPass.textContent = sampleGenerated[sampleGenIdx];
+    });
+  }
+
+  /* ── Lab 6B: Sample TOTP 2FA Authenticator Window (Synthetic) */
+  var totpCodesPanel = document.getElementById('totp-codes-panel');
+  var totpImportPanel = document.getElementById('totp-import-panel');
+  initSegBar('totp-bar', function (btn) {
+    var showImport = btn.getAttribute('data-totp-tab') === 'import';
+    if (totpCodesPanel) totpCodesPanel.classList.toggle('is-shown', !showImport);
+    if (totpImportPanel) totpImportPanel.classList.toggle('is-shown', showImport);
+  });
+
+  var totpImportModes = {
+    qr: {
+      title: 'Screen Capture QR Scan',
+      desc: 'Drag over any two-factor QR code on screen or paste from clipboard — detected and saved privately offline.',
+      status: '✓ Detected Demo Portal (30s two-factor code)'
+    },
+    file: {
+      title: 'Encrypted & Plain Backup Import',
+      desc: 'Open exported authenticator bundles or spreadsheet lists with clean duplicate preview before saving.',
+      status: '✓ Imported 3 sample accounts into offline storage'
+    },
+    uri: {
+      title: 'One-Tap Setup Links',
+      desc: 'Paste standard authenticator links directly into TOTP — codes start ticking immediately offline.',
+      status: '✓ Ready: Example CI · 6 digits · 30s timer'
+    }
+  };
+  var totpImportTitle = document.getElementById('totp-import-title');
+  var totpImportDesc = document.getElementById('totp-import-desc');
+  var totpImportStatus = document.getElementById('totp-import-status');
+  document.querySelectorAll('#totp-import-modes .vault-chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var mode = chip.getAttribute('data-import-mode');
+      var info = totpImportModes[mode];
+      if (!info) return;
+      document.querySelectorAll('#totp-import-modes .vault-chip').forEach(function (c) {
+        c.classList.toggle('is-active', c === chip);
+      });
+      if (totpImportTitle) totpImportTitle.textContent = info.title;
+      if (totpImportDesc) totpImportDesc.textContent = info.desc;
+      if (totpImportStatus) totpImportStatus.textContent = info.status;
+    });
+  });
+
+  var totpWraps = document.querySelectorAll('.totp-ring-wrap');
+  var totpFills = document.querySelectorAll('.totp-ring-fill');
+  var totpSecs = document.querySelectorAll('.totp-sec');
+  var totpCodes = document.querySelectorAll('[data-sample-code]');
+  var sampleTriples = [
+    ['482 190', '915 304', '607 248'],
+    ['604 821', '139 572', '318 905'],
+    ['731 046', '548 219', '860 412']
+  ];
+  var sampleTripleIdx = 0;
+  var demoSec = 22;
+
   function updateSampleTotp() {
     var offset = 62.83 * (1 - demoSec / 30);
+    var expiring = demoSec <= 5;
+    totpWraps.forEach(function (w) { w.classList.toggle('is-expiring', expiring); });
     totpFills.forEach(function (c) { c.style.strokeDashoffset = offset.toFixed(2); });
     totpSecs.forEach(function (s) { s.textContent = String(demoSec); });
   }
@@ -2964,9 +3335,14 @@ cd szcast
       demoSec--;
       if (demoSec <= 0) {
         demoSec = 30;
-        samplePairIdx = (samplePairIdx + 1) % samplePairs.length;
+        sampleTripleIdx = (sampleTripleIdx + 1) % sampleTriples.length;
         totpCodes.forEach(function (el, idx) {
-          el.textContent = samplePairs[samplePairIdx][idx % 2];
+          var nextCode = sampleTriples[sampleTripleIdx][idx % 3];
+          el.textContent = nextCode;
+          el.setAttribute('data-sample-code', nextCode);
+          el.classList.remove('is-rolling');
+          void el.offsetWidth;
+          el.classList.add('is-rolling');
         });
       }
       updateSampleTotp();
@@ -2974,12 +3350,12 @@ cd szcast
   }
   totpCodes.forEach(function (el) {
     el.addEventListener('click', function () {
-      var prev = el.textContent;
+      var code = el.getAttribute('data-sample-code') || el.textContent;
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(prev.replace(/\s+/g, '')).catch(function () {});
+        navigator.clipboard.writeText(code.replace(/\s+/g, '')).catch(function () {});
       }
       el.textContent = '✓ Copied';
-      setTimeout(function () { el.textContent = prev; }, 1100);
+      setTimeout(function () { el.textContent = el.getAttribute('data-sample-code') || code; }, 1100);
     });
   });
 

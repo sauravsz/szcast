@@ -161,10 +161,15 @@ actor DeepgramAudioService {
 /// Persistent Deepgram WebSocket client streaming live PCM16 frames during capture.
 actor DeepgramStreamingSession {
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DeepgramStream")
+    private static let maxPendingBytes = 160_000 // ~5s of 16 kHz mono PCM16 pre-connect buffer
     private var task: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
     private var transcripts: [String] = []
     private var failed = false
+    private var started = false
+    private var pendingFrames: [Data] = []
+    private var pendingBytes = 0
+    private var droppedEarlyAudio = false
 
     func start(
         apiKey: String,
@@ -172,12 +177,17 @@ actor DeepgramStreamingSession {
         language: String?,
         keyterms: [String]
     ) {
-        cancel()
+        receiveTask?.cancel()
+        receiveTask = nil
+        task?.cancel(with: .normalClosure, reason: nil)
+        task = nil
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanKey.isEmpty,
               let url = DeepgramAudioService.streamingURL(model: model, language: language, keyterms: keyterms)
         else {
             failed = true
+            pendingFrames.removeAll(keepingCapacity: false)
+            pendingBytes = 0
             return
         }
         var request = URLRequest(url: url)
@@ -186,8 +196,19 @@ actor DeepgramStreamingSession {
         let ws = URLSession.shared.webSocketTask(with: request)
         self.task = ws
         self.failed = false
+        self.started = true
         self.transcripts = []
         ws.resume()
+
+        for frame in pendingFrames {
+            ws.send(.data(frame)) { [weak self] error in
+                if error != nil {
+                    Task { await self?.markFailed() }
+                }
+            }
+        }
+        pendingFrames.removeAll(keepingCapacity: false)
+        pendingBytes = 0
 
         self.receiveTask = Task { [weak self] in
             while let self, !Task.isCancelled {
@@ -211,13 +232,34 @@ actor DeepgramStreamingSession {
         }
     }
 
-    func sendPCM(_ samples: [Float]) {
-        guard !failed, let task, !samples.isEmpty else { return }
+    private static func pcm16Data(from samples: [Float]) -> Data {
         var data = Data(capacity: samples.count * 2)
         for sample in samples {
             let clamped = max(-1.0, min(1.0, sample))
             var pcm16 = Int16(clamped * 32_767.0).littleEndian
             withUnsafeBytes(of: &pcm16) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    func sendPCM(_ samples: [Float]) {
+        guard !failed, !samples.isEmpty else { return }
+        let data = Self.pcm16Data(from: samples)
+        if !started {
+            guard !droppedEarlyAudio else { return }
+            if pendingBytes + data.count <= Self.maxPendingBytes {
+                pendingFrames.append(data)
+                pendingBytes += data.count
+            } else {
+                droppedEarlyAudio = true
+                pendingFrames.removeAll(keepingCapacity: false)
+                pendingBytes = 0
+            }
+            return
+        }
+        guard let task else {
+            droppedEarlyAudio = true
+            return
         }
         task.send(.data(data)) { [weak self] error in
             if error != nil {
@@ -227,7 +269,7 @@ actor DeepgramStreamingSession {
     }
 
     func finish() async -> String? {
-        guard !failed, let ws = task else {
+        guard !failed, !droppedEarlyAudio, let ws = task else {
             cancel()
             return nil
         }
@@ -263,6 +305,10 @@ actor DeepgramStreamingSession {
         receiveTask = nil
         task?.cancel(with: .normalClosure, reason: nil)
         task = nil
+        started = false
+        droppedEarlyAudio = false
+        pendingFrames.removeAll(keepingCapacity: false)
+        pendingBytes = 0
     }
 
     private func markFailed() {

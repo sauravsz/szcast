@@ -40,10 +40,37 @@ struct ChangelogRelease: Identifiable, Sendable {
 enum ChangelogData {
     static let releases: [ChangelogRelease] = [
         ChangelogRelease(
+            id: "2.0.1",
+            version: "2.0.1",
+            date: "December 3, 2026",
+            isLatest: true,
+            summary: "Dictation pause protection, clause-aware self-corrections that keep opening sentences and lead-ins intact across all audio and cleanup models, conditional deterministic restart toggle when AI Polish is off, cleaner launcher root search without top category pills, and native vault/2FA manager upgrades.",
+            categories: [
+                ChangelogCategory(
+                    name: "Dictation Pause Protection & Cleanup",
+                    icon: "waveform.and.mic",
+                    items: [
+                        "Replaced destructive mid-recording pause slicing with non-advancing pause boundaries (after 10s speech + 1.5s quiet) and contiguous chunk validation, while disabling mid-clip pause splits during hold-to-talk.",
+                        "Protected soft opening phrases across audio conditioning noise gates, lowered energy VAD fallback thresholds to retain soft starts before pauses, and added pre-connect WebSocket PCM buffering for Deepgram streaming.",
+                        "Rewrote deterministic backtrack resolution to splice replacements onto local clauses and matching entity/time slots cleanly instead of wiping sentence prefixes, and removed \"or rather\" from aggressive restarts.",
+                        "When AI Polish is on (default), full text goes to AI cleanup first with deterministic fallback on unresolved cues and stronger opening-sentence guards; added a conditional Resolve self-corrections toggle shown when AI Polish is off."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Launcher, Vault & 2FA Improvements",
+                    icon: "sparkles",
+                    items: [
+                        "Removed the horizontal category filter pill bar from root launcher search for a cleaner search header.",
+                        "Replaced external vault dependencies with a native pure-Swift vault manager and rebuilt the 2FA authenticator with RFC 6238/4226/Steam support, universal encrypted/plaintext imports, QR scanning, and memory scrubbing."
+                    ]
+                )
+            ]
+        ),
+        ChangelogRelease(
             id: "2.0.0",
             version: "2.0.0",
             date: "December 2, 2026",
-            isLatest: true,
+            isLatest: false,
             summary: "Major 2.0 release: redesigned Settings & modals with full-window theming across all 6 presets (fun us, OLED Black, Nordic Slate, Warm Espresso, Studio Dark, szcast Dark) and Light Appearance adaptation, dedicated Appearance pane & consolidated General settings, optional Plus Jakarta Sans typography, 3-tab Model Library, AI Emoji Search, Flow Meeting Notetaker, Native AI Agent Mode, Indic Core ML ASR, M1-tuned dictation, and zero-prompt Sealed Secret Vault.",
             categories: [
                 ChangelogCategory(
@@ -585,7 +612,7 @@ struct ChangelogSettingsView: View {
     private let filterOptions = ["All", "v2.0", "v1.1", "v1.0"]
 
     private var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "2.0.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "2.0.1"
     }
 
     private var filteredReleases: [ChangelogRelease] {

@@ -129,7 +129,7 @@ enum DictationAudioChunks {
         suppressEdgeClicks(&filtered)
 
         // 3b. Soft stationary room/fan noise attenuation preserving speech transients cleanly.
-        applyStationaryNoiseGate(&filtered)
+        let gateInfo = applyStationaryNoiseGate(&filtered)
 
         // 4. Active-speech RMS estimator (excludes silent frames so pauses do not skew leveling).
         var globalRMS: Float = 0
@@ -187,7 +187,21 @@ enum DictationAudioChunks {
                 }
             }
         }
-        return trimSilence(filtered)
+        let appliedGain = gain > 1.05 ? gain : 1.0
+        // Keep soft opening speech above trimmer threshold even when attenuated near the noise gate.
+        let preservedFrames: [Bool]? = gateInfo.map { info in
+            info.preGateRMS.map { rms in
+                rms * appliedGain >= 0.0022 && rms >= info.noiseFloor * 1.12
+            }
+        }
+        return trimSilence(
+            filtered,
+            leadingPaddingSamples: 2_400,
+            trailingPaddingSamples: 2_400,
+            frameSize: 320,
+            rmsThreshold: 0.0022,
+            preservedFrames: preservedFrames
+        )
     }
 
     /// Trims leading and trailing dead air using 20ms vDSP RMS windows so ASR skips idle frames.
@@ -197,6 +211,24 @@ enum DictationAudioChunks {
         trailingPaddingSamples: Int = 2_400,
         frameSize: Int = 320,
         rmsThreshold: Float = 0.0022
+    ) -> [Float] {
+        trimSilence(
+            samples,
+            leadingPaddingSamples: leadingPaddingSamples,
+            trailingPaddingSamples: trailingPaddingSamples,
+            frameSize: frameSize,
+            rmsThreshold: rmsThreshold,
+            preservedFrames: nil
+        )
+    }
+
+    private static func trimSilence(
+        _ samples: [Float],
+        leadingPaddingSamples: Int,
+        trailingPaddingSamples: Int,
+        frameSize: Int,
+        rmsThreshold: Float,
+        preservedFrames: [Bool]?
     ) -> [Float] {
         guard samples.count > frameSize * 2 else { return samples }
         let frameCount = samples.count / frameSize
@@ -208,7 +240,8 @@ enum DictationAudioChunks {
             for idx in 0..<frameCount {
                 var rms: Float = 0
                 vDSP_rmsqv(base.advanced(by: idx * frameSize), 1, &rms, vDSP_Length(frameSize))
-                if rms >= rmsThreshold {
+                let preserved = preservedFrames.map { idx < $0.count && $0[idx] } ?? false
+                if rms >= rmsThreshold || preserved {
                     if firstSpeechFrame == nil { firstSpeechFrame = idx }
                     lastSpeechFrame = idx
                 }
@@ -283,10 +316,11 @@ enum DictationAudioChunks {
         samples = output
     }
 
-    private static func applyStationaryNoiseGate(_ samples: inout [Float]) {
+    @discardableResult
+    private static func applyStationaryNoiseGate(_ samples: inout [Float]) -> (noiseFloor: Float, preGateRMS: [Float])? {
         let hop = 320 // 20ms frames
         let frameCount = samples.count / hop
-        guard frameCount >= 8 else { return }
+        guard frameCount >= 8 else { return nil }
 
         var rmsValues = [Float](repeating: 0, count: frameCount)
         samples.withUnsafeBufferPointer { ptr in
@@ -301,13 +335,13 @@ enum DictationAudioChunks {
         let noiseFloor = sorted[max(0, (sorted.count * 15) / 100)]
         let speechCeiling = sorted[min(sorted.count - 1, (sorted.count * 85) / 100)]
         guard noiseFloor > 0.0005, noiseFloor < 0.015, speechCeiling / max(1e-6, noiseFloor) >= 2.5 else {
-            return
+            return nil
         }
 
-        let gateThreshold = noiseFloor * 1.4
+        let gateThreshold = noiseFloor * 1.25
         var prevGain: Float = 1.0
         for f in 0..<frameCount {
-            let targetGain: Float = rmsValues[f] < gateThreshold ? 0.30 : 1.0
+            let targetGain: Float = rmsValues[f] < gateThreshold ? 0.45 : 1.0
             let start = f * hop
             let end = (f == frameCount - 1) ? samples.count : (start + hop)
             let span = max(1, end - start)
@@ -332,6 +366,7 @@ enum DictationAudioChunks {
             }
             prevGain = targetGain
         }
+        return (noiseFloor, rmsValues)
     }
 
     /// Acoustic gate filtering out accidental brief (<150ms) key clicks before ASR wakeup.

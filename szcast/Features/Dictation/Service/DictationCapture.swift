@@ -218,7 +218,7 @@ final class DictationCapture {
     var onLevels: (([Float]) -> Void)?
     var onLimit: (() -> Void)?
     var onSamples: (@Sendable ([Float]) -> Void)?
-    var onPauseChunk: (@Sendable (_ rangeEndSample: Int, _ chunk: [Float]) -> Void)?
+    var onPauseBoundary: (@Sendable (_ candidateEndSample: Int) -> Void)?
     var onSilenceWarning: ((Bool) -> Void)?
     var onClippingWarning: ((Bool) -> Void)?
     var onClamshellWarning: ((Bool) -> Void)?
@@ -346,7 +346,7 @@ final class DictationCapture {
             .contains(UInt32(bitPattern: device.transportType))
 
         let samplesHandler = self.onSamples
-        let pauseHandler = self.onPauseChunk
+        let pauseHandler = self.onPauseBoundary
         let maxSamples = allowLongCapture
             ? DictationWire.sampleRate * 3_600 * 6
             : DictationWire.maximumSamples
@@ -373,7 +373,7 @@ final class DictationCapture {
                 onLevels: callbacks.onLevels,
                 onLimit: callbacks.onLimit,
                 onSamples: callbacks.onSamples,
-                onPauseChunk: callbacks.onPauseChunk,
+                onPauseBoundary: callbacks.onPauseBoundary,
                 onSilenceWarning: callbacks.onSilenceWarning,
                 onClippingWarning: callbacks.onClippingWarning,
                 onAutoStopSilence: callbacks.onAutoStopSilence
@@ -394,7 +394,7 @@ final class DictationCapture {
             onLevels: callbacks.onLevels,
             onLimit: callbacks.onLimit,
             onSamples: callbacks.onSamples,
-            onPauseChunk: callbacks.onPauseChunk,
+            onPauseBoundary: callbacks.onPauseBoundary,
             onSilenceWarning: callbacks.onSilenceWarning,
             onClippingWarning: callbacks.onClippingWarning,
             onAutoStopSilence: callbacks.onAutoStopSilence)
@@ -474,7 +474,7 @@ final class DictationCapture {
         let onLevels: @Sendable ([Float]) -> Void
         let onLimit: @Sendable () -> Void
         let onSamples: (@Sendable ([Float]) -> Void)?
-        let onPauseChunk: (@Sendable (_ rangeEndSample: Int, _ chunk: [Float]) -> Void)?
+        let onPauseBoundary: (@Sendable (_ candidateEndSample: Int) -> Void)?
         let onSilenceWarning: (@Sendable (Bool) -> Void)?
         let onClippingWarning: (@Sendable (Bool) -> Void)?
         let onAutoStopSilence: (@Sendable () -> Void)?
@@ -483,7 +483,7 @@ final class DictationCapture {
     nonisolated private static func makeCollectorCallbacks(
         capture: DictationCapture,
         samplesHandler: (@Sendable ([Float]) -> Void)?,
-        pauseHandler: (@Sendable (Int, [Float]) -> Void)?
+        pauseHandler: (@Sendable (Int) -> Void)?
     ) -> CollectorCallbacks {
         CollectorCallbacks(
             onLevels: { [weak capture] levels in
@@ -493,7 +493,7 @@ final class DictationCapture {
                 Task { @MainActor [weak capture] in capture?.onLimit?() }
             },
             onSamples: samplesHandler,
-            onPauseChunk: pauseHandler,
+            onPauseBoundary: pauseHandler,
             onSilenceWarning: { [weak capture] silent in
                 Task { @MainActor [weak capture] in capture?.onSilenceWarning?(silent) }
             },
@@ -632,6 +632,11 @@ final class DictationCapture {
         guard session != nil || audioEngine != nil else { return [] }
         return collector?.snapshot() ?? []
     }
+
+    func slice(from startSample: Int, upTo candidateEndSample: Int) -> (endSample: Int, samples: [Float])? {
+        guard session != nil || audioEngine != nil else { return nil }
+        return collector?.slice(from: startSample, upTo: candidateEndSample)
+    }
 }
 
 private struct AudioEngineBox: @unchecked Sendable {
@@ -664,8 +669,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
     private var clippingStreak = 0
     private var nonClippingSamples = 0
     private var clippingReported = false
-    private var lastPauseEmittedIndex = 0
-    private var activeSpeechSinceEmitSamples = 0
+    private var activeSpeechSinceNotifySamples = 0
     private var trailingPauseSamples = 0
     private var maximumSamples: Int
     private var muted: Bool
@@ -676,7 +680,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
     private var onLevels: @Sendable ([Float]) -> Void
     private var onLimit: @Sendable () -> Void
     private var onSamples: (@Sendable ([Float]) -> Void)?
-    private var onPauseChunk: (@Sendable (_ rangeEndSample: Int, _ chunk: [Float]) -> Void)?
+    private var onPauseBoundary: (@Sendable (_ candidateEndSample: Int) -> Void)?
     private var onSilenceWarning: (@Sendable (Bool) -> Void)?
     private var onClippingWarning: (@Sendable (Bool) -> Void)?
     private var onAutoStopSilence: (@Sendable () -> Void)?
@@ -690,7 +694,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
         onLevels: @escaping @Sendable ([Float]) -> Void,
         onLimit: @escaping @Sendable () -> Void,
         onSamples: (@Sendable ([Float]) -> Void)? = nil,
-        onPauseChunk: (@Sendable (_ rangeEndSample: Int, _ chunk: [Float]) -> Void)? = nil,
+        onPauseBoundary: (@Sendable (_ candidateEndSample: Int) -> Void)? = nil,
         onSilenceWarning: (@Sendable (Bool) -> Void)? = nil,
         onClippingWarning: (@Sendable (Bool) -> Void)? = nil,
         onAutoStopSilence: (@Sendable () -> Void)? = nil
@@ -705,7 +709,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
         self.onLevels = onLevels
         self.onLimit = onLimit
         self.onSamples = onSamples
-        self.onPauseChunk = onPauseChunk
+        self.onPauseBoundary = onPauseBoundary
         self.onSilenceWarning = onSilenceWarning
         self.onClippingWarning = onClippingWarning
         self.onAutoStopSilence = onAutoStopSilence
@@ -723,7 +727,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
         onLevels: @escaping @Sendable ([Float]) -> Void,
         onLimit: @escaping @Sendable () -> Void,
         onSamples: (@Sendable ([Float]) -> Void)?,
-        onPauseChunk: (@Sendable (_ rangeEndSample: Int, _ chunk: [Float]) -> Void)?,
+        onPauseBoundary: (@Sendable (_ candidateEndSample: Int) -> Void)?,
         onSilenceWarning: (@Sendable (Bool) -> Void)?,
         onClippingWarning: (@Sendable (Bool) -> Void)?,
         onAutoStopSilence: (@Sendable () -> Void)?
@@ -743,8 +747,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             self.clippingStreak = 0
             self.nonClippingSamples = 0
             self.clippingReported = false
-            self.lastPauseEmittedIndex = 0
-            self.activeSpeechSinceEmitSamples = 0
+            self.activeSpeechSinceNotifySamples = 0
             self.trailingPauseSamples = 0
             self.trailingSilentSamples = 0
             self.autoStopTriggered = false
@@ -752,7 +755,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             self.onLevels = onLevels
             self.onLimit = onLimit
             self.onSamples = onSamples
-            self.onPauseChunk = onPauseChunk
+            self.onPauseBoundary = onPauseBoundary
             self.onSilenceWarning = onSilenceWarning
             self.onClippingWarning = onClippingWarning
             self.onAutoStopSilence = onAutoStopSilence
@@ -769,7 +772,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             onLevels = { _ in }
             onLimit = {}
             onSamples = nil
-            onPauseChunk = nil
+            onPauseBoundary = nil
             onSilenceWarning = nil
             onClippingWarning = nil
             onAutoStopSilence = nil
@@ -874,23 +877,17 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             }
         }
 
-        // Speculative pause chunking: emit quiet-cut slice when >= 2.0s speech precedes >= 400ms pause.
-        if !muted, onPauseChunk != nil {
+        // Notify pause boundary after >=10s speech + 1.5s pause without advancing collector read cursor.
+        if !muted, onPauseBoundary != nil {
             if chunkRms < 0.002 {
                 trailingPauseSamples += chunk.count
-                if activeSpeechSinceEmitSamples >= 32_000, trailingPauseSamples >= 6_400 {
-                    let cutIndex = DictationAudioChunks.liveCut(
-                        in: samples, from: lastPauseEmittedIndex, to: samples.count)
-                    if cutIndex - lastPauseEmittedIndex >= 24_000 {
-                        let slice = Array(samples[lastPauseEmittedIndex..<cutIndex])
-                        lastPauseEmittedIndex = cutIndex
-                        activeSpeechSinceEmitSamples = 0
-                        trailingPauseSamples = 0
-                        onPauseChunk?(cutIndex, slice)
-                    }
+                if activeSpeechSinceNotifySamples >= 160_000, trailingPauseSamples >= 24_000 {
+                    activeSpeechSinceNotifySamples = 0
+                    trailingPauseSamples = 0
+                    onPauseBoundary?(samples.count)
                 }
             } else if chunkRms >= 0.006 {
-                activeSpeechSinceEmitSamples += chunk.count
+                activeSpeechSinceNotifySamples += chunk.count
                 trailingPauseSamples = 0
             }
         }
@@ -932,4 +929,15 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
     }
 
     func snapshot() -> [Float] { queue.sync { samples } }
+
+    func slice(from startSample: Int, upTo candidateEndSample: Int) -> (endSample: Int, samples: [Float])? {
+        queue.sync {
+            let lower = max(0, startSample)
+            let upper = min(samples.count, candidateEndSample)
+            guard upper - lower >= DictationAudioChunks.minimumLiveSamples else { return nil }
+            let cutIndex = DictationAudioChunks.liveCut(in: samples, from: lower, to: upper)
+            guard cutIndex - lower >= DictationAudioChunks.minimumLiveSamples else { return nil }
+            return (cutIndex, Array(samples[lower..<cutIndex]))
+        }
+    }
 }

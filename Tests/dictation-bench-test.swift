@@ -31,6 +31,19 @@ struct DictationBenchTest {
         guard trimmedSilent.isEmpty else {
             fatalError("Silent buffer should trim to empty, got \(trimmedSilent.count)")
         }
+        // Soft opening sentence before a pause and louder second sentence must survive noise gating and trim.
+        var softOpening = [Float](repeating: 0.0025, count: 120_000)
+        for i in 4_800..<32_000 {
+            softOpening[i] = 0.0055 * sin(Float(i) * 0.11)
+        }
+        for i in 64_000..<108_000 {
+            softOpening[i] = 0.14 * sin(Float(i) * 0.09)
+        }
+        let conditionedSoft = DictationAudioChunks.conditionForTranscription(softOpening)
+        guard conditionedSoft.count >= 95_000 else {
+            fatalError("Soft opening sentence before pause was trimmed/dropped: got \(conditionedSoft.count) samples")
+        }
+
         print(
             String(
                 format: "[bench-audio] 80k -> %d samples (%.1f%% cut) in %.2f ms",
@@ -45,19 +58,23 @@ struct DictationBenchTest {
         let cases: [(input: String, expected: String)] = [
             (
                 "Let's meet Thursday, no wait, Friday at 3 PM.",
-                "Friday at 3 PM."
+                "Let's meet Friday at 3 PM."
             ),
             (
                 "Send the draft to Alex, scratch that, send it to Maya.",
-                "send it to Maya."
+                "Send it to Maya."
             ),
             (
                 "Ship v1.1 on Monday, let me rephrase, ship v1.2 on Tuesday.",
-                "ship v1.2 on Tuesday."
+                "Ship v1.2 on Tuesday."
             ),
             (
                 "Yesterday was great. Let's meet Thursday, no wait, Friday at 3 PM.",
-                "Yesterday was great. Friday at 3 PM."
+                "Yesterday was great. Let's meet Friday at 3 PM."
+            ),
+            (
+                "Define total quality management, or rather explain its core principles.",
+                "Define total quality management, or rather explain its core principles."
             ),
             (
                 "We should we should ship the build tonight.",
@@ -83,7 +100,7 @@ struct DictationBenchTest {
             }
         }
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
-        guard totalRepairs >= cases.count, elapsedMs < 50.0 else {
+        guard totalRepairs >= cases.count - 1, elapsedMs < 50.0 else {
             fatalError("Self-repair suite too slow or missed fires: \(totalRepairs) fires in \(elapsedMs)ms")
         }
         print(String(format: "[bench-repair] %d golden cases, %d fires in %.2f ms", cases.count, totalRepairs, elapsedMs))

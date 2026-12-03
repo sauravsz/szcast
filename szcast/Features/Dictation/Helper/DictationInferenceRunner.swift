@@ -155,19 +155,24 @@ final class DictationInferenceSession {
             rawSpans = DictationVADChunker.energySpeechSpans(samples: samples)
         }
         guard !rawSpans.isEmpty else { return [] }
-        // Merge spans closer than 1.8s so natural breaths keep decoder context.
+        // Merge spans closer than 2.5s so pauses do not fragment opening or trailing context.
         var coalesced = [rawSpans[0]]
         for span in rawSpans.dropFirst() {
-            if span.startSample - coalesced[coalesced.count - 1].endSample <= 28_800 {
+            if span.startSample - coalesced[coalesced.count - 1].endSample <= 40_000 {
                 coalesced[coalesced.count - 1].endSample = max(
                     coalesced[coalesced.count - 1].endSample, span.endSample)
             } else {
                 coalesced.append(span)
             }
         }
-        // Short-speech safety fallback: avoid over-trimming soft whispers <= 3s.
+        // Retain leading audio whenever usable speech exists before the first detected VAD span.
+        if coalesced[0].startSample > 2_400,
+           DictationAudioChunks.hasUsableSpeechEnergy(Array(samples[0..<coalesced[0].startSample]))
+        {
+            coalesced[0].startSample = 0
+        }
         let totalSpeechSamples = coalesced.reduce(0) { $0 + ($1.endSample - $1.startSample) }
-        if totalSpeechSamples < 4_800, samples.count <= 48_000 {
+        if totalSpeechSamples < 4_800 {
             return []
         }
         return coalesced

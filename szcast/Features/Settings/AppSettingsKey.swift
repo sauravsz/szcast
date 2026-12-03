@@ -132,6 +132,7 @@ enum AppSettingsKey: String, CaseIterable {
     case dictationConvertSpokenEmoji = "dictationConvertSpokenEmoji"
     case dictationSpokenPunctuation = "dictationSpokenPunctuation"
     case dictationRemoveFillerWords = "dictationRemoveFillerWords"
+    case dictationDeterministicBacktracks = "dictationDeterministicBacktracks"
     case dictationOtherAudioMode = "dictationOtherAudioMode"
     case dictationAutoCopyToClipboard = "dictationAutoCopyToClipboard"
     case dictationS1Enabled = "dictationS1Enabled"

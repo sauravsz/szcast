@@ -1,6 +1,6 @@
 <h1 align="center">
   <a href="https://szcast.vercel.app"><img src="docs/images/icon.png" alt="szcast app icon" width="128" height="128"></a><br>
-  szcast 2.0
+  szcast 2.0.1
 </h1>
 
 <p align="center">
@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://szcast.vercel.app"><strong>Website</strong></a> ·
-  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.0"><strong>Releases</strong></a> ·
+  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.1"><strong>Releases</strong></a> ·
   <a href="docs/"><strong>Docs</strong></a> ·
   <a href="https://github.com/sauravsz/szcast/issues"><strong>Issues</strong></a>
 </p>
@@ -31,13 +31,14 @@ Pure AppKit + SwiftUI with local SQLite FTS5 storage, device-bound sealed secret
 
 | Area | Capabilities |
 |---|---|
-| **Dictation & Analytics** | Offline Core ML ASR (`Parakeet`, `Qwen`, `SraVaani 1.0`, `Hinglish Apex`, `Banglish Apex`, modal Groq/Deepgram), `Silero VAD v6` + diarization, M1 8 GB tuning (`20 ms` vDSP trim, idle unload), command mode, and WPM **Dictation Insights** |
+| **Dictation & Analytics** | Offline Core ML ASR (`Parakeet`, `Qwen`, `SraVaani 1.0`, `Hinglish Apex`, `Banglish Apex`, modal Groq/Deepgram), `Silero VAD v6` + diarization, pause-safe capture & clause-aware self-corrections across pauses and cleanup models, command mode, and WPM **Dictation Insights** |
 | **Flow Notetaker & CLI** | Live call detection, dual-track mic + system audio, `My Thoughts` scratchpad, structured templates, `[MM:SS]` seek links, FTS5 **Ask All**, 8 export formats, and `szcast-cli` |
 | **Model Library & AI** | 3-tab library (**Voice**, **Text Models** with local `.gguf` + editable BYOK names, **BYOK & Routing** for OpenAI, Gemini, Groq, Ollama, Custom URL), auto **Selected Text** capture, **Agent Mode**, `WKWebView` Artifacts, 6 web search providers, Quick Actions, and AI **Emoji Search** (`Tab` / `AI ⇥`) |
 | **Appearance & Settings** | 6 full-Settings theme presets (`szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, `fun us`) with Light Appearance adaptation, optional **Plus Jakarta Sans** font, consolidated **General**, and **Launch szcast** in **Commands** |
 | **Hardware & Telemetry** | **Display Tweaks** (per-display CoreGraphics RGB LUT curves & `.gammaset` import) and **System Stats** (Mach/IOKit CPU, RAM, disk, battery, Upload-over-Download menu bar monitor) |
-| **Vaults & Utilities** | **KeeSZ** (standalone `.kdbx` / `.kdb` password manager with Touch ID, folders, 2FA & Recycle Bin), offline **TOTP** (TOTP, HOTP & Steam 2FA with universal import), **DuckDuckGo Email** aliases, **Clean Keyboard Mode**, Vision OCR / QR scanner, Focus Timer, Flights, and Travel |
-| **Launcher & Extensions** | `getattrlistbulk` + FSEvents file search (`⌘Y` Quick Look, `⌘K`/`⌘O` Open With), FTS5 clipboard + OCR, 3-level snippet folders, Markdown notes, window layouts & **Rooms**, and embedded JSC `@raycast/api` runtime |
+| **KeeSZ Password Vault** | Native Swift KeePass (`.kdbx` / `.kdb`) vault manager with Touch ID unlock, folders, inline editor & password generator, built-in 2FA fields, history restore, and Recycle Bin exclusion |
+| **TOTP & Utilities** | Standalone offline **TOTP** authenticator (TOTP, HOTP & Steam 2FA, QR scan from file/clipboard/screen, universal encrypted & plaintext backup imports), **DuckDuckGo Email** aliases, **Clean Keyboard Mode**, Vision OCR, Focus Timer, Flights, and Travel |
+| **Launcher & Extensions** | Clean root search (`⌘Space`), `getattrlistbulk` + FSEvents file search (`⌘Y` Quick Look, `⌘K`/`⌘O` Open With), FTS5 clipboard + OCR, 3-level snippet folders, Markdown notes, window layouts & **Rooms**, and embedded JSC `@raycast/api` runtime |
 
 <p align="center">
   <img src="docs/images/appearance.png" alt="Appearance settings and full-Settings presets" width="415">
@@ -46,7 +47,7 @@ Pure AppKit + SwiftUI with local SQLite FTS5 storage, device-bound sealed secret
 
 ## Install & Build
 
-Download **`szcast-2.0.0.dmg`** from [v2.0.0 Releases](https://github.com/sauravsz/szcast/releases/tag/v2.0.0), move **szcast.app** to `/Applications`, and clear quarantine once (self-signed, non-notarized):
+Download **`szcast-2.0.1.dmg`** from [v2.0.1 Releases](https://github.com/sauravsz/szcast/releases/tag/v2.0.1), move **szcast.app** to `/Applications`, and clear quarantine once (self-signed, non-notarized):
 
 ```bash
 xattr -cr /Applications/szcast.app

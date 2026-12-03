@@ -1443,6 +1443,21 @@ struct DictationSettingsView: View {
                     }
                     .buttonStyle(.brandSecondary(compact: true))
                 }
+            } else {
+                DashboardDivider()
+                DashboardLabeledRow {
+                    Text("Resolve self-corrections")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Clean spoken restarts (“actually make that”, “no wait”, “scratch that”) deterministically when AI Polish is off.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationDeterministicBacktracks)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
+                }
             }
         }
     }

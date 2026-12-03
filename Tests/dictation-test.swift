@@ -292,9 +292,18 @@ struct DictationTest {
         }
 
         // Speech Backtracking / Repairs
-        check(DictationTextFormatter.resolveBacktracks("let's meet at 4, actually make that 5"), "5")
-        check(DictationTextFormatter.resolveBacktracks("let's do Tuesday, scratch that, Wednesday"), "Wednesday")
-        check(DictationTextFormatter.resolveBacktracks("call John, sorry I mean Sarah"), "Sarah")
+        check(DictationTextFormatter.resolveBacktracks("let's meet at 4, actually make that 5"), "let's meet at 5")
+        check(DictationTextFormatter.resolveBacktracks("let's do Tuesday, scratch that, Wednesday"), "let's do Wednesday")
+        check(DictationTextFormatter.resolveBacktracks("call John, sorry I mean Sarah"), "call Sarah")
+        check(
+            DictationTextFormatter.resolveBacktracks("Define total quality management, or rather explain its core principles."),
+            "Define total quality management, or rather explain its core principles."
+        )
+        assertTrue(
+            !DictationTextFormatter.hasExplicitBacktrackCue("Define total quality management, or rather explain its core principles.")
+                && DictationTextFormatter.hasExplicitBacktrackCue("Let's meet Thursday, no wait, Friday at 3 PM."),
+            "Explicit backtrack detector keeps 'or rather' intact while flagging spoken restarts"
+        )
         check(
             DictationTextFormatter.resolveBacktracks("This cleanup is actually good and I mean it"),
             "This cleanup is actually good and I mean it"
@@ -638,7 +647,7 @@ struct DictationTest {
         // Phase 3: Sentence-scoped backtrack, stutter collapse, ITN, list continuation, syntax commands, browser routing & diff circuit breaker
         check(
             DictationTextFormatter.resolveBacktracks("Meet at 3pm. Call John, sorry I mean Sarah."),
-            "Meet at 3pm. Sarah."
+            "Meet at 3pm. Call Sarah."
         )
         check(
             DictationTextFormatter.collapseRepetitions("b-b-because wh-what we re-enter by e-mail"),
@@ -707,8 +716,28 @@ struct DictationTest {
             DictationS1Settings.isSafePolishEdit(original: "Ship the release build at five today", candidate: "Ship the release build at 5 PM today.", structure: .prose)
                 && !DictationS1Settings.isSafePolishEdit(original: "Ship the release build at five today please", candidate: "As an AI language model, I cannot assist with that.", structure: .prose)
                 && !DictationS1Settings.isSafePolishEdit(original: "One two three four five six seven eight", candidate: "One.", structure: .prose)
-                && !DictationS1Settings.isSafePolishEdit(original: "Ship clean build", candidate: "Here is a huge greeting 🎉 " + String(repeating: "extra words ", count: 20), structure: .prose),
-            "LLM diff circuit breaker rejects chatty preambles, truncations, and explosive prose hallucinations"
+                && !DictationS1Settings.isSafePolishEdit(original: "Ship clean build", candidate: "Here is a huge greeting 🎉 " + String(repeating: "extra words ", count: 20), structure: .prose)
+                && !DictationS1Settings.isSafePolishEdit(
+                    original: "Define total quality management. This is just a definition and not a fourteen mark answer.",
+                    candidate: "This is just a definition and not a 14-mark answer.",
+                    structure: .prose
+                )
+                && DictationS1Settings.isSafePolishEdit(
+                    original: "Define total quality management. This is just a definition and not a fourteen mark answer.",
+                    candidate: "Define total quality management. This is just a definition and not a 14-mark answer.",
+                    structure: .prose
+                )
+                && !DictationS1Settings.isSafePolishEdit(
+                    original: "Yesterday was great. Let's meet Thursday, no wait, Friday at 3 PM.",
+                    candidate: "Let's meet Friday at 3 PM.",
+                    structure: .prose
+                )
+                && DictationS1Settings.isSafePolishEdit(
+                    original: "Yesterday was great. Let's meet Thursday, no wait, Friday at 3 PM.",
+                    candidate: "Yesterday was great. Let's meet Friday at 3 PM.",
+                    structure: .prose
+                ),
+            "LLM diff circuit breaker rejects chatty preambles, front-sentence drops, truncations, and explosive prose hallucinations"
         )
 
         // Phase 4: Apostrophe-insensitive echo strip, cursor marker extraction & pill positions
@@ -763,7 +792,7 @@ struct DictationTest {
         tortureOut = DictationTextFormatter.format(tortureOut, context: nil)
         check(
             tortureOut,
-            "First item. Sarah at 3:15 PM, because v2.0 in (Column I). "
+            "First item. Call Sarah at 3:15 PM, because v2.0 in (Column I). "
         )
 
         print("Dictation text formatting passed")

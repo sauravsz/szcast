@@ -46056,6 +46056,58 @@
         }
       }
     },
+    "Clean spoken restarts (“actually make that”, “no wait”, “scratch that”) deterministically when AI Polish is off." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereinigt gesprochene Neuansätze („actually make that“, „no wait“, „scratch that“) deterministisch, wenn KI-Feinschliff deaktiviert ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpia reinicios hablados («actually make that», «no wait», «scratch that») de forma determinista cuando el pulido con IA está desactivado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nettoie les reprises orales (« actually make that », « no wait », « scratch that ») de manière déterministe lorsque le polissage IA est désactivé."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI仕上げがオフのとき、言い直し表現（“actually make that”、“no wait”、“scratch that”）を確定的に整理します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AI 다듬기가 꺼져 있을 때 말한 정정 표현(“actually make that”, “no wait”, “scratch that”)을 결정적으로 정리합니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpa reinícios falados (“actually make that”, “no wait”, “scratch that”) de forma determinística quando o polimento por IA estiver desativado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Детерминированно исправляет устные оговорки («actually make that», «no wait», «scratch that»), когда ИИ-полировка отключена."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭 AI 润色时，确定性清理口述更正词（“actually make that”、“no wait”、“scratch that”）。"
+          }
+        }
+      }
+    },
     "Clean up and format transcriptions with on-device S1-mini AI normalization." : {
       "localizations" : {
         "de" : {
@@ -151412,6 +151464,58 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在窗口当前所在的显示器上，调整你上次使用的窗口的大小。"
+          }
+        }
+      }
+    },
+    "Resolve self-corrections" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selbstkorrekturen auflösen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolver autocorrecciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Résoudre les autocorrections"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "言い直しを自動修正"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자기 수정 자동 정리"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolver autocorreções"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исправлять самокоррекцию"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清理口述自纠"
           }
         }
       }

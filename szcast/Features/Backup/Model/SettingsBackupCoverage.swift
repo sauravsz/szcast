@@ -115,6 +115,8 @@ enum SettingsBackupCoverage {
             "Dictation text formatting preferences stay local until backup supports them.",
         AppSettingsKey.dictationRemoveFillerWords.rawValue:
             "Dictation text formatting preferences stay local until backup supports them.",
+        AppSettingsKey.dictationDeterministicBacktracks.rawValue:
+            "Dictation self-correction preferences stay local until backup supports them.",
         AppSettingsKey.dictationAutoCopyToClipboard.rawValue:
             "Clipboard dictation behavior stays local to this Mac.",
         AppSettingsKey.dictationS1Enabled.rawValue:

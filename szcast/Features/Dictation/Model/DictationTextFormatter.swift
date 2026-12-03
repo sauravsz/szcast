@@ -658,31 +658,85 @@ enum DictationTextFormatter {
 
     // MARK: - Backtracking & Speech Repair (Clause / Sentence Scoped)
 
-    private static let backtrackClausePrefix = #"^(?:[^\n.!?]|\.(?!\s|$))+?[,\s]+"#
-    private static let backtrackPatterns: [String] = [
-        "(?i)" + backtrackClausePrefix
-            + #"(?:actually\s+make\s+that|actually\s+wait|actually\s+no|actually\s+never\s+mind)[,\s]+(.+)$"#,
-        "(?i)" + backtrackClausePrefix
-            + #"(?:no\s+wait|wait\s+no|wait\s+actually|wait\s+sorry|sorry\s+no|sorry\s+wait)[,\s]+(.+)$"#,
-        "(?i)" + backtrackClausePrefix
-            + #"(?:scratch\s+that|strike\s+that|let\s+me\s+rephrase)[,\s]+(.+)$"#,
-        "(?i)" + backtrackClausePrefix
-            + #"(?:sorry\s+I\s+mean|I\s+meant\s+to\s+say)[,\s]+(.+)$"#,
-        "(?i)" + backtrackClausePrefix
-            + #"(?:or\s+rather)[,\s]+(.+)$"#
-    ]
+    private static let inlineBacktrackCueAlternation =
+        #"actually\s+make\s+that|actually\s+wait|actually\s+no|actually\s+never\s+mind"#
+        + #"|no\s+wait|wait\s+no|wait\s+actually|wait\s+sorry|sorry\s+no|sorry\s+wait"#
+        + #"|sorry\s+I\s+mean|I\s+meant\s+to\s+say"#
+    private static let clauseBacktrackCueAlternation =
+        #"scratch\s+that|strike\s+that|let\s+me\s+rephrase"#
+    private static let allBacktrackCueAlternation =
+        inlineBacktrackCueAlternation + "|" + clauseBacktrackCueAlternation
 
-    private static let compiledBacktrackRegexes: [NSRegularExpression] = {
-        backtrackPatterns.compactMap { try? NSRegularExpression(pattern: $0, options: []) }
+    private static let backtrackSegmentRegex: NSRegularExpression? = {
+        try? NSRegularExpression(
+            pattern: #"(?:[^\n.!?]|\.(?!\s|$))+(?:(?:\.(?=\s|$)|[!?])+|$)|\n+"#,
+            options: []
+        )
     }()
 
-    /// Resolves mid-sentence corrections inside each individual sentence/clause boundary
-    /// so earlier completed sentences remain completely intact.
+    private static let backtrackCueRegex: NSRegularExpression? = {
+        try? NSRegularExpression(
+            pattern: "(?i)(?:[,;]\\s*|\\s+)(" + allBacktrackCueAlternation + ")[,;\\s]+(.+)$",
+            options: []
+        )
+    }()
+
+    private static let inlineCueCheckRegex: NSRegularExpression? = {
+        try? NSRegularExpression(
+            pattern: "(?i)^(?:" + inlineBacktrackCueAlternation + ")$",
+            options: []
+        )
+    }()
+
+    private static let clauseSeparatorRegex: NSRegularExpression? = {
+        try? NSRegularExpression(
+            pattern: #"(?:;\s+|,\s+(?:(?:and|but|so|or|then|yet|while)\s+)?)"#,
+            options: [.caseInsensitive]
+        )
+    }()
+
+    private static let wordTokenRegex: NSRegularExpression? = {
+        try? NSRegularExpression(pattern: #"[A-Za-z0-9'$€£¥₹][A-Za-z0-9'.:_-]*"#, options: [])
+    }()
+
+    private static let backtrackWeekdays: Set<String> = [
+        "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+        "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun",
+        "today", "tomorrow", "yesterday", "tonight"
+    ]
+    private static let backtrackMonths: Set<String> = [
+        "january", "february", "march", "april", "may", "june",
+        "july", "august", "september", "october", "november", "december",
+        "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec"
+    ]
+    private static let backtrackNumberWords: Set<String> = [
+        "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+        "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen",
+        "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+        "hundred", "thousand", "million"
+    ]
+    private static let articleWords: Set<String> = ["a", "an", "the"]
+    private static let prepositionalAnchors: Set<String> = [
+        "at", "by", "for", "from", "in", "on", "to", "with", "about", "around", "before", "after"
+    ]
+    private static let nonEntityCapitals: Set<String> = [
+        "the", "this", "that", "these", "those", "it", "we", "you", "he", "she", "they",
+        "there", "here", "please", "no", "yes", "if", "when", "after", "before", "well", "now", "then", "okay", "sure"
+    ]
+    private static let finiteAuxiliaryVerbs: Set<String> = [
+        "is", "are", "was", "were", "will", "would", "can", "could", "should", "shall", "has", "have", "had", "did", "does"
+    ]
+
+    /// Returns true when the text contains an explicit self-correction cue with replacement words.
+    static func hasExplicitBacktrackCue(_ text: String) -> Bool {
+        guard !text.isEmpty, let cueRegex = backtrackCueRegex else { return false }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return cueRegex.firstMatch(in: text, options: [], range: range) != nil
+    }
+
+    /// Resolves mid-sentence corrections locally inside each sentence/clause without wiping lead-ins.
     static func resolveBacktracks(_ text: String) -> String {
-        guard !text.isEmpty else { return text }
-        let segmentPattern = #"(?:[^\n.!?]|\.(?!\s|$))+(?:(?:\.(?=\s|$)|[!?])+|$)|\n+"#
-        let segmentRegex = try? NSRegularExpression(pattern: segmentPattern, options: [])
-        guard let segmentRegex else { return text }
+        guard !text.isEmpty, let segmentRegex = backtrackSegmentRegex else { return text }
         let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
         let segments = segmentRegex.matches(in: text, options: [], range: nsRange)
         guard !segments.isEmpty else { return text }
@@ -694,11 +748,9 @@ enum DictationTextFormatter {
             let leadingWS = String(piece.prefix(while: { $0 == " " || $0 == "\t" }))
             var trimmedPiece = piece.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
             if !trimmedPiece.isEmpty && !trimmedPiece.hasPrefix("\n") {
-                for regex in compiledBacktrackRegexes {
-                    let r = NSRange(trimmedPiece.startIndex..<trimmedPiece.endIndex, in: trimmedPiece)
-                    if regex.firstMatch(in: trimmedPiece, options: [], range: r) != nil {
-                        trimmedPiece = regex.stringByReplacingMatches(in: trimmedPiece, options: [], range: r, withTemplate: "$1")
-                    }
+                for _ in 0..<4 {
+                    guard let repaired = resolveSingleBacktrack(in: trimmedPiece) else { break }
+                    trimmedPiece = repaired
                 }
                 output += leadingWS + trimmedPiece.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
             } else {
@@ -706,6 +758,179 @@ enum DictationTextFormatter {
             }
         }
         return output.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func resolveSingleBacktrack(in segment: String) -> String? {
+        guard let cueRegex = backtrackCueRegex else { return nil }
+        let nsRange = NSRange(segment.startIndex..<segment.endIndex, in: segment)
+        guard let match = cueRegex.firstMatch(in: segment, options: [], range: nsRange),
+              let fullRange = Range(match.range, in: segment),
+              let cueRange = Range(match.range(at: 1), in: segment),
+              let afterRange = Range(match.range(at: 2), in: segment)
+        else { return nil }
+
+        let before = String(segment[..<fullRange.lowerBound])
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \t,;:-"))
+        let after = String(segment[afterRange])
+            .trimmingCharacters(in: CharacterSet(charactersIn: " \t,;:-"))
+        guard !before.isEmpty, !after.isEmpty,
+              before.contains(where: { $0.isLetter || $0.isNumber }),
+              after.contains(where: { $0.isLetter || $0.isNumber })
+        else { return nil }
+
+        let cue = String(segment[cueRange])
+        let isInline: Bool = {
+            guard let inlineCueCheckRegex else { return true }
+            let r = NSRange(cue.startIndex..<cue.endIndex, in: cue)
+            return inlineCueCheckRegex.firstMatch(in: cue, options: [], range: r) != nil
+        }()
+
+        // Keep any preceding clause separator intact if the cue targets an outer clause.
+        let (lockedPrefix, localClause) = splitLastClause(in: before)
+        if let spliced = spliceBacktrackReplacement(
+            into: before,
+            replacement: after,
+            allowIndexZeroCapitalized: false
+        ) {
+            return spliced
+        }
+        if let localSpliced = spliceBacktrackReplacement(
+            into: localClause,
+            replacement: after,
+            allowIndexZeroCapitalized: lockedPrefix.isEmpty && isInline
+        ) {
+            return lockedPrefix + localSpliced
+        }
+
+        // Preserve earlier comma/conjunction clauses when no token anchor matches inside localClause.
+        var formattedAfter = after
+        if lockedPrefix.isEmpty,
+           let origFirst = localClause.first, origFirst.isUppercase,
+           let firstLetter = formattedAfter.firstIndex(where: \.isLetter),
+           formattedAfter[firstLetter].isLowercase
+        {
+            formattedAfter.replaceSubrange(
+                firstLetter...firstLetter,
+                with: String(formattedAfter[firstLetter]).uppercased()
+            )
+        }
+        return lockedPrefix + formattedAfter
+    }
+
+    private static func splitLastClause(in text: String) -> (prefix: String, tail: String) {
+        guard let regex = clauseSeparatorRegex else { return ("", text) }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        let matches = regex.matches(in: text, options: [], range: range)
+        guard let last = matches.last,
+              let sepRange = Range(last.range, in: text),
+              sepRange.upperBound < text.endIndex
+        else { return ("", text) }
+        return (String(text[..<sepRange.upperBound]), String(text[sepRange.upperBound...]))
+    }
+
+    private static func wordTokens(in text: String) -> [(text: String, range: Range<String.Index>)] {
+        guard let regex = wordTokenRegex else { return [] }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.matches(in: text, options: [], range: range).compactMap { match in
+            guard let r = Range(match.range, in: text) else { return nil }
+            return (String(text[r]), r)
+        }
+    }
+
+    private static func spliceBacktrackReplacement(
+        into source: String,
+        replacement after: String,
+        allowIndexZeroCapitalized: Bool
+    ) -> String? {
+        let sourceTokens = wordTokens(in: source)
+        let afterTokens = wordTokens(in: after)
+        guard !sourceTokens.isEmpty, let firstAfter = afterTokens.first else { return nil }
+
+        let firstAfterLower = firstAfter.text.lowercased()
+        let isAfterPreposition = prepositionalAnchors.contains(firstAfterLower)
+
+        // 1. Anchor on repeated starter phrase or clause verb/preposition so lead-in survives.
+        if !articleWords.contains(firstAfterLower) {
+            if afterTokens.count >= 2 {
+                let secondAfterLower = afterTokens[1].text.lowercased()
+                for idx in stride(from: sourceTokens.count - 2, through: 0, by: -1) {
+                    if sourceTokens[idx].text.lowercased() == firstAfterLower,
+                       sourceTokens[idx + 1].text.lowercased() == secondAfterLower
+                    {
+                        return splicedString(source: source, at: sourceTokens[idx].range.lowerBound, replacement: after)
+                    }
+                }
+            }
+            if !isAfterPreposition || afterTokens.count <= 3 {
+                for idx in stride(from: sourceTokens.count - 1, through: 0, by: -1) {
+                    guard sourceTokens[idx].text.lowercased() == firstAfterLower else { continue }
+                    let distanceFromEnd = sourceTokens.count - idx
+                    let eligible = idx <= 1 || distanceFromEnd <= 5 || isAfterPreposition
+                    if eligible {
+                        return splicedString(source: source, at: sourceTokens[idx].range.lowerBound, replacement: after)
+                    }
+                }
+            }
+        }
+
+        // 2. Semantic slot matching for numbers, weekdays, months, and proper names/entities.
+        if isNumericLike(firstAfter.text),
+           let idx = sourceTokens.lastIndex(where: { isNumericLike($0.text) })
+        {
+            return splicedString(source: source, at: sourceTokens[idx].range.lowerBound, replacement: after)
+        }
+        if backtrackWeekdays.contains(firstAfterLower),
+           let idx = sourceTokens.lastIndex(where: { backtrackWeekdays.contains($0.text.lowercased()) })
+        {
+            return splicedString(source: source, at: sourceTokens[idx].range.lowerBound, replacement: after)
+        }
+        if backtrackMonths.contains(firstAfterLower),
+           let idx = sourceTokens.lastIndex(where: { backtrackMonths.contains($0.text.lowercased()) })
+        {
+            return splicedString(source: source, at: sourceTokens[idx].range.lowerBound, replacement: after)
+        }
+        let allowEntityContinuation = afterTokens.count <= 2
+            || !finiteAuxiliaryVerbs.contains(afterTokens[1].text.lowercased())
+        if allowEntityContinuation, isCapitalizedEntity(firstAfter.text) {
+            if let idx = sourceTokens.indices.reversed().first(where: { idx in
+                idx > 0 && isCapitalizedEntity(sourceTokens[idx].text)
+            }) {
+                return splicedString(source: source, at: sourceTokens[idx].range.lowerBound, replacement: after)
+            }
+            if allowIndexZeroCapitalized, afterTokens.count <= 2, isCapitalizedEntity(sourceTokens[0].text) {
+                return splicedString(source: source, at: sourceTokens[0].range.lowerBound, replacement: after)
+            }
+        }
+        return nil
+    }
+
+    private static func splicedString(
+        source: String,
+        at cutIndex: String.Index,
+        replacement after: String
+    ) -> String {
+        let prefix = String(source[..<cutIndex])
+        var adjusted = after
+        if cutIndex == source.startIndex,
+           let srcFirst = source.first, srcFirst.isUppercase,
+           let repFirst = adjusted.firstIndex(where: \.isLetter),
+           adjusted[repFirst].isLowercase
+        {
+            adjusted.replaceSubrange(repFirst...repFirst, with: String(adjusted[repFirst]).uppercased())
+        }
+        return prefix + adjusted
+    }
+
+    private static func isNumericLike(_ token: String) -> Bool {
+        token.contains(where: \.isNumber) || backtrackNumberWords.contains(token.lowercased())
+    }
+
+    private static func isCapitalizedEntity(_ token: String) -> Bool {
+        guard let first = token.first, first.isUppercase, token.count >= 2 else { return false }
+        let lower = token.lowercased()
+        return !backtrackWeekdays.contains(lower)
+            && !backtrackMonths.contains(lower)
+            && !nonEntityCapitals.contains(lower)
     }
 
     static func removeFillerWords(_ text: String) -> String {

@@ -102,7 +102,7 @@ enum DictationVADChunker {
         windowSamples: Int,
         totalSamples: Int,
         threshold: Float = 0.45,
-        padSamples: Int = 4_800,
+        padSamples: Int = 6_400,
         mergeGapSamples: Int = 5_600
     ) -> [SpeechSpan] {
         guard totalSamples > 0, !probabilities.isEmpty else { return [] }
@@ -140,7 +140,7 @@ enum DictationVADChunker {
         samples: [Float],
         sampleRate: Int = 16_000,
         windowMs: Int = 256,
-        thresholdRMS: Float = 0.01
+        thresholdRMS: Float = 0.004
     ) -> [SpeechSpan] {
         let hopSamples = max(1, (sampleRate * windowMs) / 1000)
         var probs = [Float]()
