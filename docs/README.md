@@ -1,7 +1,8 @@
 # szcast documentation
 
-Start with [`AGENTS.md`](../AGENTS.md) at the repo root — it is the short version, and it links here for
-anything that needs more than a line.
+**New to szcast?** Start with the [Quick Install & Feature Overview](../README.md#what-you-get), try the [interactive website previews](https://szcast.vercel.app), or browse the [simplified release notes](https://github.com/sauravsz/szcast/releases).
+
+Everything below this line is the engineering and contributor reference. Start with [`AGENTS.md`](../AGENTS.md) at the repo root — it is the short version, and it links here for anything that needs more than a line.
 
 Each document below has one job and one trigger: the change that obliges you to edit it. A document that
 contradicts the code is a defect, so fix it in the commit that made it wrong.
@@ -45,13 +46,14 @@ open with an `## Invariants` section; read it before changing anything in that a
 [window layouts](features/window-layouts.md) ·
 [rooms](features/window-rooms.md) ·
 [custom commands](features/custom-commands.md) ·
+[dictation](features/dictation.md) ·
+[MCP servers](features/mcp.md) ·
 [uninstall](features/uninstall.md) ·
 [backup](features/backup.md) ·
 [settings file](features/settings-file.md) ·
 [Raycast import](features/raycast-import.md) ·
 [Raycast extensions](features/extensions.md) ·
-[updates](features/updates.md) ·
-[support](features/support.md)
+[updates](features/updates.md)
 
 ## Contributing
 

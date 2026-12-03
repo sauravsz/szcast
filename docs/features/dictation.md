@@ -1,18 +1,18 @@
-# Dictation (experimental)
+# Dictation
 
 Dictation is off by default. A user-selected global shortcut records from the chosen microphone,
-transcribes locally and sends the result through `TextInjector`. Parakeet Ultra (quality) and Redux
-(lightweight) support 25 languages. Qwen3-ASR 0.6B and 1.7B support 30 languages and 22 Chinese dialects.
-No model is bundled. The Settings pane downloads a pinned Core ML conversion on request.
+transcribes locally (or via optional Groq / Deepgram cloud APIs), runs post-processing cleanup, and
+sends the result through `TextInjector`. Local models in `DictationModel` include Parakeet (`Redux`,
+`Ultra`, `CTC 110M`), `Qwen 0.6B`, `SraVaani 1.0` (65 Indian languages and English), `Hinglish Apex`
+(`whisper-apex`), and `Banglish Apex` (`indic-flex`), with automatic memory/language recommendation in
+`DictationModel.recommended(forLanguage:physicalMemoryBytes:)`. No model is bundled; Settings downloads
+a pinned Core ML conversion on request.
 
-Recognition uses Apple's Core ML and Accelerate, with no external library. Each model family has
-its own adapter inside the bundled helper; both variants share that family's implementation.
-The same audio-to-text channel feeds the coordinator regardless of which model is selected.
-Parakeet variants declare their joint model, blank token and encoder placement in `DictationModel`, alongside the pinned
-download metadata. A new variant must match the adapter's tensor shapes and TDT decoding contract;
-sharing a model-family name alone does not establish compatibility.
-Redux is the default. Redux's encoder uses CPU/GPU to avoid the several-minute initial Neural Engine
-compilation of its 2-bit weights; Ultra's encoder and both variants' decoder/joint use CPU/Neural Engine.
+Recognition uses Apple's Core ML and Accelerate, with no external ASR library. Each local model family
+has its own adapter inside the bundled `szcast Dictation` helper, feeding the same audio-to-text pipeline
+into `DictationCoordinator`. Parakeet variants declare their joint model, blank token and encoder
+placement in `DictationModel`, alongside pinned download metadata. `Redux` defaults its encoder to
+CPU/GPU to avoid multi-minute Neural Engine compilation of 2-bit weights, while `Ultra` uses CPU/Neural Engine.
 
 ## Invariants
 
@@ -77,9 +77,30 @@ compilation of its 2-bit weights; Ultra's encoder and both variants' decoder/joi
   selectable. Switching models reaps the old helper before loading the next; removing a loaded model
   stops its helper before deleting the directory and blocks new requests for that model meanwhile.
   Cancelling an active transcription, failed inference and normal quit stop the helper; late results cannot paste.
-- Audio stays in memory, bounded to five minutes of mono 16 kHz Float32 samples. Pipes carry
-  bounded JSON control messages and binary audio; recordings are never written to disk or sent
-  over the network. Long recordings split near a quiet passage without overlapping samples.
+- Audio stays in memory, bounded to five minutes of mono 16 kHz Float32 samples. While pre-warming,
+  `AudioCollector` keeps a `5_600`-sample (350 ms) `preRollRing` so opening syllables at shortcut press
+  are retained unless `startMuted` is true. `DictationAudioChunks.conditionForTranscription(_:whisperMode:)`
+  applies DC removal, an 80 Hz 2nd-order high-pass biquad, optional +4.5 dB whisper shelf, 40 ms edge
+  de-clicking and 5 ms cosine fades, stationary noise gating with preserved opening-frame masks
+  (`preGateRMS`), active-speech 65th-percentile RMS normalization (excluding silent frames so pauses do
+  not skew leveling), soft peak limiting, and `trimSilence` (`320`-sample windows with `2_400`-sample
+  leading/trailing padding). Pipes carry bounded JSON control messages and binary audio; dictation
+  recordings are never sent to cloud servers unless a cloud transcription provider is selected. Long
+  recordings split near quiet passages without overlapping samples.
+- AI Polish (`dictationS1Enabled`) is enabled by default (`DictationS1Settings.default.enabled == true`)
+  and cleans transcripts through Apple Intelligence, the local GGUF cleaner (`DictationS1Polisher`),
+  Ollama, or Groq (`GroqPolishService`). `TranscriptAIService.polishLongTranscript` gates every edited
+  chunk through `DictationS1Settings.isSafePolishEdit`, rejecting chatty refusals, truncations (<45%),
+  non-Latin script switches, >28% trimming without explicit backtrack cues, and dropped opening
+  sentences across pauses.
+- Clause-aware deterministic self-corrections (`DictationTextFormatter.resolveBacktracks`) strip spoken
+  restart cues within the local clause while keeping earlier sentences and lead-ins intact. When AI
+  Polish is ON, no duplicate deterministic toggle is shown in Dictation settings (voice-command checks
+  and post-polish fallback still run `resolveBacktracks` if explicit cues remain). When AI Polish is OFF,
+  `DictationCoordinator` applies `resolveBacktracks` when `dictationDeterministicBacktracks` is enabled
+  (default `true`, surfaced as **Resolve self-corrections** in `DictationSettingsView` and excluded
+  from backups in `SettingsBackupCoverage`). Hinglish and Banglish outputs are further normalized by
+  `HinglishPhoneticConverter` and `AvroPhoneticConverter`.
 - Live insertion is off by default and flushes at speech pauses, or after eight seconds of
   unpaused speech at the latest. While recording, the coordinator transcribes the audio since the
   last flush and pastes each chunk through `TextInjector` in order; finishing lets queued chunks
@@ -109,7 +130,7 @@ compilation of its 2-bit weights; Ultra's encoder and both variants' decoder/joi
   does not accept a language hint. Neither adapter exposes user vocabulary. Qwen prepares its fixed
   prompts and supported language hints once, then retains only the tokenizer's decoding tables
   and prepared tokens, not the BPE encoding rules.
-- The `Model/` folder imports Foundation only. Context-sensitive spaces and capitalization are a
+- Files in `Model/` avoid AppKit and SwiftUI (`DictationAudioChunks` imports `Accelerate` alongside `Foundation`). Context-sensitive spaces and capitalization are a
   pure decision driven by text around the caret. Capitalization adapts by default and can be disabled
   without disabling contextual spaces; if an app does not expose that context through
   Accessibility, the plain transcript is inserted without guessing.
@@ -130,7 +151,7 @@ and competing downloads on shared or independent cache roots, without sockets or
 before and after fade steps, user volume changes, output switching, failed writes and rapid cancellation,
 without changing the system volume or downloading a model.
 
-Also exercise all four real models, short and long recordings, downloads/removal, initial microphone
+Also exercise all installed local models, short and long recordings, downloads/removal, initial microphone
 grant and denial, hold/toggle shortcuts, Return/Escape, output destinations, live insertion on and off, surrounding text with
 capitalization adaptation on and off,
 model switching and idle release/reload. Check both processes in Activity Monitor, and validate
@@ -151,5 +172,5 @@ cold disk-cache measurement. The 50 ms memory samples are not a guaranteed absol
 Use the same audio, build configuration and otherwise idle machine for comparisons.
 
 Optional arguments select a helper `.app`, model directory and one model's raw identifier instead of
-all four. This tool is outside the deterministic suite and app targets; it neither downloads models
+all models. This tool is outside the deterministic suite and app targets; it neither downloads models
 nor adds bundled resources.
