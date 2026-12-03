@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>szcast 2.0 — Native macOS Launcher, Offline Dictation &amp; AI Workspace</title>
-<meta name="description" content="Swift 6 macOS command launcher with offline Core ML dictation, Flow meeting notetaker, BYOK AI workspace, KeeSZ Touch ID, Display Tweaks, and system stats." />
+<title>szcast 2.0.1 — Fast Mac Launcher, Private Voice Dictation &amp; Everyday Tools</title>
+<meta name="description" content="Fast macOS launcher with offline voice dictation, automatic meeting notes, AI assistant, Touch ID password vaults, two-factor codes, and screen tweaks." />
 <meta name="theme-color" content="#141416" />
-<meta property="og:title" content="szcast 2.0 — Native macOS Launcher &amp; Offline Speech Suite" />
-<meta property="og:description" content="Command palette, offline Core ML dictation, Flow notetaker, local/BYOK AI, KeeSZ Touch ID, Display Tweaks, and Raycast extensions in pure Swift 6." />
+<meta property="og:title" content="szcast 2.0.1 — Fast Mac Launcher &amp; Offline Voice Dictation" />
+<meta property="og:description" content="Search everything, dictate privately offline, capture meeting notes, ask AI, manage passwords with Touch ID, and customize your Mac." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://szcast.vercel.app/" />
 <meta property="og:site_name" content="szcast" />
@@ -16,8 +16,8 @@
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content="szcast 2.0 — Native macOS Launcher" />
-<meta name="twitter:description" content="Offline Core ML dictation, Flow notetaker, local AI workspace, and system utilities in Swift 6." />
+<meta name="twitter:title" content="szcast 2.0.1 — Fast Mac Launcher" />
+<meta name="twitter:description" content="Offline voice dictation, automatic meeting notes, local AI tools, password vault, and screen utilities." />
 <meta name="twitter:image" content="https://szcast.vercel.app/assets/og-card.jpg" />
 <link rel="icon" type="image/png" href="favicon.png" />
 <link rel="shortcut icon" href="favicon.ico" />
@@ -1926,7 +1926,7 @@
     <a class="brand" href="#top">
       <img src="docs-images/icon.png" alt="szcast icon" />
       <span>szcast</span>
-      <span class="pill-ver">2.0</span>
+      <span class="pill-ver">2.0.1</span>
     </a>
     <div class="nav-links">
       <a href="#previews">Live Previews</a>
@@ -1960,7 +1960,7 @@
   <div class="wrap">
     <div class="eyebrow-pill">
       <span class="pulse-dot" aria-hidden="true"></span>
-      <span>szcast 2.0 · Swift 6 · macOS 26+</span>
+      <span>szcast 2.0.1 · macOS 26+</span>
     </div>
     <h1>Command speed, <em>built with warmth</em>.</h1>
     <p class="hero-sub">Speak rough thoughts into clean text offline, catch up on calls without bots, and command your Mac from one keystroke.</p>
@@ -2025,8 +2025,8 @@
             <div class="pal-preview" id="pal-preview"></div>
           </div>
           <div class="pal-footer">
-            <span><kbd class="kbd">⌘ Space</kbd> interactive launcher simulator</span>
-            <span>Open <kbd class="kbd">↵</kbd> · Actions <kbd class="kbd">⌘K</kbd></span>
+            <span><kbd class="kbd">⌘ Space</kbd> interactive search preview</span>
+            <span>Open <kbd class="kbd">↵</kbd> · More actions <kbd class="kbd">⌘K</kbd></span>
           </div>
         </div>
 
@@ -2049,8 +2049,8 @@
   <div class="wrap">
     <div class="sec-head reveal">
       <p class="sec-kicker">Interactive Live Previews</p>
-      <h2>See the mechanics in motion</h2>
-      <p>Tap states directly below — powered by iOS-style spring damping and state morphing.</p>
+      <h2>See how everything works</h2>
+      <p>Click through the interactive previews below to try each feature.</p>
     </div>
 
     <div class="labs-grid">
@@ -2059,32 +2059,32 @@
         <div class="bezel-core lab-inner">
           <div class="lab-top">
             <div class="lab-title">
-              <h3>Offline Dictation &amp; Self-Repair</h3>
-              <p>Pause-safe speech capture, clause-aware self-corrections that preserve opening sentences, and 7 local voice models.</p>
+              <h3>Offline Voice Dictation</h3>
+              <p>Keeps your opening words safe across pauses, fixes spoken mistakes without erasing sentences, and works completely offline.</p>
             </div>
             <div class="seg-bar" id="dict-bar">
               <div class="seg-slider" aria-hidden="true"></div>
               <button class="seg-btn is-active" data-dict="listening">1. Listening</button>
-              <button class="seg-btn" data-dict="repair">2. Self-Repair</button>
+              <button class="seg-btn" data-dict="repair">2. Fixing Edit</button>
               <button class="seg-btn" data-dict="done">3. Polished</button>
             </div>
           </div>
 
           <div class="dict-stage">
             <div class="dict-doc" id="dict-doc">
-              Speak naturally — szcast strips silence and repairs spoken corrections locally before pasting.
+              Speak naturally — pauses stay intact and spoken mistakes clean themselves up before pasting.
             </div>
             <div class="dict-capsule-row">
               <div class="liquid-pill" id="liquid-pill">
                 <div class="wave-bars" id="wave-bars"><i></i><i></i><i></i><i></i><i></i></div>
-                <span class="pill-caption" id="pill-caption">Listening · Parakeet Ultra (Local)</span>
+                <span class="pill-caption" id="pill-caption">Listening · Offline on Mac</span>
               </div>
             </div>
             <div class="heatmap-strip">
               <div class="kpi-inline">
                 <span><b>154</b> WPM</span>
-                <span><b>7</b> Core ML engines</span>
-                <span><b>0 ms</b> cloud wait</span>
+                <span><b>7</b> built-in voices</span>
+                <span><b>Works offline</b></span>
               </div>
               <div class="heat-cells" id="heat-cells" aria-label="14-day dictation activity heatmap">
                 <span data-l="1"></span><span data-l="2"></span><span data-l="1"></span><span data-l="3"></span>
@@ -2114,8 +2114,8 @@
             </div>
           </div>
           <div class="tile-desktop" id="tile-desktop" data-tile="halves">
-            <div class="win-box win-a"><span>AI Chat.app</span><span class="win-dots"><i></i><i></i></span></div>
-            <div class="win-box win-b"><span>Notes · Markdown</span><span class="win-dots"><i></i><i></i></span></div>
+            <div class="win-box win-a"><span>AI Chat</span><span class="win-dots"><i></i><i></i></span></div>
+            <div class="win-box win-b"><span>Meeting Notes</span><span class="win-dots"><i></i><i></i></span></div>
           </div>
         </div>
       </div>
@@ -2184,15 +2184,15 @@
         <div class="bezel-core lab-inner">
           <div class="lab-top">
             <div class="lab-title">
-              <h3>Quick Actions Pipeline (⌘ + Select Text)</h3>
-              <p>Select text in any app, run an instant AI action, and replace cleanly in place.</p>
+              <h3>Rewrite &amp; Edit Selected Text</h3>
+              <p>Highlight text in any app, run an instant AI action, and replace it right where your cursor is.</p>
             </div>
             <div class="qa-controls">
               <div class="seg-bar" id="qa-src-bar" role="tablist">
                 <div class="seg-slider" aria-hidden="true"></div>
                 <button class="seg-btn is-active" data-qa-src="email" role="tab">Rough Email</button>
-                <button class="seg-btn" data-qa-src="bug" role="tab">Bug Note</button>
-                <button class="seg-btn" data-qa-src="code" role="tab">Swift Snippet</button>
+                <button class="seg-btn" data-qa-src="bug" role="tab">Quick Note</button>
+                <button class="seg-btn" data-qa-src="code" role="tab">Code Snippet</button>
               </div>
               <div class="seg-bar" id="qa-act-bar" role="tablist">
                 <div class="seg-slider" aria-hidden="true"></div>
@@ -2205,12 +2205,12 @@
 
           <div class="qa-split">
             <div class="qa-pane" id="qa-in-pane">
-              <div class="qa-pane-head"><span>Selected in Target App</span><span><kbd class="kbd">⌘</kbd> + Select</span></div>
+              <div class="qa-pane-head"><span>Selected Text</span><span><kbd class="kbd">⌘</kbd> + Select</span></div>
               <p class="qa-text"><span class="qa-sel" id="qa-input-text">hey team just wanted to check if we can maybe push the build to friday morning because the mic permission test needs one more check thank u</span></p>
               <div class="qa-beam" aria-hidden="true"></div>
             </div>
             <div class="qa-pane" id="qa-out-pane">
-              <div class="qa-pane-head"><span>Quick Action Result</span><span id="qa-model-tag">Routed · Local / BYOK</span></div>
+              <div class="qa-pane-head"><span>AI Result</span><span id="qa-model-tag">AI Assistant</span></div>
               <p class="qa-text" id="qa-output-text">Hi team — can we move the build to Friday morning so we have time for one final mic-permission pass?</p>
               <span class="qa-out-badge is-done" id="qa-out-badge">✓ Ready to replace selection</span>
               <div class="qa-beam" aria-hidden="true"></div>
@@ -2241,7 +2241,7 @@
             </div>
             <div class="flow-feed" id="flow-feed">
               <div class="utt is-hot"><b>Speaker A</b><span>Let’s lock the macOS offline speech update before Friday.</span></div>
-              <div class="utt"><b>Speaker B</b><span>Agreed — keep meeting audio local inside Application Support.</span></div>
+              <div class="utt"><b>Speaker B</b><span>Agreed — keep meeting recordings saved privately on this Mac.</span></div>
               <div class="utt"><b>Speaker A</b><span>I’ll share the checklist right after we wrap this call.</span></div>
             </div>
             <div class="flow-catchup" id="flow-catchup">
@@ -2400,7 +2400,7 @@
           <div class="lab-top">
             <div class="lab-title">
               <h3>Display Tweaks Live Calibration</h3>
-              <p>Tune black floor, contrast, and warmth per monitor without touching macOS profiles.</p>
+              <p>Adjust screen darkness, contrast, and color warmth per monitor without changing macOS display profiles.</p>
             </div>
             <div class="seg-bar" id="disp-bar" role="tablist">
               <div class="seg-slider" aria-hidden="true"></div>
@@ -2418,18 +2418,18 @@
             </div>
             <div class="disp-sliders">
               <label class="sl-row">
-                <div class="sl-head"><span>Black Floor Lift</span><b id="val-black">0%</b></div>
+                <div class="sl-head"><span>Deep Shadows</span><b id="val-black">0%</b></div>
                 <input class="sl-input" id="sl-black" type="range" min="0" max="40" value="0" />
               </label>
               <label class="sl-row">
-                <div class="sl-head"><span>Contrast Curve</span><b id="val-contrast">100%</b></div>
+                <div class="sl-head"><span>Contrast</span><b id="val-contrast">100%</b></div>
                 <input class="sl-input" id="sl-contrast" type="range" min="80" max="135" value="100" />
               </label>
               <label class="sl-row">
-                <div class="sl-head"><span>Warmth · White Point</span><b id="val-warm">0%</b></div>
+                <div class="sl-head"><span>Screen Warmth</span><b id="val-warm">0%</b></div>
                 <input class="sl-input" id="sl-warm" type="range" min="0" max="70" value="0" />
               </label>
-              <div style="font-size:12px;color:var(--muted)">Saves per-display <code>.gammaset</code> profiles cleanly.</div>
+              <div style="font-size:12px;color:var(--muted)">Automatically remembers settings per monitor.</div>
             </div>
           </div>
         </div>
@@ -2448,55 +2448,55 @@
 
     <div class="matrix-grid">
       <div class="feat-group reveal">
-        <h3>Launcher &amp; Productivity <span>Core</span></h3>
+        <h3>Launcher &amp; Everyday Tools <span>Core</span></h3>
         <ul class="feat-list">
-          <li><b>Command Palette</b> — <kbd class="kbd">⌘ Space</kbd> apps, aliases, menu items, custom actions</li>
-          <li><b>Quicklinks</b> — parameterized searches with cached favicons (ChatGPT, Brave)</li>
-          <li><b>Markdown Notes</b> — local <code>.md</code> files with inline screenshot paste</li>
-          <li><b>Clipboard History</b> — instant paste, search, sequential queue (<kbd class="kbd">⌘⇧V</kbd>)</li>
-          <li><b>Calculator &amp; Units</b> — inline math, 150+ currencies + crypto, dates, timezones</li>
-          <li><b>File &amp; Emoji Search</b> — Quick Look previews, Open With, AI emoji tab (<kbd class="kbd">⇥</kbd>)</li>
-          <li><b>Snippets &amp; Windows</b> — 3-level snippet folders, tiling, layouts, focus rooms</li>
+          <li><b>Command Search</b> — Open apps, actions, and Mac settings fast (<kbd class="kbd">⌘ Space</kbd>)</li>
+          <li><b>Quicklinks</b> — Jump straight to searches on sites like ChatGPT and Brave</li>
+          <li><b>Notes</b> — Clean formatted notes with checklists and pasted images</li>
+          <li><b>Clipboard History</b> — Search anything you copied and paste items in order (<kbd class="kbd">⌘⇧V</kbd>)</li>
+          <li><b>Calculator &amp; Currency</b> — Quick math, 150+ currencies, dates, and world timezones</li>
+          <li><b>File &amp; Emoji Search</b> — Preview files with Space, pick apps to open with, or find emojis with AI (<kbd class="kbd">⇥</kbd>)</li>
+          <li><b>Snippets &amp; Windows</b> — Reusable text templates in folders, plus quick window snapping and workspaces</li>
         </ul>
       </div>
 
       <div class="feat-group reveal" style="--delay:60ms">
-        <h3>Speech &amp; Flow Notetaker <span>Offline + Cloud</span></h3>
+        <h3>Voice &amp; Meeting Notes <span>Offline + Cloud</span></h3>
         <ul class="feat-list">
-          <li><b>7 Core ML Models</b> — Parakeet Ultra/Redux/CTC, Qwen 0.6B, SraVaani 1.0, Apex</li>
-          <li><b>Audio Conditioning</b> — 350 ms pre-roll, 20 ms vDSP silence trim, CoreAudio binding</li>
-          <li><b>Real-Time Normalization</b> — backtrack self-repair, fillers, ITN, code syntax &amp; wikilinks</li>
-          <li><b>Dictation Insights</b> — WPM trends, 14-day cadence, per-app breakdown, replay</li>
-          <li><b>Cloud Failover</b> — Groq Whisper (~250ms) &amp; Deepgram streaming with BYOK keys</li>
-          <li><b>Flow Notetaker</b> — call detection, Mic + System audio, diarization, live catch-up</li>
-          <li><b>Media Transcriber</b> — local audio/video files, podcasts, URLs &amp; cross-meeting Q&amp;A</li>
+          <li><b>Offline Voice Models</b> — 7 built-in models covering English, Hindi, Hinglish, Bengali, and 65+ Indian languages</li>
+          <li><b>Pause-Safe Listening</b> — Keeps your opening words intact even when you pause between sentences</li>
+          <li><b>Smart Self-Corrections</b> — Say “no wait” or “actually make that” to fix mistakes without wiping earlier words</li>
+          <li><b>Dictation Insights</b> — Watch your speaking speed (WPM), daily streaks, and top apps privately</li>
+          <li><b>Optional Cloud Voices</b> — Plug in your own Groq or Deepgram key anytime for online transcription</li>
+          <li><b>Meeting Notetaker</b> — Records mic + call audio, labels speakers, catches you up live, and saves action items</li>
+          <li><b>Audio &amp; Video Files</b> — Transcribe recordings, podcasts, or links and ask questions across past notes</li>
         </ul>
       </div>
 
       <div class="feat-group reveal" style="--delay:120ms">
-        <h3>AI Workspace &amp; Routing <span>Local + BYOK</span></h3>
+        <h3>AI Assistant &amp; Models <span>Local + Yours</span></h3>
         <ul class="feat-list">
-          <li><b>AI Chat &amp; Quick AI</b> — standalone chat (<kbd class="kbd">⌘/</kbd>), selected text auto-staging</li>
-          <li><b>Agent Mode</b> — sandboxed file &amp; shell tools with HTML/SVG/Mermaid artifacts</li>
-          <li><b>3-Tab Model Library</b> — Voice, Local GGUF, and BYOK + editable display aliases</li>
-          <li><b>Independent Routing</b> — separate models for Chat, Quick Actions &amp; Dictation Cleanup</li>
-          <li><b>Native Providers</b> — Apple Intelligence, OpenAI, Gemini, Groq, Ollama, OpenAI-Compatible</li>
-          <li><b>6 Web Grounders</b> — zero-key DuckDuckGo default + Brave, Tavily, Exa, Jina, Ollama</li>
-          <li><b>MCP &amp; Presets</b> — tool servers with OAuth, custom <code>@Prompts</code>, Find in Chat</li>
+          <li><b>AI Chat &amp; Quick Actions</b> — Chat anytime (<kbd class="kbd">⌘/</kbd>) or highlight text in any app to rewrite or explain it</li>
+          <li><b>File &amp; Visual Helpers</b> — Ask the assistant to look through local folders and sketch visual previews</li>
+          <li><b>Simple Model Library</b> — Pick offline voice models, offline text models, or your own AI keys in one place</li>
+          <li><b>Custom Routing</b> — Choose separate models for AI Chat, Quick Actions, and Dictation cleanup</li>
+          <li><b>Works With Any Provider</b> — Apple Intelligence, OpenAI, Gemini, Groq, Ollama, or custom servers</li>
+          <li><b>Live Web Search</b> — Search the web with source citations using built-in DuckDuckGo or your own key</li>
+          <li><b>Saved Prompts &amp; Add-Ons</b> — Reuse your custom <code>@</code> prompts, connect extra helpers, and search past chats</li>
         </ul>
       </div>
 
       <div class="feat-group reveal" style="--delay:180ms">
-        <h3>Hardware, Vaults &amp; Themes <span>Native</span></h3>
+        <h3>Vaults, Display &amp; Themes <span>Built-In</span></h3>
         <ul class="feat-list">
-          <li><b>KeeSZ Password Vault</b> — Standalone KeePass password manager with Touch ID, folders, 2FA &amp; generator</li>
-          <li><b>TOTP Authenticator</b> — Offline two-step rings (<kbd class="kbd">Hyper+T</kbd>), screen QR scan &amp; universal backup import</li>
-          <li><b>DuckDuckGo Email</b> — One-tap disposable private email aliases from the launcher</li>
-          <li><b>Display Tweaks</b> — per-display RGB Black/Mid/White LUT sliders + <code>.gammaset</code></li>
-          <li><b>System Stats</b> — menu bar Upload-above-Download speed, CPU, RAM, battery</li>
-          <li><b>Screen Utilities</b> — Vision OCR + QR scanner, Clean Keyboard tap lock</li>
-          <li><b>Raycast Compatibility</b> — JS extension runtime on 8 MB dedicated stack</li>
-          <li><b>6 Full-Settings Themes</b> — adaptive Light mode + bundled Plus Jakarta Sans + Backups</li>
+          <li><b>KeeSZ Password Vault</b> — Standalone password manager with KeePass files, Touch ID unlock, folders &amp; generator</li>
+          <li><b>TOTP Authenticator</b> — Offline two-factor codes (<kbd class="kbd">Hyper+T</kbd>), countdown rings, QR scan &amp; backup imports</li>
+          <li><b>Private Email Aliases</b> — Create disposable <code>@duck.com</code> forwarding addresses from your keyboard</li>
+          <li><b>Display Tweaks</b> — Adjust screen brightness, deep shadows, and warmth past normal Mac sliders</li>
+          <li><b>System Stats</b> — See internet upload/download speeds, CPU, memory, and battery in your menu bar</li>
+          <li><b>Screen Grab &amp; Keyboard Lock</b> — Copy text or QR codes off your screen, or lock keys briefly while cleaning</li>
+          <li><b>Community Extensions</b> — Install and run popular productivity extensions without extra clutter</li>
+          <li><b>Themes &amp; Look</b> — 6 full-window themes for Light and Dark mode, text scaling, and settings backup</li>
         </ul>
       </div>
     </div>
@@ -2507,7 +2507,7 @@
   <div class="wrap">
     <div class="sec-head reveal">
       <p class="sec-kicker">Real App Screenshots</p>
-      <h2>Every detail, AppKit &amp; SwiftUI</h2>
+      <h2>Every detail, built natively for Mac</h2>
     </div>
 
     <div class="gal-head">
@@ -2530,13 +2530,13 @@
       <div class="bezel gal-card is-shown" data-group="workspace">
         <div class="bezel-core">
           <img src="assets/quicklinks.webp" width="1650" height="1046" loading="lazy" alt="Quicklinks with ChatGPT favicons" />
-          <div class="gal-cap"><b>Quicklinks &amp; Previews</b><span>Cached Favicons</span></div>
+          <div class="gal-cap"><b>Quicklinks &amp; Previews</b><span>Saved Icons</span></div>
         </div>
       </div>
       <div class="bezel gal-card is-shown" data-group="workspace">
         <div class="bezel-core">
           <img src="assets/aichat.webp" width="1600" height="1252" loading="lazy" alt="AI Chat Workspace" />
-          <div class="gal-cap"><b>AI Chat Window</b><span>Presets · Artifacts · Find</span></div>
+          <div class="gal-cap"><b>AI Chat Window</b><span>Prompts · Previews · Search</span></div>
         </div>
       </div>
       <div class="bezel gal-card is-shown" data-group="workspace">
@@ -2549,69 +2549,69 @@
       <div class="bezel gal-card" data-group="speech">
         <div class="bezel-core">
           <img src="assets/dictation.webp" width="1920" height="1640" loading="lazy" alt="Dictation Insights" />
-          <div class="gal-cap"><b>Dictation Insights</b><span>WPM &amp; App Cadence</span></div>
+          <div class="gal-cap"><b>Dictation Insights</b><span>Speaking Speed &amp; Streaks</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="speech">
         <div class="bezel-core">
-          <img src="assets/model-routing.webp" width="1920" height="1640" loading="lazy" alt="Model Library BYOK & Routing" />
-          <div class="gal-cap"><b>Model Library &amp; Routing</b><span>Local · Groq · BYOK</span></div>
+          <img src="assets/model-routing.webp" width="1920" height="1640" loading="lazy" alt="Model Library & Routing" />
+          <div class="gal-cap"><b>Model Library &amp; Routing</b><span>Offline · Cloud · Your Keys</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="speech">
         <div class="bezel-core">
           <img src="assets/notetaker.webp" width="1920" height="1640" loading="lazy" alt="Flow Notetaker" />
-          <div class="gal-cap"><b>Flow Meeting Notetaker</b><span>Diarization &amp; Notes</span></div>
+          <div class="gal-cap"><b>Meeting Notetaker</b><span>Speaker Notes &amp; Recap</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="speech">
         <div class="bezel-core">
           <img src="assets/dictation-formatting.webp" width="1920" height="1640" loading="lazy" alt="Dictation Formatting" />
-          <div class="gal-cap"><b>Smart Formatting</b><span>Self-Repair · Syntax</span></div>
+          <div class="gal-cap"><b>Smart Formatting</b><span>Self-Corrections &amp; Rules</span></div>
         </div>
       </div>
 
       <div class="bezel gal-card" data-group="tools">
         <div class="bezel-core">
-          <img src="assets/display-tweaks.webp" width="1920" height="1640" loading="lazy" alt="Display Tweaks RGB LUT" />
-          <div class="gal-cap"><b>Display Tweaks</b><span>Hardware Gamma Curves</span></div>
+          <img src="assets/display-tweaks.webp" width="1920" height="1640" loading="lazy" alt="Display Tweaks" />
+          <div class="gal-cap"><b>Display Tweaks</b><span>Brightness &amp; Warmth Sliders</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="tools">
         <div class="bezel-core">
-          <img src="assets/stats.webp" width="1920" height="1640" loading="lazy" alt="System Stats Telemetry" />
-          <div class="gal-cap"><b>System Stats</b><span>CPU · RAM · Net Speed</span></div>
+          <img src="assets/stats.webp" width="1920" height="1640" loading="lazy" alt="System Stats" />
+          <div class="gal-cap"><b>System Stats</b><span>CPU · Memory · Net Speed</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="tools">
         <div class="bezel-core">
           <img src="assets/emoji.webp" width="1650" height="1046" loading="lazy" alt="AI Emoji Search" />
-          <div class="gal-cap"><b>Emoji &amp; Symbols</b><span>AI ⇥ Boosted Search</span></div>
+          <div class="gal-cap"><b>Emoji &amp; Symbols</b><span>Smart Emoji Finder (⇥)</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="tools">
         <div class="bezel-core">
           <img src="assets/clipboard.webp" width="1650" height="1046" loading="lazy" alt="Clipboard History" />
-          <div class="gal-cap"><b>Clipboard History</b><span>Text · Images · Sequential</span></div>
+          <div class="gal-cap"><b>Clipboard History</b><span>Text · Images · Paste Queue</span></div>
         </div>
       </div>
 
       <div class="bezel gal-card" data-group="power">
         <div class="bezel-core">
           <img src="assets/quick-actions.webp" width="1920" height="1640" loading="lazy" alt="Quick Actions Settings" />
-          <div class="gal-cap"><b>Quick Actions Pipeline</b><span>Selection · Web Grounding</span></div>
+          <div class="gal-cap"><b>Quick Actions</b><span>Selected Text &amp; Web Search</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="power">
         <div class="bezel-core">
           <img src="assets/extensions.webp" width="1920" height="1640" loading="lazy" alt="Extensions Settings" />
-          <div class="gal-cap"><b>Extensions Runtime</b><span>JS Runtime · Store · Import</span></div>
+          <div class="gal-cap"><b>Extensions</b><span>Store · Local Imports</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="power">
         <div class="bezel-core">
           <img src="assets/model-library.webp" width="1920" height="1640" loading="lazy" alt="Model Library" />
-          <div class="gal-cap"><b>3-Tab Model Library</b><span>Voice · Local GGUF · BYOK</span></div>
+          <div class="gal-cap"><b>Model Library</b><span>Voice · Offline AI · Your Keys</span></div>
         </div>
       </div>
       <div class="bezel gal-card" data-group="power">
@@ -2627,7 +2627,7 @@
 <section id="install">
   <div class="wrap">
     <div class="sec-head reveal">
-      <p class="sec-kicker">Install szcast 2.0</p>
+      <p class="sec-kicker">Install szcast 2.0.1</p>
       <h2>Ready in under a minute</h2>
     </div>
 
@@ -2637,7 +2637,7 @@
           <button type="button" class="step-trigger" aria-expanded="false">
             <div class="step-trigger-copy">
               <strong>Download v2.0.1 DMG</strong>
-              <span>From GitHub Releases (macOS 26+ Apple silicon).</span>
+              <span>Works on Mac computers with Apple silicon (macOS 26 or newer).</span>
             </div>
             <span class="step-chev">Release <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg></span>
           </button>
@@ -2713,8 +2713,8 @@
         <li class="step-card" data-step="3">
           <button type="button" class="step-trigger" aria-expanded="false">
             <div class="step-trigger-copy">
-              <strong>Open self-signed build once</strong>
-              <span>Right-click → Open, or clear quarantine via <code>xattr -cr</code>.</span>
+              <strong>Allow macOS to open szcast</strong>
+              <span>Right-click → Open the first time, or run this one Terminal command.</span>
             </div>
             <span class="step-chev">Terminal <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m6 9 6 6 6-6"/></svg></span>
           </button>
@@ -2802,10 +2802,10 @@
       <div class="bezel reveal" style="--delay:90ms">
         <div class="bezel-core">
           <div class="term-head">
-            <span>Build or verify locally · Swift 6 · 0 SwiftPM deps</span>
+            <span>For developers · Build from source</span>
             <button class="copy-btn" id="copy-cmd">Copy</button>
           </div>
-          <pre id="code-block"><span class="c"># Clone, verify all 141 harnesses, package Release DMG</span>
+          <pre id="code-block"><span class="c"># Download the code, run checks, and build the app</span>
 git clone https://github.com/sauravsz/szcast.git
 cd szcast
 ./Scripts/run-tests.sh
@@ -2820,7 +2820,7 @@ cd szcast
   <div class="wrap foot-row">
     <a class="brand" href="#top">
       <img src="docs-images/icon.png" alt="szcast icon" />
-      <span>szcast 2.0</span>
+      <span>szcast 2.0.1</span>
     </a>
     <div class="foot-links">
       <a href="https://github.com/sauravsz/szcast/releases">Releases</a>
@@ -2929,36 +2929,36 @@ cd szcast
       query: 'chatgpt',
       section: 'Quicklinks',
       rows: [
-        { icon: chatgptIcon, title: 'ChatGPT', sub: 'chatgpt.com/?q={Query}', type: 'Quicklink', big: 'ChatGPT', meta: [['Link', 'https://chatgpt.com/?q={Query}'], ['Favicon', 'White badge · Black rosette']] },
-        { icon: chatgptIcon, title: 'ChatGPT Web Search', sub: 'chatgpt.com/?q={Query}&hints=search', type: 'Fallback', big: 'ChatGPT Web Search', meta: [['Link', 'chatgpt.com/?hints=search'], ['Mode', 'Live Web Grounding']] },
-        { icon: braveIcon, title: 'Brave Search', sub: 'search.brave.com/search', type: 'Fallback', big: 'Brave Search', meta: [['Link', 'search.brave.com'], ['Shortcut', '⌘ 1']] }
+        { icon: chatgptIcon, title: 'ChatGPT', sub: 'chatgpt.com/?q={Query}', type: 'Quicklink', big: 'ChatGPT', meta: [['Website', 'https://chatgpt.com/?q={Query}'], ['Icon', 'Crisp vector badge']] },
+        { icon: chatgptIcon, title: 'ChatGPT Web Search', sub: 'chatgpt.com/?q={Query}&hints=search', type: 'Search', big: 'ChatGPT Web Search', meta: [['Website', 'chatgpt.com/?hints=search'], ['Mode', 'Live Web Answers']] },
+        { icon: braveIcon, title: 'Brave Search', sub: 'search.brave.com/search', type: 'Search', big: 'Brave Search', meta: [['Website', 'search.brave.com'], ['Shortcut', '⌘ 1']] }
       ]
     },
     math: {
       query: '145 usd to inr',
       section: 'Calculator · Currency · Units',
       rows: [
-        { icon: calcIcon, title: '₹12,690.40 INR', sub: '145 US Dollars · CC0 live feed', type: 'Currency', big: '₹12,690.40', meta: [['Input', '145 USD to INR'], ['Source', 'Direct CDN feed']] },
-        { icon: calcIcon, title: '0x91 hexadecimal', sub: '145 decimal base conversion', type: 'Base', big: '0x91 · 0b10010001', meta: [['Binary', '1001 0001'], ['Action', '⌘↵ Copy']] },
-        { icon: calcIcon, title: '2:15 PM Tokyo · 10:45 AM IST', sub: 'Cross-timezone offset', type: 'Time', big: '+3h 30m', meta: [['Zones', 'TYO ↔ BLR'], ['Parser', 'Deterministic']] }
+        { icon: calcIcon, title: '₹12,690.40 INR', sub: '145 US Dollars · Live exchange rate', type: 'Currency', big: '₹12,690.40', meta: [['Query', '145 USD to INR'], ['Updated', 'Live rates']] },
+        { icon: calcIcon, title: '72 fahrenheit to celsius', sub: 'Instant unit conversion', type: 'Units', big: '22.22 °C', meta: [['Formula', '(72 − 32) × 5/9'], ['Copy', '⌘↵']] },
+        { icon: calcIcon, title: '2:15 PM Tokyo · 10:45 AM IST', sub: 'World timezone comparison', type: 'Time', big: '+3h 30m', meta: [['Cities', 'Tokyo ↔ Bengaluru'], ['Mode', 'Offline']] }
       ]
     },
     emoji: {
       query: 'celebration rocket',
       section: 'Emoji Search · AI ⇥',
       rows: [
-        { icon: emojiIcon('🚀', '#27272b'), title: 'Rocket', sub: 'AI semantic match · Launch', type: 'Paste ↵', big: '🚀 Rocket', meta: [['Category', 'Transport & Ship'], ['Boost', 'AI model fallback']] },
-        { icon: emojiIcon('🎉', '#27272b'), title: 'Party Popper', sub: 'Custom keywords (⌘E)', type: 'Paste ↵', big: '🎉 Celebrate', meta: [['Trigger', ':party inline'], ['Store', 'Local FTS5']] },
-        { icon: emojiIcon('✨', '#27272b'), title: 'Sparkles', sub: 'Polish & launch highlights', type: 'Paste ↵', big: '✨ Sparkles', meta: [['Cache', 'Bounded LRU'], ['Copy', '⌘⇧C']] }
+        { icon: emojiIcon('🚀', '#27272b'), title: 'Rocket', sub: 'Matched by meaning · Launch', type: 'Paste ↵', big: '🚀 Rocket', meta: [['Category', 'Travel & Launch'], ['Assisted', 'AI Finder']] },
+        { icon: emojiIcon('🎉', '#27272b'), title: 'Party Popper', sub: 'Saved custom tags (⌘E)', type: 'Paste ↵', big: '🎉 Celebrate', meta: [['Shortcut', ':party anywhere'], ['Saved', 'On this Mac']] },
+        { icon: emojiIcon('✨', '#27272b'), title: 'Sparkles', sub: 'Clean & highlight moments', type: 'Paste ↵', big: '✨ Sparkles', meta: [['Speed', 'Instant'], ['Copy', '⌘⇧C']] }
       ]
     },
     clipboard: {
       query: 'clipboard',
       section: 'Clipboard History · Queue (⌘⇧V)',
       rows: [
-        { icon: emojiIcon('📋', '#1e293b'), title: 'Paste #1 · Swift Spring Curve', sub: '.spring(response: 0.42, dampingFraction: 0.78)', type: 'Queue 1/3', big: 'Paste #1 Ready', meta: [['Shortcut', '⌘⇧V Sequential'], ['Format', 'Plain Swift Code']] },
-        { icon: emojiIcon('🎨', '#312e81'), title: 'Paste #2 · Palette Accent', sub: 'PaletteThemePreset.funUs (#ff4d6e)', type: 'Queue 2/3', big: 'Paste #2 Queued', meta: [['Source', 'szcast Appearance'], ['Copied', '2m ago']] },
-        { icon: emojiIcon('⚡', '#3f1d2b'), title: 'Paste #3 · CLI Build Cmd', sub: './Scripts/build-dmg.sh --release', type: 'Queue 3/3', big: 'Paste #3 Queued', meta: [['Source', 'Terminal'], ['Auto-Clear', 'Off']] }
+        { icon: emojiIcon('📋', '#1e293b'), title: 'Paste #1 · Meeting Summary', sub: 'Friday release locked; mic check done.', type: 'Queue 1/3', big: 'Paste #1 Ready', meta: [['Shortcut', '⌘⇧V Next Item'], ['Format', 'Plain Text']] },
+        { icon: emojiIcon('🎨', '#312e81'), title: 'Paste #2 · Coral Theme Accent', sub: 'Accent Color (#ff4d6e)', type: 'Queue 2/3', big: 'Paste #2 Queued', meta: [['Copied From', 'szcast Settings'], ['When', '2m ago']] },
+        { icon: emojiIcon('⚡', '#3f1d2b'), title: 'Paste #3 · Quick Terminal Tip', sub: 'xattr -cr /Applications/szcast.app', type: 'Queue 3/3', big: 'Paste #3 Queued', meta: [['Copied From', 'Notes'], ['Auto-Clear', 'Off']] }
       ]
     }
   };
@@ -3041,21 +3041,21 @@ cd szcast
 
   var dictStates = {
     listening: {
-      caption: 'Listening · Parakeet Ultra (Local)',
+      caption: 'Listening · Offline on Mac',
       paused: false,
       animate: function () {
-        dictDoc.innerHTML = '<span style="color:var(--muted)">350 ms pre-roll armed — 20 ms vDSP frames filtering background noise…</span>';
+        dictDoc.innerHTML = '<span style="color:var(--muted)">Listening smoothly — keeping your opening words and clearing room noise…</span>';
       }
     },
     repair: {
-      caption: 'Normalizing · Local Backtrack + ITN',
+      caption: 'Fixing spoken edit · Keeping opening sentence',
       paused: false,
       animate: function () {
         clearInterval(dictTimer);
         var frames = [
-          'Let’s ship release 2.0 at three…',
-          'Let’s ship release 2.0 at <del style="color:var(--muted)">three</del> actually make that four thirty…',
-          'Let’s ship <strong>szcast 2.0</strong> at <strong>4:30 PM</strong>.'
+          'Good news on timing. Let’s ship szcast 2.0.1 at three…',
+          'Good news on timing. Let’s ship szcast 2.0.1 at <del style="color:var(--muted)">three</del> actually make that four thirty…',
+          'Good news on timing. Let’s ship <strong>szcast 2.0.1</strong> at <strong>4:30 PM</strong>.'
         ];
         var step = 0;
         dictDoc.innerHTML = frames[0];
@@ -3067,11 +3067,11 @@ cd szcast
       }
     },
     done: {
-      caption: '✓ Inserted cleanly into target app',
+      caption: '✓ Ready and pasted into your app',
       paused: true,
       animate: function () {
         clearInterval(dictTimer);
-        dictDoc.innerHTML = '<strong>Done (0 ms cloud delay):</strong> “Let’s ship szcast 2.0 at 4:30 PM.” — 154 WPM logged locally.';
+        dictDoc.innerHTML = '<strong>Done (offline):</strong> “Good news on timing. Let’s ship szcast 2.0.1 at 4:30 PM.” — 154 WPM.';
       }
     }
   };
@@ -3119,16 +3119,16 @@ cd szcast
       explain: 'Polite schedule request asking to delay Friday release by a few hours to finish a microphone permission check.'
     },
     bug: {
-      raw: 'when laptop wakes from sleep audio engine throws buffer underrun and pill stays stuck 2 sec before recovering',
-      polish: 'Audio engine encounters a buffer underrun after wake from sleep, delaying dictation pill recovery by ~2 seconds.',
-      short: 'Post-sleep wake triggers a 2 s audio buffer underrun in the dictation pill.',
-      explain: 'CoreAudio device graph resets after sleep; re-arming the 350 ms ring buffer fixes the 2-second stall.'
+      raw: 'met client today wants dark theme first mobile layout second launch target next tuesday',
+      polish: 'Met with the client today — priorities are dark theme first, mobile layout second. Target launch: next Tuesday.',
+      short: 'Dark theme first, mobile layout next, launch next Tuesday.',
+      explain: 'Short project update listing the top two layout priorities and Tuesday’s target launch date.'
     },
     code: {
       raw: 'withAnimation(.spring(response: 0.42, dampingFraction: 0.78)) { showCard.toggle() }',
       polish: 'withAnimation(.snappy(duration: 0.42, extraBounce: 0.14)) {\n  showCard.toggle()\n}',
       short: 'withAnimation(.spring(duration: 0.42)) { showCard.toggle() }',
-      explain: 'Animates showCard using a physics-based spring curve (0.42 s response with subtle overshoot).'
+      explain: 'Smoothly animates a card opening with a light spring bounce.'
     }
   };
   var qaSrcKey = 'email';
@@ -3146,7 +3146,7 @@ cd szcast
     var src = qaSources[qaSrcKey];
     var outText = src[qaActKey];
     qaInEl.textContent = src.raw;
-    qaTag.textContent = qaActKey === 'explain' ? 'Routed · Quick AI Explain' : 'Routed · Local / BYOK';
+    qaTag.textContent = qaActKey === 'explain' ? 'Quick Explain' : 'AI Assistant';
     clearInterval(qaTimer);
     qaBadge.classList.remove('is-done');
     qaInPane.classList.remove('is-scanning');

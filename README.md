@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">
-  Native macOS command launcher, offline Core ML dictation engine, Flow meeting notetaker, local AI workspace, hardware display calibrator, and system telemetry suite in Swift 6.
+  A fast, private Mac launcher for everyday work: turn your voice into clean text, get automatic meeting notes, keep passwords and 2FA codes locked safely on your Mac, ask AI anything, and find files or clipboard items in a keystroke.
 </p>
 
 <p align="center">
@@ -25,42 +25,48 @@
   <img src="docs/screenshot.png" alt="szcast command palette launcher" width="840">
 </p>
 
-Pure AppKit + SwiftUI with local SQLite FTS5 storage, device-bound sealed secrets, zero Electron, and zero telemetry.
+Built directly for macOS so every window opens fast, matches your Mac's look, and keeps your notes, voice recordings, and secrets privately on your computer — with zero tracking.
 
-## Highlights
+## What You Get
 
-| Area | Capabilities |
+| Area | What it does |
 |---|---|
-| **Dictation & Analytics** | Offline Core ML ASR (`Parakeet`, `Qwen`, `SraVaani 1.0`, `Hinglish Apex`, `Banglish Apex`, modal Groq/Deepgram), `Silero VAD v6` + diarization, pause-safe capture & clause-aware self-corrections across pauses and cleanup models, command mode, and WPM **Dictation Insights** |
-| **Flow Notetaker & CLI** | Live call detection, dual-track mic + system audio, `My Thoughts` scratchpad, structured templates, `[MM:SS]` seek links, FTS5 **Ask All**, 8 export formats, and `szcast-cli` |
-| **Model Library & AI** | 3-tab library (**Voice**, **Text Models** with local `.gguf` + editable BYOK names, **BYOK & Routing** for OpenAI, Gemini, Groq, Ollama, Custom URL), auto **Selected Text** capture, **Agent Mode**, `WKWebView` Artifacts, 6 web search providers, Quick Actions, and AI **Emoji Search** (`Tab` / `AI ⇥`) |
-| **Appearance & Settings** | 6 full-Settings theme presets (`szcast Dark`, `OLED Black`, `Nordic Slate`, `Warm Espresso`, `Studio Dark`, `fun us`) with Light Appearance adaptation, optional **Plus Jakarta Sans** font, consolidated **General**, and **Launch szcast** in **Commands** |
-| **Hardware & Telemetry** | **Display Tweaks** (per-display CoreGraphics RGB LUT curves & `.gammaset` import) and **System Stats** (Mach/IOKit CPU, RAM, disk, battery, Upload-over-Download menu bar monitor) |
-| **KeeSZ Password Vault** | Native Swift KeePass (`.kdbx` / `.kdb`) vault manager with Touch ID unlock, folders, inline editor & password generator, built-in 2FA fields, history restore, and Recycle Bin exclusion |
-| **TOTP & Utilities** | Standalone offline **TOTP** authenticator (TOTP, HOTP & Steam 2FA, QR scan from file/clipboard/screen, universal encrypted & plaintext backup imports), **DuckDuckGo Email** aliases, **Clean Keyboard Mode**, Vision OCR, Focus Timer, Flights, and Travel |
-| **Launcher & Extensions** | Clean root search (`⌘Space`), `getattrlistbulk` + FSEvents file search (`⌘Y` Quick Look, `⌘K`/`⌘O` Open With), FTS5 clipboard + OCR, 3-level snippet folders, Markdown notes, window layouts & **Rooms**, and embedded JSC `@raycast/api` runtime |
+| **Voice Dictation** | Speak naturally instead of typing — offline voice models support 65+ languages (including Hinglish & Banglish), keep your opening words intact across pauses, and fix spoken mistakes like *"no wait"* or *"actually make that"* automatically. Includes a speaking speed & streak dashboard. |
+| **Meeting Notes** | Automatically spots calls and records your mic plus call audio locally with speaker labels (zero cloud bots join your call). Ask *"What did I miss?"* live, extract action items, or transcribe audio/video files and podcasts. |
+| **AI Assistant & Search** | Open AI Chat (`⌘/`), rewrite or explain selected text in any app, search the live web with clickable source links, use AI to find the right emoji (`Tab`), or connect OpenAI, Gemini, Groq, Ollama, or local models. |
+| **Themes & Look** | Customize everything with 6 color themes that adapt to Light and Dark mode, adjust text sizes across Settings, and pick an optional rounded font. |
+| **Display & Mac Stats** | Adjust screen warmth, deep shadows, and brightness per display beyond macOS limits, and watch CPU, memory, disk, battery, and internet upload/download speeds in your menu bar. |
+| **KeeSZ Password Vault** | Built-in encrypted password manager compatible with KeePass vault files (`.kdbx` / `.kdb`). Unlock fast with Touch ID, organize into folders, generate strong passwords, and auto-clear copied secrets. |
+| **TOTP 2FA & Everyday Tools** | Offline two-factor codes (`Hyper+T`) with countdown rings, QR scanning (from screen, file, or clipboard) & easy backup import — plus private `@duck.com` email aliases, Clean Keyboard mode for wiping your keys, screen text/QR grab (`⌥⇧2`), Focus Timer, Weather, Travel, and Flights. |
+| **Launcher, Files & Extensions** | Clean keyboard search (`⌘Space`) across apps, files (with Space Quick Look previews), clipboard history (search & paste in sequence), reusable snippet folders, formatted notes with images, window snapping, and support for Raycast Store extensions. |
 
 <p align="center">
-  <img src="docs/images/appearance.png" alt="Appearance settings and full-Settings presets" width="415">
-  <img src="docs/images/dictation-insights.png" alt="Dictation Intelligence dashboard" width="415">
+  <img src="docs/images/appearance.png" alt="Appearance themes and Settings" width="415">
+  <img src="docs/images/dictation-insights.png" alt="Dictation Insights speed and streak dashboard" width="415">
 </p>
 
-## Install & Build
+## Quick Install
 
-Download **`szcast-2.0.1.dmg`** from [v2.0.1 Releases](https://github.com/sauravsz/szcast/releases/tag/v2.0.1), move **szcast.app** to `/Applications`, and clear quarantine once (self-signed, non-notarized):
+1. Download **`szcast-2.0.1.dmg`** from the [v2.0.1 Release](https://github.com/sauravsz/szcast/releases/tag/v2.0.1).
+2. Open the download and drag **szcast.app** into your **Applications** folder.
+3. Because szcast is free and self-signed (without a paid Apple developer fee), macOS will block it the first time. Run this one command in **Terminal** once, then open szcast normally:
 
 ```bash
 xattr -cr /Applications/szcast.app
 open /Applications/szcast.app
 ```
 
-To build or test from source (**macOS 26+**, **Xcode 27+**):
+4. Grant **Accessibility** and **Microphone** access when asked so shortcuts and dictation work everywhere.
+
+## Build from Source (Developers)
+
+Requires **macOS 26+** and **Xcode 27+**:
 
 ```bash
 git clone https://github.com/sauravsz/szcast.git && cd szcast
 xcodebuild -project Szcast.xcodeproj -scheme Szcast -configuration Debug build
-./Scripts/run-tests.sh     # runs all 141 harnesses
-./Scripts/build-dmg.sh     # builds signed Release .app, .dmg, and .zip
+./Scripts/run-tests.sh     # runs all 141 test harnesses
+./Scripts/build-dmg.sh     # packages signed Release .app, .dmg, and .zip
 ```
 
 ## Acknowledgements & License
