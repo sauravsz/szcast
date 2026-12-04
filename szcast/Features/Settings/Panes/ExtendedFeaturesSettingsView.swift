@@ -19,7 +19,7 @@ struct ExtendedFeaturesSettingsView: View {
 
             DashboardAnchorHeader(
                 anchor: .extendedFeatures,
-                trailingText: "\(enabledCount) of 8 active"
+                trailingText: "\(enabledCount) of 9 active"
             )
             .overlay(alignment: .leading) {
                 SettingsRowTitle(.extendedFeatures, "Extended Features Hub")
@@ -161,6 +161,21 @@ struct ExtendedFeaturesSettingsView: View {
                     ),
                     targetTab: .stats
                 )
+
+                // 9. Systems Reader
+                featureCard(
+                    title: "Systems Reader",
+                    subtitle: "Save browser tabs, URLs, clipboard links, and selections via API key.",
+                    systemImage: "bookmark.fill",
+                    isOn: Binding(
+                        get: { settings.systemsReaderEnabled },
+                        set: {
+                            settings.systemsReaderEnabled = $0
+                            core.applyExtendedFeaturesPresence()
+                        }
+                    ),
+                    targetTab: .systemsReader
+                )
             }
         }
     }
@@ -174,7 +189,8 @@ struct ExtendedFeaturesSettingsView: View {
             settings.duckDuckGoEmailEnabled,
             settings.totpEnabled,
             settings.keeszEnabled,
-            settings.statsEnabled
+            settings.statsEnabled,
+            settings.systemsReaderEnabled
         ].filter(\.self).count
     }
 

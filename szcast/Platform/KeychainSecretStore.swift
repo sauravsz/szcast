@@ -28,6 +28,8 @@ struct KeychainSecretStore: Sendable {
     static let deepgramAPIKeys = KeychainSecretStore(scope: "deepgram-api-keys")
     /// DuckDuckGo Email Protection API token.
     static let duckDuckGoToken = KeychainSecretStore(scope: "duckduckgo-token")
+    /// Systems Reader personal API key (`sr_live_...`).
+    static let systemsReaderAPIKeys = KeychainSecretStore(scope: "systems-reader-api-keys")
     /// KeeSZ database secrets (never cached globally here so Touch ID / deletion flows always query live state).
     static let keeSZSecrets = KeychainSecretStore(scope: "keesz-secrets", cachesInMemory: false)
     /// Standalone TOTP 2FA accounts payload stored sealed inside SealedSecretVault.

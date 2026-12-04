@@ -96,40 +96,7 @@ enum DictationInsertionContext {
 
     /// Safely reads focused window title and document/URL string while strictly redacting credential/2FA apps.
     static func readWindowMetadata(for app: NSRunningApplication?) -> (windowTitle: String?, documentURL: String?) {
-        guard let app else { return (nil, nil) }
-        let bundle = (app.bundleIdentifier ?? "").lowercased()
-        if bundle.contains("keesz") || bundle.contains("keepass") || bundle.contains("ente")
-            || bundle.contains("1password") || bundle.contains("bitwarden") || bundle.contains("keychain") {
-            return (nil, nil)
-        }
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
-        var winRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
-              let winRef, CFGetTypeID(winRef) == AXUIElementGetTypeID()
-        else { return (nil, nil) }
-        let winEl = unsafeDowncast(winRef, to: AXUIElement.self)
-
-        var titleRef: CFTypeRef?
-        let windowTitle: String? = (AXUIElementCopyAttributeValue(winEl, kAXTitleAttribute as CFString, &titleRef) == .success)
-            ? (titleRef as? String)
-            : nil
-
-        var docRef: CFTypeRef?
-        var documentURL: String?
-        if AXUIElementCopyAttributeValue(winEl, kAXDocumentAttribute as CFString, &docRef) == .success,
-           let doc = docRef as? String, !doc.isEmpty {
-            documentURL = doc
-        } else {
-            var urlRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(winEl, "AXURL" as CFString, &urlRef) == .success {
-                if let url = urlRef as? URL {
-                    documentURL = url.absoluteString
-                } else if let str = urlRef as? String, !str.isEmpty {
-                    documentURL = str
-                }
-            }
-        }
-        return (windowTitle, documentURL)
+        AccessibilityText.focusedWindowMetadata(for: app)
     }
 
     /// Electron, Chromium, WebViews, terminals, and code editors reliably accept `⌘V` rather than `AXSelectedTextAttribute`.

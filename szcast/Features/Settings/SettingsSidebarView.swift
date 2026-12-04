@@ -17,6 +17,7 @@ struct SettingsSidebarView: View {
         case .totp: return settings.totpEnabled
         case .keesz: return settings.keeszEnabled
         case .duckDuckGoEmail: return settings.duckDuckGoEmailEnabled
+        case .systemsReader: return settings.systemsReaderEnabled
         case .displayTweaks: return settings.displayTweaksEnabled
         case .calendar: return settings.calendarEnabled
         case .cleanKeyboard: return settings.cleanKeyboardEnabled

@@ -377,6 +377,12 @@ enum SettingsBackupCoverage {
             "Extended feature toggle state.",
         AppSettingsKey.duckDuckGoEmailEnabled.rawValue:
             "Extended feature toggle state.",
+        AppSettingsKey.systemsReaderEnabled.rawValue:
+            "Extended feature toggle state.",
+        AppSettingsKey.systemsReaderBaseURL.rawValue:
+            "Self-hosted Systems Reader instance origin tied to owner credentials.",
+        AppSettingsKey.systemsReaderDefaultLocation.rawValue:
+            "Systems Reader extended feature save queue preference.",
         AppSettingsKey.cleanKeyboardEnabled.rawValue:
             "Extended feature toggle state.",
         AppSettingsKey.statsEnabled.rawValue:

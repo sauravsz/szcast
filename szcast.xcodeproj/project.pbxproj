@@ -60,6 +60,12 @@
 		C1C4E3A2000A000000000004 /* TOTPScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000A000000000004 /* TOTPScreen.swift */; };
 		C1C4E3A2000C000000000001 /* DuckDuckGoEmailService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000C000000000001 /* DuckDuckGoEmailService.swift */; };
 		C1C4E3A2000C000000000002 /* DuckDuckGoEmailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000C000000000002 /* DuckDuckGoEmailScreen.swift */; };
+		C1C4E3A20012000000000001 /* SystemsReaderModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000001 /* SystemsReaderModels.swift */; };
+		C1C4E3A20012000000000002 /* SystemsReaderSourceDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000002 /* SystemsReaderSourceDetector.swift */; };
+		C1C4E3A20012000000000003 /* SystemsReaderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000003 /* SystemsReaderService.swift */; };
+		C1C4E3A20012000000000004 /* SystemsReaderFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000004 /* SystemsReaderFormView.swift */; };
+		C1C4E3A20012000000000005 /* SystemsReaderSaveScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000005 /* SystemsReaderSaveScreen.swift */; };
+		C1C4E3A20012000000000006 /* SystemsReaderSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000006 /* SystemsReaderSettingsView.swift */; };
 		C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */; };
 		C1C4E3A2000D000000000002 /* CleanKeyboardWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000002 /* CleanKeyboardWindowController.swift */; };
 		C1C4E3A2000E000000000001 /* KeeSZEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000001 /* KeeSZEntry.swift */; };
@@ -1199,6 +1205,12 @@
 		C1C4E3A1000A000000000004 /* TOTPScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPScreen.swift; sourceTree = "<group>"; };
 		C1C4E3A1000C000000000001 /* DuckDuckGoEmailService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuckDuckGoEmailService.swift; sourceTree = "<group>"; };
 		C1C4E3A1000C000000000002 /* DuckDuckGoEmailScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DuckDuckGoEmailScreen.swift; sourceTree = "<group>"; };
+		C1C4E3A10012000000000001 /* SystemsReaderModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderModels.swift; sourceTree = "<group>"; };
+		C1C4E3A10012000000000002 /* SystemsReaderSourceDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderSourceDetector.swift; sourceTree = "<group>"; };
+		C1C4E3A10012000000000003 /* SystemsReaderService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderService.swift; sourceTree = "<group>"; };
+		C1C4E3A10012000000000004 /* SystemsReaderFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderFormView.swift; sourceTree = "<group>"; };
+		C1C4E3A10012000000000005 /* SystemsReaderSaveScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderSaveScreen.swift; sourceTree = "<group>"; };
+		C1C4E3A10012000000000006 /* SystemsReaderSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderSettingsView.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardService.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000002 /* CleanKeyboardWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardWindowController.swift; sourceTree = "<group>"; };
 		C1C4E3A1000E000000000001 /* KeeSZEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZEntry.swift; sourceTree = "<group>"; };
@@ -3825,6 +3837,43 @@
 			path = UI;
 			sourceTree = "<group>";
 		};
+		C1C4E3A00012000000000001 /* SystemsReader */ = {
+			isa = PBXGroup;
+			children = (
+				C1C4E3A00012000000000010 /* Model */,
+				C1C4E3A00012000000000020 /* Service */,
+				C1C4E3A00012000000000030 /* UI */,
+			);
+			path = SystemsReader;
+			sourceTree = "<group>";
+		};
+		C1C4E3A00012000000000010 /* Model */ = {
+			isa = PBXGroup;
+			children = (
+				C1C4E3A10012000000000001 /* SystemsReaderModels.swift */,
+			);
+			path = Model;
+			sourceTree = "<group>";
+		};
+		C1C4E3A00012000000000020 /* Service */ = {
+			isa = PBXGroup;
+			children = (
+				C1C4E3A10012000000000002 /* SystemsReaderSourceDetector.swift */,
+				C1C4E3A10012000000000003 /* SystemsReaderService.swift */,
+			);
+			path = Service;
+			sourceTree = "<group>";
+		};
+		C1C4E3A00012000000000030 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				C1C4E3A10012000000000004 /* SystemsReaderFormView.swift */,
+				C1C4E3A10012000000000005 /* SystemsReaderSaveScreen.swift */,
+				C1C4E3A10012000000000006 /* SystemsReaderSettingsView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
 		C1C4E3A0000D000000000001 /* CleanKeyboard */ = {
 			isa = PBXGroup;
 			children = (
@@ -4049,6 +4098,7 @@
 				C1C4E3A00009000000000001 /* DisplayTweaks */,
 				C1C4E3A0000A000000000001 /* TOTP */,
 				C1C4E3A0000C000000000001 /* DuckDuckGoEmail */,
+				C1C4E3A00012000000000001 /* SystemsReader */,
 				C1C4E3A0000D000000000001 /* CleanKeyboard */,
 				C1C4E3A0000E000000000001 /* KeeSZ */,
 				C1C4E3A00014000000000001 /* Stats */,
@@ -5370,6 +5420,12 @@
 				C1C4E3A2000A000000000004 /* TOTPScreen.swift in Sources */,
 				C1C4E3A2000C000000000001 /* DuckDuckGoEmailService.swift in Sources */,
 				C1C4E3A2000C000000000002 /* DuckDuckGoEmailScreen.swift in Sources */,
+				C1C4E3A20012000000000001 /* SystemsReaderModels.swift in Sources */,
+				C1C4E3A20012000000000002 /* SystemsReaderSourceDetector.swift in Sources */,
+				C1C4E3A20012000000000003 /* SystemsReaderService.swift in Sources */,
+				C1C4E3A20012000000000004 /* SystemsReaderFormView.swift in Sources */,
+				C1C4E3A20012000000000005 /* SystemsReaderSaveScreen.swift in Sources */,
+				C1C4E3A20012000000000006 /* SystemsReaderSettingsView.swift in Sources */,
 				C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */,
 				C1C4E3A2000D000000000002 /* CleanKeyboardWindowController.swift in Sources */,
 				C1C4E3A2000E000000000001 /* KeeSZEntry.swift in Sources */,

@@ -1,7 +1,7 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
-        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp, duckDuckGoEmail, keesz, stats, extendedFeatures
+        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp, duckDuckGoEmail, keesz, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 
@@ -51,6 +51,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .cleanKeyboard: "clean-keyboard"
         case .keesz: "keesz"
         case .stats: "stats"
+        case .systemsReader: "systems-reader"
         case .extendedFeatures: "extended-features"
         }
     }
@@ -87,6 +88,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email")
         case .keesz: return String(localized: "KeeSZ")
         case .stats: return String(localized: "System Stats")
+        case .systemsReader: return String(localized: "Systems Reader")
         case .extendedFeatures: return String(localized: "Extended Features")
         }
     }
@@ -123,6 +125,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
         case .keesz: return "lock.fill"
         case .stats: return "gauge.with.needle"
+        case .systemsReader: return "bookmark.fill"
         case .extendedFeatures: return "sparkles.rectangle.stack"
         }
     }
@@ -171,7 +174,8 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .duckDuckGoEmail,
                 .totp,
                 .keesz,
-                .stats
+                .stats,
+                .systemsReader
             ]
         case .systemsAndAbout:
             return [.about, .applications, .backup, .changelog, .systemActions, .systemSettings]

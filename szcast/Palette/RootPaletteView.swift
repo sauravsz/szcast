@@ -142,6 +142,8 @@ struct RootPaletteView: View {
             return TOTPScreen(store: core.totpStore, core: core, vm: vm)
         case .duckDuckGoEmail:
             return DuckDuckGoEmailScreen(service: core.duckDuckGoEmailService, core: core, vm: vm)
+        case .systemsReaderSave:
+            return SystemsReaderSaveScreen(service: core.systemsReaderService)
         case .keesz:
             return KeeSZScreen(service: core.keeSZService, core: core, vm: vm)
         case .systemStats:

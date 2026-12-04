@@ -23,9 +23,13 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 
 ## Build / verify (macOS 27, Xcode 27.2)
 - `xcodebuild -project Szcast.xcodeproj -scheme Szcast -configuration Release -derivedDataPath "build/DerivedData" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Szcast Self-Signed" OTHER_CODE_SIGN_FLAGS="--timestamp=none" -quiet build`
-- `Scripts/run-tests.sh` — all 139 harnesses pass (317s).
+- `Scripts/run-tests.sh` — all 142 harnesses pass.
 - `node Scripts/check-settings-search.js` — 0 errors.
 - `./Scripts/benchmark-dictation.sh --ci` — synthetic 30s DSP + Mel + NLP/hotword RTF & latency check.
+
+- **Systems Reader Extended Feature (Local Commit on `main`, Installed at `/Applications/szcast.app`)**:
+  - Built native Extended Feature (`szcast/Features/SystemsReader/`: `SystemsReaderModels.swift`, `SystemsReaderSourceDetector.swift`, `SystemsReaderService.swift`, `SystemsReaderFormView.swift`, `SystemsReaderSaveScreen.swift`, `SystemsReaderSettingsView.swift`) saving links via personal `sr_live_` API key stored in `KeychainSecretStore.systemsReaderAPIKeys` (macOS Keychain `SealedSecretVault`), with frontmost browser tab/selection/clipboard auto-prefill, concurrency-3 batch `/api/save` + `429 Retry-After` backoff, and headless Save Browser Tab / Clipboard / Selection commands.
+  - Added shared `AccessibilityText.focusedWindowMetadata(for:)` helper reused by `DictationInsertionContext` and `SystemsReaderSourceDetector`, wired `ExtendedFeaturesSettingsView` (`of 9 active`), 8-language keys in `Localizable.xcstrings`, and `Tests/systems-reader-test.swift` (18 assertions). Verified `./Scripts/lint.sh` (`lint-clean`), `./Scripts/run-tests.sh` (`142/142`), and signed Release install at `/Applications/szcast.app` (kept local — zero `git push`).
 
 - **Settings Rausch Accent, Monochrome Sidebar Icons & Shared `DashboardPalette` (`81216bf7`, Live in `/Applications/szcast.app`)**:
   - Unified Settings accent tokens onto coral-rose (`Theme.Colors.settingsAccent`, `#FF385C` light / `#FF4D6E` dark) and monochrome ink sidebar icons (`Theme.Colors.settingsIconInk`), replacing system blue `.accentColor` and multi-color `RaycastIconTheme` sidebar badges across Settings panes (`SettingsComponents.settingsSidebarRowHighlight` handles AppKit `.listStyle(.sidebar)` row selection tint).

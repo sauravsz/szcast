@@ -419,6 +419,19 @@ final class AppCore {
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
     @ObservationIgnored private(set) lazy var totpStore = TOTPStore()
     @ObservationIgnored private(set) lazy var duckDuckGoEmailService = DuckDuckGoEmailService()
+    @ObservationIgnored private(set) lazy var systemsReaderService: SystemsReaderService = {
+        let service = SystemsReaderService()
+        service.onDraftSubmitted = { [weak self] outcome in
+            guard let self else { return }
+            if outcome.success {
+                self.paletteCoordinator.hidePalette(restoreFocus: false)
+                self.showMessage(outcome.message, tone: .success)
+            } else {
+                self.showMessage(outcome.message, tone: .danger)
+            }
+        }
+        return service
+    }()
     @ObservationIgnored private(set) lazy var cleanKeyboardService: CleanKeyboardService = {
         let service = CleanKeyboardService.shared
         _ = CleanKeyboardWindowController(service: service)
@@ -1314,6 +1327,15 @@ final class AppCore {
         appIndex.setCommandsVisible([.totp], settings.totpEnabled)
         appIndex.setCommandsVisible([.keesz], settings.keeszEnabled)
         appIndex.setCommandsVisible([.generateDuckAddress], settings.duckDuckGoEmailEnabled)
+        appIndex.setCommandsVisible(
+            [
+                .saveToSystemsReader,
+                .saveBrowserTabToSystemsReader,
+                .saveClipboardToSystemsReader,
+                .saveSelectionToSystemsReader
+            ],
+            settings.systemsReaderEnabled
+        )
         appIndex.setCommandsVisible([.cleanKeyboard], settings.cleanKeyboardEnabled)
         appIndex.setCommandsVisible([.systemStats], settings.statsEnabled)
         calendarCoordinator.applyEnabled()

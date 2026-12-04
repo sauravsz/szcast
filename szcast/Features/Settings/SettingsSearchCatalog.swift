@@ -114,7 +114,7 @@ enum SettingsSearchCatalog {
         + appleShortcuts + clipboard + snippets + fileSearch + windowManagement
         + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
         + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
-        + keesz + stats + extendedFeatures + changelog + about
+        + systemsReader + keesz + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
         .init(pane: .general, keywords: ["preferences", "settings", "fallbacks", "navigation", "permissions"]),
@@ -808,6 +808,15 @@ enum SettingsSearchCatalog {
         .init(
             pane: .duckDuckGoEmail,
             keywords: ["duck", "email", "alias", "duckduckgo", "private email", "protection", "relay"])
+    ]
+
+    private static let systemsReader: [SettingsSearchEntry] = [
+        .init(
+            pane: .systemsReader,
+            keywords: ["systems reader", "read later", "api key", "bookmark", "browser", "clipboard", "save"]),
+        .init(
+            .systemsReaderAccount, "Systems Reader",
+            keywords: ["sr_live", "api key", "bearer", "instance url", "inbox", "later"])
     ]
 
     private static let keesz: [SettingsSearchEntry] = [

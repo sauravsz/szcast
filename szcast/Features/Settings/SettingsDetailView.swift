@@ -40,6 +40,7 @@ struct SettingsDetailView: View {
             case .duckDuckGoEmail: DuckDuckGoEmailSettingsView()
             case .keesz: KeeSZSettingsView()
             case .stats: StatsSettingsView()
+            case .systemsReader: SystemsReaderSettingsView()
             case .extendedFeatures: ExtendedFeaturesSettingsView()
             }
         }

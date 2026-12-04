@@ -536,6 +536,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                     core.calendarCoordinator.saveEvent()
                 case .customCommandEditor:
                     core.customCommandCoordinator.saveCustomCommand()
+                case .systemsReaderSave:
+                    core.systemsReaderService.submitActiveDraft()
                 default: break
                 }
                 return true

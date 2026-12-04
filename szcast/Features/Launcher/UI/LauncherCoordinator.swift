@@ -369,6 +369,54 @@ final class LauncherCoordinator {
             } else {
                 paletteCoordinator.togglePalette(mode: .duckDuckGoEmail)
             }
+        case .saveToSystemsReader:
+            guard core.settings.systemsReaderEnabled else { return }
+            let targetApp = windowController.previousApp
+            _ = core.systemsReaderService.prepareDraft(frontmostApp: targetApp)
+            paletteCoordinator.togglePalette(mode: .systemsReaderSave)
+        case .saveBrowserTabToSystemsReader:
+            guard core.settings.systemsReaderEnabled else { return }
+            let targetApp = windowController.previousApp
+            if !core.systemsReaderService.hasAPIKey {
+                _ = core.systemsReaderService.prepareDraft(frontmostApp: targetApp)
+                paletteCoordinator.togglePalette(mode: .systemsReaderSave)
+                return
+            }
+            dismissPalette()
+            Task {
+                let outcome = await core.systemsReaderService.saveFromActiveBrowserTab(frontmostApp: targetApp)
+                core.showMessage(outcome.message, tone: outcome.success ? .success : .danger)
+            }
+        case .saveClipboardToSystemsReader:
+            guard core.settings.systemsReaderEnabled else { return }
+            if !core.systemsReaderService.hasAPIKey {
+                let draft = core.systemsReaderService.prepareDraft(frontmostApp: nil)
+                let clipURLs = SystemsReaderSourceDetector.readClipboardURLs()
+                if !clipURLs.isEmpty {
+                    draft.urlsText = clipURLs.joined(separator: "\n")
+                    draft.detectedSource = .clipboard
+                }
+                paletteCoordinator.togglePalette(mode: .systemsReaderSave)
+                return
+            }
+            dismissPalette()
+            Task {
+                let outcome = await core.systemsReaderService.saveFromClipboard()
+                core.showMessage(outcome.message, tone: outcome.success ? .success : .danger)
+            }
+        case .saveSelectionToSystemsReader:
+            guard core.settings.systemsReaderEnabled else { return }
+            let targetApp = windowController.previousApp
+            if !core.systemsReaderService.hasAPIKey {
+                _ = core.systemsReaderService.prepareDraft(frontmostApp: targetApp)
+                paletteCoordinator.togglePalette(mode: .systemsReaderSave)
+                return
+            }
+            dismissPalette()
+            Task {
+                let outcome = await core.systemsReaderService.saveFromSelection(frontmostApp: targetApp)
+                core.showMessage(outcome.message, tone: outcome.success ? .success : .danger)
+            }
         case .cleanKeyboard:
             guard core.settings.cleanKeyboardEnabled else { return }
             dismissPalette()

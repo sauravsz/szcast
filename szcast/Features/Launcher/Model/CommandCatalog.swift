@@ -87,6 +87,12 @@ extension SettingsTab {
         case .cleanKeyboard: [.cleanKeyboard]
         case .totp: [.totp]
         case .duckDuckGoEmail: [.generateDuckAddress]
+        case .systemsReader: [
+            .saveToSystemsReader,
+            .saveBrowserTabToSystemsReader,
+            .saveClipboardToSystemsReader,
+            .saveSelectionToSystemsReader
+        ]
         case .keesz: [.keesz]
         case .stats: [.systemStats]
         default: []

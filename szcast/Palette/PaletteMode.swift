@@ -29,6 +29,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
     case focusTimer
     case totp
     case duckDuckGoEmail
+    case systemsReaderSave
     case keesz
     case systemStats
     case switchTranscriptionModel
@@ -37,7 +38,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
 
     var isNativeEditor: Bool {
         self == .snippetEditor || self == .quicklinkEditor || self == .eventEditor
-            || self == .customCommandEditor
+            || self == .customCommandEditor || self == .systemsReaderSave
     }
 
     var systemImage: String {
@@ -65,6 +66,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .focusTimer: return "timer"
         case .totp: return "key.fill"
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
+        case .systemsReaderSave: return "bookmark.fill"
         case .keesz: return "lock.fill"
         case .systemStats: return "gauge.with.needle"
         case .switchTranscriptionModel: return "cpu"
@@ -100,6 +102,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .focusTimer: return String(localized: "Focus Timer")
         case .totp: return String(localized: "Search TOTP & 2FA accounts…")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email Protection…")
+        case .systemsReaderSave: return String(localized: "Save to Systems Reader")
         case .keesz: return String(localized: "Search KeeSZ passwords…")
         case .systemStats: return String(localized: "System Stats & Resource Monitor…")
         case .switchTranscriptionModel: return String(localized: "Filter transcription models…")

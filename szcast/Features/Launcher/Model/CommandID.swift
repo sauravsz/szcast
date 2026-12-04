@@ -71,6 +71,10 @@ enum CommandID: String, CaseIterable, Sendable {
     case cleanClipboardURL = "command:clean-clipboard-url"
     case totp = "command:totp"
     case generateDuckAddress = "command:generate-duck-address"
+    case saveToSystemsReader = "command:save-to-systems-reader"
+    case saveBrowserTabToSystemsReader = "command:save-browser-tab-to-systems-reader"
+    case saveClipboardToSystemsReader = "command:save-clipboard-to-systems-reader"
+    case saveSelectionToSystemsReader = "command:save-selection-to-systems-reader"
     case cleanKeyboard = "command:clean-keyboard"
     case keesz = "command:keesz"
     case systemStats = "command:system-stats"
@@ -178,6 +182,10 @@ enum CommandID: String, CaseIterable, Sendable {
         case .cleanClipboardURL: return "Clean URL in Clipboard"
         case .totp: return "TOTP (2FA)"
         case .generateDuckAddress: return "Generate DuckDuckGo Email"
+        case .saveToSystemsReader: return "Save to Systems Reader"
+        case .saveBrowserTabToSystemsReader: return "Save Browser Tab to Systems Reader"
+        case .saveClipboardToSystemsReader: return "Save Clipboard to Systems Reader"
+        case .saveSelectionToSystemsReader: return "Save Selection to Systems Reader"
         case .cleanKeyboard: return "Clean Keyboard Mode"
         case .keesz: return "KeeSZ"
         case .systemStats: return "System Stats"
@@ -260,6 +268,10 @@ enum CommandID: String, CaseIterable, Sendable {
         case .cleanClipboardURL: return "link.badge.plus"
         case .totp: return "key.fill"
         case .generateDuckAddress: return "envelope.badge.shield.half.filled"
+        case .saveToSystemsReader: return "bookmark.fill"
+        case .saveBrowserTabToSystemsReader: return "globe"
+        case .saveClipboardToSystemsReader: return "doc.on.clipboard.fill"
+        case .saveSelectionToSystemsReader: return "text.cursor"
         case .cleanKeyboard: return "lock.shield"
         case .keesz: return "lock.fill"
         case .systemStats: return "gauge.with.needle"
@@ -334,6 +346,10 @@ enum CommandID: String, CaseIterable, Sendable {
         case .cleanClipboardURL: ["clean url", "clean link", "sanitize url", "strip tracking"]
         case .totp: ["2fa", "totp", "hotp", "steam", "authenticator", "otp", "auth"]
         case .generateDuckAddress: ["duck", "duckduckgo", "email", "alias", "private email", "duck address"]
+        case .saveToSystemsReader: ["systems reader", "save", "read later", "article", "bookmark", "links", "reader"]
+        case .saveBrowserTabToSystemsReader: ["systems reader", "save tab", "browser tab", "safari", "chrome", "arc", "brave"]
+        case .saveClipboardToSystemsReader: ["systems reader", "save clipboard", "clipboard", "read later"]
+        case .saveSelectionToSystemsReader: ["systems reader", "save selection", "selection", "highlight", "quote"]
         case .cleanKeyboard: ["clean keyboard", "lock keyboard", "wipe keyboard", "clean"]
         case .keesz: ["keesz", "kdbx", "kdb", "password", "passwords", "credentials", "vault"]
         case .systemStats: ["stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"]

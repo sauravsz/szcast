@@ -52,6 +52,8 @@ enum DeepLinkConsentPolicy {
             .pasteSequentially, .openCamera,
             .joinNextMeeting, .copyMeetingLink, .openInCalendar, .captureWindowLayout, .captureScreenText, .askAIAboutScreenArea, .scanQRCode, .openInBrowser,
             .runShellCommand, .totp, .generateDuckAddress, .cleanKeyboard, .keesz, .recordMeeting,
+            .saveToSystemsReader, .saveBrowserTabToSystemsReader,
+            .saveClipboardToSystemsReader, .saveSelectionToSystemsReader,
             .switchToPreviousRoom, .tidyCurrentRoom, .quit:
             true
         case .quickAI, .aiChat, .calculatorHistory, .clipboardHistory, .searchEmoji, .searchFiles,

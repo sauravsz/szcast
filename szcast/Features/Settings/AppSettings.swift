@@ -312,6 +312,21 @@ final class AppSettings {
         didSet { defaults.set(duckDuckGoEmailEnabled, forKey: Key.duckDuckGoEmailEnabled.rawValue) }
     }
 
+    /// Whether Systems Reader extension commands & settings are enabled.
+    var systemsReaderEnabled: Bool {
+        didSet { defaults.set(systemsReaderEnabled, forKey: Key.systemsReaderEnabled.rawValue) }
+    }
+
+    /// Base origin URL for Systems Reader API requests.
+    var systemsReaderBaseURL: String {
+        didSet { defaults.set(systemsReaderBaseURL, forKey: Key.systemsReaderBaseURL.rawValue) }
+    }
+
+    /// Default save queue location (`inbox`, `later`, `archive`) for quick commands.
+    var systemsReaderDefaultLocation: String {
+        didSet { defaults.set(systemsReaderDefaultLocation, forKey: Key.systemsReaderDefaultLocation.rawValue) }
+    }
+
     /// Whether Clean Keyboard mode is enabled.
     var cleanKeyboardEnabled: Bool {
         didSet { defaults.set(cleanKeyboardEnabled, forKey: Key.cleanKeyboardEnabled.rawValue) }
@@ -1215,6 +1230,18 @@ final class AppSettings {
         totpEnabled = defaults.bool(forKey: Key.totpEnabled.rawValue)
         keeszEnabled = defaults.bool(forKey: Key.keeszEnabled.rawValue)
         duckDuckGoEmailEnabled = defaults.bool(forKey: Key.duckDuckGoEmailEnabled.rawValue)
+        systemsReaderEnabled =
+            defaults.object(forKey: Key.systemsReaderEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.systemsReaderEnabled.rawValue)
+        let savedReaderURL = defaults.string(forKey: Key.systemsReaderBaseURL.rawValue)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        systemsReaderBaseURL = (savedReaderURL?.isEmpty == false)
+            ? savedReaderURL!
+            : SystemsReaderURLParser.defaultBaseURL
+        let savedReaderLocation = defaults.string(forKey: Key.systemsReaderDefaultLocation.rawValue)
+        systemsReaderDefaultLocation =
+            savedReaderLocation.flatMap { SystemsReaderSaveLocation(rawValue: $0)?.rawValue }
+            ?? SystemsReaderSaveLocation.inbox.rawValue
         cleanKeyboardEnabled = defaults.bool(forKey: Key.cleanKeyboardEnabled.rawValue)
         statsEnabled = defaults.object(forKey: Key.statsEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsEnabled.rawValue)
         statsCPUEnabled = defaults.object(forKey: Key.statsCPUEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsCPUEnabled.rawValue)
