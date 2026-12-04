@@ -8,7 +8,7 @@ import OSLog
 final class SystemsReaderService {
     typealias RequestTransport = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse)
 
-    enum ServiceError: LocalizedError, Equatable {
+    enum ServiceError: LocalizedError, Equatable, Sendable {
         case missingAPIKey
         case invalidBaseURL
         case invalidInput(String)
@@ -127,15 +127,31 @@ final class SystemsReaderService {
         return draft
     }
 
+    struct BatchSaveFailure: Equatable, Sendable {
+        let url: String
+        let message: String
+    }
+
+    struct BatchSaveResult: Equatable, Sendable {
+        let responses: [SystemsReaderSaveResponse]
+        let failures: [BatchSaveFailure]
+    }
+
+    private enum BatchEntryOutcome: Sendable {
+        case saved(SystemsReaderSaveResponse)
+        case failed(url: String, error: any Error)
+    }
+
     func submitActiveDraft() {
         guard let draft = activeDraft, draft.canSubmit else { return }
+        var pendingKeyCandidate: String?
         if !hasAPIKey {
             let candidateKey = draft.apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !candidateKey.isEmpty else {
                 draft.errorMessage = ServiceError.missingAPIKey.localizedDescription
                 return
             }
-            apiKey = candidateKey
+            pendingKeyCandidate = candidateKey
         }
 
         draft.errorMessage = nil
@@ -153,15 +169,23 @@ final class SystemsReaderService {
             let outcome: SystemsReaderActionOutcome
             do {
                 if !urls.isEmpty {
-                    let responses = try await self.saveMultipleURLs(
+                    let batch = try await self.saveMultipleURLsDetailed(
                         urls,
                         title: urls.count == 1 ? title : nil,
                         selection: urls.count == 1 ? quote : nil,
                         note: note.isEmpty ? nil : note,
                         tags: tags.isEmpty ? nil : tags,
+                        location: location,
+                        apiKeyOverride: pendingKeyCandidate
+                    )
+                    if let pendingKeyCandidate, !batch.responses.isEmpty {
+                        self.apiKey = pendingKeyCandidate
+                    }
+                    outcome = self.summarizeBatch(
+                        batch.responses,
+                        failures: batch.failures,
                         location: location
                     )
-                    outcome = self.summarizeBatch(responses, location: location)
                 } else {
                     let response = try await self.savePayload(
                         SystemsReaderSavePayload(
@@ -172,8 +196,12 @@ final class SystemsReaderService {
                             note: nil,
                             location: location.rawValue,
                             tags: tags.isEmpty ? nil : tags
-                        )
+                        ),
+                        apiKeyOverride: pendingKeyCandidate
                     )
+                    if let pendingKeyCandidate {
+                        self.apiKey = pendingKeyCandidate
+                    }
                     outcome = self.summarizeSingle(response, fallbackLocation: location)
                 }
                 draft.isSubmitting = false
@@ -209,8 +237,8 @@ final class SystemsReaderService {
             )
         }
         do {
-            let responses = try await saveMultipleURLs(urls, location: defaultLocation)
-            return summarizeBatch(responses, location: defaultLocation)
+            let batch = try await saveMultipleURLsDetailed(urls, location: defaultLocation)
+            return summarizeBatch(batch.responses, failures: batch.failures, location: defaultLocation)
         } catch {
             return SystemsReaderActionOutcome(
                 success: false,
@@ -225,8 +253,8 @@ final class SystemsReaderService {
         let context = SystemsReaderSourceDetector.readSelectedContext(frontmostApp: frontmostApp)
         do {
             if !context.urls.isEmpty {
-                let responses = try await saveMultipleURLs(context.urls, location: defaultLocation)
-                return summarizeBatch(responses, location: defaultLocation)
+                let batch = try await saveMultipleURLsDetailed(context.urls, location: defaultLocation)
+                return summarizeBatch(batch.responses, failures: batch.failures, location: defaultLocation)
             }
             guard let selected = context.selectedText else {
                 return SystemsReaderActionOutcome(
@@ -328,8 +356,13 @@ final class SystemsReaderService {
         }
     }
 
-    func savePayload(_ payload: SystemsReaderSavePayload) async throws -> SystemsReaderSaveResponse {
-        guard let token = apiKey, !token.isEmpty else {
+    func savePayload(
+        _ payload: SystemsReaderSavePayload,
+        apiKeyOverride: String? = nil
+    ) async throws -> SystemsReaderSaveResponse {
+        let overrideToken = apiKeyOverride?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedToken = (overrideToken?.isEmpty == false ? overrideToken : nil) ?? apiKey
+        guard let token = resolvedToken, !token.isEmpty else {
             throw ServiceError.missingAPIKey
         }
         guard let origin = SystemsReaderURLParser.normalizedBaseURL(baseURLString) else {
@@ -364,39 +397,81 @@ final class SystemsReaderService {
         tags: [String]? = nil,
         location: SystemsReaderSaveLocation
     ) async throws -> [SystemsReaderSaveResponse] {
+        try await saveMultipleURLsDetailed(
+            urls,
+            title: title,
+            selection: selection,
+            note: note,
+            tags: tags,
+            location: location
+        ).responses
+    }
+
+    func saveMultipleURLsDetailed(
+        _ urls: [String],
+        title: String? = nil,
+        selection: String? = nil,
+        note: String? = nil,
+        tags: [String]? = nil,
+        location: SystemsReaderSaveLocation,
+        apiKeyOverride: String? = nil
+    ) async throws -> BatchSaveResult {
         guard !urls.isEmpty else {
             throw ServiceError.invalidInput(String(localized: "Enter at least one valid URL."))
         }
 
         var results: [SystemsReaderSaveResponse] = []
+        var failures: [(url: String, error: any Error)] = []
         // Process in bounded batches of 3 so multi-link saves never overload the origin.
         for start in stride(from: 0, to: urls.count, by: 3) {
             let chunk = Array(urls[start..<min(start + 3, urls.count)])
-            let batch = try await withThrowingTaskGroup(of: SystemsReaderSaveResponse.self) { group in
+            let batchOutcomes = await withTaskGroup(of: BatchEntryOutcome.self) { group in
                 for item in chunk {
                     group.addTask { [self] in
-                        try await self.savePayload(
-                            SystemsReaderSavePayload(
-                                url: item,
-                                title: urls.count == 1 ? title : nil,
-                                text: nil,
-                                selection: urls.count == 1 ? selection : nil,
-                                note: note,
-                                location: location.rawValue,
-                                tags: tags
+                        do {
+                            let response = try await self.savePayload(
+                                SystemsReaderSavePayload(
+                                    url: item,
+                                    title: urls.count == 1 ? title : nil,
+                                    text: nil,
+                                    selection: urls.count == 1 ? selection : nil,
+                                    note: note,
+                                    location: location.rawValue,
+                                    tags: tags
+                                ),
+                                apiKeyOverride: apiKeyOverride
                             )
-                        )
+                            return .saved(response)
+                        } catch {
+                            return .failed(url: item, error: error)
+                        }
                     }
                 }
-                var collected: [SystemsReaderSaveResponse] = []
-                for try await res in group {
-                    collected.append(res)
+                var collected: [BatchEntryOutcome] = []
+                for await outcome in group {
+                    collected.append(outcome)
                 }
                 return collected
             }
-            results.append(contentsOf: batch)
+
+            for outcome in batchOutcomes {
+                switch outcome {
+                case .saved(let response):
+                    results.append(response)
+                case .failed(let url, let error):
+                    failures.append((url: url, error: error))
+                }
+            }
         }
-        return results
+
+        if results.isEmpty, let firstFailure = failures.first {
+            throw firstFailure.error
+        }
+
+        return BatchSaveResult(
+            responses: results,
+            failures: failures.map { BatchSaveFailure(url: $0.url, message: $0.error.localizedDescription) }
+        )
     }
 
     private func executeWithRateLimit(
@@ -454,18 +529,22 @@ final class SystemsReaderService {
 
     private func summarizeBatch(
         _ responses: [SystemsReaderSaveResponse],
+        failures: [BatchSaveFailure] = [],
         location: SystemsReaderSaveLocation
     ) -> SystemsReaderActionOutcome {
-        if responses.count == 1, let single = responses.first {
+        if failures.isEmpty, responses.count == 1, let single = responses.first {
             return summarizeSingle(single, fallbackLocation: location)
         }
         let duplicates = responses.filter { $0.duplicate == true }.count
         let fresh = responses.count - duplicates
-        let msg = duplicates > 0
+        var msg = duplicates > 0
             ? "Saved \(fresh) link(s) to \(location.title) (\(duplicates) already saved)"
             : "Saved \(responses.count) link(s) to \(location.title)"
+        if let firstFailure = failures.first {
+            msg += "; \(failures.count) failed (\(firstFailure.message))"
+        }
         return SystemsReaderActionOutcome(
-            success: true,
+            success: !responses.isEmpty,
             message: msg,
             savedTitle: nil,
             readerURL: nil

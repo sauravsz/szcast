@@ -20,6 +20,7 @@ struct SystemsReaderTests {
         testTagParsing()
         await testKeychainAndMissingKey()
         await testSavePayloadAndBatch()
+        await testPartialBatchAndInvalidDraftKey()
         await testRateLimitAndAuthFailure()
 
         print("SystemsReaderTests: \(passes) passed, \(failures) failed")
@@ -240,6 +241,95 @@ struct SystemsReaderTests {
         } catch {
             expect(false, "Unexpected error on 401: \(error)")
         }
+    }
+
+    static func testPartialBatchAndInvalidDraftKey() async {
+        let keychain = KeychainSecretStore(scope: "test.systemsreader.partial.\(UUID().uuidString)")
+        let suiteName = "test.systemsreader.partial.defaults.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. Partial batch save: one URL returns 500 while the other saves cleanly.
+        let partialService = SystemsReaderService(
+            keychain: keychain,
+            defaults: defaults,
+            transport: { request in
+                guard let targetURL = request.url else {
+                    throw SystemsReaderService.ServiceError.decodingError
+                }
+                let bodyText = request.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+                if bodyText.contains("bad.example.com") {
+                    let errData = Data(#"{"ok":false,"error":"Upstream timeout"}"#.utf8)
+                    guard let http500 = HTTPURLResponse(
+                        url: targetURL,
+                        statusCode: 502,
+                        httpVersion: nil,
+                        headerFields: nil
+                    ) else {
+                        throw SystemsReaderService.ServiceError.decodingError
+                    }
+                    return (errData, http500)
+                }
+                let okData = Data(#"{"ok":true,"id":"doc-good","title":"Good Link","location":"inbox"}"#.utf8)
+                guard let http201 = HTTPURLResponse(
+                    url: targetURL,
+                    statusCode: 201,
+                    httpVersion: nil,
+                    headerFields: nil
+                ) else {
+                    throw SystemsReaderService.ServiceError.decodingError
+                }
+                return (okData, http201)
+            }
+        )
+        partialService.apiKey = "sr_live_partial"
+        do {
+            let batch = try await partialService.saveMultipleURLsDetailed(
+                ["https://good.example.com", "https://bad.example.com"],
+                location: .inbox
+            )
+            expect(batch.responses.count == 1, "Keeps successful save during partial batch failure")
+            expect(batch.failures.count == 1 && batch.failures.first?.url == "https://bad.example.com", "Captures failed URL details cleanly")
+        } catch {
+            expect(false, "Partial batch should not abort successful URL: \(error)")
+        }
+
+        // 2. Draft submission with invalid inline API key must NOT persist the invalid key to Keychain.
+        let badKeyKeychain = KeychainSecretStore(scope: "test.systemsreader.badkey.\(UUID().uuidString)")
+        let badKeyService = SystemsReaderService(
+            keychain: badKeyKeychain,
+            defaults: defaults,
+            transport: { request in
+                guard let targetURL = request.url,
+                      let http401 = HTTPURLResponse(
+                          url: targetURL,
+                          statusCode: 401,
+                          httpVersion: nil,
+                          headerFields: nil
+                      ) else {
+                    throw SystemsReaderService.ServiceError.decodingError
+                }
+                let errData = Data(#"{"ok":false,"error":"Invalid API key"}"#.utf8)
+                return (errData, http401)
+            }
+        )
+        let draft = SystemsReaderDraft(
+            urlsText: "https://example.com/test",
+            detectedSource: .manual,
+            detectedTitle: nil,
+            selectionQuote: nil,
+            location: .inbox
+        )
+        draft.apiKeyInput = "sr_live_wrong_token"
+        badKeyService.activeDraft = draft
+        let submittedOutcome: SystemsReaderActionOutcome? = await withCheckedContinuation { continuation in
+            badKeyService.onDraftSubmitted = { outcome in
+                continuation.resume(returning: outcome)
+            }
+            badKeyService.submitActiveDraft()
+        }
+        expect(submittedOutcome?.success == false, "Rejects invalid inline key submission")
+        expect(!badKeyService.hasAPIKey && badKeyService.apiKey == nil, "Does not persist rejected inline API key to Keychain")
     }
 }
 
