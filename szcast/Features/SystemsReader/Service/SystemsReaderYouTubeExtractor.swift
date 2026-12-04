@@ -142,7 +142,7 @@ enum SystemsReaderYouTubeExtractor: Sendable {
             "-J",
             watchURL,
         ]
-        guard let jsonString = await commandRunner(args, 20),
+        guard let jsonString = await commandRunner(args, 30),
               let jsonData = jsonString.data(using: .utf8),
               let meta = parseYtDlpMetadata(jsonData, existingChapters: existingChapters),
               let captionURL = meta.captionURL else {
@@ -183,9 +183,8 @@ enum SystemsReaderYouTubeExtractor: Sendable {
                 process.executableURL = URL(fileURLWithPath: binaryPath)
                 process.arguments = args
                 let stdout = Pipe()
-                let stderr = Pipe()
                 process.standardOutput = stdout
-                process.standardError = stderr
+                process.standardError = FileHandle.nullDevice
 
                 let completedLock = NSLock()
                 var finished = false
