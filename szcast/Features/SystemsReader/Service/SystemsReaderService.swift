@@ -33,10 +33,40 @@ final class SystemsReaderService {
 
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "SystemsReader")
     private static let keychainAccount = "api-key"
+    private static let gistlyKeychainAccount = "gistly-api-key"
+    private static let maxCooldownEntries = 120
+    private static let retryCooldownInterval: TimeInterval = 15 * 60
+
+    private final class TaskBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var task: Task<Void, Never>?
+
+        func replace(_ next: Task<Void, Never>?) {
+            let previous: Task<Void, Never>? = lock.withLock {
+                let old = task
+                task = next
+                return old
+            }
+            previous?.cancel()
+        }
+
+        func cancel() {
+            let previous: Task<Void, Never>? = lock.withLock {
+                let old = task
+                task = nil
+                return old
+            }
+            previous?.cancel()
+        }
+    }
 
     private let keychain: KeychainSecretStore
     private let defaults: UserDefaults
     @ObservationIgnored private let transport: RequestTransport
+    @ObservationIgnored private let ytDlpRunner: SystemsReaderYouTubeExtractor.CommandRunner
+    @ObservationIgnored private let backgroundSyncBox = TaskBox()
+    @ObservationIgnored private var isSyncingTranscripts = false
+    @ObservationIgnored private var failedSyncCooldowns: [String: Date] = [:]
 
     /// Active draft owned by the palette Save screen so `PaletteWindowController` can submit on `⌘↩`.
     var activeDraft: SystemsReaderDraft?
@@ -47,11 +77,23 @@ final class SystemsReaderService {
     init(
         keychain: KeychainSecretStore = .systemsReaderAPIKeys,
         defaults: UserDefaults = .standard,
-        transport: RequestTransport? = nil
+        transport: RequestTransport? = nil,
+        ytDlpRunner: SystemsReaderYouTubeExtractor.CommandRunner? = nil
     ) {
         self.keychain = keychain
         self.defaults = defaults
         self.transport = transport ?? Self.defaultTransport
+        if let ytDlpRunner {
+            self.ytDlpRunner = ytDlpRunner
+        } else if transport != nil {
+            self.ytDlpRunner = { _, _ in nil }
+        } else {
+            self.ytDlpRunner = SystemsReaderYouTubeExtractor.defaultYtDlpRunner
+        }
+    }
+
+    deinit {
+        backgroundSyncBox.cancel()
     }
 
     private static let sharedSession: URLSession = {
@@ -87,6 +129,22 @@ final class SystemsReaderService {
 
     var hasAPIKey: Bool {
         (try? keychain.hasSecret(for: Self.keychainAccount)) ?? false
+    }
+
+    var gistlyAPIKey: String? {
+        get { try? keychain.secret(for: Self.gistlyKeychainAccount) }
+        set {
+            if let cleaned = newValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !cleaned.isEmpty {
+                try? keychain.setSecret(cleaned, for: Self.gistlyKeychainAccount)
+            } else {
+                try? keychain.removeSecret(for: Self.gistlyKeychainAccount)
+            }
+        }
+    }
+
+    var hasGistlyAPIKey: Bool {
+        (try? keychain.hasSecret(for: Self.gistlyKeychainAccount)) ?? false
     }
 
     var baseURLString: String {
@@ -370,11 +428,36 @@ final class SystemsReaderService {
         }
 
         let endpoint = origin.appendingPathComponent("api/save")
+        var outgoingPayload = payload
+        if outgoingPayload.transcriptSegments == nil,
+           let rawURL = outgoingPayload.url,
+           SystemsReaderURLParser.extractYouTubeVideoID(from: rawURL) != nil {
+            if let extracted = await SystemsReaderYouTubeExtractor.extract(
+                for: rawURL,
+                gistlyAPIKey: gistlyAPIKey,
+                existingChapters: outgoingPayload.chapters ?? [],
+                transport: transport,
+                ytDlpRunner: ytDlpRunner
+            ), !extracted.segments.isEmpty {
+                outgoingPayload = SystemsReaderSavePayload(
+                    url: outgoingPayload.url,
+                    title: outgoingPayload.title,
+                    text: outgoingPayload.text,
+                    selection: outgoingPayload.selection,
+                    note: outgoingPayload.note,
+                    location: outgoingPayload.location,
+                    tags: outgoingPayload.tags,
+                    transcriptSegments: extracted.segments,
+                    chapters: extracted.chapters.isEmpty ? outgoingPayload.chapters : extracted.chapters
+                )
+            }
+        }
+
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(payload)
+        request.httpBody = try JSONEncoder().encode(outgoingPayload)
 
         let (data, http) = try await executeWithRateLimit(request)
         guard (200...299).contains(http.statusCode) else {
@@ -387,6 +470,142 @@ final class SystemsReaderService {
         }
         Self.logger.info("Saved item to Systems Reader location=\(decoded.location ?? payload.location)")
         return decoded
+    }
+
+    // MARK: - Background YouTube Transcript Sync
+
+    func startBackgroundTranscriptSync() {
+        let task = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .seconds(4))
+            } catch {
+                return
+            }
+            while !Task.isCancelled {
+                guard let self else { return }
+                _ = await self.syncMissingYouTubeTranscripts()
+                do {
+                    try await Task.sleep(for: .seconds(12 * 60))
+                } catch {
+                    return
+                }
+            }
+        }
+        backgroundSyncBox.replace(task)
+    }
+
+    @discardableResult
+    func syncMissingYouTubeTranscripts(force: Bool = false, limit: Int = 5) async -> Int {
+        guard !isSyncingTranscripts,
+              let token = apiKey, !token.isEmpty,
+              let origin = SystemsReaderURLParser.normalizedBaseURL(baseURLString) else {
+            return 0
+        }
+
+        isSyncingTranscripts = true
+        defer { isSyncingTranscripts = false }
+
+        let endpoint = origin.appendingPathComponent("api/documents")
+        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "missing_transcript", value: "1"),
+            URLQueryItem(name: "limit", value: String(max(1, min(limit, 10)))),
+        ]
+        guard let listURL = components?.url else { return 0 }
+
+        var listRequest = URLRequest(url: listURL)
+        listRequest.httpMethod = "GET"
+        listRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        let docs: [SystemsReaderPendingTranscriptDoc]
+        do {
+            let (data, http) = try await transport(listRequest)
+            guard (200...299).contains(http.statusCode),
+                  let decoded = try? JSONDecoder().decode(SystemsReaderDocumentsResponse.self, from: data),
+                  let list = decoded.documents else {
+                return 0
+            }
+            docs = list
+        } catch {
+            return 0
+        }
+
+        let now = Date()
+        pruneCooldowns(now: now)
+        var syncedCount = 0
+
+        for doc in docs {
+            if !force, let retryAfter = failedSyncCooldowns[doc.id], retryAfter > now {
+                continue
+            }
+
+            let targetURL: String? = {
+                if let url = doc.url, SystemsReaderURLParser.extractYouTubeVideoID(from: url) != nil {
+                    return url
+                }
+                if let videoID = doc.youtubeVideoId, !videoID.isEmpty {
+                    return SystemsReaderURLParser.canonicalYouTubeURL(videoID: videoID)
+                }
+                return nil
+            }()
+            guard let targetURL else { continue }
+
+            guard let result = await SystemsReaderYouTubeExtractor.extract(
+                for: targetURL,
+                gistlyAPIKey: gistlyAPIKey,
+                existingChapters: doc.chaptersJson ?? [],
+                transport: transport,
+                ytDlpRunner: ytDlpRunner
+            ), !result.segments.isEmpty else {
+                recordSyncFailureCooldown(docID: doc.id, now: now)
+                continue
+            }
+
+            let patchURL = origin.appendingPathComponent("api/documents/\(doc.id)")
+            var patchRequest = URLRequest(url: patchURL)
+            patchRequest.httpMethod = "PATCH"
+            patchRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            patchRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+            let patchPayload = SystemsReaderPatchTranscriptPayload(
+                transcriptSegments: result.segments,
+                chapters: result.chapters.isEmpty ? nil : result.chapters
+            )
+            guard let encoded = try? JSONEncoder().encode(patchPayload) else { continue }
+            patchRequest.httpBody = encoded
+
+            do {
+                let (_, patchHTTP) = try await executeWithRateLimit(patchRequest)
+                if (200...299).contains(patchHTTP.statusCode) {
+                    failedSyncCooldowns.removeValue(forKey: doc.id)
+                    syncedCount += 1
+                } else {
+                    recordSyncFailureCooldown(docID: doc.id, now: now)
+                }
+            } catch {
+                recordSyncFailureCooldown(docID: doc.id, now: now)
+            }
+        }
+
+        if syncedCount > 0 {
+            Self.logger.info("Background synced \(syncedCount) YouTube transcript(s)")
+        }
+        return syncedCount
+    }
+
+    private func recordSyncFailureCooldown(docID: String, now: Date) {
+        if failedSyncCooldowns.count >= Self.maxCooldownEntries {
+            pruneCooldowns(now: now)
+            if failedSyncCooldowns.count >= Self.maxCooldownEntries,
+               let oldest = failedSyncCooldowns.min(by: { $0.value < $1.value })?.key {
+                failedSyncCooldowns.removeValue(forKey: oldest)
+            }
+        }
+        failedSyncCooldowns[docID] = now.addingTimeInterval(Self.retryCooldownInterval)
+    }
+
+    private func pruneCooldowns(now: Date) {
+        failedSyncCooldowns = failedSyncCooldowns.filter { $0.value > now }
     }
 
     func saveMultipleURLs(

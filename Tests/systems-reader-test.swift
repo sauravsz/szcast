@@ -22,6 +22,7 @@ struct SystemsReaderTests {
         await testSavePayloadAndBatch()
         await testPartialBatchAndInvalidDraftKey()
         await testRateLimitAndAuthFailure()
+        await testYouTubeExtractionCascadeAndSync()
 
         print("SystemsReaderTests: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -331,6 +332,144 @@ struct SystemsReaderTests {
         expect(submittedOutcome?.success == false, "Rejects invalid inline key submission")
         expect(!badKeyService.hasAPIKey && badKeyService.apiKey == nil, "Does not persist rejected inline API key to Keychain")
     }
+
+    static func testYouTubeExtractionCascadeAndSync() async {
+        // 1. Video ID extraction
+        expect(
+            SystemsReaderURLParser.extractYouTubeVideoID(from: "https://www.youtube.com/watch?v=c20j229cDGg&t=10") == "c20j229cDGg",
+            "Parses standard YouTube watch URL video ID"
+        )
+        expect(
+            SystemsReaderURLParser.extractYouTubeVideoID(from: "https://youtu.be/UF8uR6Z6KLc?si=test") == "UF8uR6Z6KLc",
+            "Parses youtu.be short URL video ID"
+        )
+        expect(
+            SystemsReaderURLParser.extractYouTubeVideoID(from: "https://m.youtube.com/shorts/dQw4w9WgXcQ") == "dQw4w9WgXcQ",
+            "Parses Shorts URL video ID"
+        )
+        expect(
+            SystemsReaderURLParser.extractYouTubeVideoID(from: "https://example.com/article") == nil,
+            "Returns nil for non-YouTube URL"
+        )
+
+        // 2. Pure Gistly payload parsing & timedtext parsing
+        let gistlySample = Data(
+            """
+            {"lang":"en","content":[{"text":"Start journaling ","offset":1200},
+            {"text":"every morning.","offset":3400},{"text":"Reflect at night.","offset":35000}]}
+            """.replacingOccurrences(of: "\n", with: "").utf8
+        )
+        let gistlySegs = SystemsReaderYouTubeExtractor.parseGistlyPayload(
+            gistlySample,
+            chapters: [SystemsReaderYouTubeChapter(title: "Intro", startSec: 0)]
+        )
+        expect(gistlySegs.count == 2, "Groups Gistly ms chunks cleanly into reader segments")
+        expect(
+            gistlySegs.first?.startSec == 1 && gistlySegs.first?.chapterTitle == "Intro",
+            "Converts Gistly ms offset and attaches chapter"
+        )
+        expect(
+            gistlySegs.first?.text == "Start journaling every morning.",
+            "Merges consecutive caption chunks cleanly"
+        )
+
+        let json3Sample = Data(
+            """
+            {"events":[{"tStartMs":5000,"segs":[{"utf8":"Use a physical journal."}]},
+            {"tStartMs":42000,"segs":[{"utf8":"Keep it honest."}]}]}
+            """.replacingOccurrences(of: "\n", with: "").utf8
+        )
+        let timedSegs = SystemsReaderYouTubeExtractor.parseTimedTextPayload(json3Sample)
+        expect(
+            timedSegs.count == 2 && timedSegs[0].startSec == 5 && timedSegs[1].startSec == 42,
+            "Parses YouTube json3 timedtext cues accurately"
+        )
+
+        // 3. Gistly primary hit skips yt-dlp fallback cleanly
+        let ytdlpCalled = LockedBox(0)
+        let gistlyPrimaryResult = await SystemsReaderYouTubeExtractor.extract(
+            for: "https://www.youtube.com/watch?v=c20j229cDGg",
+            gistlyAPIKey: "gistly_test_key",
+            transport: { request in
+                guard let url = request.url,
+                      url.host == "api.gist.ly",
+                      request.value(forHTTPHeaderField: "x-api-key") == "gistly_test_key",
+                      let http200 = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+                    throw SystemsReaderService.ServiceError.decodingError
+                }
+                return (gistlySample, http200)
+            },
+            ytDlpRunner: { _, _ in
+                _ = ytdlpCalled.increment()
+                return nil
+            }
+        )
+        expect(gistlyPrimaryResult?.source == "gistly", "Uses Gistly as primary extractor when configured")
+        expect(gistlyPrimaryResult?.segments.count == 2, "Returns extracted Gistly transcript segments")
+        expect(ytdlpCalled.value == 0, "Skips yt-dlp fallback when Gistly primary succeeds")
+
+        // 4. When Gistly fails/missing, automatically falls back to yt-dlp and syncs missing transcripts to backend
+        let keychain = KeychainSecretStore(scope: "test.systemsreader.sync.\(UUID().uuidString)")
+        let suiteName = "test.systemsreader.sync.defaults.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let ytdlpMetaJSON = """
+        {
+          "chapters": [{"title": "1. Just start", "start_time": 0}],
+          "automatic_captions": {
+            "en": [{"ext": "json3", "url": "https://www.youtube.com/api/timedtext?v=c20j229cDGg&fmt=json3"}]
+          }
+        }
+        """
+        let patchedBodyBox = LockedBox<Data?>(nil)
+        let syncService = SystemsReaderService(
+            keychain: keychain,
+            defaults: defaults,
+            transport: { request in
+                guard let url = request.url else {
+                    throw SystemsReaderService.ServiceError.decodingError
+                }
+                let ok200 = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if url.host == "api.gist.ly" || url.host == "api.supadata.ai" {
+                    let rate429 = HTTPURLResponse(url: url, statusCode: 429, httpVersion: nil, headerFields: nil)!
+                    return (Data(), rate429)
+                }
+                if url.host == "www.youtube.com" && url.path == "/api/timedtext" {
+                    return (json3Sample, ok200)
+                }
+                if url.path == "/api/documents" && request.httpMethod == "GET" {
+                    let listPayload = Data(
+                        """
+                        {"ok":true,"documents":[{"id":"doc-yt-1",
+                        "url":"https://www.youtube.com/watch?v=c20j229cDGg",
+                        "title":"Stoic Journaling","youtube_video_id":"c20j229cDGg","chapters_json":[]}]}
+                        """.replacingOccurrences(of: "\n", with: "").utf8
+                    )
+                    return (listPayload, ok200)
+                }
+                if url.path == "/api/documents/doc-yt-1" && request.httpMethod == "PATCH" {
+                    patchedBodyBox.replace(request.httpBody)
+                    return (Data(#"{"ok":true}"#.utf8), ok200)
+                }
+                throw SystemsReaderService.ServiceError.decodingError
+            },
+            ytDlpRunner: { _, _ in ytdlpMetaJSON }
+        )
+        syncService.apiKey = "sr_live_test_sync"
+        syncService.gistlyAPIKey = "gistly_quota_exhausted"
+
+        let syncedCount = await syncService.syncMissingYouTubeTranscripts(force: true)
+        expect(syncedCount == 1, "Backfills missing YouTube transcript via yt-dlp fallback when Gistly hits 429")
+        if let patchedData = patchedBodyBox.value,
+           let patchedObj = try? JSONSerialization.jsonObject(with: patchedData) as? [String: Any],
+           let segs = patchedObj["transcriptSegments"] as? [[String: Any]],
+           let chaps = patchedObj["chapters"] as? [[String: Any]] {
+            expect(segs.count == 2 && chaps.count == 1, "PATCH payload carries extracted transcript segments and chapters")
+        } else {
+            expect(false, "Expected valid PATCH body with transcriptSegments and chapters")
+        }
+    }
 }
 
 private final class LockedBox<T>: @unchecked Sendable {
@@ -343,6 +482,10 @@ private final class LockedBox<T>: @unchecked Sendable {
 
     var value: T {
         lock.withLock { storage }
+    }
+
+    func replace(_ newValue: T) {
+        lock.withLock { storage = newValue }
     }
 
     func append<Element>(_ element: Element) where T == [Element] {

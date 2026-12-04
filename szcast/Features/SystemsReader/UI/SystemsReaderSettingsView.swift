@@ -6,9 +6,11 @@ struct SystemsReaderSettingsView: View {
     @Environment(AppCore.self) private var core
 
     @State private var apiKeyInput = ""
+    @State private var gistlyKeyInput = ""
     @State private var baseURLInput = ""
     @State private var statusMessage: String?
     @State private var isTesting = false
+    @State private var isSyncingTranscripts = false
     @FocusState private var focusedField: FocusField?
 
     private enum FocusField {
@@ -30,6 +32,8 @@ struct SystemsReaderSettingsView: View {
                 DashboardDivider()
                 apiKeyRow
                 DashboardDivider()
+                gistlyKeyRow
+                DashboardDivider()
                 instanceURLRow
                 DashboardDivider()
                 defaultLocationRow
@@ -41,6 +45,9 @@ struct SystemsReaderSettingsView: View {
         .task {
             if let existingKey = core.systemsReaderService.apiKey {
                 apiKeyInput = existingKey
+            }
+            if let existingGistly = core.systemsReaderService.gistlyAPIKey {
+                gistlyKeyInput = existingGistly
             }
             baseURLInput = settings.systemsReaderBaseURL
         }
@@ -71,6 +78,12 @@ struct SystemsReaderSettingsView: View {
                 }
                 .buttonStyle(.brandPrimary(compact: true))
                 .disabled(!core.systemsReaderService.hasAPIKey || isTesting)
+
+                Button(isSyncingTranscripts ? "Syncing…" : "Sync Videos") {
+                    syncVideos()
+                }
+                .buttonStyle(.brandSecondary(compact: true))
+                .disabled(!core.systemsReaderService.hasAPIKey || isSyncingTranscripts)
             }
         }
     }
@@ -104,6 +117,42 @@ struct SystemsReaderSettingsView: View {
                         core.systemsReaderService.apiKey = nil
                         apiKeyInput = ""
                         statusMessage = "API key removed."
+                    }
+                    .buttonStyle(.brandSecondary(compact: true))
+                }
+            }
+        }
+    }
+
+    private var gistlyKeyRow: some View {
+        SettingsRow(
+            title: "Gistly / Supadata Key",
+            subtitle: core.systemsReaderService.hasGistlyAPIKey
+                ? "Primary YouTube transcript API key stored in Keychain (falls back to yt-dlp)."
+                : "Optional primary transcript API key. Falls back automatically to local yt-dlp."
+        ) {
+            EmptyView()
+        } trailing: {
+            HStack(spacing: 8) {
+                RevealableSecureField(
+                    title: String(localized: "Gistly Key"),
+                    text: $gistlyKeyInput,
+                    prompt: Text("Optional key")
+                )
+                .frame(width: 210)
+
+                Button(core.systemsReaderService.hasGistlyAPIKey ? "Update" : "Save") {
+                    core.systemsReaderService.gistlyAPIKey = gistlyKeyInput
+                    statusMessage = "Gistly key saved to Keychain."
+                }
+                .buttonStyle(.brandSecondary(compact: true))
+                .disabled(gistlyKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                if core.systemsReaderService.hasGistlyAPIKey {
+                    Button("Clear") {
+                        core.systemsReaderService.gistlyAPIKey = nil
+                        gistlyKeyInput = ""
+                        statusMessage = "Gistly key removed."
                     }
                     .buttonStyle(.brandSecondary(compact: true))
                 }
@@ -187,6 +236,18 @@ struct SystemsReaderSettingsView: View {
                 statusMessage = error.localizedDescription
             }
             isTesting = false
+        }
+    }
+
+    private func syncVideos() {
+        isSyncingTranscripts = true
+        statusMessage = nil
+        Task {
+            let count = await core.systemsReaderService.syncMissingYouTubeTranscripts(force: true)
+            statusMessage = count > 0
+                ? "Synced \(count) video transcript(s)."
+                : "No missing video transcripts found."
+            isSyncingTranscripts = false
         }
     }
 }

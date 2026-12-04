@@ -61,6 +61,23 @@ struct SystemsReaderDetectionResult: Equatable, Sendable {
     let selectionQuote: String?
 }
 
+struct SystemsReaderYouTubeSegment: Codable, Equatable, Sendable {
+    let startSec: Int?
+    let text: String
+    var chapterTitle: String?
+
+    enum CodingKeys: String, CodingKey {
+        case startSec
+        case text
+        case chapterTitle
+    }
+}
+
+struct SystemsReaderYouTubeChapter: Codable, Equatable, Sendable {
+    let title: String
+    let startSec: Int
+}
+
 struct SystemsReaderSavePayload: Codable, Equatable, Sendable {
     let url: String?
     let title: String?
@@ -69,6 +86,62 @@ struct SystemsReaderSavePayload: Codable, Equatable, Sendable {
     let note: String?
     let location: String
     let tags: [String]?
+    let transcriptSegments: [SystemsReaderYouTubeSegment]?
+    let chapters: [SystemsReaderYouTubeChapter]?
+
+    init(
+        url: String?,
+        title: String?,
+        text: String?,
+        selection: String?,
+        note: String?,
+        location: String,
+        tags: [String]?,
+        transcriptSegments: [SystemsReaderYouTubeSegment]? = nil,
+        chapters: [SystemsReaderYouTubeChapter]? = nil
+    ) {
+        self.url = url
+        self.title = title
+        self.text = text
+        self.selection = selection
+        self.note = note
+        self.location = location
+        self.tags = tags
+        self.transcriptSegments = transcriptSegments
+        self.chapters = chapters
+    }
+}
+
+struct SystemsReaderPendingTranscriptDoc: Codable, Equatable, Sendable {
+    let id: String
+    let url: String?
+    let title: String?
+    let youtubeVideoId: String?
+    let chaptersJson: [SystemsReaderYouTubeChapter]?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case url
+        case title
+        case youtubeVideoId = "youtube_video_id"
+        case chaptersJson = "chapters_json"
+    }
+}
+
+struct SystemsReaderDocumentsResponse: Decodable, Equatable, Sendable {
+    let ok: Bool?
+    let documents: [SystemsReaderPendingTranscriptDoc]?
+}
+
+struct SystemsReaderPatchTranscriptPayload: Codable, Equatable, Sendable {
+    let transcriptSegments: [SystemsReaderYouTubeSegment]
+    let chapters: [SystemsReaderYouTubeChapter]?
+}
+
+struct SystemsReaderYouTubeExtractionResult: Equatable, Sendable {
+    let segments: [SystemsReaderYouTubeSegment]
+    let chapters: [SystemsReaderYouTubeChapter]
+    let source: String
 }
 
 struct SystemsReaderSaveResponse: Decodable, Equatable, Sendable {
@@ -168,6 +241,44 @@ enum SystemsReaderURLParser {
             }
         }
         return cleaned
+    }
+
+    private static let youtubeIDRegex: NSRegularExpression? = {
+        try? NSRegularExpression(pattern: "^[A-Za-z0-9_-]{11}$", options: [])
+    }()
+
+    /// Extracts the 11-character YouTube video ID from watch, youtu.be, shorts, live, or embed URLs.
+    static func extractYouTubeVideoID(from rawURL: String) -> String? {
+        guard let clean = cleanHTTPURL(rawURL),
+              let components = URLComponents(string: clean),
+              let host = components.host?.lowercased() else {
+            return nil
+        }
+
+        let normalizedHost = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        var candidate: String?
+
+        if normalizedHost == "youtu.be" {
+            candidate = components.path.split(separator: "/").first.map(String.init)
+        } else if normalizedHost == "youtube.com" || normalizedHost == "m.youtube.com" || normalizedHost == "music.youtube.com" {
+            let parts = components.path.split(separator: "/").map(String.init)
+            if parts.first == "shorts" || parts.first == "live" || parts.first == "embed", parts.count >= 2 {
+                candidate = parts[1]
+            } else if let vParam = components.queryItems?.first(where: { $0.name == "v" })?.value {
+                candidate = vParam
+            }
+        }
+
+        guard let id = candidate,
+              let regex = youtubeIDRegex,
+              regex.firstMatch(in: id, options: [], range: NSRange(location: 0, length: id.utf16.count)) != nil else {
+            return nil
+        }
+        return id
+    }
+
+    static func canonicalYouTubeURL(videoID: String) -> String {
+        "https://www.youtube.com/watch?v=\(videoID)"
     }
 }
 

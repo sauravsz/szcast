@@ -66,6 +66,7 @@
 		C1C4E3A20012000000000004 /* SystemsReaderFormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000004 /* SystemsReaderFormView.swift */; };
 		C1C4E3A20012000000000005 /* SystemsReaderSaveScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000005 /* SystemsReaderSaveScreen.swift */; };
 		C1C4E3A20012000000000006 /* SystemsReaderSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000006 /* SystemsReaderSettingsView.swift */; };
+		C1C4E3A20012000000000007 /* SystemsReaderYouTubeExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A10012000000000007 /* SystemsReaderYouTubeExtractor.swift */; };
 		C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */; };
 		C1C4E3A2000D000000000002 /* CleanKeyboardWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000D000000000002 /* CleanKeyboardWindowController.swift */; };
 		C1C4E3A2000E000000000001 /* KeeSZEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1C4E3A1000E000000000001 /* KeeSZEntry.swift */; };
@@ -1211,6 +1212,7 @@
 		C1C4E3A10012000000000004 /* SystemsReaderFormView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderFormView.swift; sourceTree = "<group>"; };
 		C1C4E3A10012000000000005 /* SystemsReaderSaveScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderSaveScreen.swift; sourceTree = "<group>"; };
 		C1C4E3A10012000000000006 /* SystemsReaderSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderSettingsView.swift; sourceTree = "<group>"; };
+		C1C4E3A10012000000000007 /* SystemsReaderYouTubeExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemsReaderYouTubeExtractor.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000001 /* CleanKeyboardService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardService.swift; sourceTree = "<group>"; };
 		C1C4E3A1000D000000000002 /* CleanKeyboardWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanKeyboardWindowController.swift; sourceTree = "<group>"; };
 		C1C4E3A1000E000000000001 /* KeeSZEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeeSZEntry.swift; sourceTree = "<group>"; };
@@ -3860,6 +3862,7 @@
 			children = (
 				C1C4E3A10012000000000002 /* SystemsReaderSourceDetector.swift */,
 				C1C4E3A10012000000000003 /* SystemsReaderService.swift */,
+				C1C4E3A10012000000000007 /* SystemsReaderYouTubeExtractor.swift */,
 			);
 			path = Service;
 			sourceTree = "<group>";
@@ -5426,6 +5429,7 @@
 				C1C4E3A20012000000000004 /* SystemsReaderFormView.swift in Sources */,
 				C1C4E3A20012000000000005 /* SystemsReaderSaveScreen.swift in Sources */,
 				C1C4E3A20012000000000006 /* SystemsReaderSettingsView.swift in Sources */,
+				C1C4E3A20012000000000007 /* SystemsReaderYouTubeExtractor.swift in Sources */,
 				C1C4E3A2000D000000000001 /* CleanKeyboardService.swift in Sources */,
 				C1C4E3A2000D000000000002 /* CleanKeyboardWindowController.swift in Sources */,
 				C1C4E3A2000E000000000001 /* KeeSZEntry.swift in Sources */,
