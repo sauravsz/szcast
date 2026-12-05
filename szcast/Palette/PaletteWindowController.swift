@@ -223,6 +223,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         core.roomCoordinator.paletteDidHide()
         core.palette.noteVisible(false)
         core.clipboardStore.setTextSearchActive(false)
+        // Forms are transient, and stale composition would swallow later Escape keys.
+        if core.totpStore.isFormActive { core.totpStore.cancelActiveFlow() }
+        core.palette.isComposing = false
         // Drop the anchor, so the next summon re-resolves for the screen in use then.
         anchor = nil
         // The guides must never outlive the panel they point at.
@@ -247,7 +250,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         if core.keeSZService.resumedEntry != nil { return }
         popToRootTimer?.invalidate()
         let timeout = core.settings.popToRootTimeout
-        guard timeout != .immediately else {
+        guard timeout != .immediately, core.palette.mode != .totp else {
             popToRoot()
             return
         }

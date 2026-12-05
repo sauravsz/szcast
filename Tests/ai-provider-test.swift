@@ -222,6 +222,7 @@ struct AIProviderTests {
         vendorsTakeTheirOwnDeclaredLevels()
         groqConnectionsAvoidGatewayThinkingAndInvalidEfforts()
         modelDisplayNamesPersistAndPreserveModelID()
+        bundledFontDefaultsSeedOnceAndRespectExplicitReset()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -269,6 +270,42 @@ struct AIProviderTests {
                 "pruning removed model drops its stale display name entry"
             )
         }
+    }
+
+    static func bundledFontDefaultsSeedOnceAndRespectExplicitReset() {
+        let freshSuite = "ai-bundled-font-fresh-\(UUID().uuidString)"
+        let freshDefaults = isolatedDefaults(freshSuite)
+        defer { discardSuite(freshSuite, freshDefaults) }
+
+        let store = AISettingsStore(defaults: freshDefaults)
+        expect(
+            store.chatFontFamily == BundledFontDefaults.family
+                && freshDefaults.string(forKey: AppSettingsKey.settingsFontFamily.rawValue)
+                    == BundledFontDefaults.family
+                && freshDefaults.string(forKey: AppSettingsKey.launcherFontFamily.rawValue)
+                    == BundledFontDefaults.family,
+            "fresh launch seeds Plus Jakarta Sans across settings, launcher, and chat"
+        )
+
+        store.chatFontFamily = nil
+        let relaunched = AISettingsStore(defaults: freshDefaults)
+        expect(
+            relaunched.chatFontFamily == nil,
+            "explicitly choosing System Default persists across relaunches"
+        )
+
+        let customSuite = "ai-bundled-font-custom-\(UUID().uuidString)"
+        let customDefaults = isolatedDefaults(customSuite)
+        defer { discardSuite(customSuite, customDefaults) }
+        customDefaults.set("Helvetica Neue", forKey: AppSettingsKey.launcherFontFamily.rawValue)
+
+        let customStore = AISettingsStore(defaults: customDefaults)
+        expect(
+            customDefaults.string(forKey: AppSettingsKey.launcherFontFamily.rawValue)
+                == "Helvetica Neue"
+                && customStore.chatFontFamily == BundledFontDefaults.family,
+            "seed preserves an existing custom font while filling unset slots"
+        )
     }
 
     /// Both providers stream a call's arguments in pieces; a half-parsed call would be uncallable.

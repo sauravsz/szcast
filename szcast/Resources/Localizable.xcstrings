@@ -178724,6 +178724,58 @@
         }
       }
     },
+    "The built-in typeface across Settings panes. Choose System Default to use your Mac's own.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die integrierte Schriftart für die Einstellungsbereiche. Wähle „Systemstandard“, um die Schriftart deines Mac zu verwenden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La tipografía integrada en los paneles de Ajustes. Elige Predeterminado del sistema para usar la de tu Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La police intégrée dans les volets de Réglages. Choisissez Par défaut du système pour utiliser celle de votre Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定ペイン全体で使われる内蔵フォントです。Macのフォントを使うには「システムデフォルト」を選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설정 창 전체에 적용되는 기본 내장 서체입니다. Mac의 기본 서체를 사용하려면 '시스템 기본값'을 선택하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fonte integrada usada nos painéis de Ajustes. Escolha Padrão do sistema para usar a do seu Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Встроенный шрифт для всех панелей настроек. Выберите «По умолчанию в системе», чтобы использовать шрифт вашего Mac."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置面板中使用的内置字体。选择“系统默认”以使用 Mac 自带字体。"
+          }
+        }
+      }
+    },
     "The chat could not be exported.": {
       "localizations": {
         "de": {

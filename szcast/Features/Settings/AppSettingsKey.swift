@@ -1,5 +1,23 @@
 import Foundation
 
+/// Seeds Plus Jakarta Sans once on first launch so choosing System Default later persists.
+enum BundledFontDefaults {
+    static let family = "Plus Jakarta Sans"
+    private static let marker = "bundledFontDefaultApplied"
+
+    static func applyIfNeeded(defaults: UserDefaults) {
+        guard defaults.object(forKey: marker) == nil else { return }
+        defaults.set(true, forKey: marker)
+        for key in [
+            AppSettingsKey.settingsFontFamily.rawValue,
+            AppSettingsKey.launcherFontFamily.rawValue,
+            AppSettingsKey.chatFontFamily.rawValue,
+        ] where defaults.string(forKey: key) == nil {
+            defaults.set(family, forKey: key)
+        }
+    }
+}
+
 /// The UserDefaults keys `AppSettings` owns; `CaseIterable` so the backup harness enumerates them.
 enum AppSettingsKey: String, CaseIterable {
     // Every raw value is spelled out so renaming a case can never rename a persisted key.

@@ -140,6 +140,8 @@ final class AISettingsStore {
         self.defaults = defaults
         self.environmentStore = environmentStore
         self.isAppleIntelligenceAvailable = isAppleIntelligenceAvailable
+        // Built ahead of AppSettings, so seed the bundled font before reading chatFontFamily.
+        BundledFontDefaults.applyIfNeeded(defaults: defaults)
         installedOverrides = Self.decodeInstalledOverrides(
             defaults.data(forKey: AppSettingsKey.aiInstalledOverrides.rawValue))
         connections = Self.decodeConnections(

@@ -1254,6 +1254,7 @@ final class AppSettings {
 
     init() {
         Self.runExtendedFeaturesMigration(defaults: defaults)
+        BundledFontDefaults.applyIfNeeded(defaults: defaults)
 
         totpEnabled = defaults.bool(forKey: Key.totpEnabled.rawValue)
         keeszEnabled = defaults.bool(forKey: Key.keeszEnabled.rawValue)

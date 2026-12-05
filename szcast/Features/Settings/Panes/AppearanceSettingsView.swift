@@ -340,7 +340,7 @@ private struct SettingsTypographyRows: View {
                 SettingsRowTitle(.appearanceAppearance, "Settings font")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Optional custom typeface across Settings panes. Keeps System Default unless chosen.")
+                Text("The built-in typeface across Settings panes. Choose System Default to use your Mac's own.")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {

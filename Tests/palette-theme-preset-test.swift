@@ -137,7 +137,9 @@ struct PaletteThemePresetTest {
         Theme.activePreset = .szcastDark
         assert(Theme.activePreset == .szcastDark, "activePreset should be szcastDark")
 
-        assert(Theme.settingsFontFamily == nil, "settingsFontFamily must default to System Default (nil)")
+        assert(
+            Theme.settingsFontFamily == nil,
+            "Theme.settingsFontFamily starts nil before AppSettings initializes")
         assert(BundledFontCatalog.featuredFamilies == ["Plus Jakarta Sans"])
         let bundledDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent("szcast/Resources/Fonts", isDirectory: true)

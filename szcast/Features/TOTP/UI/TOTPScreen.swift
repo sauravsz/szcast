@@ -314,11 +314,11 @@ struct TOTPScreen: PaletteScreen {
         else { return false }
 
         let info = TOTPEngine.tokenInfo(for: acc)
-        let app = NSWorkspace.shared.frontmostApplication
+        let targetApp = core.paletteCoordinator.targetApp ?? NSWorkspace.shared.frontmostApplication
         store.recordUsage(id: acc.id)
         core.paletteCoordinator.hidePalette()
 
-        Paster.pasteString(info.currentCode, previousApp: app, concealed: true) {
+        Paster.pasteString(info.currentCode, previousApp: targetApp, concealed: true) {
             core.showMessage(
                 String(localized: "Pasted \(acc.issuer) code (\(info.currentFormatted))"),
                 tone: .success

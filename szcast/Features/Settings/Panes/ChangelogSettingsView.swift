@@ -82,7 +82,7 @@ enum ChangelogData {
                     items: [
                         "Every Settings page and popup now uses clean rounded cards and follows all 6 color themes, including Light Mode.",
                         "Added a dedicated Appearance page for themes and font sizes, and simplified General and Commands.",
-                        "Added optional Plus Jakarta Sans font alongside your Mac’s default system font."
+                        "Plus Jakarta Sans now gives the app its out-of-box look, and you can still switch to your Mac’s own font."
                     ]
                 ),
                 ChangelogCategory(
