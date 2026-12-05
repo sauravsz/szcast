@@ -66,14 +66,16 @@ final class MenuSearchCoordinator {
         switch target {
         case .searchable:
             if let app {
+                session.learning = core.learningStore
+                session.contextProvider = { [weak core] in core?.currentLearningContext() }
                 session.startWalk(
-                    target: target, pid: app.processIdentifier,
+                    target: target, pid: app.processIdentifier, bundleID: app.bundleIdentifier,
                     showsAppleMenu: settings.menuSearchShowsAppleMenu)
             } else {
-                session.present(target: .noApplication, snapshot: [])
+                session.present(target: .noApplication, snapshot: [], bundleID: nil)
             }
         case .excluded, .selfTarget, .menuLess, .noApplication:
-            session.present(target: target, snapshot: [])
+            session.present(target: target, snapshot: [], bundleID: app?.bundleIdentifier)
         }
     }
 
@@ -85,6 +87,19 @@ final class MenuSearchCoordinator {
         guard let app = frozenApp, !app.isTerminated else {
             Task { await self.reportGone(targetName: session.targetName) }
             return
+        }
+        let key = MenuSearchSession.itemKey(bundleID: app.bundleIdentifier, item: item)
+        let query = session.activeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ctx = LearningContext.capture(frontmostBundleID: app.bundleIdentifier)
+        core.learningStore.recordInteraction(
+            scope: .menuSearch, itemKey: key, query: query.isEmpty ? nil : query,
+            signal: .open, context: ctx)
+        if !query.isEmpty, let idx = session.filtered.firstIndex(of: item), idx > 0 {
+            let skipped = Array(
+                session.filtered.prefix(idx).prefix(2)
+                    .map { MenuSearchSession.itemKey(bundleID: app.bundleIdentifier, item: $0) })
+            core.learningStore.recordSkip(
+                scope: .menuSearch, query: query, skippedItemKeys: skipped, chosenItemKey: key)
         }
         paletteCoordinator.hidePalette(restoreFocus: false)
         app.activate()

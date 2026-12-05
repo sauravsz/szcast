@@ -11,6 +11,9 @@ final class NoteTextView: NSTextView, InjectableTextView {
     /// Tracked here because the window still names this view first responder while it resigns.
     private var isFirstResponder = false
     private var keyObservers: [NotificationToken] = []
+    private var isHandlingKeyDown = false
+    private let completionController = NoteCompletionController()
+    private var didWireCompletion = false
 
     private static let checkboxSlop: CGFloat = 3
 
@@ -72,10 +75,12 @@ final class NoteTextView: NSTextView, InjectableTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard textStorage?.length == 0 else { return }
+        let bodyFont = NoteMarkdownTypography.body(
+            baseSize: editing?.editorFontSize ?? NoteMarkdownTypography.defaultBodySize)
         NSAttributedString(
             string: String(localized: "Start writing…"),
             attributes: [
-                .font: NoteMarkdownTypography.body,
+                .font: bodyFont,
                 .foregroundColor: NSColor(Theme.Colors.textTertiary)
             ]
         ).draw(at: textContainerOrigin)
@@ -83,14 +88,34 @@ final class NoteTextView: NSTextView, InjectableTextView {
 
     // MARK: - Keys
 
+    override func keyDown(with event: NSEvent) {
+        if completionController.handleKeyDown(event) { return }
+        isHandlingKeyDown = true
+        defer { isHandlingKeyDown = false }
+        super.keyDown(with: event)
+    }
+
     override func insertNewline(_ sender: Any?) {
         guard !perform(.newline) else { return }
         super.insertNewline(sender)
+        refreshCompletions()
     }
 
     override func deleteBackward(_ sender: Any?) {
-        guard !perform(.deleteBackward) else { return }
+        if isHandlingKeyDown, rendersMarkdown, let editing, !hasMarkedText(),
+            let pairPlan = NoteAutoPair.planBackspace(
+                selection: selectedRange(), in: editing.markdown.units)
+        {
+            performEdit(pairPlan)
+            refreshCompletions()
+            return
+        }
+        guard !perform(.deleteBackward) else {
+            refreshCompletions()
+            return
+        }
         super.deleteBackward(sender)
+        refreshCompletions()
     }
 
     /// The `[] ` input rule; the plan writes the space itself, so the typed one is dropped.
@@ -100,6 +125,18 @@ final class NoteTextView: NSTextView, InjectableTextView {
             replacementRange.location == NSNotFound || replacementRange == caret,
             perform(.typedSpace)
         {
+            completionController.dismiss()
+            return
+        }
+        if isHandlingKeyDown, rendersMarkdown, !hasMarkedText(),
+            let str = string as? String,
+            let editing,
+            replacementRange.location == NSNotFound || replacementRange == caret,
+            let pairPlan = NoteAutoPair.planTyping(
+                str, selection: caret, in: editing.markdown.units, markdown: editing.markdown)
+        {
+            performEdit(pairPlan)
+            refreshCompletions()
             return
         }
         super.insertText(string, replacementRange: replacementRange)
@@ -108,10 +145,13 @@ final class NoteTextView: NSTextView, InjectableTextView {
            provider(self.string, selectedRange().location) != nil {
             complete(nil)
         }
+        refreshCompletions()
     }
 
     static var defaultEmojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)?
-    var emojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)? = NoteTextView.defaultEmojiSuggestionProvider
+    var emojiSuggestionProvider: (
+        (_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?
+    )? = NoteTextView.defaultEmojiSuggestionProvider
 
     override var rangeForUserCompletion: NSRange {
         let cursor = selectedRange().location
@@ -122,7 +162,10 @@ final class NoteTextView: NSTextView, InjectableTextView {
         return super.rangeForUserCompletion
     }
 
-    override func completions(forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String]? {
+    override func completions(
+        forPartialWordRange charRange: NSRange,
+        indexOfSelectedItem index: UnsafeMutablePointer<Int>?
+    ) -> [String]? {
         let cursor = selectedRange().location
         if let provider = emojiSuggestionProvider,
            let match = provider(string, cursor),
@@ -156,12 +199,14 @@ final class NoteTextView: NSTextView, InjectableTextView {
     }
 
     override func insertTab(_ sender: Any?) {
-        guard !perform(.indent) else { return }
+        if perform(.indent) { return }
+        if navigateTableCell(forward: true) { return }
         super.insertTab(sender)
     }
 
     override func insertBacktab(_ sender: Any?) {
-        guard !perform(.outdent) else { return }
+        if perform(.outdent) { return }
+        if navigateTableCell(forward: false) { return }
         super.insertBacktab(sender)
     }
 
@@ -311,12 +356,13 @@ final class NoteTextView: NSTextView, InjectableTextView {
             case "b": return .toggleInline(.bold)
             case "i": return .toggleInline(.italic)
             case "e": return .toggleInline(.code)
-            case "k": return .toggleLink
             default: return nil
             }
         case [.command, .shift]:
             if key == "x" { return .toggleInline(.strikethrough) }
             if key == "b" { return .toggleQuote }
+            if key == "h" { return .toggleInline(.highlight) }
+            if key == "k" { return .toggleLink }
             switch event.keyCode {
             case DigitKey.seven: return .toggleList(.ordered)
             case DigitKey.eight: return .toggleList(.bullet)
@@ -341,7 +387,22 @@ final class NoteTextView: NSTextView, InjectableTextView {
 
     override func mouseDown(with event: NSEvent) {
         guard rendersMarkdown else { return super.mouseDown(with: event) }
-        guard !toggleTask(atContainerPoint: containerPoint(for: event)) else { return }
+        let point = containerPoint(for: event)
+        if let foldLine = foldChevronLine(atContainerPoint: point),
+            editing?.toggleFold(atLine: foldLine) == true
+        {
+            editing?.requestHeightSync()
+            return
+        }
+        if let copyLine = codeCopyLine(atContainerPoint: point) {
+            editing?.copyCodeBlock(startingAtLine: copyLine)
+            return
+        }
+        guard !toggleTask(atContainerPoint: point) else { return }
+        if let target = clickedWikilink(atContainerPoint: point, event: event) {
+            editing?.openWikilink(named: target)
+            return
+        }
         isDragSelecting = true
         super.mouseDown(with: event)
         isDragSelecting = false
@@ -350,10 +411,13 @@ final class NoteTextView: NSTextView, InjectableTextView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        guard rendersMarkdown, checkboxLine(atContainerPoint: containerPoint(for: event)) != nil else {
-            return
-        }
-        NSCursor.arrow.set()
+        let point = containerPoint(for: event)
+        guard rendersMarkdown,
+            checkboxLine(atContainerPoint: point) != nil
+                || foldChevronLine(atContainerPoint: point) != nil
+                || codeCopyLine(atContainerPoint: point) != nil
+        else { return }
+        NSCursor.pointingHand.set()
     }
 
     /// Toggles the task whose drawn box is under the point, leaving the caret where it was.
@@ -404,6 +468,151 @@ final class NoteTextView: NSTextView, InjectableTextView {
         return editing.markdown.lineIndex(at: start)
     }
 
+    private func foldChevronLine(atContainerPoint point: CGPoint) -> Int? {
+        guard let editing, let content = textContentStorage,
+            let fragment = textLayoutManager?.textLayoutFragment(for: point) as? NoteBlockLayoutFragment,
+            fragment.decoration.isFoldable
+        else { return nil }
+        let rect = NoteBlockDrawingHelpers.foldChevronContainerRect(
+            fragmentFrame: fragment.layoutFragmentFrame, firstLine: fragment.firstLine)
+        guard rect.insetBy(dx: -4, dy: -4).contains(point) else { return nil }
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        return editing.markdown.lineIndex(at: start)
+    }
+
+    private func codeCopyLine(atContainerPoint point: CGPoint) -> Int? {
+        guard let editing, let content = textContentStorage,
+            let fragment = textLayoutManager?.textLayoutFragment(for: point) as? NoteBlockLayoutFragment,
+            case .code(let row, _) = fragment.decoration.shape,
+            row == .top || row == .single
+        else { return nil }
+        let width = textContainer?.size.width ?? 400
+        let rect = NoteBlockDrawingHelpers.copyPillContainerRect(
+            fragmentFrame: fragment.layoutFragmentFrame, containerWidth: width)
+        guard rect.insetBy(dx: -4, dy: -4).contains(point) else { return nil }
+        let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        return editing.markdown.lineIndex(at: start)
+    }
+
+    private func clickedWikilink(atContainerPoint point: CGPoint, event: NSEvent) -> String? {
+        guard let storage = textStorage else { return nil }
+        let viewPoint = convert(event.locationInWindow, from: nil)
+        let offset = characterIndexForInsertion(at: viewPoint)
+        guard offset >= 0, offset < storage.length else { return nil }
+        let checkIndex = min(offset, storage.length - 1)
+        if let target = storage.attribute(.noteWikilink, at: checkIndex, effectiveRange: nil) as? String,
+            let glyph = glyphFrame(at: checkIndex),
+            glyph.insetBy(dx: -4, dy: -4).contains(point)
+        {
+            if event.modifierFlags.contains(.command)
+                || linkEdge(ofLinkAt: checkIndex, clickedAt: point) == nil
+            {
+                return target
+            }
+        }
+        if offset > 0,
+            let target = storage.attribute(.noteWikilink, at: offset - 1, effectiveRange: nil) as? String,
+            let glyph = glyphFrame(at: offset - 1),
+            glyph.insetBy(dx: -4, dy: -4).contains(point)
+        {
+            if event.modifierFlags.contains(.command)
+                || linkEdge(ofLinkAt: offset - 1, clickedAt: point) == nil
+            {
+                return target
+            }
+        }
+        return nil
+    }
+
+    private func navigateTableCell(forward: Bool) -> Bool {
+        guard rendersMarkdown, let editing else { return false }
+        let markdown = editing.markdown
+        let caret = selectedRange()
+        guard let lineIdx = markdown.lineIndex(at: caret.location),
+            let info = markdown.tableLines[lineIdx]
+        else { return false }
+        let nonDelimRows = markdown.lines.indices.filter {
+            markdown.lines[$0].kind == .table && markdown.tableLines[$0]?.isDelimiter != true
+        }
+        var currentCol = info.cellRanges.firstIndex {
+            caret.location >= $0.location && caret.location <= NSMaxRange($0)
+        }
+        if currentCol == nil {
+            currentCol = info.cellRanges.firstIndex { caret.location < $0.location } ?? 0
+        }
+        if forward {
+            if let col = currentCol, col + 1 < info.cellRanges.count {
+                let target = info.cellRanges[col + 1]
+                setSelectedRange(NSRange(location: target.location, length: 0))
+                return true
+            }
+            if let pos = nonDelimRows.firstIndex(of: lineIdx), pos + 1 < nonDelimRows.count {
+                let nextRow = nonDelimRows[pos + 1]
+                if let target = markdown.tableLines[nextRow]?.cellRanges.first {
+                    setSelectedRange(NSRange(location: target.location, length: 0))
+                    return true
+                }
+            }
+            let lastLine = markdown.lines[lineIdx]
+            let cols = max(1, info.columnMaxChars.count)
+            let emptyRow = "\n|" + String(repeating: "  |", count: cols)
+            let insertAt = NSMaxRange(lastLine.contentRange)
+            return performEdit(
+                NoteEditPlan(
+                    range: NSRange(location: insertAt, length: 0),
+                    replacement: emptyRow,
+                    selection: NSRange(location: insertAt + 2, length: 0)))
+        } else {
+            if let col = currentCol, col > 0 {
+                let target = info.cellRanges[col - 1]
+                setSelectedRange(NSRange(location: target.location, length: 0))
+                return true
+            }
+            if let pos = nonDelimRows.firstIndex(of: lineIdx), pos > 0 {
+                let prevRow = nonDelimRows[pos - 1]
+                if let target = markdown.tableLines[prevRow]?.cellRanges.last {
+                    setSelectedRange(NSRange(location: target.location, length: 0))
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
+    private func ensureCompletionConfigured() {
+        guard !didWireCompletion else { return }
+        didWireCompletion = true
+        completionController.onSelect = { [weak self] option, range in
+            guard let self else { return }
+            let plan: NoteEditPlan
+            switch option.action {
+            case .slash(let cmd):
+                plan = cmd.planReplacing(range)
+            case .wikilink(let title):
+                let replacement = "[[\(title)]]"
+                plan = NoteEditPlan(
+                    range: range,
+                    replacement: replacement,
+                    selection: NSRange(location: range.location + replacement.utf16.count, length: 0))
+            }
+            self.performEdit(plan)
+            self.editing?.requestHeightSync()
+        }
+    }
+
+    func refreshCompletions() {
+        guard rendersMarkdown, let editing else {
+            completionController.dismiss()
+            return
+        }
+        ensureCompletionConfigured()
+        completionController.refresh(in: self, availableNoteTitles: editing.availableNoteTitles)
+    }
+
+    func dismissCompletions() {
+        completionController.dismiss()
+    }
+
     private func glyphFrame(at characterIndex: Int) -> CGRect? {
         guard let layout = textLayoutManager, let content = textContentStorage,
             let start = content.location(content.documentRange.location, offsetBy: characterIndex),
@@ -430,6 +639,7 @@ final class NoteTextView: NSTextView, InjectableTextView {
     override func resignFirstResponder() -> Bool {
         guard super.resignFirstResponder() else { return false }
         isFirstResponder = false
+        completionController.dismiss()
         editing?.focusChanged()
         return true
     }

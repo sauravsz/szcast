@@ -130,6 +130,30 @@ final class AppSettings {
         }
     }
 
+    var adaptiveLearningEnabled: Bool {
+        didSet {
+            defaults.set(adaptiveLearningEnabled, forKey: Key.adaptiveLearningEnabled.rawValue)
+        }
+    }
+
+    var adaptiveLearningUsesContext: Bool {
+        didSet {
+            defaults.set(adaptiveLearningUsesContext, forKey: Key.adaptiveLearningUsesContext.rawValue)
+        }
+    }
+
+    var adaptiveLearningExcludedApps: [String] {
+        didSet {
+            defaults.set(adaptiveLearningExcludedApps, forKey: Key.adaptiveLearningExcludedApps.rawValue)
+        }
+    }
+
+    var adaptiveLearningExcludedPaths: [String] {
+        didSet {
+            defaults.set(adaptiveLearningExcludedPaths, forKey: Key.adaptiveLearningExcludedPaths.rawValue)
+        }
+    }
+
     /// Ships on, unlike every other feature switch: a launcher is expected to keep history.
     var clipboardEnabled: Bool {
         didSet { defaults.set(clipboardEnabled, forKey: Key.clipboardEnabled.rawValue) }
@@ -859,6 +883,10 @@ final class AppSettings {
         didSet { defaults.set(notesRendersMarkdown, forKey: Key.notesRendersMarkdown.rawValue) }
     }
 
+    var notesFontSize: CGFloat {
+        didSet { defaults.set(Double(notesFontSize), forKey: Key.notesFontSize.rawValue) }
+    }
+
     var notesShowsFormattingBar: Bool {
         didSet { defaults.set(notesShowsFormattingBar, forKey: Key.notesShowsFormattingBar.rawValue) }
     }
@@ -1362,6 +1390,16 @@ final class AppSettings {
         rootSearchSensitivity =
             defaults.string(forKey: Key.rootSearchSensitivity.rawValue)
             .flatMap(SearchSensitivity.init) ?? .default
+        adaptiveLearningEnabled =
+            defaults.object(forKey: Key.adaptiveLearningEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.adaptiveLearningEnabled.rawValue)
+        adaptiveLearningUsesContext =
+            defaults.object(forKey: Key.adaptiveLearningUsesContext.rawValue) == nil
+            || defaults.bool(forKey: Key.adaptiveLearningUsesContext.rawValue)
+        adaptiveLearningExcludedApps =
+            defaults.stringArray(forKey: Key.adaptiveLearningExcludedApps.rawValue) ?? []
+        adaptiveLearningExcludedPaths =
+            defaults.stringArray(forKey: Key.adaptiveLearningExcludedPaths.rawValue) ?? []
         openOnCursorScreen =
             defaults.object(forKey: Key.openOnCursorScreen.rawValue) == nil
             || defaults.bool(forKey: Key.openOnCursorScreen.rawValue)
@@ -1584,6 +1622,10 @@ final class AppSettings {
         notesRendersMarkdown =
             defaults.object(forKey: Key.notesRendersMarkdown.rawValue) == nil
             || defaults.bool(forKey: Key.notesRendersMarkdown.rawValue)
+        let storedNotesFontSize = defaults.double(forKey: Key.notesFontSize.rawValue)
+        notesFontSize = storedNotesFontSize > 0
+            ? min(max(CGFloat(storedNotesFontSize), 11), 28)
+            : 15.0
         notesShowsFormattingBar =
             defaults.object(forKey: Key.notesShowsFormattingBar.rawValue) == nil
             || defaults.bool(forKey: Key.notesShowsFormattingBar.rawValue)

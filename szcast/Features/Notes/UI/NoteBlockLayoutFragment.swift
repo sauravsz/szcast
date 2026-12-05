@@ -18,41 +18,80 @@ final class NoteBlockLayoutFragment: NSTextLayoutFragment {
         nil
     }
 
-    /// Drawing is clipped to this; it starts a slot left of the container so wide numbers show.
+    /// Drawing is clipped to this; it starts a slot left of the container so wide numbers and fold chevrons show.
     override var renderingSurfaceBounds: CGRect {
         let bounds = super.renderingSurfaceBounds
         let frame = layoutFragmentFrame
+        let extraLeft = max(slot, decoration.isFoldable ? 16 : 0)
         let chrome = CGRect(
-            x: -frame.minX - slot, y: 0, width: containerWidth + slot, height: frame.height)
+            x: -frame.minX - extraLeft, y: 0, width: containerWidth + extraLeft, height: frame.height)
         return bounds.union(chrome)
     }
 
     override func draw(at point: CGPoint, in context: CGContext) {
         let left = point.x - layoutFragmentFrame.minX
-        if case .code(let row, let language) = decoration.shape {
-            drawBand(row: row, language: language, left: left, top: point.y, in: context)
+        let top = point.y
+        switch decoration.shape {
+        case .code(let row, let language):
+            drawBand(row: row, language: language, left: left, top: top, in: context)
+        case .callout(let kind, let edge, let isHeader, let defaultTitle):
+            NoteBlockDrawingHelpers.drawCallout(
+                kind: kind, edge: edge, isHeader: isHeader, defaultTitle: defaultTitle,
+                left: left, top: top, fragmentHeight: layoutFragmentFrame.height,
+                firstLine: firstLine, containerWidth: containerWidth,
+                bodyPointSize: decoration.bodyPointSize, in: context)
+        case .table(let edge, let isHeader, let isDelimiter, let columnCount):
+            NoteBlockDrawingHelpers.drawTable(
+                edge: edge, isHeader: isHeader, isDelimiter: isDelimiter, columnCount: columnCount,
+                left: left, top: top, fragmentHeight: layoutFragmentFrame.height,
+                containerWidth: containerWidth, fill: decoration.fill, ink: decoration.ink,
+                in: context)
+        case .frontmatter(let edge):
+            NoteBlockDrawingHelpers.drawMetaBand(
+                label: "YAML", edge: edge, left: left, top: top,
+                fragmentHeight: layoutFragmentFrame.height, containerWidth: containerWidth,
+                fill: decoration.fill, ink: decoration.ink, bodyPointSize: decoration.bodyPointSize,
+                in: context)
+        case .mathBlock(let edge):
+            NoteBlockDrawingHelpers.drawMetaBand(
+                label: "TeX", edge: edge, left: left, top: top,
+                fragmentHeight: layoutFragmentFrame.height, containerWidth: containerWidth,
+                fill: decoration.fill, ink: decoration.ink, bodyPointSize: decoration.bodyPointSize,
+                in: context)
+        default:
+            break
         }
         super.draw(at: point, in: context)
         context.saveGState()
         defer { context.restoreGState() }
+        if decoration.isFoldable {
+            NoteBlockDrawingHelpers.drawFoldChevron(
+                isFolded: decoration.isFolded, left: left, top: top, firstLine: firstLine,
+                ink: decoration.ink, in: context)
+        }
         switch decoration.shape {
-        case .code:
+        case .code(let row, let language) where row == .top || row == .single:
+            NoteBlockDrawingHelpers.drawCodeHeaderControls(
+                language: language, isCopied: decoration.isCopied, left: left, top: top,
+                fragmentHeight: layoutFragmentFrame.height, containerWidth: containerWidth,
+                ink: decoration.ink, bodyPointSize: decoration.bodyPointSize, in: context)
+        case .code, .callout, .table, .frontmatter, .mathBlock, .heading:
             break
         case .quote(let depth):
-            drawQuoteBars(depth: depth, left: left, top: point.y, in: context)
+            drawQuoteBars(depth: depth, left: left, top: top, in: context)
         case .rule:
-            let y = (point.y + layoutFragmentFrame.height / 2).rounded(.down)
+            let y = (top + layoutFragmentFrame.height / 2).rounded(.down)
             context.setFillColor(decoration.fill.cgColor)
             let width = containerWidth.rounded()
             context.fill(CGRect(x: left.rounded(), y: y, width: width, height: Theme.Size.hairline))
         case .bullet(let level):
-            drawBullet(level: level, left: left, top: point.y, in: context)
+            drawBullet(level: level, left: left, top: top, in: context)
         case .ordered(let level, let label):
-            drawLabel(label, level: level, left: left, top: point.y, in: context)
+            drawLabel(label, level: level, left: left, top: top, in: context)
         case .task(let level, let checked):
-            drawBox(level: level, checked: checked, left: left, top: point.y, in: context)
+            drawBox(level: level, checked: checked, left: left, top: top, in: context)
         case .image(let image, let size):
-            drawImage(image, size: size, left: left, top: point.y, in: context)
+            drawImage(image, size: size, left: left, top: top, in: context)
         }
     }
 
@@ -96,13 +135,6 @@ final class NoteBlockLayoutFragment: NSTextLayoutFragment {
                 bottomRadius: roundsBottom ? Theme.Radius.menu : 0))
         context.setFillColor(decoration.fill.cgColor)
         context.fillPath()
-        if roundsTop, let language {
-            let font = NSFont.systemFont(ofSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize)
-            let line = Self.line(language, font: font, color: decoration.ink)
-            let width = CTLineGetTypographicBounds(line, nil, nil, nil)
-            let baseline = top + (layoutFragmentFrame.height + font.capHeight) / 2
-            Self.draw(line, at: CGPoint(x: rect.maxX - Theme.Spacing.lg - width, y: baseline), in: context)
-        }
         context.restoreGState()
     }
 

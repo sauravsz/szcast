@@ -15,7 +15,8 @@ enum EmojiGrid {
     static func sections(
         query: String, index: EmojiIndex, frequent: FrequentEmojiStore,
         pinned: PinnedEmojiStore, filter: EmojiCategoryFilter, columns: EmojiGridColumns,
-        isShowingAI: Bool = false, aiEntries: [EmojiEntry] = []
+        isShowingAI: Bool = false, aiEntries: [EmojiEntry] = [],
+        learningSnapshot: LearningScopeSnapshot? = nil, learningContext: LearningContext? = nil
     ) -> [EmojiGridSection] {
         var sections: [EmojiGridSection] = []
         var start = 0
@@ -72,7 +73,23 @@ enum EmojiGrid {
             case .category(let category):
                 filtered = results.filter { $0.category == category }
             }
-            append(String(localized: "Results"), filtered)
+            let ranked: [EmojiEntry]
+            if let learningSnapshot, !learningSnapshot.items.isEmpty {
+                ranked = filtered.enumerated().sorted { lhs, rhs in
+                    let lBoost = AdaptiveRanker.boost(
+                        for: lhs.element.glyph, query: trimmed, snapshot: learningSnapshot,
+                        context: learningContext).total
+                    let rBoost = AdaptiveRanker.boost(
+                        for: rhs.element.glyph, query: trimmed, snapshot: learningSnapshot,
+                        context: learningContext).total
+                    let lScore = lBoost - Double(lhs.offset) * 160
+                    let rScore = rBoost - Double(rhs.offset) * 160
+                    return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+                }.map(\.element)
+            } else {
+                ranked = filtered
+            }
+            append(String(localized: "Results"), ranked)
         }
         return sections
     }

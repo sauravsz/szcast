@@ -88,6 +88,7 @@ final class ClipboardCoordinator {
     }
 
     func paste(_ item: ClipboardItem) {
+        recordClipboardLearning(item, signal: .paste)
         let previous = windowController.previousApp
         paletteCoordinator.hidePalette(restoreFocus: false)
         // A paste promotes the item, so follow it and keep the moved row highlighted.
@@ -100,6 +101,7 @@ final class ClipboardCoordinator {
 
     /// A file's path stays valid text after the file goes, so this never reports it missing.
     func pasteAsPlainText(_ item: ClipboardItem) {
+        recordClipboardLearning(item, signal: .pasteFile)
         let previous = windowController.previousApp
         paletteCoordinator.hidePalette(restoreFocus: false)
         if Paster.pastePlainText(item, store: clipboardStore, previousApp: previous) {
@@ -167,15 +169,29 @@ final class ClipboardCoordinator {
         clipboardStore.open()
         clipboardStore.clearAll()
         if !settings.clipboardEnabled { clipboardStore.close() }
+        core.learningStore.reset(scope: .clipboard)
     }
 
     func copyToClipboard(_ item: ClipboardItem) {
+        recordClipboardLearning(item, signal: .copyText)
         paletteCoordinator.hidePalette(restoreFocus: false)
         if Paster.copy(item, store: clipboardStore) {
             selectClip(item)
         } else {
             reportUnavailable(item)
         }
+    }
+
+    private func recordClipboardLearning(_ item: ClipboardItem, signal: LearningSignalKind) {
+        guard !LearningRedaction.isExcluded(
+            scope: .clipboard, itemKey: item.id.uuidString, query: item.text,
+            path: item.filePath, bundleID: item.sourceBundleID)
+        else { return }
+        let query = palette.mode == .clipboard
+            ? palette.query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        core.learningStore.recordInteraction(
+            scope: .clipboard, itemKey: item.id.uuidString, query: query.isEmpty ? nil : query,
+            signal: signal, path: item.filePath, context: core.currentLearningContext())
     }
 
     /// Unmarked, so a converted colour enters history itself — it is one you meant to keep.

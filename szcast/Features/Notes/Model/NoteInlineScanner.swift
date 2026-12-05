@@ -22,8 +22,8 @@ struct NoteInlineScanner {
 
     private static func mayStartInline(_ unit: UInt16) -> Bool {
         switch unit {
-        case Unit.asterisk, Unit.underscore, Unit.tilde, Unit.backtick, Unit.openBracket,
-            Unit.backslash, Unit.colon, Unit.exclamation:
+        case Unit.asterisk, Unit.underscore, Unit.tilde, Unit.equal, Unit.backtick,
+            Unit.openBracket, Unit.backslash, Unit.colon, Unit.exclamation, Unit.dollar:
             true
         default:
             false
@@ -49,6 +49,17 @@ struct NoteInlineScanner {
                 if let inline = span.inline { found.append(inline) }
                 block(index..<span.end)
                 index = span.end
+            } else if unit == Unit.dollar, !inLabel, let math = inlineMath(at: index, in: content) {
+                found.append(math.inline)
+                block(index..<math.end)
+                index = math.end
+            } else if unit == Unit.openBracket, !inLabel,
+                index + 1 < content.upperBound, units[index + 1] == Unit.openBracket,
+                let wiki = wikilink(at: index, in: content)
+            {
+                found.append(wiki.inline)
+                block(index..<wiki.end)
+                index = wiki.end
             } else if unit == Unit.openBracket, !inLabel, let link = link(at: index, in: content) {
                 let isImage = index > content.lowerBound && units[index - 1] == Unit.exclamation
                 if isImage {
@@ -112,6 +123,73 @@ struct NoteInlineScanner {
             index = closeEnd
         }
         return (nil, openEnd)
+    }
+
+    private func inlineMath(at start: Int, in content: Range<Int>) -> (inline: NoteMarkdown.Inline, end: Int)? {
+        guard start + 1 < content.upperBound, units[start] == Unit.dollar else { return nil }
+        guard units[start + 1] != Unit.dollar, !Unit.isWhitespace(units[start + 1]) else { return nil }
+        var index = start + 1
+        while index < content.upperBound {
+            if units[index] == Unit.backslash {
+                index += 2
+                continue
+            }
+            if units[index] == Unit.dollar {
+                guard index > start + 1, !Unit.isWhitespace(units[index - 1]) else { return nil }
+                if index + 1 < content.upperBound, Unit.isDigit(units[index + 1]) { return nil }
+                let bodyRange = (start + 1)..<index
+                let end = index + 1
+                let inline = NoteMarkdown.Inline(
+                    kind: .math,
+                    range: NSRange(start..<end),
+                    contentRange: NSRange(bodyRange),
+                    markerRanges: [NSRange(start..<(start + 1)), NSRange(index..<end)])
+                return (inline, end)
+            }
+            index += 1
+        }
+        return nil
+    }
+
+    private func wikilink(at start: Int, in content: Range<Int>) -> (inline: NoteMarkdown.Inline, end: Int)? {
+        var index = start + 2
+        var pipeIndex: Int?
+        while index + 1 < content.upperBound {
+            if units[index] == Unit.backslash {
+                index += 2
+                continue
+            }
+            if units[index] == Unit.pipe, pipeIndex == nil {
+                pipeIndex = index
+            }
+            if units[index] == Unit.closeBracket && units[index + 1] == Unit.closeBracket {
+                let rawEnd = pipeIndex ?? index
+                let target = String(decoding: units[(start + 2)..<rawEnd], as: UTF16.self)
+                    .trimmingCharacters(in: .whitespaces)
+                guard !target.isEmpty else { return nil }
+                let alias: String?
+                let visibleRange: Range<Int>
+                let openMarkerEnd: Int
+                if let pipeIndex, pipeIndex + 1 < index {
+                    alias = String(decoding: units[(pipeIndex + 1)..<index], as: UTF16.self)
+                    visibleRange = (pipeIndex + 1)..<index
+                    openMarkerEnd = pipeIndex + 1
+                } else {
+                    alias = nil
+                    visibleRange = (start + 2)..<index
+                    openMarkerEnd = start + 2
+                }
+                let end = index + 2
+                let inline = NoteMarkdown.Inline(
+                    kind: .wikilink(target: target, alias: alias),
+                    range: NSRange(start..<end),
+                    contentRange: NSRange(visibleRange),
+                    markerRanges: [NSRange(start..<openMarkerEnd), NSRange(index..<end)])
+                return (inline, end)
+            }
+            index += 1
+        }
+        return nil
     }
 
     private func link(
@@ -217,7 +295,8 @@ struct NoteInlineScanner {
         while index < content.upperBound {
             let marker = units[index]
             guard !blocked[index - content.lowerBound],
-                marker == Unit.asterisk || marker == Unit.underscore || marker == Unit.tilde
+                marker == Unit.asterisk || marker == Unit.underscore
+                    || marker == Unit.tilde || marker == Unit.equal
             else {
                 index += 1
                 continue
@@ -227,7 +306,7 @@ struct NoteInlineScanner {
                 end += 1
             }
             defer { index = end }
-            if marker == Unit.tilde, end - index != 2 { continue }
+            if marker == Unit.tilde || marker == Unit.equal, end - index != 2 { continue }
 
             let before = index > content.lowerBound ? units[index - 1] : nil
             let after = end < content.upperBound ? units[end] : nil
@@ -246,7 +325,9 @@ struct NoteInlineScanner {
                 let openerIndex = openers.lastIndex(where: { $0.marker == marker })
             {
                 var opener = openers[openerIndex]
-                let use = marker == Unit.tilde ? 2 : min(opener.length, run.length, 3)
+                let use = (marker == Unit.tilde || marker == Unit.equal)
+                    ? 2
+                    : min(opener.length, run.length, 3)
                 let open = (opener.end - use)..<opener.end
                 let close = run.start..<(run.start + use)
                 found.append(
@@ -270,7 +351,8 @@ struct NoteInlineScanner {
     }
 
     private static func emphasisKind(marker: UInt16, length: Int) -> NoteMarkdown.Inline.Kind {
-        guard marker != Unit.tilde else { return .strikethrough }
+        if marker == Unit.tilde { return .strikethrough }
+        if marker == Unit.equal { return .highlight }
         switch length {
         case 1: return .emphasis
         case 2: return .strong

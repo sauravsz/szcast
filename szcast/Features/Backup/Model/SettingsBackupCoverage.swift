@@ -259,6 +259,16 @@ enum SettingsBackupCoverage {
             "Settings typography sizing is a display-local preference on this Mac.",
         AppSettingsKey.settingsFontFamily.rawValue:
             "Settings font family depends on fonts installed on this Mac.",
+        AppSettingsKey.notesFontSize.rawValue:
+            "Notes typography sizing is a display-local preference on this Mac.",
+        AppSettingsKey.adaptiveLearningEnabled.rawValue:
+            "On-device behavioral learning toggle stays local to this Mac.",
+        AppSettingsKey.adaptiveLearningUsesContext.rawValue:
+            "Context-aware learning toggle stays local to this Mac.",
+        AppSettingsKey.adaptiveLearningExcludedApps.rawValue:
+            "App exclusions list references applications local to this Mac.",
+        AppSettingsKey.adaptiveLearningExcludedPaths.rawValue:
+            "Folder exclusions list references filesystem paths local to this Mac.",
         AppSettingsKey.chatFontSize.rawValue:
             "AI Chat typography sizing is a display-local preference on this Mac.",
         AppSettingsKey.chatFontFamily.rawValue:

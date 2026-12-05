@@ -196,6 +196,39 @@ struct GeneralSettingsView: View {
                 DashboardDivider()
 
                 DashboardLabeledRow {
+                    SettingsRowTitle(.generalSearch, "Adaptive search learning")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Learns patterns across search, files, and commands locally on this Mac.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.adaptiveLearningEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.generalSearch, "Context-aware ranking")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Adapts results subtly using active app and time of day.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.adaptiveLearningUsesContext)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
+                }
+                .settingsEnabled(settings.adaptiveLearningEnabled)
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalSearch, "Learned ranking")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
@@ -207,7 +240,6 @@ struct GeneralSettingsView: View {
                         confirmingRankingReset = true
                     }
                     .buttonStyle(.brandDestructive(compact: true))
-                    .disabled(launcherRanking.isEmpty)
                 }
             }
 
@@ -226,6 +258,7 @@ struct GeneralSettingsView: View {
         ) {
             Button("Reset Ranking", role: .destructive) {
                 launcherRanking.resetAll()
+                core.learningStore.reset()
             }
             Button("Cancel", role: .cancel) {}
         } message: {

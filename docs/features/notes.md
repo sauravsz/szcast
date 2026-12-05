@@ -13,11 +13,12 @@ commands and global shortcuts can show, search, or extend the collection.
 - **The storage is the source.** The string in `NSTextView`, `NotesStore`, search, and the file are
   identical; rendering is attributes and drawing over that string, never a second string or an offset
   map.
-- **The caret's line is raw.** Every line under the selection shows its Markdown; an unfocused editor
+- **Live Preview is always active.** Headings, callouts, rules, checkboxes, bullets, numbered lists,
+  quotes, code blocks, tables, math, and images remain rendered under the caret; only the inline syntax
+  delimiters touched by the selection (plus fenced code bounds) reveal for editing. An unfocused editor
   reveals nothing.
 - **Styling never reaches undo.** Attribute passes bypass `shouldChangeText`; every edit a Markdown
   gesture makes goes through `NoteTextView.performEdit`.
-- **Render Markdown off is the literal editor**, with native Return, Tab and shortcuts and no parsing.
 - **The formatting bar is another way to press a shortcut.** Each button sends its chord's
   `NoteEditAction` through `NoteTextView.format`, so it has the chord's gate, undo step and autosave,
   and a button is lit exactly when its toggle would remove that formatting.
@@ -132,7 +133,8 @@ Command-Q is bound to nothing app-wide, so no chord over Notes can quit szcast.
 
 Both windows are one `NotesPanel`, a non-activating floating panel that owns the Escape rule and reads
 ⌘⌫. They differ only in style mask and in the `commandChords` their controller installs: the note window
-claims ⌘N, ⌘P, ⌘O, ⌘F and ⌘W, and the switcher reads ⌘N plus ⌘W and ⌘P as dismissals.
+claims ⌘N, ⌘P, ⌘O, ⌘F, ⌘W, ⌘[, ⌘], ⌘K, ⌘+, ⌘-, ⌘0, and ⇧⌥⌘D, and the switcher reads ⌘N plus ⌘W and ⌘P as dismissals.
+⌘[ and ⌘] cycle backward and forward through notes in the current list order, and ⇧⌥⌘D moves the active note directly to Trash without confirmation.
 
 AppKit draws the note window's chrome. Its 52-point title bar holds the traffic lights, the centred
 active title, and one frosted capsule of Create, Browse, and Open Folder, led by Fit Window to Note
@@ -151,8 +153,9 @@ debounce. Results are capped at 200, and generation checks prevent superseded se
 from publishing.
 
 Arrow keys and Return do not intercept an inline rename. Command-Delete moves the selected row to Trash
-only while the switcher is not renaming; in the editor and title field it remains a native text command.
-After confirmation, Trash chooses its successor from the current visible ordering. Each row exposes
+only while the switcher is focused and not renaming; in the editor it stays native delete-to-start-of-line
+while ⇧⌥⌘D trashes the open note immediately.
+After confirmation in the switcher, Trash chooses its successor from the current visible ordering. Each row exposes
 VoiceOver actions to activate, rename, and move the actual note title to Trash.
 
 ## Editor
@@ -170,15 +173,15 @@ terminator, and an empty source, get a final zero-length line, so a caret on the
 a real line like any other. Inline spans are not stored: `NoteMarkdown.inlines(of:)` scans the one line
 asked for, which is all the styler, the editing rules and `NoteTitle` ever need.
 
-It covers headings 1 to 6 (4 to 6 look like 3), bold, italic, bold italic, strikethrough, inline code,
-links, bare `http` and `https` URLs, bullet, numbered and task lists with nesting, quotes, fenced code
-blocks and horizontal rules. Inline spans never cross a line. Images, underline, HTML, setext headings,
-indented code, footnotes, reference links and blocks nested inside quotes stay plain text. A GFM table
-(a pipe row, a delimiter row with as many cells, then the pipe rows after it) also stays plain text, but
-is recognised so it gets no inline styling: it shows in the code font, with wrapped rows hanging under
-their first line, and a delimiter row typed under existing rows restyles all of them.
-The whole note is reparsed on each edit. The AI chat's `MarkdownBlock` is a separate read-only parser
-and is not shared.
+It covers headings 1 to 6 (4 to 6 look like 3), bold, italic, bold italic, ==highlights==, strikethrough,
+inline code, links, `[[wikilink|alias]]` internal note links, bare `http` and `https` URLs, bullet,
+numbered and task lists with nesting, quotes, callouts (`> [!NOTE]` / `TIP` / `WARNING` / `INFO` /
+`TODO` / `IMPORTANT` / `EXAMPLE` / `BUG` / `DANGER`), YAML frontmatter blocks, fenced code blocks with
+language labels and syntax highlighting, `$...$` and `$$...$$` math, horizontal rules, inline images,
+and GFM tables with `Tab`/`Shift-Tab` cell navigation and collapsed delimiter hairlines. Inline spans
+never cross a line. The whole note is reparsed on each edit; slash (`/`) and `[[` completions open
+inside the editor, and headings/lists can fold per section. The AI chat's `MarkdownBlock` is a separate
+read-only parser and is not shared.
 
 ### Rendering
 
@@ -189,26 +192,24 @@ marked-text ones that post no `textDidChange`, and several are folded into one p
 edited lines and one neighbour on each side are restyled, widened to the rest of the note when a fenced
 block moved and to any list line whose depth changed.
 
-`NoteMarkdownStyler` turns one line into attributes. `NoteMarkdownTypography` sets the body one
-system text style up (title3) and headings at largeTitle, title1 and title2, with or without
-rendering; Interface Size does not scale Notes. A hidden marker gets a 0.01-point system font and
-a clear colour, so it stays in the string at almost no width. Fence and rule lines are cleared at their
-normal font instead, so they keep their row height. Every list item (bullet, numbered or task) gets 8
-points of space after it, rendered or revealed, so items read as separate rows and moving the caret
-never shifts them; a wrapped item keeps normal line spacing. A restyle writes straight to `NSTextStorage` inside
-`beginEditing` and `endEditing`, then invalidates layout for those lines. It never calls
+`NoteMarkdownStyler` turns one line into attributes. `NoteMarkdownTypography` scales body, heading,
+code, callout, math, and collapsed-badge fonts from `AppSettings.notesFontSize` (`11` to `28` pt,
+default `15` pt), adjustable via `⌘+` / `⌘-` / `⌘0` or Settings › Notes; Interface Size does not scale
+Notes. Balanced Obsidian spacing separates headings, paragraphs, code blocks, and callouts without
+adding extra vertical bloat between tight list items or code fence caps. A hidden marker gets a
+0.01-point system font and a clear colour, so it stays in the string at almost no width. Fence and rule
+lines keep compact cap/rule heights rather than full blank-line gaps. Every list item keeps tight
+separation without shifting horizontally when focused. A restyle writes straight to `NSTextStorage`
+inside `beginEditing` and `endEditing`, then invalidates layout for those lines. It never calls
 `shouldChangeText`, which is what keeps styling off the undo stack.
 
 A bullet or numbered marker becomes a list only after a space or tab; a lone `-` or `1.` stays literal.
 
-`NoteRevealPolicy` picks the lines that show raw Markdown: every line under the selection, plus both
-fences of a code block the selection is in. Nothing is revealed unless the editor is first responder in
-the key window. Revealed markers use `textTertiary`. During a drag selection the reveal waits for
-mouse-up, because revealing moves text under the pointer. Bullets keep their dot under the caret;
-other revealed list markers keep the rendered marker's `textSecondary` colour. Revealed non-bullet list
-and quote lines hang their source marker left of the content indent, so text stays where the rendered
-line had it. Empty list items keep body-sized invisible markers so their line height does not collapse.
-Other caret lines are raw, keeping the caret out of hidden text.
+`NoteRevealPolicy` implements Obsidian-style Live Preview reveal: headings, lists, checkboxes, quotes,
+callouts, rules, tables, and images stay styled under the selection while inline markers reveal only
+when the caret intersects their token (or inside a fenced code block). Nothing is revealed unless the
+editor is first responder in the key window. During a drag selection the reveal waits for mouse-up,
+because revealing moves text under the pointer.
 
 **A caret never rests inside syntax its line hides.** Every position in a hidden marker draws at the
 same spot, so a click before an item's first letter could land before its `- ` and typing would split
@@ -263,7 +264,12 @@ reaches autosave.
 | ⇧⌘X | strikethrough |
 | ⌥⌘C | code block |
 | ⇧⌘B | quote |
-| ⌘K | link |
+| ⇧⌘H | highlight |
+| ⇧⌘K | link |
+| ⌘K | searchable Actions panel |
+| ⌘[, ⌘] | previous / next note |
+| ⌘+, ⌘-, ⌘0 | font size up / down / reset |
+| ⇧⌥⌘D | trash active note immediately |
 | ⇧⌘7, ⇧⌘8, ⇧⌘9 | numbered, bullet, task list |
 | ⌥⌘1, ⌥⌘2, ⌥⌘3 | heading 1, 2, 3 |
 | ⌥⌘0 | plain paragraph |
@@ -283,12 +289,12 @@ is drawn in the text view, so opening the find bar moves it with the editor cont
 
 ### The formatting bar
 
-While Render Markdown and Show Formatting Bar are both on, the band under the editor holds the
+While Show Formatting Bar is on, the band under the editor holds the
 word and character counts at its leading edge and the formatting bar at its trailing edge. The bar is
 `NoteFormattingBar`, a frosted capsule in the title bar's recipe. It starts collapsed to one round
 `paintbrush` button; ⌥⌘T or a click expands it, and the buttons slide out from behind that button:
-a heading menu, Bold, Italic, Strikethrough, Inline Code and Link, then Code Block and Quote, then
-Numbered, Bullet and Task List. Hovering a button shows its name and shortcut. Each button is a
+a heading menu, Bold, Italic, Highlight, Strikethrough, Inline Code and Link, then Code Block and Quote,
+then Numbered, Bullet and Task List. Hovering a button shows its name and shortcut. Each button is a
 28-point square, so the whole row fits the smallest window. The counts hide when the row leaves them no
 lane, and the band never widens the note.
 
@@ -310,18 +316,15 @@ editor keeps its caret and chords. It closes on a choice, Escape, any mouse down
 an edit, the note window losing key, and hiding. It is a copy of the popover menu's row look, because
 `PopoverMenu` depends on palette state.
 
-### The setting
+### Settings
 
-Settings > Notes > **Render Markdown** is `AppSettings.notesRendersMarkdown`, on when absent and carried
-by settings backups. `NotesCoordinator` exposes it and `NotesView` hands it to `NoteEditorView`. Off
-gives the literal editor: one font and colour, native Return, Tab and shortcuts, and no parsing.
-Flipping it restyles the open note without touching its undo history or marking it dirty.
+Settings > Notes > **Font Size** sets `AppSettings.notesFontSize` (`11` to `28` pt, default `15` pt),
+which `⌘+`, `⌘-`, and `⌘0` also adjust live.
 
 Settings > Notes > **Show Formatting Bar** is `AppSettings.notesShowsFormattingBar`, on when absent and
-carried by settings backups. It only takes effect while Render Markdown is on, and its row is disabled
-otherwise.
+carried by settings backups.
 
-An empty note shows a `Start writing…` placeholder aligned to the 16-point text container inset. The
+An empty note shows a `Start writing…` placeholder aligned to the 12-point top container inset. The
 character count comes straight off `NSTextStorage.length`. The word count is `NoteWordCount`: ICU word
 boundaries over the source, so Markdown markers and punctuation are not words and text without spaces
 still splits into words. It costs a pass over the whole note, so `NotesCoordinator` runs it off-main

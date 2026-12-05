@@ -34,7 +34,9 @@ struct EmojiScreen: PaletteScreen {
             query: vm.query, index: index, frequent: frequent, pinned: pinned,
             filter: vm.emojiCategoryFilter, columns: columns,
             isShowingAI: vm.emojiShowingAIResults,
-            aiEntries: core.emojiAISearch.cachedEntries(for: vm.query))
+            aiEntries: core.emojiAISearch.cachedEntries(for: vm.query),
+            learningSnapshot: core.learningStore.snapshot(for: .emoji),
+            learningContext: core.currentLearningContext())
     }
 
     /// Flat grid order across sections — what the selection indexes.

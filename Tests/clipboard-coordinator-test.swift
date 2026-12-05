@@ -185,13 +185,14 @@ struct ClipboardCoordinatorTests {
             .appendingPathComponent("szcast-clipboard-coordinator-\(UUID().uuidString)")
         let store: ClipboardStore
         let palette = PaletteState()
-        let core = AppCore()
+        let core: AppCore
         let item: ClipboardItem
         let coordinator: ClipboardCoordinator
 
         init(text: String = "draft selected", pinned: Bool = false) {
             Paster.copies = []
             Paster.plainCopies = []
+            core = AppCore(databaseURL: directory.appendingPathComponent("learning.sqlite"))
             store = ClipboardStore(directory: directory)
             store.addText("other pin", sourceBundleID: nil)
             store.togglePinned(store.items[0])
@@ -217,9 +218,12 @@ struct ClipboardCoordinatorTests {
 // Platform effects are recorded so the shipped coordinator cannot write to the user's clipboard.
 @MainActor
 final class AppCore {
+    let learningStore: BehaviorLearningStore
     var editedText: String? = "final selected"
     var onEdit: (() -> Void)?
     var messages: [String] = []
+    init(databaseURL: URL) { self.learningStore = BehaviorLearningStore(databaseURL: databaseURL) }
+    func currentLearningContext() -> LearningContext { LearningContext() }
     func editClipboardText(_ text: String) async -> String? { onEdit?(); return editedText }
     func showMessage(_ text: String, tone: DialogTone = .neutral) { messages.append(text) }
     func showProgress(_ text: String) {}

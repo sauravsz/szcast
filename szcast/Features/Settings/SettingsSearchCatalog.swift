@@ -161,6 +161,12 @@ enum SettingsSearchCatalog {
             .generalSearch, "Search sensitivity",
             keywords: ["fuzzy", "strict", "loose", "matching", "typo", "root search"]),
         .init(
+            .generalSearch, "Adaptive search learning",
+            keywords: ["learn", "history", "ranking", "file search", "local", "adapt"]),
+        .init(
+            .generalSearch, "Context-aware ranking",
+            keywords: ["context", "app", "schedule", "time", "learning"]),
+        .init(
             .generalSearch, "Learned ranking",
             keywords: ["reset", "history", "order", "privacy"]),
         .init(
@@ -532,8 +538,8 @@ enum SettingsSearchCatalog {
             .notesNotes, "Enable Notes",
             keywords: ["markdown", "scratchpad"]),
         .init(
-            .notesOptions, "Render Markdown",
-            keywords: ["markdown", "formatting", "preview", "raw", "source"]),
+            .notesOptions, "Font Size",
+            keywords: ["font", "text", "size", "zoom", "scale", "typography"]),
         .init(
             .notesOptions, "Show Formatting Bar",
             keywords: ["toolbar", "format bar", "buttons", "bold", "heading", "markdown"]),

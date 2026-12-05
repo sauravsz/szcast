@@ -70,9 +70,45 @@ final class FileSearchCoordinator {
         else {
             return []
         }
+        let learned = showsFilesInLauncher ? learnedLauncherFiles(for: query) : []
         let results =
             showsFilesInLauncher && FileSearchQuery.answersLauncher(query) ? session.results : []
-        return FileSearchQuery.launcherResults(query, favorites: favoriteFiles, indexed: results)
+        return FileSearchQuery.launcherResults(
+            query, favorites: favoriteFiles, learned: learned, indexed: results)
+    }
+
+    private func learnedLauncherFiles(for query: String) -> [FileSearchResult] {
+        let snapshot = core.learningStore.snapshot(for: .file)
+        guard !snapshot.items.isEmpty, let prepared = FileSearchQuery.prepare(query), !prepared.terms.isEmpty
+        else { return [] }
+        let context = core.currentLearningContext()
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        var scored: [(result: FileSearchResult, score: Double)] = []
+        for path in snapshot.items.keys {
+            let boost = AdaptiveRanker.boost(
+                for: path, query: query, snapshot: snapshot, context: context,
+                queryMatchBoost: 4_200, frecencyScale: 900, contextScale: 380, skipScale: 3_000)
+            var name = (path as NSString).lastPathComponent
+            let nameMatch = name.withUTF8 { bytes in
+                let folded = FileSearchQuery.fold(String(decoding: bytes, as: UTF8.self))
+                return Array(folded.utf8).withUnsafeBufferPointer { buf in
+                    prepared.terms.allSatisfy { FileSearchQuery.find($0, in: buf) != nil }
+                }
+            }
+            guard nameMatch || boost.queryAffinity > 0 else { continue }
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else {
+                core.learningStore.pruneItem(scope: .file, itemKey: path)
+                continue
+            }
+            let url = URL(filePath: path, directoryHint: isDir.boolValue ? .isDirectory : .notDirectory)
+            scored.append((
+                FileSearchResult(url: url, isDirectory: isDir.boolValue, homeDirectory: home),
+                boost.total + (nameMatch ? 500 : 0)))
+        }
+        return scored.sorted { $0.score > $1.score }
+            .prefix(FileSearchQuery.launcherLimit)
+            .map(\.result)
     }
 
     func applyLauncherFiles() {
@@ -96,7 +132,8 @@ final class FileSearchCoordinator {
         paletteCoordinator.togglePalette(mode: .fileSearch, seeding: query.isEmpty ? nil : query)
     }
 
-    func open(_ result: FileSearchResult) {
+    func open(_ result: FileSearchResult, queryOverride: String? = nil) {
+        recordAction(result, signal: .open, queryOverride: queryOverride)
         paletteCoordinator.hidePalette(restoreFocus: false)
         Task {
             do {
@@ -112,6 +149,7 @@ final class FileSearchCoordinator {
     }
 
     func showInFinder(_ result: FileSearchResult) {
+        recordAction(result, signal: .showInFinder)
         paletteCoordinator.hidePalette(restoreFocus: false)
         AppLauncher.showInFinder(result.url)
     }
@@ -122,10 +160,12 @@ final class FileSearchCoordinator {
     }
 
     func openWith(_ result: FileSearchResult) {
+        recordAction(result, signal: .openWith)
         core.launcherCoordinator.openWithURL(result.url)
     }
 
     func toggleQuickLook(_ result: FileSearchResult) {
+        recordAction(result, signal: .quickLook)
         QuickLookCoordinator.shared.toggle(url: result.url)
     }
 
@@ -151,26 +191,57 @@ final class FileSearchCoordinator {
     }
 
     func copyPath(_ result: FileSearchResult) {
+        recordAction(result, signal: .copyPath)
         Paster.copyPlainText(result.id)
         core.showMessage(String(localized: "Copied path"))
     }
 
     func copyName(_ result: FileSearchResult) {
+        recordAction(result, signal: .copyName)
         Paster.copyPlainText(result.name)
         core.showMessage(String(localized: "Copied name"))
     }
 
     /// The file itself rather than its path, so Finder and Mail paste a copy of it.
     func copyFile(_ result: FileSearchResult) {
+        recordAction(result, signal: .copyFile)
         PasteboardFiles.write(result.url, to: .general)
         core.showMessage(String(localized: "Copied file"))
     }
 
     /// Into whichever app the palette was summoned over, which is what the row's title names.
     func pasteFile(_ result: FileSearchResult) {
+        recordAction(result, signal: .pasteFile)
         let previous = windowController.previousApp
         paletteCoordinator.hidePalette(restoreFocus: false)
         Paster.pasteFile(result.url, previousApp: previous)
+    }
+
+    func recordDragOut(_ result: FileSearchResult) {
+        recordAction(result, signal: .dragOut)
+    }
+
+    private func recordAction(
+        _ result: FileSearchResult,
+        signal: LearningSignalKind,
+        queryOverride: String? = nil
+    ) {
+        let query = (queryOverride ?? (palette.mode == .fileSearch ? session.activeQuery : palette.query))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        core.learningStore.recordInteraction(
+            scope: .file, itemKey: result.id, query: query.isEmpty ? nil : query,
+            signal: signal, path: result.id, context: core.currentLearningContext())
+        if signal.weight >= 0.9, !query.isEmpty, palette.mode == .fileSearch,
+            let chosenIndex = session.results.firstIndex(where: { $0.id == result.id }),
+            chosenIndex > 0
+        {
+            let skipped = Array(session.results.prefix(chosenIndex).prefix(2).map(\.id))
+            core.learningStore.recordSkip(
+                scope: .file, query: query, skippedItemKeys: skipped, chosenItemKey: result.id)
+        }
+        if signal.weight >= 0.6 {
+            session.refreshRecent()
+        }
     }
 
     func trash(_ result: FileSearchResult) {
@@ -180,6 +251,7 @@ final class FileSearchCoordinator {
                     try FileManager.default.trashItem(at: result.url, resultingItemURL: nil)
                 }.value
                 session.remove(result)
+                core.learningStore.pruneItem(scope: .file, itemKey: result.id)
                 core.showMessage(String(localized: "Moved to Trash"))
             } catch {
                 await core.showNotice(

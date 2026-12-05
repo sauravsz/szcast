@@ -458,15 +458,14 @@ scores 1, exactly like one never opened, and is pruned on load. Its search terms
 only while the score is above 1 and the entry was opened in the last 17 days, which is what lets a
 stale habit stop overriding the alignment.
 
-Every pick through `LauncherCoordinator.launch` is a visit, with the query as it was typed: a list
-click, a result, a favorite by ⌘-digit, the ⌘K Open row. A global shortcut
-is not a visit, and neither is a fallback or a query-driven row. A category listing records the visit
-and not the word. `rank` reads the store once per pass through `snapshot()` — one clock read, not one
-per candidate — and the memos key on the ranking, alias, visibility, favorites and shortcut revisions
-and the sensitivity, so a launch or a reset invalidates them.
-
-Learned data stays on device in `launcher-ranking.json`; a result that has learned ranking offers a
-per-item reset in its Actions menu, and users can clear all learned ranking in General Settings.
+Every pick through `LauncherCoordinator.launch` records both legacy `launcher-ranking.json` compatibility
+and local SQLite behavioral learning in `learning.sqlite` (`BehaviorLearningStore`, `0600` permissions,
+permanent retention with recency priority, weighted signals across opens, secondary actions, copies,
+global hotkeys, skip-mismatch correction, optional frontmost-app/time-of-day context, and
+`SuffixQueryMatcher` typo recovery). `AdaptiveRanker` boosts learned query pairs and context without
+exposing a separate "Predictions" banner; **Show suggestions** defaults to off so root results stay
+clean. KeeSZ and TOTP entries and excluded apps/folders are never stored. Learned ranking offers per-item
+reset in Actions and full reset in Settings › General.
 
 ## The empty list
 

@@ -11,7 +11,10 @@ struct NoteMarkdown: Sendable, Equatable {
             case ordered(number: Int)
             case task(checked: Bool)
             case quote(depth: Int)
+            case callout(kind: NoteCalloutKind, edge: NoteBandEdge, isHeader: Bool, titleOffset: Int)
             case rule
+            case frontmatter(edge: NoteBandEdge)
+            case mathBlock(edge: NoteBandEdge)
             case fenceOpen(language: String?)
             case fenceClose
             case code
@@ -48,8 +51,9 @@ struct NoteMarkdown: Sendable, Equatable {
 
     struct Inline: Sendable, Equatable {
         enum Kind: Sendable, Equatable {
-            case strong, emphasis, strongEmphasis, strikethrough, code
+            case strong, emphasis, strongEmphasis, strikethrough, code, highlight, math
             case link(destination: String)
+            case wikilink(target: String, alias: String?)
             case autolink
             case image(destination: String, alt: String)
         }
@@ -66,17 +70,39 @@ struct NoteMarkdown: Sendable, Equatable {
     let lines: [Line]
     /// Line index ranges of fenced blocks, open line through close line (or last line if unclosed).
     let fenceBlocks: [ClosedRange<Int>]
+    let tableLines: [Int: NoteTableLineInfo]
+    let quoteBands: [Int: NoteBandEdge]
 
-    static let empty = NoteMarkdown(units: [], lines: [], fenceBlocks: [])
+    static let empty = NoteMarkdown(
+        units: [], lines: [], fenceBlocks: [], tableLines: [:], quoteBands: [:])
+
+    init(
+        units: [UInt16],
+        lines: [Line],
+        fenceBlocks: [ClosedRange<Int>],
+        tableLines: [Int: NoteTableLineInfo] = [:],
+        quoteBands: [Int: NoteBandEdge] = [:]
+    ) {
+        self.units = units
+        self.lines = lines
+        self.fenceBlocks = fenceBlocks
+        self.tableLines = tableLines
+        self.quoteBands = quoteBands
+    }
 
     /// Scanned on demand: every consumer wants one line, and storing all of them costs more.
     func inlines(of line: Line) -> [Inline] {
         switch line.kind {
         case .paragraph, .heading, .quote, .bullet, .ordered, .task:
-            NoteInlineScanner(units: units)
+            return NoteInlineScanner(units: units)
                 .inlines(in: line.contentRange.location..<NSMaxRange(line.contentRange))
+        case .callout(_, _, let isHeader, let titleOffset):
+            let start = isHeader ? min(titleOffset, NSMaxRange(line.contentRange)) : line.contentRange.location
+            let end = NSMaxRange(line.contentRange)
+            guard start < end else { return [] }
+            return NoteInlineScanner(units: units).inlines(in: start..<end)
         default:
-            []
+            return []
         }
     }
 

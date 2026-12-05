@@ -46,9 +46,11 @@ enum NoteMarkdownParser {
                     level: 0))
             indents.append(0)
         }
+        var refined = leveled(tabled(lines, units: units), indents: indents)
+        let extra = NoteObsidianBlockParser.refine(lines: &refined, units: units)
         return NoteMarkdown(
-            units: units, lines: leveled(tabled(lines, units: units), indents: indents),
-            fenceBlocks: fenceBlocks)
+            units: units, lines: refined, fenceBlocks: fenceBlocks,
+            tableLines: extra.tables, quoteBands: extra.quotes)
     }
 
     fileprivate struct Fence {
@@ -73,9 +75,11 @@ enum NoteMarkdownParser {
         static let plus: UInt16 = 0x2B
         static let dash: UInt16 = 0x2D
         static let period: UInt16 = 0x2E
+        static let dollar: UInt16 = 0x24
         static let zero: UInt16 = 0x30
         static let nine: UInt16 = 0x39
         static let colon: UInt16 = 0x3A
+        static let equal: UInt16 = 0x3D
         static let greaterThan: UInt16 = 0x3E
         static let upperX: UInt16 = 0x58
         static let openBracket: UInt16 = 0x5B

@@ -10,6 +10,7 @@ enum PaletteAxis {
     let preferredSelection: Int?
     let isSelectable: (Int) -> Bool
     let keepsMenuOpen: (Int) -> Bool
+    let titleAt: (Int) -> String?
     /// Built on demand: `moveMenu` resolves the open menu on every arrow key.
     let view: (MenuPanelCorner) -> AnyView
     /// Bounds-checked by the caller against `rowCount`, so a row index is always one this menu has.
@@ -20,7 +21,8 @@ enum PaletteAxis {
         view: @escaping (MenuPanelCorner) -> AnyView,
         activate: @escaping (Int) -> Void,
         isSelectable: @escaping (Int) -> Bool = { _ in true },
-        keepsMenuOpen: @escaping (Int) -> Bool = { _ in false }
+        keepsMenuOpen: @escaping (Int) -> Bool = { _ in false },
+        titleAt: @escaping (Int) -> String? = { _ in nil }
     ) {
         self.rowCount = rowCount
         self.preferredSelection = preferredSelection
@@ -28,6 +30,7 @@ enum PaletteAxis {
         self.activate = activate
         self.isSelectable = isSelectable
         self.keepsMenuOpen = keepsMenuOpen
+        self.titleAt = titleAt
     }
 
     init(
@@ -48,7 +51,8 @@ enum PaletteAxis {
             },
             activate: { popover.items[$0].action() },
             isSelectable: { popover.items[$0].isSelectable },
-            keepsMenuOpen: { popover.items[$0].keepsMenuOpen })
+            keepsMenuOpen: { popover.items[$0].keepsMenuOpen },
+            titleAt: { popover.items.indices.contains($0) ? popover.items[$0].title : nil })
     }
 }
 
@@ -156,7 +160,10 @@ extension PaletteScreen {
 extension PopoverMenuContent {
     /// Preserve section boundaries even when the row that originally carried one is filtered out.
     func matching(
-        _ query: ActionMenuSearchQuery
+        _ query: ActionMenuSearchQuery,
+        rawQuery: String = "",
+        learningSnapshot: LearningScopeSnapshot? = nil,
+        learningContext: LearningContext? = nil
     ) -> (
         content: PopoverMenuContent, bestMatch: Int?
     ) {
@@ -164,7 +171,7 @@ extension PopoverMenuContent {
         var pendingSection = false
         var pendingTitle: String?
         var matches: [PopoverMenuItem] = []
-        var bestMatch: (index: Int, score: Int)?
+        var bestMatch: (index: Int, score: Double)?
 
         for original in items {
             if original.startsSection {
@@ -180,8 +187,17 @@ extension PopoverMenuContent {
             pendingSection = false
             pendingTitle = nil
             matches.append(item)
-            if item.isSelectable, score > (bestMatch?.score ?? .min) {
-                bestMatch = (matches.count - 1, score)
+            if item.isSelectable {
+                let boost = learningSnapshot.map { snap in
+                    AdaptiveRanker.boost(
+                        for: "palette:" + item.title, query: rawQuery, snapshot: snap,
+                        context: learningContext, queryMatchBoost: 1_800, frecencyScale: 450,
+                        contextScale: 240, skipScale: 1_200).total
+                } ?? 0
+                let totalScore = Double(score) + boost
+                if totalScore > (bestMatch?.score ?? -.infinity) {
+                    bestMatch = (matches.count - 1, totalScore)
+                }
             }
         }
         return (PopoverMenuContent(header: header, items: matches), bestMatch?.index)

@@ -13,6 +13,7 @@ final class MenuSearchSession {
 
     private(set) var state: State = .idle
     private(set) var target: MenuSearchTarget = .noApplication
+    private(set) var targetBundleID: String?
     private(set) var snapshot: [MenuSearchItem] = []
     /// The rows the list reads: filtered once per query change, so one keystroke ranks once.
     private(set) var filtered: [MenuSearchItem] = []
@@ -20,6 +21,9 @@ final class MenuSearchSession {
     private(set) var isSearching = false
 
     private var query = ""
+    var activeQuery: String { query }
+    weak var learning: BehaviorLearningStore?
+    var contextProvider: (@MainActor () -> LearningContext?)?
     private var revision = 0
     @ObservationIgnored private var walkTask: Task<Void, Never>?
     @ObservationIgnored private let walkOperation: WalkOperation
@@ -47,20 +51,22 @@ final class MenuSearchSession {
         }
     }
 
-    func present(target: MenuSearchTarget, snapshot: [MenuSearchItem]) {
+    func present(target: MenuSearchTarget, snapshot: [MenuSearchItem], bundleID: String? = nil) {
         revision &+= 1
         walkTask?.cancel()
         walkTask = nil
         self.target = target
+        self.targetBundleID = bundleID
         self.snapshot = snapshot
         state = .ready
         applyQuery()
     }
 
-    func startWalk(target: MenuSearchTarget, pid: pid_t, showsAppleMenu: Bool) {
+    func startWalk(target: MenuSearchTarget, pid: pid_t, bundleID: String? = nil, showsAppleMenu: Bool) {
         revision &+= 1
         walkTask?.cancel()
         self.target = target
+        self.targetBundleID = bundleID
         snapshot = []
         filtered = []
         state = .reading
@@ -99,6 +105,30 @@ final class MenuSearchSession {
             filtered = snapshot
             return
         }
-        filtered = MenuSearchQuery.rank(snapshot, for: trimmed)
+        let base = MenuSearchQuery.rank(snapshot, for: trimmed)
+        guard let learning else {
+            filtered = base
+            return
+        }
+        let learnSnap = learning.snapshot(for: .menuSearch)
+        guard !learnSnap.items.isEmpty else {
+            filtered = base
+            return
+        }
+        let ctx = contextProvider?() ?? LearningContext.capture(frontmostBundleID: targetBundleID)
+        filtered = base.enumerated().sorted { lhs, rhs in
+            let lKey = MenuSearchSession.itemKey(bundleID: targetBundleID, item: lhs.element)
+            let rKey = MenuSearchSession.itemKey(bundleID: targetBundleID, item: rhs.element)
+            let lBoost = AdaptiveRanker.boost(for: lKey, query: trimmed, snapshot: learnSnap, context: ctx).total
+            let rBoost = AdaptiveRanker.boost(for: rKey, query: trimmed, snapshot: learnSnap, context: ctx).total
+            let lScore = lBoost - Double(lhs.offset) * 180
+            let rScore = rBoost - Double(rhs.offset) * 180
+            if lScore != rScore { return lScore > rScore }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    static func itemKey(bundleID: String?, item: MenuSearchItem) -> String {
+        "menu:\(bundleID ?? "*"):\(item.displayPath)>\(item.title)"
     }
 }

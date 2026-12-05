@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// Single owner of every long-lived manager. Wired up once from the app delegate.
 @MainActor
@@ -7,6 +8,8 @@ final class AppCore {
     static let shared = AppCore()
 
     let launcherRanking: LauncherRankingStore
+    let learningStore = BehaviorLearningStore()
+    @ObservationIgnored private let latestContextBundleID = OSAllocatedUnfairLock<String?>(initialState: nil)
     let appIndex: AppIndex
     let customCommands = CustomCommandStore()
     let quicklinks = QuicklinkStore()
@@ -492,6 +495,8 @@ final class AppCore {
         self.chatHistory = chatHistory
         aiChats = AIChatSurfacesState(history: chatHistory)
         appIndex = AppIndex(ranking: launcherRanking, aliases: aliases)
+        appIndex.learning = learningStore
+        fileIndexer.index.learning = learningStore
         let clipboardManager = ClipboardManager(store: clipboardStore, settings: settings)
         clipboardManager.onWebLinkCaptured = { url in
             ClipboardLinkPreviewCache.shared.prefetch(url: url)
@@ -659,11 +664,16 @@ final class AppCore {
             hotKeys.onDictationAddWord = { [weak self] in self?.dictationCoordinator.addSelectedWordToDictionary() }
             hotKeys.onDictationPasteLast = { [weak self] in self?.dictationCoordinator.pasteLastDictation() }
             hotKeys.onDictationCopyLast = { [weak self] in self?.dictationCoordinator.copyLastDictation() }
-            hotKeys.onRunCommand = { [weak self] id in self?.launcherCoordinator.runCommand(id) }
+            hotKeys.onRunCommand = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: id.rawValue)
+                self?.launcherCoordinator.runCommand(id)
+            }
             hotKeys.onRunCustomCommand = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: CustomCommand.entryIDPrefix + id.uuidString.lowercased())
                 self?.customCommandCoordinator.runCustomCommand(id: id)
             }
             hotKeys.onRunSystemAction = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: "system-action:" + id.rawValue)
                 self?.systemActionCoordinator.runSystemAction(id: id)
             }
 
@@ -682,28 +692,40 @@ final class AppCore {
                 StatsMenuBarManager.shared.syncWithSettings()
             }
             hotKeys.onRunWindowCommand = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: "window-command:" + id.rawValue)
                 self?.windowCommandCoordinator.runWindowCommand(id: id)
             }
             hotKeys.onRunWindowLayout = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: WindowLayout.entryIDPrefix + id.uuidString.lowercased())
                 self?.windowLayoutCoordinator.runWindowLayout(id: id)
             }
-            hotKeys.onEnterRoom = { [weak self] id in self?.roomCoordinator.enterRoom(id: id) }
+            hotKeys.onEnterRoom = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: Room.entryIDPrefix + id.uuidString.lowercased())
+                self?.roomCoordinator.enterRoom(id: id)
+            }
             hotKeys.onRunCustomWindowSize = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: CustomWindowSize.entryIDPrefix + id.uuidString.lowercased())
                 self?.windowCommandCoordinator.runCustomWindowSize(id: id)
             }
             hotKeys.onOpenQuicklink = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: Quicklink.entryIDPrefix + id.uuidString.lowercased())
                 self?.quicklinkCoordinator.openQuicklinkFromHotKey(id: id)
             }
             hotKeys.onRunQuickAction = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: CustomQuickAction.entryIDPrefix + id.uuidString.lowercased())
                 self?.quickActionCoordinator.run(id: id)
             }
             hotKeys.onRunAppleShortcut = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: AppleShortcut.entryID(for: id))
                 self?.appleShortcutCoordinator.run(id: id)
             }
             hotKeys.onExpandSnippet = { [weak self] id in
+                self?.recordHotKeySignal(itemKey: id, scope: .snippet)
+                self?.recordHotKeySignal(itemKey: StoredSnippet.entryIDPrefix + id, scope: .launcher)
                 self?.snippetCoordinator.expandSnippetFromHotKey(id: id)
             }
             hotKeys.onRunExtensionCommand = { [weak self] entryID in
+                self?.recordHotKeySignal(itemKey: entryID)
                 self?.extensionCoordinator.runExtensionCommand(entryID: entryID)
             }
             extensions.onDidUninstall = { [weak self] entryIDs in
@@ -739,6 +761,16 @@ final class AppCore {
                     reportSettingsFileIssues(launcherSettingsFile.applyInstalled())
                 }
             }
+            appIndex.contextProvider = { [weak self] in self?.currentLearningContext() }
+            fileIndexer.index.contextProvider = { [weak self] in self?.currentBackgroundLearningContext() }
+            syncLearningConfiguration()
+            learningStore.start(
+                migratingLauncherURL: AppPaths.applicationSupport()
+                    .appendingPathComponent("launcher-ranking.json"),
+                migratingEmojiRecords: frequentEmoji.records.map {
+                    BehaviorLearningStore.LegacyEmojiSeed(glyph: $0.glyph, count: $0.count, lastUsed: $0.lastUsed)
+                })
+
             hotKeys.displayName = { [weak self] action in self?.hotKeyDisplayName(for: action) }
             hotKeys.allowsAction = { [weak self] in self?.allowsHotKeyAction($0) ?? false }
             KeyShortcut.displayedHyperChord = { [settings] in
@@ -1161,7 +1193,17 @@ final class AppCore {
                 _ = $0.fileSearchIncludesHiddenFiles
                 _ = $0.fileSearchIgnorePatterns
                 _ = $0.fileSearchRemovedDefaultPatterns
-            }, reproject: { $0.fileSearchCoordinator.applyPolicy() })
+            }, reproject: {
+                $0.fileSearchCoordinator.applyPolicy()
+                $0.syncLearningConfiguration()
+            })
+        track(
+            {
+                _ = $0.adaptiveLearningEnabled
+                _ = $0.adaptiveLearningUsesContext
+                _ = $0.adaptiveLearningExcludedApps
+                _ = $0.adaptiveLearningExcludedPaths
+            }, reproject: { $0.syncLearningConfiguration() })
         track({ _ = $0.snippetsEnabled }, reproject: { $0.snippetCoordinator.applySnippetsEnabled() })
         // Not a feature switch, but the same re-projection: a combo has the chord's ⇧ bit baked in.
         track({ _ = $0.hyperKeyIncludesShift }, reproject: { $0.applyHyperChord() })
@@ -1307,7 +1349,10 @@ final class AppCore {
 
     private func applyNotesFolder() {
         let repository = Self.notesRepository(for: settings)
-        Task { await notesStore.relocate(to: repository) }
+        Task {
+            await notesStore.relocate(to: repository)
+            notesCoordinator.notesDirectoryDidChange()
+        }
     }
 
     private static func snippetsRepository(for settings: AppSettings) -> SnippetRepository {
@@ -1476,6 +1521,37 @@ final class AppCore {
 
     func recordHotKey(entry: AppEntry, action: HotKeyAction) async {
         await dialogs.recordHotKey(entry: entry, action: action, hotKeys: hotKeys)
+    }
+
+    func currentLearningContext() -> LearningContext? {
+        guard learningStore.isContextEnabled() else { return nil }
+        let bundle = windowController.previousApp?.bundleIdentifier
+            ?? NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        let filtered = (bundle == Bundle.main.bundleIdentifier) ? nil : bundle
+        if let filtered {
+            latestContextBundleID.withLock { $0 = filtered }
+        }
+        return LearningContext.capture(frontmostBundleID: filtered ?? latestContextBundleID.withLock { $0 })
+    }
+
+    nonisolated func currentBackgroundLearningContext() -> LearningContext? {
+        guard learningStore.isContextEnabled() else { return nil }
+        let bundle = latestContextBundleID.withLock { $0 }
+        return LearningContext.capture(frontmostBundleID: bundle)
+    }
+
+    func syncLearningConfiguration() {
+        learningStore.applyConfiguration(
+            isEnabled: settings.adaptiveLearningEnabled,
+            usesContext: settings.adaptiveLearningUsesContext,
+            excludedApps: settings.adaptiveLearningExcludedApps,
+            excludedPaths: settings.adaptiveLearningExcludedPaths + settings.fileSearchIgnorePatterns)
+    }
+
+    private func recordHotKeySignal(itemKey: String, scope: LearningScope = .launcher) {
+        learningStore.recordInteraction(
+            scope: scope, itemKey: itemKey, query: nil, signal: .hotkey,
+            context: currentLearningContext())
     }
 
     func configureSnippetFolder(

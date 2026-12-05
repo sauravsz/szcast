@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 @Observable
@@ -19,6 +20,8 @@ final class NotesCoordinator {
     @ObservationIgnored private lazy var switcherController = NoteSwitcherWindowController(
         coordinator: self)
     @ObservationIgnored private lazy var headingMenuController = NoteHeadingMenuWindowController(
+        coordinator: self)
+    @ObservationIgnored private lazy var actionsMenuController = NoteActionsMenuWindowController(
         coordinator: self)
     @ObservationIgnored private var menuBarController: NotesMenuBarController?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
@@ -95,12 +98,27 @@ final class NotesCoordinator {
     }
 
     var activeTitle: String { store.activeTitle }
-    var rendersMarkdown: Bool { settings.notesRendersMarkdown }
-    var showsFormattingBar: Bool { settings.notesRendersMarkdown && settings.notesShowsFormattingBar }
+    var rendersMarkdown: Bool { true }
+    var showsFormattingBar: Bool { settings.notesShowsFormattingBar }
+    var fontSize: CGFloat { settings.notesFontSize }
+    var availableNoteTitles: [String] { store.summaries.map(\.displayTitle) }
     var isSearching: Bool { store.isSearching }
     var visibleNotes: [NoteSummary] {
-        store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? store.summaries : store.searchResults.map(\.summary)
+        let q = store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return store.summaries }
+        let base = store.searchResults.map(\.summary)
+        let snap = core.learningStore.snapshot(for: .note)
+        guard !snap.items.isEmpty else { return base }
+        let ctx = core.currentLearningContext()
+        return base.enumerated().sorted { lhs, rhs in
+            let lBoost = AdaptiveRanker.boost(
+                for: lhs.element.id.rawValue, query: q, snapshot: snap, context: ctx).total
+            let rBoost = AdaptiveRanker.boost(
+                for: rhs.element.id.rawValue, query: q, snapshot: snap, context: ctx).total
+            let lScore = lBoost - Double(lhs.offset) * 140
+            let rScore = rBoost - Double(rhs.offset) * 140
+            return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+        }.map(\.element)
     }
     var switcherEditingID: NoteID? { switcherRename.id }
     var isRenamingSwitcherNote: Bool { switcherRename.isActive }
@@ -197,6 +215,7 @@ final class NotesCoordinator {
 
     func hide() {
         closeHeadingMenu()
+        closeActionsMenu()
         presentationGeneration &+= 1
         pendingPresentation = nil
         closeSwitcher(focusEditor: false)
@@ -205,7 +224,9 @@ final class NotesCoordinator {
     }
 
     func handleEscape() {
-        if isHeadingMenuPresented {
+        if actionsMenuController.isOpen {
+            closeActionsMenu()
+        } else if isHeadingMenuPresented {
             closeHeadingMenu()
         } else if isSwitcherPresented {
             closeSwitcher()
@@ -241,12 +262,27 @@ final class NotesCoordinator {
 
     func selectSwitcherNote() {
         guard let switcherSelection else { return }
+        recordNoteSearchPick(switcherSelection)
         select(switcherSelection)
     }
 
     func activateSwitcherNote(_ id: NoteID) {
+        recordNoteSearchPick(id)
         switcherRename.cancel()
         select(id)
+    }
+
+    private func recordNoteSearchPick(_ id: NoteID) {
+        let q = store.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        core.learningStore.recordInteraction(
+            scope: .note, itemKey: id.rawValue, query: q.isEmpty ? nil : q,
+            signal: .open, path: store.notesDirectory.appendingPathComponent(id.rawValue).path,
+            context: core.currentLearningContext())
+        if !q.isEmpty, let idx = visibleNotes.firstIndex(where: { $0.id == id }), idx > 0 {
+            let skipped = Array(visibleNotes.prefix(idx).prefix(2).map(\.id.rawValue))
+            core.learningStore.recordSkip(
+                scope: .note, query: q, skippedItemKeys: skipped, chosenItemKey: id.rawValue)
+        }
     }
 
     /// Renaming edits the filename, so the field starts from that and never from a derived line.
@@ -318,21 +354,360 @@ final class NotesCoordinator {
                 symbol: nil,
                 confirmTitle: String(localized: "Move to Trash"))
             guard confirmed, settings.notesEnabled, !Task.isCancelled else { return }
-            let switcherOrder = visibleNotes.map(\.id)
-            let removed = await store.trash(id)
-            guard removed, settings.notesEnabled, !Task.isCancelled else {
-                if !settings.notesEnabled { store.stop() }
-                return
-            }
-            switcherSelection = NoteSwitcherSelection.replacement(
-                afterRemoving: id,
-                from: switcherOrder,
-                fallback: store.activeID ?? store.summaries.first?.id)
-            // Nothing left to browse, so the empty state owns the window rather than a bare list.
-            if store.summaries.isEmpty { closeSwitcher(focusEditor: false) }
-            guard permitsCompletion(generation) else { return }
-            windowController.show(focusEditor: !isSwitcherPresented)
+            await performTrash(id, generation: generation)
         }
+    }
+
+    func deleteActiveNoteImmediately() {
+        guard settings.notesEnabled, let id = store.activeID else { return }
+        closeActionsMenu()
+        closeHeadingMenu()
+        runOperation { [weak self] generation in
+            guard let self, self.settings.notesEnabled, !Task.isCancelled else { return }
+            await self.performTrash(id, generation: generation)
+        }
+    }
+
+    private func performTrash(_ id: NoteID, generation: Int) async {
+        let switcherOrder = visibleNotes.map(\.id)
+        let removed = await store.trash(id)
+        guard removed, settings.notesEnabled, !Task.isCancelled else {
+            if !settings.notesEnabled { store.stop() }
+            return
+        }
+        switcherSelection = NoteSwitcherSelection.replacement(
+            afterRemoving: id,
+            from: switcherOrder,
+            fallback: store.activeID ?? store.summaries.first?.id)
+        if store.summaries.isEmpty { closeSwitcher(focusEditor: false) }
+        guard permitsCompletion(generation) else { return }
+        windowController.show(focusEditor: !isSwitcherPresented)
+    }
+
+    func selectPreviousNote() {
+        cycleNote(by: -1)
+    }
+
+    func selectNextNote() {
+        cycleNote(by: 1)
+    }
+
+    private func cycleNote(by offset: Int) {
+        guard settings.notesEnabled, store.summaries.count > 1, let activeID = store.activeID,
+            let index = store.summaries.firstIndex(where: { $0.id == activeID })
+        else { return }
+        closeActionsMenu()
+        closeHeadingMenu()
+        let count = store.summaries.count
+        let target = store.summaries[(index + offset + count) % count]
+        select(target.id)
+    }
+
+    func increaseFontSize() {
+        settings.notesFontSize = NoteMarkdownTypography.clamped(settings.notesFontSize + 1)
+    }
+
+    func decreaseFontSize() {
+        settings.notesFontSize = NoteMarkdownTypography.clamped(settings.notesFontSize - 1)
+    }
+
+    func resetFontSize() {
+        settings.notesFontSize = NoteMarkdownTypography.defaultBodySize
+    }
+
+    func heightDidInvalidate() {
+        if fitsWindowToNote { windowController.fitOnHeightChange() }
+    }
+
+    func notesDirectoryDidChange() {
+        NoteImageCache.clear()
+        NoteImageCache.notesDirectory = store.notesDirectory
+        windowController.reloadEditorStyles()
+    }
+
+    func openWikilink(_ title: String) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let existing = store.summaries.first(where: {
+            $0.displayTitle.compare(trimmed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+                || NoteTitle.displayName($0.title).compare(
+                    trimmed, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        }) {
+            select(existing.id)
+        } else {
+            createNote(text: "# \(trimmed)\n\n")
+        }
+    }
+
+    func duplicateActiveNote() {
+        guard settings.notesEnabled, store.activeID != nil else { return }
+        createNote(text: store.source)
+    }
+
+    func renameActiveNote() {
+        guard settings.notesEnabled, let id = store.activeID,
+            let summary = store.summaries.first(where: { $0.id == id })
+        else { return }
+        openSwitcher()
+        beginSwitcherRename(summary)
+    }
+
+    func copyActiveNoteDeeplink() {
+        guard let id = store.activeID else { return }
+        copyDeepLink(to: id)
+    }
+
+    func createQuicklinkForActiveNote() {
+        guard let id = store.activeID,
+            let url = core.deepLinkCoordinator.noteURL(for: id)
+        else { return }
+        let draft = Quicklink(name: activeTitle, link: url.absoluteString, iconSymbol: "note.text")
+        do {
+            _ = try core.quicklinks.add(draft)
+            core.showMessage(String(localized: "Quicklink created"))
+        } catch {
+            core.showMessage(String(localized: "Couldn’t create quicklink"), tone: .danger)
+        }
+    }
+
+    enum ExportFormat {
+        case markdown, plainText, html
+    }
+
+    func copyActiveNote(as format: ExportFormat) {
+        guard store.activeID != nil else { return }
+        let payload: String
+        switch format {
+        case .markdown: payload = store.source
+        case .plainText: payload = NoteMarkdownExport.plainText(from: store.source)
+        case .html: payload = NoteMarkdownExport.html(title: activeTitle, from: store.source)
+        }
+        guard Paster.copyPlainText(payload) else { return }
+        core.showMessage(String(localized: "Copied"))
+    }
+
+    func exportActiveNote(as format: ExportFormat) {
+        guard store.activeID != nil else { return }
+        let savePanel = NSSavePanel()
+        let baseName = activeTitle.isEmpty ? "Note" : activeTitle
+        let ext: String
+        let content: String
+        switch format {
+        case .markdown:
+            ext = "md"
+            content = store.source
+            savePanel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        case .plainText:
+            ext = "txt"
+            content = NoteMarkdownExport.plainText(from: store.source)
+            savePanel.allowedContentTypes = [.plainText]
+        case .html:
+            ext = "html"
+            content = NoteMarkdownExport.html(title: baseName, from: store.source)
+            savePanel.allowedContentTypes = [.html]
+        }
+        savePanel.nameFieldStringValue = "\(baseName).\(ext)"
+        guard savePanel.runModal() == .OK, let url = savePanel.url else { return }
+        do {
+            try content.write(to: url, atomically: true, encoding: .utf8)
+            core.showMessage(String(localized: "Note exported"))
+        } catch {
+            core.showMessage(String(localized: "Couldn’t export note"), tone: .danger)
+        }
+    }
+
+    func shareActiveNote() {
+        guard store.activeID != nil else { return }
+        windowController.shareText(store.source)
+    }
+
+    func openNotesSettings() {
+        closeActionsMenu()
+        core.settingsCoordinator.showSettings(tab: .notes)
+    }
+
+    func toggleActionsMenu() {
+        guard settings.notesEnabled else { return }
+        closeHeadingMenu()
+        if isSwitcherPresented { closeSwitcher(focusEditor: true) }
+        windowController.toggleActionsMenu(actionsMenuController, items: buildActionMenuItems())
+    }
+
+    func closeActionsMenu() {
+        actionsMenuController.close()
+    }
+
+    func actionMenuSnapshot() -> LearningScopeSnapshot {
+        core.learningStore.snapshot(for: .actionMenu)
+    }
+
+    func currentActionMenuContext() -> LearningContext? {
+        core.currentLearningContext()
+    }
+
+    func recordActionMenuChoice(id: String, query: String) {
+        core.learningStore.recordInteraction(
+            scope: .actionMenu, itemKey: "notes:" + id,
+            query: query.isEmpty ? nil : query, signal: .open,
+            context: core.currentLearningContext())
+    }
+
+    private func buildActionMenuItems() -> [NoteActionMenuItem] {
+        let hasNote = hasActiveNote
+        return [
+            NoteActionMenuItem(
+                id: "new", title: String(localized: "New Note"), section: .note,
+                symbol: "square.and.pencil", shortcut: ["⌘", "N"], isDestructive: false
+            ) { [weak self] in self?.createNote() },
+            NoteActionMenuItem(
+                id: "browse", title: String(localized: "Browse Notes"), section: .note,
+                symbol: "list.bullet", shortcut: ["⌘", "P"], isDestructive: false
+            ) { [weak self] in self?.searchNotes() },
+            NoteActionMenuItem(
+                id: "prev", title: String(localized: "Previous Note"), section: .note,
+                symbol: "chevron.left", shortcut: ["⌘", "["], isDestructive: false
+            ) { [weak self] in self?.selectPreviousNote() },
+            NoteActionMenuItem(
+                id: "next", title: String(localized: "Next Note"), section: .note,
+                symbol: "chevron.right", shortcut: ["⌘", "]"], isDestructive: false
+            ) { [weak self] in self?.selectNextNote() },
+            NoteActionMenuItem(
+                id: "rename", title: String(localized: "Rename Note"), section: .note,
+                symbol: "pencil", shortcut: ["⇧", "⌘", "R"], isDestructive: false
+            ) { [weak self] in self?.renameActiveNote() },
+            NoteActionMenuItem(
+                id: "dup", title: String(localized: "Duplicate Note"), section: .note,
+                symbol: "plus.square.on.square", shortcut: ["⌘", "D"], isDestructive: false
+            ) { [weak self] in self?.duplicateActiveNote() },
+            NoteActionMenuItem(
+                id: "bold", title: String(localized: "Bold"), section: .format,
+                symbol: "bold", shortcut: ["⌘", "B"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleInline(.bold)) },
+            NoteActionMenuItem(
+                id: "italic", title: String(localized: "Italic"), section: .format,
+                symbol: "italic", shortcut: ["⌘", "I"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleInline(.italic)) },
+            NoteActionMenuItem(
+                id: "highlight", title: String(localized: "Highlight"), section: .format,
+                symbol: "highlighter", shortcut: ["⇧", "⌘", "H"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleInline(.highlight)) },
+            NoteActionMenuItem(
+                id: "strike", title: String(localized: "Strikethrough"), section: .format,
+                symbol: "strikethrough", shortcut: ["⇧", "⌘", "X"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleInline(.strikethrough)) },
+            NoteActionMenuItem(
+                id: "code", title: String(localized: "Inline Code"), section: .format,
+                symbol: "chevron.left.forwardslash.chevron.right", shortcut: ["⌘", "E"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleInline(.code)) },
+            NoteActionMenuItem(
+                id: "link", title: String(localized: "Insert Link"), section: .format,
+                symbol: "link", shortcut: ["⇧", "⌘", "K"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleLink) },
+            NoteActionMenuItem(
+                id: "callout", title: String(localized: "Insert Callout"), section: .format,
+                symbol: "text.bubble", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.format(.insertCallout(.note)) },
+            NoteActionMenuItem(
+                id: "table", title: String(localized: "Insert Table"), section: .format,
+                symbol: "tablecells", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.format(.insertTable) },
+            NoteActionMenuItem(
+                id: "codeblock", title: String(localized: "Code Block"), section: .format,
+                symbol: "curlybraces", shortcut: ["⌥", "⌘", "C"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleCodeBlock) },
+            NoteActionMenuItem(
+                id: "quote", title: String(localized: "Block Quote"), section: .format,
+                symbol: "text.quote", shortcut: ["⇧", "⌘", "B"], isDestructive: false
+            ) { [weak self] in self?.format(.toggleQuote) },
+            NoteActionMenuItem(
+                id: "copy-plain", title: String(localized: "Copy Plain Text"), section: .copyExport,
+                symbol: "doc.on.clipboard", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.copyActiveNote(as: .plainText) },
+            NoteActionMenuItem(
+                id: "copy-md", title: String(localized: "Copy as Markdown"), section: .copyExport,
+                symbol: "doc.richtext", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.copyActiveNote(as: .markdown) },
+            NoteActionMenuItem(
+                id: "copy-html", title: String(localized: "Copy as HTML"), section: .copyExport,
+                symbol: "chevron.left.slash.chevron.right", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.copyActiveNote(as: .html) },
+            NoteActionMenuItem(
+                id: "export-md", title: String(localized: "Export as Markdown…"), section: .copyExport,
+                symbol: "square.and.arrow.up", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.exportActiveNote(as: .markdown) },
+            NoteActionMenuItem(
+                id: "export-plain", title: String(localized: "Export as Plain Text…"), section: .copyExport,
+                symbol: "doc.text", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.exportActiveNote(as: .plainText) },
+            NoteActionMenuItem(
+                id: "export-html", title: String(localized: "Export as HTML…"), section: .copyExport,
+                symbol: "globe", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.exportActiveNote(as: .html) },
+            NoteActionMenuItem(
+                id: "share", title: String(localized: "Share…"), section: .copyExport,
+                symbol: "square.and.arrow.up.on.square", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.shareActiveNote() },
+            NoteActionMenuItem(
+                id: "quicklink", title: String(localized: "Create Quicklink to Note"), section: .copyExport,
+                symbol: "link.badge.plus", shortcut: ["⇧", "⌘", "L"], isDestructive: false
+            ) { [weak self] in self?.createQuicklinkForActiveNote() },
+            NoteActionMenuItem(
+                id: "deeplink", title: String(localized: "Copy Note Deeplink"), section: .copyExport,
+                symbol: "link", shortcut: ["⌥", "⌘", "L"], isDestructive: false
+            ) { [weak self] in self?.copyActiveNoteDeeplink() },
+            NoteActionMenuItem(
+                id: "finder", title: String(localized: "Reveal in Finder"), section: .view,
+                symbol: "folder", shortcut: ["⌘", "O"], isDestructive: false
+            ) { [weak self] in self?.openNotesFolder() },
+            NoteActionMenuItem(
+                id: "find", title: String(localized: "Find in Note"), section: .view,
+                symbol: "magnifyingglass", shortcut: ["⌘", "F"], isDestructive: false
+            ) { [weak self] in self?.windowController.showFindBar() },
+            NoteActionMenuItem(
+                id: "bar", title: String(localized: "Toggle Formatting Bar"), section: .view,
+                symbol: "menubar.rectangle", shortcut: ["⌥", "⌘", "T"], isDestructive: false
+            ) { [weak self] in self?.toggleFormattingBar() },
+            NoteActionMenuItem(
+                id: "zoom-in", title: String(localized: "Increase Font Size"), section: .view,
+                symbol: "plus.magnifyingglass", shortcut: ["⌘", "+"], isDestructive: false
+            ) { [weak self] in self?.increaseFontSize() },
+            NoteActionMenuItem(
+                id: "zoom-out", title: String(localized: "Decrease Font Size"), section: .view,
+                symbol: "minus.magnifyingglass", shortcut: ["⌘", "-"], isDestructive: false
+            ) { [weak self] in self?.decreaseFontSize() },
+            NoteActionMenuItem(
+                id: "zoom-reset", title: String(localized: "Reset Font Size"), section: .view,
+                symbol: "arrow.counterclockwise", shortcut: ["⌘", "0"], isDestructive: false
+            ) { [weak self] in self?.resetFontSize() },
+            NoteActionMenuItem(
+                id: "unfold", title: String(localized: "Unfold All Sections"), section: .view,
+                symbol: "arrow.up.and.down", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.windowController.unfoldAllSections() },
+            NoteActionMenuItem(
+                id: "fit",
+                title: fitsWindowToNote
+                    ? String(localized: "Keep Window Height")
+                    : String(localized: "Fit Window to Note"),
+                section: .view, symbol: "arrow.up.left.and.arrow.down.right", shortcut: [], isDestructive: false
+            ) { [weak self] in
+                guard let self else { return }
+                if self.fitsWindowToNote { self.keepWindowHeight() } else { self.fitWindowToNote() }
+            },
+            NoteActionMenuItem(
+                id: "top-right", title: String(localized: "Move to Top-Right"), section: .view,
+                symbol: "rectangle.inset.topright.filled", shortcut: [], isDestructive: false
+            ) { [weak self] in self?.moveToTopRight() },
+            NoteActionMenuItem(
+                id: "settings", title: String(localized: "Notes Settings…"), section: .view,
+                symbol: "gearshape", shortcut: ["⌘", ","], isDestructive: false
+            ) { [weak self] in self?.openNotesSettings() }
+        ] + (hasNote
+            ? [
+                NoteActionMenuItem(
+                    id: "trash", title: String(localized: "Move to Trash"), section: .danger,
+                    symbol: "trash", shortcut: ["⇧", "⌥", "⌘", "D"], isDestructive: true
+                ) { [weak self] in self?.deleteActiveNoteImmediately() }
+            ] : [])
     }
 
     /// Points Notes at a folder as it is; nothing is moved out of the old one.
@@ -441,6 +816,7 @@ final class NotesCoordinator {
     func noteWindowMouseDown() {
         headingMenuWasOpenAtPress = isHeadingMenuPresented
         closeHeadingMenu()
+        closeActionsMenu()
     }
 
     func editorReady(_ textView: NoteTextView) {

@@ -51,6 +51,8 @@ enum LauncherOrder {
         /// Queries this entry wins until the user opens a rival more.
         var boostedTerms: Set<String> = []
         var acceptsArguments: Bool = false
+        var adaptiveBoost: Double = 0
+        var hasLearnedQueryMatch: Bool = false
     }
 
     static func ranked<Item>(
@@ -172,6 +174,7 @@ enum LauncherOrder {
                     passes(LauncherMatch.match(query.latin, in: $0), latinLength)
                 }
                 || isPrefixWithArgument
+                || signals.hasLearnedQueryMatch
             guard isMatching else { return nil }
 
             titleExact = titleMatch == .exact || alternates.contains { $0 == .exact }
@@ -242,6 +245,9 @@ enum LauncherOrder {
         if x.alias != y.alias, x.alias == .exact || y.alias == .exact {
             return x.alias == .exact ? -1 : 1
         }
+        let aDemoted = a.signals.adaptiveBoost < -900
+        let bDemoted = b.signals.adaptiveBoost < -900
+        if aDemoted != bDemoted { return aDemoted ? 1 : -1 }
         if x.isBoosted != y.isBoosted {
             let (boosted, other) = x.isBoosted ? (a, b) : (b, a)
             let used = other.signals.usage.frecency
@@ -249,20 +255,20 @@ enum LauncherOrder {
         }
         if length > 3, x.titleExact || y.titleExact {
             guard x.titleExact, y.titleExact else { return x.titleExact ? -1 : 1 }
-            return first(termStrength(x.term, y.term), frecency(a, b)) ?? tiebreak(a, b)
+            return first(termStrength(x.term, y.term), adaptiveOrFrecency(a, b)) ?? tiebreak(a, b)
         }
         if x.term.isExact || y.term.isExact {
             guard x.term.isExact, y.term.isExact else { return x.term.isExact ? -1 : 1 }
-            return first(frecency(a, b)) ?? tiebreak(a, b)
+            return first(adaptiveOrFrecency(a, b)) ?? tiebreak(a, b)
         }
         if x.subtitleExact || y.subtitleExact {
             guard x.subtitleExact, y.subtitleExact else { return x.subtitleExact ? -1 : 1 }
-            return first(frecency(a, b), descending(x.title, y.title)) ?? tiebreak(a, b)
+            return first(adaptiveOrFrecency(a, b), descending(x.title, y.title)) ?? tiebreak(a, b)
         }
         if (x.alias == .prefix) != (y.alias == .prefix) { return x.alias == .prefix ? -1 : 1 }
         if x.term.isPrefix != y.term.isPrefix { return x.term.isPrefix ? -1 : 1 }
         if x.term != .none, y.term != .none {
-            if x.term.isPrefix, y.term.isPrefix, let order = first(frecency(a, b)) { return order }
+            if x.term.isPrefix, y.term.isPrefix, let order = first(adaptiveOrFrecency(a, b)) { return order }
             if case .overbounds(let left) = x.term, case .overbounds(let right) = y.term, left != right,
                 left >= overboundsFloor || right >= overboundsFloor
             {
@@ -273,7 +279,8 @@ enum LauncherOrder {
         if x.term.isLongOverbounds, y.term == .none { return -1 }
         if y.term.isLongOverbounds, x.term == .none { return 1 }
         let order = first(
-            descending(max(x.title, x.subtitle), max(y.title, y.subtitle)), frecency(a, b),
+            descending(a.signals.adaptiveBoost >= 1_200, b.signals.adaptiveBoost >= 1_200),
+            descending(max(x.title, x.subtitle), max(y.title, y.subtitle)), adaptiveOrFrecency(a, b),
             descending(x.title, y.title), descending(x.titlePrefix, y.titlePrefix),
             descending(a.signals.priority, b.signals.priority))
         return order ?? collate(a, b)
@@ -282,8 +289,17 @@ enum LauncherOrder {
     /// What decides two entries the query cannot tell apart.
     private static func tiebreak(_ a: Candidate, _ b: Candidate) -> Int {
         let aliased = descending(a.signals.alias != nil, b.signals.alias != nil)
-        return first(frecency(a, b), aliased, descending(a.signals.priority, b.signals.priority))
+        return first(adaptiveOrFrecency(a, b), aliased, descending(a.signals.priority, b.signals.priority))
             ?? collate(a, b)
+    }
+
+    private static func adaptiveOrFrecency(_ a: Candidate, _ b: Candidate) -> Int {
+        if a.signals.adaptiveBoost != 0 || b.signals.adaptiveBoost != 0 {
+            let aScore = a.signals.usage.frecency + a.signals.adaptiveBoost
+            let bScore = b.signals.usage.frecency + b.signals.adaptiveBoost
+            if aScore != bScore { return descending(aScore, bScore) }
+        }
+        return frecency(a, b)
     }
 
     private static func termStrength(_ x: TermHit, _ y: TermHit) -> Int {

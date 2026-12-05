@@ -80,7 +80,12 @@ struct FileSearchScreen: PaletteScreen {
                         if let index = rows.firstIndex(of: result) { vm.selection = index }
                         openActions()
                     },
-                    onDropped: { core.paletteCoordinator.dragLanded() }
+                    onDropped: {
+                        if let selected {
+                            core.fileSearchCoordinator.recordDragOut(selected)
+                        }
+                        core.paletteCoordinator.dragLanded()
+                    }
                 )
                 .frame(width: metrics.size.clipboardListWidth)
                 Rectangle()

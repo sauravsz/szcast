@@ -81,7 +81,7 @@ enum Theme {
         static let noteWindowMaxHeight: CGFloat = 860
         static let noteEditorInset: CGFloat = 16
         /// Shorter than the horizontal inset, so the first line sits close under the title bar.
-        static let noteEditorTopInset: CGFloat = 6
+        static let noteEditorTopInset: CGFloat = 12
         static let noteSearchHeight: CGFloat = 34
         /// The switcher popover, sized independently of a note window that can be 180pt tall.
         static let noteSwitcher = CGSize(width: 300, height: 240)
@@ -540,6 +540,7 @@ enum Theme {
         static let destructive = Color.red
         static let success = Color.green
         static let warning = Color.orange
+        static let noteHighlight = Color(red: 1.0, green: 0.83, blue: 0.28)
         static let composerSend = ramp(dark: 0.92, light: 0.92)
         static let composerSendInk = adaptive(dark: .srgbInk(0, alpha: 0.85), light: .srgbInk(1, alpha: 1))
         /// The window's own page, for a card that must hide the transcript it floats over.

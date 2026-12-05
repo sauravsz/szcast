@@ -7,6 +7,9 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
     private(set) var revealed = IndexSet()
     /// The Render Markdown setting; flipping it takes effect on the next `reset()`.
     var isEnabled: Bool
+    var fontSize: CGFloat = NoteMarkdownTypography.defaultBodySize
+    var noteID = NoteID(rawValue: "")
+    var foldState = NoteFoldState()
     weak var textView: NoteTextView? {
         didSet { textView?.textStorage?.delegate = self }
     }
@@ -14,6 +17,7 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
     /// The edit not yet parsed, as the range it covered in `markdown` and the one it covers now.
     private var pendingEdit: (old: NSRange, new: NSRange)?
     private var isStyling = false
+    private var copiedCodeLines: Set<Int> = []
 
     init(isEnabled: Bool) {
         self.isEnabled = isEnabled
@@ -29,15 +33,49 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
             markdown = .empty
             revealed = []
             restyle(NSRange(location: 0, length: storage.length)) {
-                storage.setAttributes(NoteMarkdownStyler.literal, range: $0)
+                storage.setAttributes(NoteMarkdownStyler.literal(baseSize: fontSize), range: $0)
             }
-            textView.typingAttributes = NoteMarkdownStyler.literal
+            textView.font = NoteMarkdownTypography.body(baseSize: fontSize)
+            textView.typingAttributes = NoteMarkdownStyler.literal(baseSize: fontSize)
             return
         }
         markdown = NoteMarkdownParser.parse(units: Self.units(of: storage))
         revealed = nextRevealed()
         apply(IndexSet(integersIn: markdown.lines.indices))
-        textView.typingAttributes = NoteMarkdownStyler.literal
+        textView.typingAttributes = NoteMarkdownStyler.literal(baseSize: fontSize)
+    }
+
+    func setFontSize(_ size: CGFloat) {
+        let clamped = NoteMarkdownTypography.clamped(size)
+        guard abs(clamped - fontSize) > 0.01 else { return }
+        fontSize = clamped
+        reset()
+    }
+
+    func toggleFold(at lineIndex: Int) -> Bool {
+        guard foldState.toggle(lineIndex: lineIndex, noteID: noteID, in: markdown) else { return false }
+        var linesToRefresh = IndexSet(integer: lineIndex)
+        if let folded = foldState.foldableRange(startingAt: lineIndex, in: markdown) {
+            linesToRefresh.insert(integersIn: folded)
+        }
+        apply(linesToRefresh)
+        return true
+    }
+
+    func unfoldAll() {
+        let hidden = foldState.hiddenLines(for: noteID, in: markdown)
+        foldState.unfoldAll(for: noteID)
+        if !hidden.isEmpty { reset() }
+    }
+
+    func flashCopiedCode(startingAt lineIndex: Int) {
+        copiedCodeLines.insert(lineIndex)
+        apply(IndexSet(integer: lineIndex))
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.4))
+            guard let self, self.copiedCodeLines.remove(lineIndex) != nil else { return }
+            self.apply(IndexSet(integer: lineIndex))
+        }
     }
 
     func sourceDidChange() {
@@ -50,10 +88,16 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
         syncSource()
         guard !textView.isDragSelecting else { return }
         let next = nextRevealed()
-        let changed = revealed.symmetricDifference(next)
+        var changed = revealed.symmetricDifference(next)
+        for index in next where markdown.lines.indices.contains(index) {
+            let line = markdown.lines[index]
+            if line.kind == .table || !markdown.inlines(of: line).isEmpty {
+                changed.insert(index)
+            }
+        }
         revealed = next
         if !changed.isEmpty { apply(changed) }
-        textView.typingAttributes = NoteMarkdownStyler.literal
+        textView.typingAttributes = NoteMarkdownStyler.literal(baseSize: fontSize)
     }
 
     /// Left alone mid-edit: a pending edit means the parse no longer matches the text.
@@ -159,14 +203,31 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
 
     private func apply(_ indexes: IndexSet) {
         guard let textView, let text = textView.textStorage?.mutableString else { return }
-        for range in indexes.rangeView where range.lowerBound < markdown.lines.count {
+        let expanded = expandedScope(indexes)
+        let hidden = foldState.hiddenLines(for: noteID, in: markdown)
+        let selection = textView.selectedRange()
+        let isFocused = textView.isFocused
+        let codeTokensByBlock = syntaxTokens(for: expanded, text: text)
+
+        for range in expanded.rangeView where range.lowerBound < markdown.lines.count {
             let lines = range.clamped(to: markdown.lines.indices)
             let span = NSUnionRange(
                 markdown.lines[lines.lowerBound].range, markdown.lines[lines.upperBound - 1].range)
             restyle(span) { _ in
                 for index in lines {
+                    let blockTokens = fenceBlockIndex(containing: index).flatMap { codeTokensByBlock[$0] } ?? []
+                    let context = NoteMarkdownStyler.RenderContext(
+                        baseFontSize: fontSize,
+                        selection: selection,
+                        isFocused: isFocused,
+                        foldState: foldState,
+                        noteID: noteID,
+                        isFoldedLine: hidden.contains(index),
+                        codeTokens: blockTokens,
+                        copiedCodeLines: copiedCodeLines)
                     let style = NoteMarkdownStyler.style(
-                        at: index, in: markdown, text: text, isRevealed: revealed.contains(index))
+                        at: index, in: markdown, text: text,
+                        isRevealed: revealed.contains(index), context: context)
                     textView.textStorage?.setAttributes(style.base, range: markdown.lines[index].range)
                     for run in style.runs {
                         textView.textStorage?.addAttributes(run.attributes, range: run.range)
@@ -174,6 +235,61 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
                 }
             }
         }
+    }
+
+    private func expandedScope(_ indexes: IndexSet) -> IndexSet {
+        var scope = indexes
+        for index in indexes where markdown.lines.indices.contains(index) {
+            if let block = fenceBlock(containing: index) {
+                scope.insert(integersIn: block)
+            } else if markdown.lines[index].kind == .table {
+                var row = index
+                while row > 0 && markdown.lines[row - 1].kind == .table { row -= 1 }
+                while row < markdown.lines.count && markdown.lines[row].kind == .table {
+                    scope.insert(row)
+                    row += 1
+                }
+            }
+        }
+        return scope
+    }
+
+    private func fenceBlock(containing lineIndex: Int) -> ClosedRange<Int>? {
+        markdown.fenceBlocks.first { $0.contains(lineIndex) }
+    }
+
+    private func fenceBlockIndex(containing lineIndex: Int) -> Int? {
+        markdown.fenceBlocks.firstIndex { $0.contains(lineIndex) }
+    }
+
+    private func syntaxTokens(
+        for scope: IndexSet, text: NSString
+    ) -> [Int: [(range: NSRange, kind: SyntaxKind)]] {
+        var result: [Int: [(range: NSRange, kind: SyntaxKind)]] = [:]
+        for (blockIdx, block) in markdown.fenceBlocks.enumerated()
+        where scope.contains(where: { block.contains($0) }) {
+            let openLine = markdown.lines[block.lowerBound]
+            guard case .fenceOpen(let lang) = openLine.kind,
+                block.upperBound > block.lowerBound + 1
+            else { continue }
+            let codeStart = markdown.lines[block.lowerBound + 1].range.location
+            let lastCodeIdx =
+                markdown.lines[block.upperBound].kind == .fenceClose
+                ? block.upperBound - 1 : block.upperBound
+            guard lastCodeIdx > block.lowerBound else { continue }
+            let codeEnd = NSMaxRange(markdown.lines[lastCodeIdx].contentRange)
+            let codeLen = max(0, codeEnd - codeStart)
+            guard codeLen > 0, codeLen <= 32_768 else { continue }
+            let body = text.substring(with: NSRange(location: codeStart, length: codeLen))
+            let tokens = SyntaxHighlighter.tokens(in: body, language: lang).map {
+                (
+                    range: NSRange(location: codeStart + $0.range.location, length: $0.range.length),
+                    kind: $0.kind
+                )
+            }
+            result[blockIdx] = tokens
+        }
+        return result
     }
 
     /// Attribute writes skip `shouldChangeText`, which is what keeps styling off the undo stack.

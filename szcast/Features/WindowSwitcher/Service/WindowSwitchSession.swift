@@ -8,6 +8,9 @@ final class WindowSwitchSession {
     private(set) var filtered: [WindowSwitchEntry] = []
 
     private var query = ""
+    var activeQuery: String { query }
+    weak var learning: BehaviorLearningStore?
+    var contextProvider: (@MainActor () -> LearningContext?)?
     /// Live AX handles, so they are never observed and never outlive the show.
     @ObservationIgnored private var elements: [Int: WindowSwitchSweep.Element] = [:]
     /// Held only while rows are shown, so an app that quits takes its rows with it.
@@ -62,7 +65,26 @@ final class WindowSwitchSession {
     }
 
     private func applyQuery() {
-        filtered = WindowSwitchQuery.rank(
-            snapshot, for: query.trimmingCharacters(in: .whitespacesAndNewlines))
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = WindowSwitchQuery.rank(snapshot, for: trimmed)
+        guard !trimmed.isEmpty, let learning else {
+            filtered = base
+            return
+        }
+        let snap = learning.snapshot(for: .window)
+        guard !snap.items.isEmpty else {
+            filtered = base
+            return
+        }
+        let ctx = contextProvider?()
+        filtered = base.enumerated().sorted { lhs, rhs in
+            let lBoost = AdaptiveRanker.boost(
+                for: lhs.element.bundleID, query: trimmed, snapshot: snap, context: ctx).total
+            let rBoost = AdaptiveRanker.boost(
+                for: rhs.element.bundleID, query: trimmed, snapshot: snap, context: ctx).total
+            let lScore = lBoost - Double(lhs.offset) * 160
+            let rScore = rBoost - Double(rhs.offset) * 160
+            return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+        }.map(\.element)
     }
 }

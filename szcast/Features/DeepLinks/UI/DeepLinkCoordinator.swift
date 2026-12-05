@@ -72,8 +72,12 @@ final class DeepLinkCoordinator {
         DeepLink.url(forEntryID: entryID, scheme: scheme, input: typedInput(values, entryID: entryID))
     }
 
+    func noteURL(for id: NoteID) -> URL? {
+        DeepLink.url(forNote: id.rawValue, scheme: scheme)
+    }
+
     func copyLink(toNote id: NoteID) {
-        guard let url = DeepLink.url(forNote: id.rawValue, scheme: scheme) else { return }
+        guard let url = noteURL(for: id) else { return }
         copy(url)
     }
 

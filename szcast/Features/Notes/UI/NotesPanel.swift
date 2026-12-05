@@ -10,6 +10,7 @@ final class NotesPanel: NSPanel, AnimatedPanel {
     var commandChords: [String: () -> Void] = [:]
     /// The same, for ⌥⌘-letter chords.
     var optionCommandChords: [String: () -> Void] = [:]
+    var onKeyEquivalent: ((NSEvent) -> Bool)?
     /// False for the heading menu, so the editor keeps its caret, reveal and chords beneath it.
     var acceptsKey = true
     var onMouseDown: (() -> Void)?
@@ -42,6 +43,7 @@ final class NotesPanel: NSPanel, AnimatedPanel {
 
     /// The main menu is offered chords first, so this is the fallback for a non-activating panel.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if !event.isARepeat, onKeyEquivalent?(event) == true { return true }
         if super.performKeyEquivalent(with: event) { return true }
         guard !event.isARepeat else { return false }
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])

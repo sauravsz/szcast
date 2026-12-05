@@ -9,7 +9,23 @@ struct QuicklinkListScreen: PaletteScreen {
     let openActions: () -> Void
     let openArgumentOptions: (String) -> Void
 
-    var rows: [Quicklink] { store.enabled(matching: vm.query) }
+    var rows: [Quicklink] {
+        let q = vm.query.trimmingCharacters(in: .whitespaces)
+        let base = store.enabled(matching: vm.query)
+        guard !q.isEmpty else { return base }
+        let snap = core.learningStore.snapshot(for: .quicklink)
+        guard !snap.items.isEmpty else { return base }
+        let ctx = core.currentLearningContext()
+        return base.enumerated().sorted { lhs, rhs in
+            let lBoost = AdaptiveRanker.boost(
+                for: lhs.element.entryID, query: q, snapshot: snap, context: ctx).total
+            let rBoost = AdaptiveRanker.boost(
+                for: rhs.element.entryID, query: q, snapshot: snap, context: ctx).total
+            let lScore = lBoost - Double(lhs.offset) * 140
+            let rScore = rBoost - Double(rhs.offset) * 140
+            return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+        }.map(\.element)
+    }
 
     var primaryActionTitle: String { String(localized: "Open Quicklink") }
 
@@ -33,6 +49,7 @@ struct QuicklinkListScreen: PaletteScreen {
 
     func activate(at selection: Int) {
         guard let quicklink = quicklink(at: selection) else { return }
+        recordLearning(for: quicklink, signal: .open)
         core.quicklinkCoordinator.openQuicklink(
             id: quicklink.id,
             values: QuicklinkArgumentsAccessory.values(for: quicklink, vm: vm))
@@ -52,10 +69,24 @@ struct QuicklinkListScreen: PaletteScreen {
         guard let quicklink = quicklink(at: selection), quicklink.openWithBundleID != nil else {
             return false
         }
+        recordLearning(for: quicklink, signal: .secondaryAction)
         core.quicklinkCoordinator.openQuicklink(
             id: quicklink.id, forcingDefaultApp: true,
             values: QuicklinkArgumentsAccessory.values(for: quicklink, vm: vm))
         return true
+    }
+
+    private func recordLearning(for quicklink: Quicklink, signal: LearningSignalKind) {
+        let q = vm.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        core.learningStore.recordInteraction(
+            scope: .quicklink, itemKey: quicklink.entryID, query: q.isEmpty ? nil : q,
+            signal: signal, context: core.currentLearningContext())
+        if !q.isEmpty, let idx = rows.firstIndex(of: quicklink), idx > 0 {
+            let skipped = Array(rows.prefix(idx).prefix(2).map(\.entryID))
+            core.learningStore.recordSkip(
+                scope: .quicklink, query: q, skippedItemKeys: skipped,
+                chosenItemKey: quicklink.entryID)
+        }
     }
 
     func perform(_ shortcut: PaletteShortcut, at selection: Int) -> Bool {

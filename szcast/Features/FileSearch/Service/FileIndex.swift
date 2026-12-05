@@ -1,8 +1,22 @@
 import Foundation
 import Synchronization
 import UniformTypeIdentifiers
+import os
 
 final class FileIndex: Sendable {
+    var learning: BehaviorLearningStore? {
+        get { learningBox.withLock { $0.store } }
+        set { learningBox.withLock { $0.store = newValue } }
+    }
+    var contextProvider: (@Sendable () -> LearningContext?)? {
+        get { learningBox.withLock { $0.context } }
+        set { learningBox.withLock { $0.context = newValue } }
+    }
+    private let learningBox = OSAllocatedUnfairLock<(
+        store: BehaviorLearningStore?,
+        context: (@Sendable () -> LearningContext?)?
+    )>(initialState: (nil, nil))
+
     /// Past this many changes since the snapshot, a rebuild is cheaper than carrying them.
     static let rebuildThreshold = 100_000
 
@@ -100,7 +114,9 @@ final class FileIndex: Sendable {
         guard let snapshot = state.snapshot, !query.terms.isEmpty else {
             return place.map { [$0] } ?? []
         }
-        var found = Self.indexed(query, filter: filter, state: state, snapshot: snapshot, policy: policy)
+        var found = Self.indexed(
+            query, filter: filter, state: state, snapshot: snapshot, policy: policy,
+            learning: learning, context: contextProvider?())
         guard let place else { return found }
         found.removeAll { $0.id == place.id }
         if found.count == FileSearchQuery.resultLimit { found.removeLast() }
@@ -110,16 +126,90 @@ final class FileIndex: Sendable {
 
     private static func indexed(
         _ query: FileSearchQuery.Prepared, filter: FileSearchFilter, state: State,
-        snapshot: FileIndexSnapshot, policy: FileSearchPolicy
+        snapshot: FileIndexSnapshot, policy: FileSearchPolicy,
+        learning: BehaviorLearningStore?, context: LearningContext?
     ) -> [FileSearchResult] {
         let limit = FileSearchQuery.resultLimit
-        let named = Self.results(
-            Self.named(query, filter: filter, state: state, snapshot: snapshot, limit: limit),
-            limit: limit, policy: policy)
-        guard query.reachesFolders, named.count < limit else { return named }
-        let throughFolders = Self.throughFolders(
-            query, filter: filter, state: state, snapshot: snapshot, limit: limit - named.count)
-        return named + Self.results(throughFolders, limit: limit - named.count, policy: policy)
+        let namedHits = Self.named(query, filter: filter, state: state, snapshot: snapshot, limit: limit)
+        let folderHits =
+            (query.reachesFolders && namedHits.count < limit)
+            ? Self.throughFolders(
+                query, filter: filter, state: state, snapshot: snapshot, limit: limit - namedHits.count)
+            : []
+
+        guard let learning else {
+            var hit = Self.results(namedHits, limit: limit, policy: policy)
+            if hit.count < limit, !folderHits.isEmpty {
+                hit += Self.results(folderHits, limit: limit - hit.count, policy: policy)
+            }
+            return hit
+        }
+        let learnSnapshot = learning.snapshot(for: .file)
+        guard !learnSnapshot.items.isEmpty else {
+            var hit = Self.results(namedHits, limit: limit, policy: policy)
+            if hit.count < limit, !folderHits.isEmpty {
+                hit += Self.results(folderHits, limit: limit - hit.count, policy: policy)
+            }
+            return hit
+        }
+
+        // Names holding every query term stay tiered above unlearned folder-completed hits.
+        let namedTier = 20_000
+        var byPath: [String: Ranked] = [:]
+        byPath.reserveCapacity(namedHits.count + folderHits.count + 32)
+        for item in namedHits where byPath[item.path] == nil {
+            byPath[item.path] = Ranked(
+                score: item.score + namedTier, path: item.path, isDirectory: item.isDirectory)
+        }
+        for item in folderHits where byPath[item.path] == nil {
+            byPath[item.path] = item
+        }
+
+        // Side-channel: keep matching learned files even when >200 shorter names would hide them.
+        var types = TypeFilter(filter: filter)
+        for path in learnSnapshot.items.keys {
+            let boost = AdaptiveRanker.boost(
+                for: path, query: query.rawQuery, snapshot: learnSnapshot, context: context,
+                queryMatchBoost: 4_200, frecencyScale: 900, contextScale: 380, skipScale: 3_000)
+            let url = URL(filePath: path)
+            var fileName = url.lastPathComponent
+            let lexicalScore: Int? = fileName.withUTF8 { nameBytes -> Int? in
+                let mask = FileSearchQuery.nameMask(nameBytes)
+                return FileSearchQuery.score(query, name: nameBytes, mask: mask, prior: policy.prior(of: path))
+            }
+            guard lexicalScore != nil || boost.queryAffinity > 0 else { continue }
+            var isDirObjC: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirObjC) else {
+                learning.pruneItem(scope: .file, itemKey: path)
+                continue
+            }
+            let isDir = isDirObjC.boolValue
+            guard fileName.withUTF8({ types.accepts(name: $0, isDirectory: isDir) }) else { continue }
+            if byPath[path] == nil {
+                byPath[path] = Ranked(
+                    score: (lexicalScore ?? 1_200) + namedTier, path: path, isDirectory: isDir)
+            }
+        }
+
+        let reranked = byPath.values.map { item -> Ranked in
+            let boost = AdaptiveRanker.boost(
+                for: item.path, query: query.rawQuery, snapshot: learnSnapshot, context: context,
+                queryMatchBoost: 4_200, frecencyScale: 900, contextScale: 380, skipScale: 3_000)
+            let exactBonus = (Self.isExactFilenameMatch(path: item.path, prepared: query)
+                && boost.skipPenalty < 800) ? 5_200 : 0
+            return Ranked(
+                score: item.score + exactBonus + Int(boost.total.rounded()),
+                path: item.path, isDirectory: item.isDirectory)
+        }
+        return Self.results(reranked, limit: limit, policy: policy)
+    }
+
+    private static func isExactFilenameMatch(path: String, prepared: FileSearchQuery.Prepared) -> Bool {
+        let name = (path as NSString).lastPathComponent
+        let stem = ((name as NSString).deletingPathExtension)
+        let q = FileSearchQuery.fold(prepared.rawQuery)
+        guard !q.isEmpty else { return false }
+        return FileSearchQuery.fold(name) == q || FileSearchQuery.fold(stem) == q
     }
 
     private static func place(
@@ -165,7 +255,31 @@ final class FileIndex: Sendable {
             guard name.withUTF8({ types.accepts(name: $0, isDirectory: false) }) else { continue }
             ranked.append(Ranked(score: Int(entry.mtime), path: path, isDirectory: false))
         }
-        return Self.results(ranked, limit: limit, policy: policy)
+        guard let learning else {
+            return Self.results(ranked, limit: limit, policy: policy)
+        }
+        let learnedPaths = learning.recentItemKeys(scope: .file, limit: limit * 2)
+        var merged: [Ranked] = []
+        merged.reserveCapacity(limit + ranked.count)
+        var seen = Set<String>()
+        for path in learnedPaths {
+            var isDirObjC: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirObjC) else {
+                learning.pruneItem(scope: .file, itemKey: path)
+                continue
+            }
+            let isDir = isDirObjC.boolValue
+            var name = (path as NSString).lastPathComponent
+            guard name.withUTF8({ types.accepts(name: $0, isDirectory: isDir) }) else { continue }
+            guard seen.insert(path).inserted else { continue }
+            merged.append(Ranked(score: Int.max - merged.count, path: path, isDirectory: isDir))
+            if merged.count >= limit { break }
+        }
+        for hit in ranked where !seen.contains(hit.path) {
+            seen.insert(hit.path)
+            merged.append(hit)
+        }
+        return Self.results(merged, limit: limit, policy: policy)
     }
 
     private static func named(

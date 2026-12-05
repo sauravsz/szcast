@@ -87,6 +87,36 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         switcher.show(under: panel)
     }
 
+    func toggleActionsMenu(_ menu: NoteActionsMenuWindowController, items: [NoteActionMenuItem]) {
+        guard let panel, panel.isVisible else { return }
+        menu.toggle(under: panel, items: items)
+    }
+
+    func showFindBar() {
+        editor?.find(.showFindInterface)
+    }
+
+    func fitOnHeightChange() {
+        scheduleFit()
+    }
+
+    func reloadEditorStyles() {
+        guard let coordinator = editor?.editing as? NoteEditorView.Coordinator else { return }
+        coordinator.renderer.reset()
+    }
+
+    func unfoldAllSections() {
+        guard let coordinator = editor?.editing as? NoteEditorView.Coordinator else { return }
+        coordinator.renderer.unfoldAll()
+        if self.coordinator.fitsWindowToNote { scheduleFit() }
+    }
+
+    func shareText(_ text: String) {
+        guard let view = editor ?? panel?.contentView else { return }
+        let picker = NSSharingServicePicker(items: [text])
+        picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
+    }
+
     // MARK: - NSWindowDelegate
 
     /// The red button and ⌘W both arrive here, so closing is one path and never destroys state.
@@ -194,9 +224,13 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         }
         panel.onMouseDown = { [weak coordinator] in coordinator?.noteWindowMouseDown() }
         panel.onDeleteChord = { [weak coordinator] in coordinator?.handleDeleteShortcut() ?? false }
+        panel.onKeyEquivalent = { [weak coordinator] event in
+            Self.handleWindowShortcut(event, coordinator: coordinator)
+        }
         panel.commandChords = [
             "n": { [weak coordinator] in coordinator?.createNote() },
             "p": { [weak coordinator] in coordinator?.searchNotes() },
+            "k": { [weak coordinator] in coordinator?.toggleActionsMenu() },
             "o": { [weak coordinator] in coordinator?.openNotesFolder() },
             "f": { [weak self] in self?.editor?.find(.showFindInterface) },
             "w": { [weak panel] in panel?.performClose(nil) }
@@ -279,6 +313,68 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         } else {
             previousApp = frontmost
             previousOwnWindow = nil
+        }
+    }
+
+    private static func handleWindowShortcut(_ event: NSEvent, coordinator: NotesCoordinator?) -> Bool {
+        guard let coordinator else { return false }
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        switch modifiers {
+        case .command:
+            switch key {
+            case "[":
+                coordinator.selectPreviousNote()
+                return true
+            case "]":
+                coordinator.selectNextNote()
+                return true
+            case "=", "+":
+                coordinator.increaseFontSize()
+                return true
+            case "-":
+                coordinator.decreaseFontSize()
+                return true
+            case "0":
+                coordinator.resetFontSize()
+                return true
+            case ",":
+                coordinator.openNotesSettings()
+                return true
+            case "d" where !coordinator.isSwitcherPresented:
+                coordinator.duplicateActiveNote()
+                return true
+            default:
+                return false
+            }
+        case [.command, .shift]:
+            switch key {
+            case "=", "+":
+                coordinator.increaseFontSize()
+                return true
+            case "r":
+                coordinator.renameActiveNote()
+                return true
+            case "l":
+                coordinator.createQuicklinkForActiveNote()
+                return true
+            default:
+                return false
+            }
+        case [.command, .option]:
+            if key == "l" {
+                coordinator.copyActiveNoteDeeplink()
+                return true
+            }
+            return false
+        case [.command, .shift, .option]:
+            if key == "d" {
+                coordinator.deleteActiveNoteImmediately()
+                return true
+            }
+            return false
+        default:
+            return false
         }
     }
 

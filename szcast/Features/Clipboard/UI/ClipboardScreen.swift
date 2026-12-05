@@ -9,7 +9,25 @@ struct ClipboardScreen: PaletteScreen {
     let openActions: () -> Void
     let scrollToFollow: () -> Void
 
-    var rows: [ClipboardItem] { store.search(vm.query, filter: vm.clipboardFilter) }
+    var rows: [ClipboardItem] {
+        let q = vm.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = store.search(vm.query, filter: vm.clipboardFilter)
+        guard !q.isEmpty else { return base }
+        let snap = core.learningStore.snapshot(for: .clipboard)
+        guard !snap.items.isEmpty else { return base }
+        let ctx = core.currentLearningContext()
+        return base.enumerated().sorted { lhs, rhs in
+            let lBoost = AdaptiveRanker.boost(
+                for: lhs.element.id.uuidString, query: q, snapshot: snap, context: ctx,
+                queryMatchBoost: 1_800, frecencyScale: 450, contextScale: 240, skipScale: 1_200).total
+            let rBoost = AdaptiveRanker.boost(
+                for: rhs.element.id.uuidString, query: q, snapshot: snap, context: ctx,
+                queryMatchBoost: 1_800, frecencyScale: 450, contextScale: 240, skipScale: 1_200).total
+            let lScore = lBoost - Double(lhs.offset) * 180
+            let rScore = rBoost - Double(rhs.offset) * 180
+            return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+        }.map(\.element)
+    }
 
     var landingSelection: Int { store.landingIndex(in: vm.query, filter: vm.clipboardFilter) }
 

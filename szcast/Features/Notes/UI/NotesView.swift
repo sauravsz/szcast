@@ -60,7 +60,11 @@ struct NotesView: View {
             NoteEditorView(
                 input: notes.editorInput,
                 rendersMarkdown: notes.rendersMarkdown,
+                fontSize: notes.fontSize,
                 notesDirectory: notes.notesDirectory,
+                availableNoteTitles: notes.availableNoteTitles,
+                onOpenWikilink: notes.openWikilink,
+                onHeightChange: notes.heightDidInvalidate,
                 onSourceChange: notes.updateSource,
                 onCharacterCountChange: notes.updateCounts,
                 onFormattingChange: notes.updateFormatting,

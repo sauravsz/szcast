@@ -1,8 +1,7 @@
 import Foundation
 
-/// Decides which lines show their raw Markdown rather than its rendered form.
+/// Obsidian Live Preview rules for which syntax markers reveal under focus and selection.
 enum NoteRevealPolicy {
-    /// Lines that show raw syntax: those under the selection, widened to whole fenced blocks.
     static func revealedLines(
         selection: NSRange, markdown: NoteMarkdown, isFocused: Bool
     ) -> IndexSet {
@@ -16,9 +15,33 @@ enum NoteRevealPolicy {
         return revealed
     }
 
-    /// Bullets keep their dot under the caret, so their marker stays hidden on a revealed line too.
+    /// Block decorations remain visually rendered while editing; only raw fence/frontmatter syntax reveals.
     static func hidesMarker(of line: NoteMarkdown.Line, isRevealed: Bool) -> Bool {
-        line.markerRange != nil && (!isRevealed || line.kind == .bullet)
+        guard line.markerRange != nil else { return false }
+        switch line.kind {
+        case .bullet, .ordered, .task, .quote, .callout, .rule, .heading:
+            return true
+        case .frontmatter, .mathBlock, .fenceOpen, .fenceClose:
+            return !isRevealed
+        default:
+            return !isRevealed
+        }
+    }
+
+    /// Token-level inline reveal: hide formatting syntax unless the caret touches that token.
+    static func hidesInlineMarkers(
+        of inline: NoteMarkdown.Inline, selection: NSRange, isFocused: Bool
+    ) -> Bool {
+        if case .image = inline.kind {
+            guard isFocused, selection.length > 0 else { return true }
+            return NSIntersectionRange(inline.range, selection).length == 0
+        }
+        guard isFocused, selection.location != NSNotFound else { return true }
+        if selection.length == 0 {
+            return !(selection.location >= inline.range.location
+                && selection.location <= NSMaxRange(inline.range))
+        }
+        return NSIntersectionRange(inline.range, selection).length == 0
     }
 
     /// Never inside syntax its line hides: every spot there looks the same, and typing splits it.
@@ -29,16 +52,23 @@ enum NoteRevealPolicy {
         guard let index = markdown.lineIndex(at: proposed) else { return proposed }
         let line = markdown.lines[index]
         let isRevealed = revealed.contains(index)
-        if let marker = line.markerRange, marker.location..<line.contentRange.location ~= proposed,
+        let contentStart = visibleStart(of: line)
+        if let marker = line.markerRange, marker.location..<contentStart ~= proposed,
             hidesMarker(of: line, isRevealed: isRevealed)
         {
-            let contentStart = line.contentRange.location
             // Only a character step off the content start crosses back; a repeat click there stays put.
             guard steppingByCharacter, previous == contentStart, index > 0 else { return contentStart }
             return NSMaxRange(markdown.lines[index - 1].contentRange)
         }
         guard !isRevealed else { return proposed }
         return caret(leavingDelimitersOf: markdown.inlines(of: line), at: proposed)
+    }
+
+    private static func visibleStart(of line: NoteMarkdown.Line) -> Int {
+        if case .callout(_, _, true, let titleOffset) = line.kind {
+            return titleOffset
+        }
+        return line.contentRange.location
     }
 
     private static func caret(

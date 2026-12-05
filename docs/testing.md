@@ -114,6 +114,7 @@ If a change touches anything in the right column, the harness on the left is man
 | `action-menu-search-test` | Action-menu query normalization and shared fuzzy matching |
 | `app-installation-test` | Multiple app copies and app-wide preferences; file-favorite persistence, mixed ordering, hidden slots and restoration through the existing favorite key list |
 | `ranking-test` | `Launcher/Model/LauncherRankingStore.swift` |
+| `learning-test` | `Learning/Model/`, `BehaviorLearningStore`, `FileIndex` side-channel merging, skip penalties, recency, context affinity, and KeeSZ/TOTP redaction |
 | `scopes-test` | `Launcher/Model/SearchScopes.swift` |
 | `app-name-test` | `Platform/AppDisplayName.swift` — every path that names a scanned bundle |
 | `language-test` | `AppLanguage` and both string catalogs — compile every language, load privacy prompts, and select plural forms and independent counts at runtime |
@@ -714,44 +715,46 @@ caches, TCC grants and login item, so this cannot disturb an installed copy.
   and deleting shrinks it back to the 180pt floor; the top edge stays put until growth reaches the
   screen's bottom, then the window moves up. It stops at 860pt or the screen's usable height and
   scrolls. A dragged height holds until the next keystroke, which fits the window again. Switching
-  to a shorter note shrinks it. Repeat with rendering on and off, Find and the formatting bar open,
+  to a shorter note shrinks it. Repeat with Find and the formatting bar open,
   and on a secondary display
 - Typing, Return and Delete in a bulleted list, in its last item and in the middle, grow or shrink the
   window by whole rows and never shrink it for a frame, scroll the first line away or flash the
   scrollbar
-- With Render Markdown **off**, the note is fully literal (markers visible, links inert, task syntax
-  plain) and Return, Tab, Delete, and formatting-looking shortcuts keep native plain-text behavior;
-  flipping it back re-renders without dirtying the note or touching undo
+- Live Preview stays active while editing: headings, checkboxes, bullets, numbered lists, quotes,
+  callouts, rules, tables, and images stay styled under the caret while touched inline markers reveal
+- ⌘[ and ⌘] cycle previous and next notes, ⌘+ / ⌘- / ⌘0 scale the editor font size, ⌘K opens the
+  searchable Notes Actions panel, ⇧⌘K inserts a link, ⇧⌘H toggles ==highlight==, and ⇧⌥⌘D trashes
+  the active note immediately without confirmation (while ⌘⌫ in the editor deletes to line start)
 - Edit one note, switch to a shorter note, then Undo and Redo: the new note remains intact and the app
   does not terminate
-- With rendering on and off, ⌘Z undoes and ⇧⌘Z redoes typing, deletion and paste while another app's
+- ⌘Z undoes and ⇧⌘Z redoes typing, deletion and paste while another app's
   menu bar is visible; both update the footer and autosave the restored source. Editing after undo
   discards redo; reopening a note after switching away starts with no history
 - Marked-text input, emoji, combining marks, Copy, Cut, Paste, Select All, Undo, and Redo preserve
-  exact source; ⌘F finds occurrences in the active note with rendering on and off, and Escape closes
+  exact source; ⌘F finds occurrences in the active note, and Escape closes
   the find bar before hiding Notes
 - An empty note shows `Start writing…`; ⌘F moves it below the find bar without overlap, and closing Find
   restores its position. The footer count is right after typing, pasting and undoing
-- With Render Markdown and Show Formatting Bar on, the band under a note holds the character count on
-  the left and the round formatting button on the right; with either setting off, the old centred
+- With Show Formatting Bar on, the band under a note holds the character count on
+  the left and the round formatting button on the right; with it off, the centred
   count footer is back and nothing else moved
 - The bar starts collapsed, ⌥⌘T and the round button both expand and collapse it, the buttons slide out
   from behind that button, and the state survives switching notes, hiding the window and a relaunch
 - Every bar button applies its formatting, undoes in one step with ⌘Z, and autosaves; clicking keeps the
-  caret where it was and the caret's line stays revealed
-- Buttons light for the selection: inside bold, on a list, quote, heading or code line; clicking a lit
+  caret where it was and the caret's inline tokens reveal cleanly
+- Buttons light for the selection: inside bold, highlight, link, on a list, quote, heading or code line; clicking a lit
   button removes that formatting and the button goes dark
 - Hovering a button shows its name and shortcut above it, fully visible and not clipped by the capsule;
   the heading button's tooltip does not show while its menu is open
 - The heading menu opens above the capsule, aligned to its left edge, shows the current level checked,
   and applies a level on click; it closes on Escape, on a click anywhere in the note window (including
   the heading button itself, which must not reopen it), on typing, on ⌘P, and when another app is clicked
-- At the smallest window size all eleven controls show and the count is hidden, the note's text keeps
+- At the smallest window size all controls show and the count is hidden, the note's text keeps
   its inset in both states, the heading menu still opens in full above the capsule, and widening the
   window brings the count back
-- ⌥⌘C and ⇧⌘B toggle a code block and a quote; with Render Markdown off they do nothing special
-- Settings > Notes > Show Formatting Bar is disabled while Render Markdown is off, Settings search for
-  "formatting" lands on it, and a backup round trip restores it
+- ⌥⌘C and ⇧⌘B toggle a code block and a quote; slash `/` and `[[` completions insert templates and wikilinks
+- Settings > Notes > Font Size scales editor typography cleanly (`⌘+`/`⌘-`/`⌘0`), Settings search for
+  "formatting" and "font size" land on Notes rows, and a backup round trip restores them
 - With Show in Menu Bar on, the Notes icon appears at once; a click shows Notes and a second click
   hides it, and right-, Control- and Option-click open Create Note and Search Notes. Turning the
   setting or Notes off removes the icon, and a ⌘-dragged position survives a relaunch

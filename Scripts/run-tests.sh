@@ -113,21 +113,24 @@ run() {
 }
 
 L=Szcast/Features/Launcher/Model
+LEARNING="Szcast/Features/Learning/Model/*.swift Szcast/Features/Learning/Service/BehaviorLearningStore.swift Szcast/Platform/AppPaths.swift"
 run slow -O fuzz-test      $L/SearchRelevance.swift $L/ScriptRomanization.swift \
                            $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
                            $L/LauncherRankingStore.swift $L/LauncherSuggestions.swift
 FS=Szcast/Features/FileSearch
-FILE_INDEX="$FS/Service/FileIndex.swift $FS/Service/FileIndexSnapshot.swift $FS/Service/FileIndexCrawler.swift"
+FILE_INDEX="$FS/Service/FileIndex.swift $FS/Service/FileIndexSnapshot.swift $FS/Service/FileIndexCrawler.swift $LEARNING"
 run file-search-test       $FS/Model/*.swift
 run file-index-test        $FS/Model/*.swift $FILE_INDEX
 run file-search-session-test $FS/Model/*.swift $FS/Service/FileSearchSession.swift $FILE_INDEX
 run quicklook-test         Szcast/Palette/PaletteShortcut.swift Szcast/Features/FileSearch/Service/QuickLookCoordinator.swift
 run menu-search-test       $L/SearchRelevance.swift \
                            Szcast/Features/MenuSearch/Model/*.swift \
-                           Szcast/Features/MenuSearch/Service/*.swift
+                           Szcast/Features/MenuSearch/Service/*.swift \
+                           $LEARNING
 run window-switch-test     $L/SearchRelevance.swift \
                            Szcast/Features/WindowSwitcher/Model/*.swift
 run index file-search-performance $FS/Model/*.swift $FILE_INDEX
+run learning-test          $FS/Model/*.swift $FILE_INDEX $L/SearchRelevance.swift
 run ranking-test           $L/SearchRelevance.swift $L/ScriptRomanization.swift \
                            $L/LauncherMatch.swift $L/LauncherRankingStore.swift
 run scopes-test            $L/SearchScopes.swift
@@ -139,7 +142,9 @@ run favorites-test         $L/FavoriteSlots.swift
 run favorite-slot-target-test  $L/FavoriteSlots.swift
 run app-installation-test  $L/SearchRelevance.swift $L/ScriptRomanization.swift \
                            $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
-                           $L/LauncherRankingStore.swift $L/LauncherSuggestions.swift $L/SearchScopes.swift \
+                           $L/LauncherSuggestions.swift $L/SearchScopes.swift \
+                           $L/LauncherRankingStore.swift \
+                           $LEARNING \
                            Szcast/Features/Launcher/Service/AppIndex.swift \
                            Szcast/Features/Launcher/Service/AppLauncher.swift \
                            Szcast/Features/Launcher/Service/RunningAppsMonitor.swift \
@@ -205,6 +210,7 @@ run clipboard-test         Szcast/Features/Clipboard/Model/ClipboardStore.swift 
                            Szcast/Features/Clipboard/Model/ColorFormat.swift \
                            Szcast/Features/Clipboard/Model/ColorSpaces.swift
 run clipboard-coordinator-test Szcast/Features/Clipboard/UI/ClipboardCoordinator.swift \
+                           $LEARNING \
                            Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/Clipboard/Model/*.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
@@ -785,11 +791,18 @@ run notes-editor-test      Szcast/Platform/Signposts.swift \
                            Szcast/Platform/Appearance.swift \
                            Szcast/DesignSystem/PaletteThemePreset.swift Szcast/DesignSystem/Theme.swift \
                            Szcast/DesignSystem/InterfaceMetrics.swift \
+                           Szcast/DesignSystem/GlassEffectView.swift \
+                           Szcast/DesignSystem/Interaction/Motion.swift \
+                           Szcast/DesignSystem/Interaction/AnimatedPanel.swift \
                            Szcast/Platform/NotificationToken.swift \
                            Szcast/Features/TextInjection/Service/InjectableTextView.swift \
+                           Szcast/Features/AI/Model/SyntaxGrammar.swift \
+                           Szcast/Features/AI/Model/SyntaxStructuredLexers.swift \
+                           Szcast/Features/AI/Model/SyntaxHighlighter.swift \
                            Szcast/Features/Notes/Model/NoteDocument.swift \
                            Szcast/Features/Notes/Model/NoteTitle.swift \
                            Szcast/Features/Notes/Model/NoteMarkdown.swift \
+                           Szcast/Features/Notes/Model/NoteObsidianSyntax.swift \
                            Szcast/Features/Notes/Model/NoteMarkdownParser.swift \
                            Szcast/Features/Notes/Model/NoteInlineScanner.swift \
                            Szcast/Features/Notes/Model/NoteEditPlan.swift \
@@ -797,14 +810,18 @@ run notes-editor-test      Szcast/Platform/Signposts.swift \
                            Szcast/Features/Notes/Model/NoteFormatting.swift \
                            Szcast/Features/Notes/Model/NoteMarkdownEditing.swift \
                            Szcast/Features/Notes/Model/NoteRevealPolicy.swift \
+                           Szcast/Features/Notes/Model/NoteMarkdownExport.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownTypography.swift \
                            Szcast/Features/Notes/UI/NoteBlockDecoration.swift \
+                           Szcast/Features/Notes/UI/NoteBlockDrawingHelpers.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownStyler.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownRenderer.swift \
                            Szcast/Features/Notes/UI/NoteCheckboxGeometry.swift \
                            Szcast/Features/Notes/UI/NoteBlockLayoutFragment.swift \
                            Szcast/Features/Notes/UI/NoteLayoutFragmentProvider.swift \
                            Szcast/Features/Notes/UI/NoteTextViewEditing.swift \
+                           Szcast/Features/Notes/UI/NotesPanel.swift \
+                           Szcast/Features/Notes/UI/NoteCompletionController.swift \
                            Szcast/Features/Notes/UI/NoteTextView.swift \
                            Szcast/Features/Notes/UI/NoteEditorView.swift
 run -O index notes-editor-performance \
@@ -812,11 +829,18 @@ run -O index notes-editor-performance \
                            Szcast/Platform/Appearance.swift \
                            Szcast/DesignSystem/PaletteThemePreset.swift Szcast/DesignSystem/Theme.swift \
                            Szcast/DesignSystem/InterfaceMetrics.swift \
+                           Szcast/DesignSystem/GlassEffectView.swift \
+                           Szcast/DesignSystem/Interaction/Motion.swift \
+                           Szcast/DesignSystem/Interaction/AnimatedPanel.swift \
                            Szcast/Platform/NotificationToken.swift \
                            Szcast/Features/TextInjection/Service/InjectableTextView.swift \
+                           Szcast/Features/AI/Model/SyntaxGrammar.swift \
+                           Szcast/Features/AI/Model/SyntaxStructuredLexers.swift \
+                           Szcast/Features/AI/Model/SyntaxHighlighter.swift \
                            Szcast/Features/Notes/Model/NoteDocument.swift \
                            Szcast/Features/Notes/Model/NoteTitle.swift \
                            Szcast/Features/Notes/Model/NoteMarkdown.swift \
+                           Szcast/Features/Notes/Model/NoteObsidianSyntax.swift \
                            Szcast/Features/Notes/Model/NoteMarkdownParser.swift \
                            Szcast/Features/Notes/Model/NoteInlineScanner.swift \
                            Szcast/Features/Notes/Model/NoteEditPlan.swift \
@@ -824,14 +848,18 @@ run -O index notes-editor-performance \
                            Szcast/Features/Notes/Model/NoteFormatting.swift \
                            Szcast/Features/Notes/Model/NoteMarkdownEditing.swift \
                            Szcast/Features/Notes/Model/NoteRevealPolicy.swift \
+                           Szcast/Features/Notes/Model/NoteMarkdownExport.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownTypography.swift \
                            Szcast/Features/Notes/UI/NoteBlockDecoration.swift \
+                           Szcast/Features/Notes/UI/NoteBlockDrawingHelpers.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownStyler.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownRenderer.swift \
                            Szcast/Features/Notes/UI/NoteCheckboxGeometry.swift \
                            Szcast/Features/Notes/UI/NoteBlockLayoutFragment.swift \
                            Szcast/Features/Notes/UI/NoteLayoutFragmentProvider.swift \
                            Szcast/Features/Notes/UI/NoteTextViewEditing.swift \
+                           Szcast/Features/Notes/UI/NotesPanel.swift \
+                           Szcast/Features/Notes/UI/NoteCompletionController.swift \
                            Szcast/Features/Notes/UI/NoteTextView.swift \
                            Szcast/Features/Notes/UI/NoteEditorView.swift
 run slow -O raycast-test   Szcast/Features/Backup/Model/RaycastImportError.swift \

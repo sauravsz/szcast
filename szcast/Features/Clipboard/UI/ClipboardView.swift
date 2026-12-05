@@ -400,7 +400,7 @@ private struct ClipboardInfoSection: View {
                 }
             }
         }
-        .padding(.top, metrics.spacing.xl)
+        .padding(.top, metrics.spacing.md)
         .padding(.bottom, metrics.spacing.md)
         .task(id: item.id) { await loadDetails() }
     }
@@ -532,10 +532,13 @@ private struct ClipboardCodePreview: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if detectedLanguage != .plain {
+        let language = detectedLanguage
+        let isCode = language != .plain
+        let gutterWidth = max(18, CGFloat(String(min(lines.count, 400)).count * 8))
+        return VStack(alignment: .leading, spacing: 6) {
+            if isCode {
                 HStack {
-                    Text(detectedLanguage.rawValue)
+                    Text(language.rawValue)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(Color.accentColor)
                         .padding(.horizontal, 6)
@@ -549,25 +552,45 @@ private struct ClipboardCodePreview: View {
                 .padding(.horizontal, 4)
             }
 
-            ScrollView([.vertical, .horizontal], showsIndicators: true) {
-                LazyVStack(alignment: .leading, spacing: 2) {
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: isCode ? 2 : 6) {
                     ForEach(Array(lines.prefix(400).enumerated()), id: \.offset) { index, line in
-                        HStack(alignment: .top, spacing: 10) {
-                            if detectedLanguage != .plain {
+                        if isCode {
+                            HStack(alignment: .top, spacing: 10) {
                                 Text("\(index + 1)")
                                     .font(.system(size: 11, design: .monospaced))
                                     .foregroundStyle(Theme.Colors.textTertiary)
-                                    .frame(width: max(18, CGFloat(String(lines.count).count * 8)), alignment: .trailing)
+                                    .frame(width: gutterWidth, alignment: .trailing)
+                                Text(ClipboardSyntaxHighlighter.highlight(line, language: language))
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                            Text(ClipboardSyntaxHighlighter.highlight(line, language: detectedLanguage))
-                                .font(.system(size: 12, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            Text(verbatim: line)
+                                .font(.system(size: 13))
                                 .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                    if lines.count > 400 {
+                        Text("\(lines.count - 400) more lines…")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.Colors.textTertiary)
+                            .padding(.top, 4)
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(.vertical, 4)
+                .hideNativeScrollers()
+                .scrollOriginAnchor()
             }
+            .edgeDissolve()
+            .thinScrollbar()
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -592,26 +615,38 @@ private enum ClipboardSyntaxHighlighter {
                 return .json
             }
         }
-        if trimmed.contains("import ") || trimmed.contains("func ") || trimmed.contains("struct ") || trimmed.contains("@ViewBuilder") {
+        if trimmed.hasPrefix("---\n") {
+            return .plain
+        }
+        let firstLines = trimmed.components(separatedBy: "\n").prefix(20).joined(separator: "\n")
+        if firstLines.contains("import Foundation") || firstLines.contains("import SwiftUI")
+            || firstLines.contains("import AppKit") || firstLines.contains("@MainActor")
+            || firstLines.contains("@Observable")
+            || (firstLines.contains("func ") && firstLines.contains("{"))
+            || (firstLines.contains("struct ") && firstLines.contains("{"))
+        {
             return .swift
         }
-        if trimmed.contains("const ") || trimmed.contains("function ") || trimmed.contains("export default") {
+        if firstLines.contains("const ") && (firstLines.contains("=>") || firstLines.contains("= "))
+            || firstLines.contains("function ") && firstLines.contains("{")
+            || firstLines.contains("export default ")
+        {
             return .javascript
         }
-        if trimmed.contains("def ") || trimmed.contains("class ") || trimmed.contains("print(") {
+        if (firstLines.contains("def ") && firstLines.contains(":"))
+            || (firstLines.contains("from ") && firstLines.contains(" import "))
+        {
             return .python
         }
-        if trimmed.lowercased().contains("select ") && trimmed.lowercased().contains("from ") {
+        let lower = firstLines.lowercased()
+        if lower.hasPrefix("select ") && lower.contains(" from ") {
             return .sql
         }
-        if trimmed.hasPrefix("#!/") || trimmed.contains("echo ") || trimmed.contains("export ") {
+        if trimmed.hasPrefix("#!/") {
             return .shell
         }
-        if trimmed.hasPrefix("<") && trimmed.hasSuffix(">") {
+        if trimmed.hasPrefix("<") && trimmed.hasSuffix(">") && trimmed.contains("</") {
             return .html
-        }
-        if (trimmed.contains("{") && trimmed.contains("}")) || trimmed.contains(";") {
-            return .swift
         }
         return .plain
     }
@@ -650,7 +685,10 @@ private enum ClipboardSyntaxHighlighter {
             }
         }
 
-        let kwPattern = "\\b(func|let|var|const|def|class|struct|enum|import|from|return|if|else|switch|case|default|while|for|in|try|catch|async|await|select|from|where|insert|delete|update|table|public|private|static|override)\\b"
+        let kwPattern =
+            "\\b(func|let|var|const|def|class|struct|enum|import|from|return|if|else|switch|case|"
+            + "default|while|for|in|try|catch|async|await|select|where|insert|delete|update|"
+            + "table|public|private|static|override)\\b"
         if let kwRegex = try? NSRegularExpression(pattern: kwPattern, options: [.caseInsensitive]) {
             let matches = kwRegex.matches(in: line, range: fullRange)
             for m in matches {

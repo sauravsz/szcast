@@ -72,7 +72,12 @@ final class EmojiCoordinator {
 
     private func recordAndAutoKeyword(_ entry: EmojiEntry, query: String?) {
         frequentEmoji.record(entry.glyph)
-        if settings.emojiSaveAIKeywords, let query = query?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
+        let cleaned = query?.trimmingCharacters(in: .whitespacesAndNewlines)
+        core?.learningStore.recordInteraction(
+            scope: .emoji, itemKey: entry.glyph,
+            query: cleaned?.isEmpty == false ? cleaned : nil,
+            signal: .open, context: core?.currentLearningContext())
+        if settings.emojiSaveAIKeywords, let query = cleaned, !query.isEmpty {
             CustomEmojiKeywordStore.shared.addKeyword(query, for: entry.glyph)
         }
     }

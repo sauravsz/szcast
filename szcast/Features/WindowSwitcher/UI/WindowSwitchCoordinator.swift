@@ -83,6 +83,8 @@ final class WindowSwitchCoordinator {
     /// Every open sweeps anew, a restore included: hiding dropped the last snapshot.
     func load() {
         guard hasAccessibility() else { return }
+        session.learning = core.learningStore
+        session.contextProvider = { [weak core] in core?.currentLearningContext() }
         session.present(WindowSwitchSweep.snapshot(ranks: WindowZOrder.appRanks()))
     }
 
@@ -92,6 +94,15 @@ final class WindowSwitchCoordinator {
         guard let element = liveElement(for: entry) else {
             Task { await self.reportGone(entry) }
             return
+        }
+        let q = session.activeQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        core.learningStore.recordInteraction(
+            scope: .window, itemKey: entry.bundleID, query: q.isEmpty ? nil : q,
+            signal: .open, context: core.currentLearningContext())
+        if !q.isEmpty, let idx = session.filtered.firstIndex(of: entry), idx > 0 {
+            let skipped = Array(session.filtered.prefix(idx).prefix(2).map(\.bundleID))
+            core.learningStore.recordSkip(
+                scope: .window, query: q, skippedItemKeys: skipped, chosenItemKey: entry.bundleID)
         }
         // Restoring focus reactivates the displaced app, which races the raise below.
         paletteCoordinator.hidePalette(restoreFocus: false)

@@ -21,17 +21,15 @@ struct NotesSettingsView: View {
 
             DashboardSettingsCard(anchor: .notesOptions) {
                 DashboardLabeledRow {
-                    SettingsRowTitle(.notesOptions, "Render Markdown")
+                    SettingsRowTitle(.notesOptions, "Font Size")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Formats as you type.")
+                    Text("\(Int(settings.notesFontSize)) pt (default: 15 pt)")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
-                    Toggle("", isOn: $settings.notesRendersMarkdown)
+                    Stepper("", value: $settings.notesFontSize, in: 11...28, step: 1)
                         .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(DashboardPalette.switchTint)
                 }
                 .settingsEnabled(settings.notesEnabled)
 
@@ -47,7 +45,7 @@ struct NotesSettingsView: View {
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
                 }
-                .settingsEnabled(settings.notesEnabled && settings.notesRendersMarkdown)
+                .settingsEnabled(settings.notesEnabled)
 
                 DashboardDivider()
 

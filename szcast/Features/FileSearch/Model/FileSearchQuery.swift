@@ -11,6 +11,7 @@ enum FileSearchQuery {
     static let nonASCIIBit: UInt64 = 1 << 40
 
     struct Prepared: Sendable {
+        let rawQuery: String
         let terms: [[UInt8]]
         let whole: [UInt8]
         let mask: UInt64
@@ -48,7 +49,8 @@ enum FileSearchQuery {
     }
 
     static func launcherResults(
-        _ query: String, favorites: [FileSearchResult], indexed: [FileSearchResult]
+        _ query: String, favorites: [FileSearchResult],
+        learned: [FileSearchResult] = [], indexed: [FileSearchResult]
     ) -> [FileSearchResult] {
         guard let prepared = prepare(query) else { return [] }
         guard !prepared.terms.isEmpty else { return Array(indexed.prefix(launcherLimit)) }
@@ -58,9 +60,10 @@ enum FileSearchQuery {
                 prepared.terms.allSatisfy { find($0, in: name) != nil }
             }
         }
-        let favoriteIDs = Set(favorites.map(\.id))
-        let results = answersLauncher(query) ? indexed.filter { !favoriteIDs.contains($0.id) } : []
-        return Array((favorites + results).prefix(launcherLimit))
+        var seen = Set(favorites.map(\.id))
+        let uniqueLearned = learned.filter { seen.insert($0.id).inserted }
+        let results = answersLauncher(query) ? indexed.filter { seen.insert($0.id).inserted } : []
+        return Array((favorites + uniqueLearned + results).prefix(launcherLimit))
     }
 
     /// No name holds a `/`, so a typed path searches its components through folders instead.
@@ -78,7 +81,7 @@ enum FileSearchQuery {
         let whole = Array(terms.joined(separator: [0x20]))
         // From the terms, not `whole`: its spaces are no letter a name has to contain.
         return Prepared(
-            terms: terms, whole: whole, mask: mask(of: terms.joined()),
+            rawQuery: query, terms: terms, whole: whole, mask: mask(of: terms.joined()),
             termMasks: terms.map { mask(of: $0) }, location: location)
     }
 

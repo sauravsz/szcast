@@ -274,7 +274,11 @@ struct RootPaletteView: View {
                 onActivate: activateMenuItem)
         case .openWith(let targetURL):
             let filtered = OpenWithMenu.content(for: targetURL, core: core)
-                .matching(ActionMenuSearchQuery(vm.menuQuery))
+                .matching(
+                    ActionMenuSearchQuery(vm.menuQuery),
+                    rawQuery: vm.menuQuery,
+                    learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
+                    learningContext: core.currentLearningContext())
             return PaletteMenuContent(
                 popover: filtered.content, selection: $menuSelection,
                 visibleRows: Theme.Size.appMenuVisibleRows,
@@ -282,7 +286,11 @@ struct RootPaletteView: View {
                     placeholder: String(localized: "Search applications…"), placement: .bottom),
                 onActivate: activateMenuItem, preferredSelection: filtered.bestMatch)
         case .app:
-            let filtered = appMenuContent.matching(ActionMenuSearchQuery(vm.menuQuery))
+            let filtered = appMenuContent.matching(
+                ActionMenuSearchQuery(vm.menuQuery),
+                rawQuery: vm.menuQuery,
+                learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
+                learningContext: core.currentLearningContext())
             return PaletteMenuContent(
                 popover: filtered.content, selection: $menuSelection,
                 visibleRows: Theme.Size.appMenuVisibleRows,
@@ -1351,7 +1359,11 @@ struct RootPaletteView: View {
     private func headerMenu(
         _ popover: PopoverMenuContent, width: CGFloat, extraRowsHeight: CGFloat = 0
     ) -> PaletteMenuContent {
-        let filtered = popover.matching(ActionMenuSearchQuery(vm.menuQuery))
+        let filtered = popover.matching(
+            ActionMenuSearchQuery(vm.menuQuery),
+            rawQuery: vm.menuQuery,
+            learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
+            learningContext: core.currentLearningContext())
         return PaletteMenuContent(
             popover: filtered.content, selection: $menuSelection, width: width,
             search: PopoverMenu.Search(placeholder: String(localized: "Search…"), placement: .top),
@@ -1626,6 +1638,13 @@ struct RootPaletteView: View {
     private func activateMenuItem(_ index: Int) {
         guard let content = menuContent, (0..<content.rowCount).contains(index) else { return }
         guard content.isSelectable(index) else { return }
+        if let title = content.titleAt(index), !title.isEmpty {
+            let q = vm.menuQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            core.learningStore.recordInteraction(
+                scope: .actionMenu, itemKey: "palette:" + title,
+                query: q.isEmpty ? nil : q, signal: .open,
+                context: core.currentLearningContext())
+        }
         if content.keepsMenuOpen(index) {
             let fromActions = openMenu == .actions
             content.activate(index)

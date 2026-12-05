@@ -37,6 +37,7 @@ struct NotesEditorTests {
         testTextHeight(rendersMarkdown: false)
         testTextHeight(rendersMarkdown: true)
         testHeightBeforeDraw()
+        testObsidianLivePreviewAndFontSize()
         print(failures == 0 ? "Notes editor tests passed" : "\(failures) tests failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -434,7 +435,7 @@ struct NotesEditorTests {
             (prefix: "- [ ] ", rendersMarkdown: true, revealed: false, hidden: true),
             (prefix: "## ", rendersMarkdown: true, revealed: false, hidden: true),
             (prefix: "> ", rendersMarkdown: true, revealed: false, hidden: true),
-            (prefix: "12. ", rendersMarkdown: true, revealed: true, hidden: false),
+            (prefix: "12. ", rendersMarkdown: true, revealed: true, hidden: true),
             (prefix: "- ", rendersMarkdown: false, revealed: false, hidden: false)
         ]
         let intro = "Intro\n"
@@ -592,10 +593,11 @@ struct NotesEditorTests {
         editor.textView.insertText("| --- | --- |\n", replacementRange: editor.textView.selectedRange())
         editor.textView.setSelectedRange(NSRange(location: 0, length: 0))
         let code = (editor.textView.string as NSString).range(of: "`a`").location
+        let lastCell = (editor.textView.string as NSString).range(of: "| i").location + 2
         check(
-            "typing a delimiter row turns every row into a literal monospaced table",
-            font(in: editor.textView, at: code) == NoteMarkdownTypography.codeBlock
-                && font(in: editor.textView, at: lastRow()) == NoteMarkdownTypography.codeBlock
+            "typing a delimiter row turns every row into a styled monospaced table",
+            font(in: editor.textView, at: code)?.fontDescriptor.symbolicTraits.contains(.monoSpace) == true
+                && font(in: editor.textView, at: lastCell) == NoteMarkdownTypography.codeBlock
                 && editor.textView.string.contains("| `c` | d |"))
     }
 
@@ -677,14 +679,14 @@ struct NotesEditorTests {
             NoteEditorInput(id: NoteID(rawValue: "Spacing.md"), source: source, epoch: 4))
         editor.textView.setSelectedRange(NSRange(location: text.length, length: 0))
         check(
-            "non-list paragraphs retain native spacing",
-            style(at: text.range(of: "plain").location) == nil
+            "moving between blocks sets balanced vertical transition spacing",
+            style(at: text.range(of: "plain").location)?.paragraphSpacing == Theme.Spacing.sm
                 && style(at: text.range(of: "- [ ] code").location)?.paragraphSpacing == 0)
         editor.textView.setSelectedRange(NSRange(location: 3, length: 0))
         check("a revealed task keeps its spacing", style(at: 0)?.paragraphSpacing == Theme.Spacing.md)
         editor.textView.setSelectedRange(NSRange(location: 0, length: 6))
         editor.textView.insertText("", replacementRange: editor.textView.selectedRange())
-        check("removing a task marker removes its spacing", style(at: 0) == nil)
+        check("removing a task marker removes its task decoration", decoration(in: editor.textView, at: 0) == nil)
         editor.coordinator.editorUndoManager.undo()
         check("undo restores task source without adding blank lines", editor.textView.string == source)
     }
@@ -719,13 +721,13 @@ struct NotesEditorTests {
         let ordered = text.range(of: "1. first").location
         editor.textView.setSelectedRange(NSRange(location: ordered + 4, length: 0))
         check(
-            "a number keeps the same gray under the caret",
-            color(in: editor.textView, at: ordered)?.cgColor == gray)
+            "an ordered item keeps its rendered label under the caret",
+            shape("1. first") == .ordered(level: 0, label: "1."))
         let task = text.range(of: "- [ ] open").location
         editor.textView.setSelectedRange(NSRange(location: task + 6, length: 0))
         check(
-            "a task marker keeps the same gray under the caret",
-            color(in: editor.textView, at: task)?.cgColor == gray)
+            "a task keeps its rendered checkbox under the caret",
+            shape("- [ ] open") == .task(level: 0, checked: false))
         let renderedIndent = paragraphStyle(in: editor.textView, at: bullet)?.headIndent
         editor.textView.setSelectedRange(NSRange(location: bullet + 3, length: 0))
         check("a bullet keeps its dot under the caret", shape("- bullet") == .bullet(level: 0))
@@ -1231,6 +1233,63 @@ struct NotesEditorTests {
             print("FAIL: \(message)")
             return
         }
+    }
+
+    private static func testObsidianLivePreviewAndFontSize() {
+        let source = "> [!TIP] Quick Tip\n> Highlight ==this== and link [[Target]]\n\n```swift\nlet value = 42\n```"
+        let input = NoteEditorInput(id: NoteID(rawValue: "Obsidian.md"), source: source, epoch: 1)
+        let editor = makeEditor(input: input, rendersMarkdown: true)
+        let ns = source as NSString
+        editor.textView.setSelectedRange(NSRange(location: 0, length: 0))
+
+        let calloutDec = decoration(in: editor.textView, at: 0)
+        if case .callout(kind: .tip, edge: .top, isHeader: true, _) = calloutDec?.shape {
+            check("callout decoration applied to header line", true)
+        } else {
+            check("callout decoration applied to header line", false)
+        }
+
+        let hlLoc = ns.range(of: "this").location
+        let hlBg = editor.textView.textStorage?.attribute(.backgroundColor, at: hlLoc, effectiveRange: nil) as? NSColor
+        check("highlight renders translucent background fill", hlBg != nil && hlBg != NSColor.clear)
+
+        let wikiLoc = ns.range(of: "Target").location
+        let wikiTarget = editor.textView.textStorage?.attribute(.noteWikilink, at: wikiLoc, effectiveRange: nil) as? String
+        check("wikilink attribute carries target note name", wikiTarget == "Target")
+
+        let kwLoc = ns.range(of: "let").location
+        let kwColor = color(in: editor.textView, at: kwLoc)
+        check("swift code block receives syntax keyword highlighting",
+            kwColor != nil && kwColor != color(in: editor.textView, at: hlLoc))
+
+        let baseHeight = laidOutHeight(of: editor.textView)
+        editor.coordinator.setFontSize(22)
+        let zoomedHeight = laidOutHeight(of: editor.textView)
+        check("increasing Notes font size increases laid-out editor height", zoomedHeight > baseHeight)
+
+        editor.coordinator.setFontSize(15)
+        let headingSource = "# Section\nHidden line inside section\n# Next"
+        editor.coordinator.update(NoteEditorInput(id: NoteID(rawValue: "Fold.md"), source: headingSource, epoch: 2))
+        let unfoldedHeight = laidOutHeight(of: editor.textView)
+        check("folding heading toggles cleanly", editor.coordinator.toggleFold(atLine: 0))
+        let foldedHeight = laidOutHeight(of: editor.textView)
+        check("folded heading reduces laid-out editor height without mutating Markdown",
+            foldedHeight < unfoldedHeight && editor.textView.string == headingSource)
+
+        editor.textView.setSelectedRange(NSRange(location: 2, length: 7))
+        _ = editor.textView.performKeyEquivalent(
+            with: keyDown("H", keyCode: 0x04, modifiers: [.command, .shift], in: editor.window))
+        check("Shift-Cmd-H wraps selection in highlight markers", editor.textView.string.contains("==Section=="))
+
+        editor.coordinator.update(NoteEditorInput(id: NoteID(rawValue: "Link.md"), source: "hello", epoch: 3))
+        editor.textView.setSelectedRange(NSRange(location: 0, length: 5))
+        _ = editor.textView.performKeyEquivalent(
+            with: keyDown("K", keyCode: 0x28, modifiers: [.command, .shift], in: editor.window))
+        check("Shift-Cmd-K wraps selection as Markdown link", editor.textView.string == "[hello](url)")
+
+        let cmdK = editor.textView.performKeyEquivalent(
+            with: keyDown("k", keyCode: 0x28, modifiers: [.command], in: editor.window))
+        check("Cmd-K is left free for window-level Action Panel", !cmdK)
     }
 }
 

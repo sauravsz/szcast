@@ -105,9 +105,13 @@ that names a symbolic link directly keeps that link as the target of row actions
 1 elsewhere in plain sight (`/Applications`, `/Users/Shared`), 0 for hidden paths, system folders,
 `~/Library` and anything inside a bundle.
 
-An empty query lists **Recent**: the 20 newest files with prior 2, by modification date. The session
-keeps those rows across closes and recomputes them in the background whenever the index is swapped in
-or a live update reaches a file Recent can list, so the screen opens on current rows at once. That
+An empty query lists **Recent**: files opened or acted on through szcast appear first (with missing or
+trashed paths automatically pruned on access), backfilled up to 20 entries by modification date from
+`prior == 2` files. The session keeps those rows across closes and recomputes them in the background
+whenever the index is swapped in or a live update reaches a file Recent can list, so the screen opens
+on current rows at once. When typing a query, `FileIndex` also scans learned file records in a side
+channel before the 200-item `TopHits` cutoff so previously opened files surface on partial queries
+while preserving un-skipped exact filename/stem matches at #1.
 recompute never touches the published results, so a list on screen holds still. Each run is stamped,
 and one that finishes after a newer one is dropped.
 
@@ -280,9 +284,9 @@ delay old, since the reset clears its session.
 **Show in launcher** (`fileSearchShowInLauncher`, under the feature switch) adds a **Files** section to
 root search, between the ranked results and the `Use "…" with` fallbacks, so ↵ on a typed app name never
 opens a file. It lists the top five hits (`FileSearchQuery.launcherLimit`) once the trimmed query has
-three characters (`launcherMinimumLength`), the threshold category search uses. Shorter queries
-cancel the search and release its rows, except a path with no words (`/`, `~`, `~/`), which lists only
-its own row.
+three characters (`launcherMinimumLength`), or at 1–2 characters when learned files match the query
+without overriding the primary launcher Return target. Shorter unlearned queries cancel the search and
+release its rows, except a path with no words (`/`, `~`, `~/`), which lists only its own row.
 
 The launcher borrows this screen's `FileSearchSession` rather than keeping its own. Only one palette
 mode shows at a time, so nothing is held twice. An index swap or a trashed row updates both. And the

@@ -12,7 +12,20 @@ struct SnippetsScreen: PaletteScreen {
     var rows: [SnippetBrowserRow] {
         let query = vm.query.trimmingCharacters(in: .whitespaces)
         if !query.isEmpty {
-            return store.browserRows(matching: query, in: vm.snippetFolderPath).map { .snippet($0) }
+            let base = store.browserRows(matching: query, in: vm.snippetFolderPath)
+            let snap = core.learningStore.snapshot(for: .snippet)
+            guard !snap.items.isEmpty else { return base.map { .snippet($0) } }
+            let ctx = core.currentLearningContext()
+            let sorted = base.enumerated().sorted { lhs, rhs in
+                let lBoost = AdaptiveRanker.boost(
+                    for: lhs.element.id, query: query, snapshot: snap, context: ctx).total
+                let rBoost = AdaptiveRanker.boost(
+                    for: rhs.element.id, query: query, snapshot: snap, context: ctx).total
+                let lScore = lBoost - Double(lhs.offset) * 140
+                let rScore = rBoost - Double(rhs.offset) * 140
+                return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+            }.map(\.element)
+            return sorted.map { .snippet($0) }
         }
         let currentFolder = vm.snippetFolderPath
         let folders = store.childFolders(in: currentFolder, includeDisabled: false).map { folder in
@@ -70,6 +83,7 @@ struct SnippetsScreen: PaletteScreen {
             vm.snippetFolderPath = folder.path
             vm.query = ""
         case .snippet(let record):
+            recordLearning(for: record, signal: .open)
             core.snippetCoordinator.expandSnippetFromPalette(id: record.id)
         case nil:
             break
@@ -78,9 +92,28 @@ struct SnippetsScreen: PaletteScreen {
 
     func secondary(at selection: Int) -> Bool {
         guard case .snippet(let record) = row(at: selection) else { return false }
+        recordLearning(for: record, signal: .secondaryAction)
         core.snippetCoordinator.performFromPalette(
             core.settings.snippetsDefaultAction.alternate, id: record.id)
         return true
+    }
+
+    private func recordLearning(for record: StoredSnippet, signal: LearningSignalKind) {
+        let q = vm.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        core.learningStore.recordInteraction(
+            scope: .snippet, itemKey: record.id, query: q.isEmpty ? nil : q,
+            signal: signal, path: record.fileURL.path, context: core.currentLearningContext())
+        if !q.isEmpty, let idx = rows.firstIndex(where: {
+            if case .snippet(let s) = $0 { return s.id == record.id }
+            return false
+        }), idx > 0 {
+            let skipped = rows.prefix(idx).prefix(2).compactMap { row -> String? in
+                if case .snippet(let s) = row { return s.id }
+                return nil
+            }
+            core.learningStore.recordSkip(
+                scope: .snippet, query: q, skippedItemKeys: skipped, chosenItemKey: record.id)
+        }
     }
 
     func move(_ delta: Int, axis: PaletteAxis, from selection: Int) -> Int? {

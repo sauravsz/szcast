@@ -32,7 +32,11 @@ struct NoteFormattingBar: View {
             symbol: "chevron.left.forwardslash.chevron.right", title: String(localized: "Inline Code"),
             shortcut: "⌘E", action: .toggleInline(.code)
         ) { $0.inlineStyles.contains(.code) },
-        Control(symbol: "link", title: String(localized: "Link"), shortcut: "⌘K", action: .toggleLink) {
+        Control(
+            symbol: "highlighter", title: String(localized: "Highlight"),
+            shortcut: "⇧⌘H", action: .toggleInline(.highlight)
+        ) { $0.inlineStyles.contains(.highlight) },
+        Control(symbol: "link", title: String(localized: "Link"), shortcut: "⇧⌘K", action: .toggleLink) {
             $0.isLink
         }
     ]

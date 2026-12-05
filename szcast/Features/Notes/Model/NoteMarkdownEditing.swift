@@ -20,6 +20,16 @@ enum NoteMarkdownEditing {
         case .toggleList(let style): return document.toggleList(style, in: selection)
         case .toggleCodeBlock: return document.toggleCodeBlock(in: selection)
         case .toggleQuote: return document.toggleQuote(in: selection)
+        case .insertCallout(let kind):
+            return document.insertBlockSnippet(
+                "> [!\(kind.rawValue.uppercased())] ", caretDelta: nil, at: selection)
+        case .insertTable:
+            return document.insertBlockSnippet(
+                "| Column 1 | Column 2 |\n| --- | --- |\n|  |  |", caretDelta: 2, at: selection)
+        case .insertMathBlock:
+            return document.insertBlockSnippet("$$\n\n$$", caretDelta: 3, at: selection)
+        case .insertDivider:
+            return document.insertBlockSnippet("---\n", caretDelta: nil, at: selection)
         case .toggleTask(let lineIndex): return document.toggleTask(lineIndex, keeping: selection)
         case .typedSpace: return document.typedSpace(at: selection)
         case .pasteURL(let string): return document.pasteURL(string, over: selection)
@@ -75,6 +85,15 @@ enum NoteMarkdownEditing {
                         selection: NSRange(location: line.range.location, length: 0))
                 }
                 return inserting("\n" + text.substring(with: marker), at: caret)
+            case .callout(_, _, let isHeader, let titleOffset):
+                if !isHeader && isEmptyItem {
+                    return NoteEditPlan(
+                        range: marker, replacement: "",
+                        selection: NSRange(location: line.range.location, length: 0))
+                }
+                let prefix = isHeader ? "> " : text.substring(with: marker)
+                if isHeader && caret < titleOffset { return nil }
+                return inserting("\n" + prefix, at: caret)
             default:
                 return nil
             }
@@ -91,7 +110,7 @@ enum NoteMarkdownEditing {
             case .bullet, .ordered, .task:
                 guard line.level == 0 else { return outdent(selection) }
                 return renumbered(removing: marker, caret: line.range.location)
-            case .quote:
+            case .quote, .callout:
                 return NoteEditPlan(
                     range: marker, replacement: "",
                     selection: NSRange(location: line.range.location, length: 0))
@@ -435,9 +454,22 @@ enum NoteMarkdownEditing {
             return markdown.fenceBlocks.first { $0.contains(first) && $0.contains(last) }
         }
 
+        func insertBlockSnippet(_ snippet: String, caretDelta: Int?, at selection: NSRange) -> NoteEditPlan {
+            let lineIndex = markdown.lineIndex(at: selection.location)
+            let isBlank = lineIndex.map { markdown.lines[$0].kind == .blank } ?? true
+            let prefix = isBlank ? "" : "\n"
+            let replacement = prefix + snippet
+            let caret = selection.location + (caretDelta.map { prefix.utf16.count + $0 } ?? replacement.utf16.count)
+            return NoteEditPlan(
+                range: selection, replacement: replacement,
+                selection: NSRange(location: caret, length: 0))
+        }
+
         private static func isQuote(_ kind: Line.Kind) -> Bool {
-            if case .quote = kind { return true }
-            return false
+            switch kind {
+            case .quote, .callout: true
+            default: false
+            }
         }
 
         // MARK: - Formatting
@@ -653,6 +685,7 @@ enum NoteMarkdownEditing {
             case .italic: "_"
             case .strikethrough: "~~"
             case .code: "`"
+            case .highlight: "=="
             }
         }
 
@@ -661,7 +694,8 @@ enum NoteMarkdownEditing {
         ) -> Bool {
             switch (kind, style) {
             case (.strong, .bold), (.strongEmphasis, .bold), (.emphasis, .italic),
-                (.strongEmphasis, .italic), (.strikethrough, .strikethrough), (.code, .code):
+                (.strongEmphasis, .italic), (.strikethrough, .strikethrough), (.code, .code),
+                (.highlight, .highlight):
                 true
             default:
                 false

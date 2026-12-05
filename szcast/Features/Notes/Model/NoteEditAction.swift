@@ -1,7 +1,7 @@
 import Foundation
 
 enum NoteEditAction: Sendable, Equatable {
-    enum InlineStyle: Sendable, CaseIterable { case bold, italic, strikethrough, code }
+    enum InlineStyle: Sendable, CaseIterable { case bold, italic, strikethrough, code, highlight }
     enum ListStyle: Sendable { case bullet, ordered, task }
 
     case newline
@@ -15,6 +15,10 @@ enum NoteEditAction: Sendable, Equatable {
     case toggleList(ListStyle)
     case toggleCodeBlock
     case toggleQuote
+    case insertCallout(NoteCalloutKind)
+    case insertTable
+    case insertMathBlock
+    case insertDivider
     case toggleTask(lineIndex: Int)
     /// The `[] ` input rule.
     case typedSpace

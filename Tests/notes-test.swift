@@ -27,6 +27,7 @@ struct NotesTests {
         try await testStoreRecoversFromFailures()
         try await testStoreRelocates()
         try testImageAttachments()
+        testObsidianSyntaxAndExport()
 
         print(failures == 0 ? "Notes tests passed" : "\(failures) tests failed")
         exit(failures == 0 ? 0 : 1)
@@ -1229,8 +1230,8 @@ struct NotesTests {
                 4, from: 5, steppingByCharacter: true, markdown: NoteMarkdownParser.parse("a\r\n- b"),
                 revealed: [1]) == 1)
         check(
-            "a revealed number is visible, so the caret may enter it",
-            caret(6, from: 9, revealed: [2]) == 6)
+            "a revealed number keeps its marker hidden, so its line snaps to content too",
+            caret(6, from: 9, revealed: [2]) == 9)
         check("a hidden number keeps the caret out", caret(7, from: 0) == 9)
         check("a hidden heading marker keeps the caret out", caret(11, from: 0) == 13)
         check("content is never moved", caret(5, from: 0) == 5)
@@ -1255,11 +1256,17 @@ struct NotesTests {
             "a revealed bullet still hides its marker",
             NoteRevealPolicy.hidesMarker(of: lines[1], isRevealed: true))
         check(
-            "a revealed number shows its marker",
-            !NoteRevealPolicy.hidesMarker(of: lines[2], isRevealed: true))
+            "a revealed number keeps its marker hidden",
+            NoteRevealPolicy.hidesMarker(of: lines[2], isRevealed: true))
         check(
             "a paragraph has no marker to hide",
             !NoteRevealPolicy.hidesMarker(of: lines[0], isRevealed: false))
+        check(
+            "Obsidian Live Preview keeps callout and task markers hidden under the caret",
+            NoteRevealPolicy.hidesMarker(
+                of: NoteMarkdownParser.parse("- [ ] item\n> [!NOTE] body").lines[0], isRevealed: true)
+                && NoteRevealPolicy.hidesMarker(
+                    of: NoteMarkdownParser.parse("- [ ] item\n> [!NOTE] body").lines[1], isRevealed: true))
     }
 
     /// Applies an action to a source whose selection is marked `|` or `«…»`; marks the result.
@@ -1410,6 +1417,61 @@ struct NotesTests {
         }
         print("FAIL: \(message)")
         failures += 1
+    }
+
+    private static func testObsidianSyntaxAndExport() {
+        let sample =
+            "---\ntitle: MBA Plan\n---\n\n> [!WARNING] Deadline\n"
+            + "> Submit ==Friday== and link [[Supply Chain|SC]].\n\n"
+            + "$$\na^2 + b^2 = c^2\n$$\n\nPrice is $10 and $20 but formula is $x_1 + y_2$."
+        let front = NoteMarkdownParser.parse(sample)
+        check("YAML frontmatter parses as frontmatter band", {
+            if case .frontmatter = front.lines[0].kind, case .frontmatter = front.lines[2].kind { return true }
+            return false
+        }())
+        let calloutIdx = front.lines.firstIndex {
+            if case .callout(kind: .warning, edge: .top, isHeader: true, _) = $0.kind { return true }
+            return false
+        }
+        check("callout header and body parse", calloutIdx != nil)
+        if let bodyLineIdx = calloutIdx.map({ $0 + 1 }) {
+            let inlines = front.inlines(of: front.lines[bodyLineIdx])
+            check("highlight inline parses", inlines.contains { $0.kind == .highlight })
+            check("wikilink alias parses", inlines.contains {
+                if case .wikilink(target: "Supply Chain", alias: "SC") = $0.kind { return true }
+                return false
+            })
+        }
+        check("math block parses", front.lines.contains {
+            if case .mathBlock = $0.kind { return true }
+            return false
+        })
+        if let last = front.lines.last(where: { $0.kind == .paragraph }) {
+            let inlines = front.inlines(of: last)
+            let maths = inlines.filter { $0.kind == .math }
+            check("inline math ignores currency prices and captures formula", maths.count == 1)
+        }
+
+        let foldMD = NoteMarkdownParser.parse("# Top\nSub\n## Child\nDetail\n# Next")
+        var foldState = NoteFoldState()
+        let noteID = NoteID(rawValue: "Fold.md")
+        check("heading fold range spans until next same-level heading",
+            foldState.foldableRange(startingAt: 0, in: foldMD) == 1...3)
+        _ = foldState.toggle(lineIndex: 0, noteID: noteID, in: foldMD)
+        check("folding hides inner heading lines", foldState.hiddenLines(for: noteID, in: foldMD) == IndexSet(1...3))
+
+        let slash = NoteSlashCommand.matching("call")
+        check("slash search finds callout commands", !slash.isEmpty)
+
+        let units = Array("hello".utf16)
+        let wrapped = NoteAutoPair.planTyping("*", selection: NSRange(location: 0, length: 5), in: units, markdown: .empty)
+        check("auto-pair wraps selection without dropping text", wrapped?.replacement == "*hello*")
+
+        let html = NoteMarkdownExport.html(title: "Demo", from: "# Title\n\n==Hi== and [[Plan|P]]")
+        check("HTML export includes title, mark, and escaped body",
+            html.contains("<title>Demo</title>") && html.contains("<mark>Hi</mark>") && html.contains("<h1>Title</h1>"))
+        let plain = NoteMarkdownExport.plainText(from: "- [x] ==Done== with [[Note]]")
+        check("Plain export strips highlight and wikilink delimiters", plain == "[x] Done with Note")
     }
 }
 

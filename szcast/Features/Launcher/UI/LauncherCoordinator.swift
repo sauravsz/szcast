@@ -71,6 +71,18 @@ final class LauncherCoordinator {
                 AppEntry.Kind.matching(by: LauncherOrder.CategoryQuery($0)).contains(app.kind) ? nil : $0
             }
             ranking.visit(itemKey: app.preferenceKey, query: term)
+            let context = core.currentLearningContext()
+            core.learningStore.recordInteraction(
+                scope: .launcher, itemKey: app.preferenceKey, query: term,
+                signal: .open, context: context)
+            if let term, !term.isEmpty {
+                let skipped = core.appIndex.topPreferenceKeys(above: app.preferenceKey, for: term)
+                if !skipped.isEmpty {
+                    core.learningStore.recordSkip(
+                        scope: .launcher, query: term, skippedItemKeys: skipped,
+                        chosenItemKey: app.preferenceKey)
+                }
+            }
         }
         // Commands dispatch before the palette hides: mode-switching commands keep it open.
         // A command that opens a screen seeds it with what is left after its own name, so
@@ -468,6 +480,7 @@ final class LauncherCoordinator {
 
     func resetRanking(for app: AppEntry) {
         ranking.reset(itemKey: app.preferenceKey)
+        core.learningStore.pruneItem(scope: .launcher, itemKey: app.preferenceKey)
     }
 
     func showInFinder(_ app: AppEntry) {
@@ -481,6 +494,9 @@ final class LauncherCoordinator {
     }
 
     func openWith(_ app: AppEntry) {
+        core.learningStore.recordInteraction(
+            scope: .launcher, itemKey: app.preferenceKey, query: nil,
+            signal: .openWith, context: core.currentLearningContext())
         openWithURL(app.url)
     }
 

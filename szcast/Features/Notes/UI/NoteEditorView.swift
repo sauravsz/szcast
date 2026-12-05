@@ -4,7 +4,11 @@ import SwiftUI
 struct NoteEditorView: NSViewRepresentable {
     let input: NoteEditorInput
     let rendersMarkdown: Bool
-    var notesDirectory: URL? = nil
+    var fontSize: CGFloat = NoteMarkdownTypography.defaultBodySize
+    var notesDirectory: URL?
+    var availableNoteTitles: [String] = []
+    var onOpenWikilink: ((String) -> Void)?
+    var onHeightChange: (() -> Void)?
     let onSourceChange: (String) -> Void
     let onCharacterCountChange: (NoteEditorInput, Int) -> Void
     let onFormattingChange: (NoteEditorInput, NoteFormatting) -> Void
@@ -39,12 +43,15 @@ struct NoteEditorView: NSViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.update(input)
         context.coordinator.setRendersMarkdown(rendersMarkdown)
+        context.coordinator.setFontSize(fontSize)
     }
 
     @MainActor
     final class Coordinator: NSObject, NSTextViewDelegate, NoteTextViewEditing {
         var parent: NoteEditorView
         var notesDirectory: URL? { parent.notesDirectory ?? NoteImageCache.notesDirectory }
+        var editorFontSize: CGFloat { renderer.fontSize }
+        var availableNoteTitles: [String] { parent.availableNoteTitles }
         weak var textView: NoteTextView? {
             didSet { attach() }
         }
@@ -89,6 +96,9 @@ struct NoteEditorView: NSViewRepresentable {
             guard let textView else { return }
             let wasEmpty = textView.textStorage?.length == 0
             self.input = input
+            renderer.noteID = input.id
+            renderer.fontSize = parent.fontSize
+            textView.dismissCompletions()
             let selectionLocation = min(
                 textView.selectedRange().location,
                 (input.source as NSString).length)
@@ -118,6 +128,14 @@ struct NoteEditorView: NSViewRepresentable {
             renderer.isEnabled = rendersMarkdown
             renderer.reset()
             reportFormatting()
+        }
+
+        func setFontSize(_ fontSize: CGFloat) {
+            let clamped = NoteMarkdownTypography.clamped(fontSize)
+            guard abs(clamped - renderer.fontSize) > 0.01 else { return }
+            renderer.setFontSize(clamped)
+            textView?.needsDisplay = true
+            parent.onHeightChange?()
         }
 
         func textDidChange(_ notification: Notification) {
@@ -153,7 +171,9 @@ struct NoteEditorView: NSViewRepresentable {
             _ textView: NSTextView, shouldChangeTypingAttributes oldTypingAttributes: [String: Any],
             toAttributes newTypingAttributes: [NSAttributedString.Key: Any]
         ) -> [NSAttributedString.Key: Any] {
-            renderer.isEnabled ? NoteMarkdownStyler.literal : newTypingAttributes
+            renderer.isEnabled
+                ? NoteMarkdownStyler.literal(baseSize: renderer.fontSize)
+                : newTypingAttributes
         }
 
         func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
@@ -184,6 +204,34 @@ struct NoteEditorView: NSViewRepresentable {
 
         func appearanceChanged() {
             renderer.reset()
+        }
+
+        func toggleFold(atLine index: Int) -> Bool {
+            renderer.toggleFold(at: index)
+        }
+
+        func copyCodeBlock(startingAtLine index: Int) {
+            let markdown = renderer.syncedMarkdown()
+            guard let block = markdown.fenceBlocks.first(where: { $0.contains(index) }) else { return }
+            let start = block.lowerBound + 1
+            let last = markdown.lines[block.upperBound].kind == .fenceClose
+                ? block.upperBound - 1 : block.upperBound
+            guard start <= last else { return }
+            let ns = (textView?.string ?? "") as NSString
+            let lines = (start...last).map { ns.substring(with: markdown.lines[$0].contentRange) }
+            let payload = lines.joined(separator: "\n")
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(payload, forType: .string)
+            renderer.flashCopiedCode(startingAt: block.lowerBound)
+        }
+
+        func openWikilink(named title: String) {
+            parent.onOpenWikilink?(title)
+        }
+
+        func requestHeightSync() {
+            parent.onHeightChange?()
         }
 
         func dragSelectionEnded() {

@@ -358,6 +358,8 @@ final class AppIndex {
         let entriesRevision: Int
         let rankingRevision: Int
         let aliasRevision: Int
+        let learningRevision: UInt64
+        let contextKey: String
         let sensitivity: SearchSensitivity
     }
 
@@ -412,6 +414,8 @@ final class AppIndex {
     private let ranking: LauncherRankingStore
     private let aliases: AliasStore
     private var settings: AppSettings?
+    @ObservationIgnored var learning: BehaviorLearningStore?
+    @ObservationIgnored var contextProvider: (@MainActor () -> LearningContext?)?
     /// Fires after every scan, even unchanged: LaunchServices can trail a deletion by seconds.
     @ObservationIgnored var onScan: (() -> Void)?
 
@@ -840,21 +844,33 @@ final class AppIndex {
     private var sensitivity: SearchSensitivity { settings?.rootSearchSensitivity ?? .default }
 
     private func matchKey(_ query: String, limit: Int) -> MatchKey {
-        MatchKey(
+        let ctx = contextProvider?()
+        let contextKey = ctx.map { "\($0.frontmostBundleID ?? ""):\($0.hourBucket)" } ?? ""
+        return MatchKey(
             query: query, limit: limit, entriesRevision: entriesRevision, rankingRevision: ranking.revision,
-            aliasRevision: aliases.revision, sensitivity: sensitivity)
+            aliasRevision: aliases.revision, learningRevision: learning?.revision ?? 0,
+            contextKey: contextKey, sensitivity: sensitivity)
     }
 
     private func rank(_ q: String, limit: Int) -> [AppEntry] {
         Signposts.interval("AppIndex.rank") {
             let usage = ranking.snapshot()
+            let snapshot = learning?.snapshot(for: .launcher)
+            let context = contextProvider?()
             return LauncherOrder.ranked(
                 searchEntries, query: LauncherOrder.Query(q), sensitivity: sensitivity, limit: limit,
-                profile: \.search, signals: { self.signals(for: $0, usage: usage) })
+                profile: \.search,
+                signals: {
+                    self.signals(
+                        for: $0, usage: usage, query: q,
+                        learningSnapshot: snapshot, context: context)
+                })
         }
     }
 
     private func byUsage(_ entries: [AppEntry], usage: LauncherRankingStore.Snapshot) -> [AppEntry] {
+        let snapshot = learning?.snapshot(for: .launcher)
+        let context = contextProvider?()
         var ordered: [AppEntry] = []
         ordered.reserveCapacity(entries.count)
         var start = entries.startIndex
@@ -865,11 +881,26 @@ final class AppIndex {
                 ordered.append(contentsOf: entries[start..<end])
             } else {
                 ordered += LauncherOrder.byUsage(
-                    Array(entries[start..<end]), signals: { self.signals(for: $0, usage: usage) })
+                    Array(entries[start..<end]),
+                    signals: {
+                        self.signals(
+                            for: $0, usage: usage, query: "",
+                            learningSnapshot: snapshot, context: context)
+                    })
             }
             start = end
         }
         return ordered
+    }
+
+    func topPreferenceKeys(above selectedKey: String, for query: String) -> [String] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        let matched = searchResults(q)
+        guard let idx = matched.entries.firstIndex(where: { $0.preferenceKey == selectedKey }),
+            idx > 0
+        else { return [] }
+        return Array(matched.entries.prefix(idx).prefix(2).map(\.preferenceKey))
     }
 
     /// Meetings keep their own card, AI is never pushed, and szcast opening itself goes nowhere.
@@ -880,12 +911,16 @@ final class AppIndex {
             $0.kind != .meeting && $0.settingsOwner != .ai
                 && !($0.bundleID?.hasPrefix(Self.ownBundlePrefix) ?? false)
         }
+        let snapshot = learning?.snapshot(for: .launcher)
+        let context = contextProvider?()
         return LauncherSuggestions.select(from: eligible, now: usage.now) { entry in
             // `hotKeyAction` is nil for an extension command, whose shortcut is keyed by entry ID.
             let action: HotKeyAction? =
                 entry.kind == .extensionCommand ? .extensionCommand(entryID: entry.id) : entry.hotKeyAction
             return LauncherSuggestions.Traits(
-                signals: signals(for: entry, usage: usage), installedAt: entry.installedAt,
+                signals: signals(
+                    for: entry, usage: usage, query: "", learningSnapshot: snapshot, context: context),
+                installedAt: entry.installedAt,
                 hasHotKey: action.flatMap(hotKeys.binding(for:)) != nil,
                 priority: CommandCatalog.command(for: entry)?.suggestionPriority)
         }
@@ -894,13 +929,50 @@ final class AppIndex {
     private static let ownBundlePrefix = "com.sauravsz.szcast."
 
     private func signals(
-        for entry: AppEntry, usage: LauncherRankingStore.Snapshot
+        for entry: AppEntry,
+        usage: LauncherRankingStore.Snapshot,
+        query: String = "",
+        learningSnapshot: LearningScopeSnapshot? = nil,
+        context: LearningContext? = nil
     ) -> LauncherOrder.Signals {
-        LauncherOrder.Signals(
+        var effectiveUsage = usage.usage(for: entry.preferenceKey)
+        var adaptiveBoost = 0.0
+        var hasLearnedQueryMatch = false
+        if let learningSnapshot {
+            let now = Date().timeIntervalSinceReferenceDate
+            if let learned = learningSnapshot.items[entry.preferenceKey] {
+                let learnedFrecency = 1.0 + learned.effectiveFrecency(at: now) * 100.0
+                if learnedFrecency > effectiveUsage.frecency {
+                    effectiveUsage = LauncherUsage(
+                        frecency: learnedFrecency, searchTerms: effectiveUsage.searchTerms)
+                }
+            }
+            let breakdown = AdaptiveRanker.boost(
+                for: entry.preferenceKey, query: query, snapshot: learningSnapshot,
+                context: context, now: now)
+            adaptiveBoost = breakdown.total
+            hasLearnedQueryMatch = breakdown.queryAffinity > 400
+            if !query.isEmpty {
+                let extraTerms = learningSnapshot.queryMatcher.match(query, limit: 6)
+                    .filter { match in
+                        learningSnapshot.queryPairs[match.query]?
+                            .contains(where: { $0.itemKey == entry.preferenceKey }) == true
+                    }
+                    .map(\.query)
+                if !extraTerms.isEmpty {
+                    var combined = effectiveUsage.searchTerms
+                    for t in extraTerms where !combined.contains(t) { combined.append(t) }
+                    effectiveUsage = LauncherUsage(frecency: effectiveUsage.frecency, searchTerms: combined)
+                }
+            }
+        }
+        return LauncherOrder.Signals(
             alias: aliases.alias(for: entry.preferenceKey).map { SearchText($0, transliterated: false) },
-            usage: usage.usage(for: entry.preferenceKey),
+            usage: effectiveUsage,
             priority: entry.kind.descriptor.rankPriority, title: entry.name,
             boostedTerms: CommandCatalog.command(for: entry)?.boostedTerms ?? [],
-            acceptsArguments: entry.acceptsArguments)
+            acceptsArguments: entry.acceptsArguments,
+            adaptiveBoost: adaptiveBoost,
+            hasLearnedQueryMatch: hasLearnedQueryMatch)
     }
 }
