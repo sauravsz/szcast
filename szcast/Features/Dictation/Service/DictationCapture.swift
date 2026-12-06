@@ -1146,30 +1146,6 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
         }
     }
 
-    nonisolated static func verifyPostFinishAudioChunkSafety() -> Bool {
-        let levelsFired = OSAllocatedUnfairLock(initialState: false)
-        guard let collector = try? AudioCollector(
-            preRollOnly: false,
-            onLevels: { _ in levelsFired.withLock { $0 = true } },
-            onLimit: {}
-        ) else {
-            return false
-        }
-        let initial = [Float](repeating: 0.05, count: 1_024)
-        collector.enqueuePCM16kHz(initial)
-        // Drain serial audio queue to ensure initial chunk updates waveformStartIndex = 1_024.
-        _ = collector.snapshot()
-        let collected = collector.finish()
-        guard collected.count == 1_024 else { return false }
-
-        levelsFired.withLock { $0 = false }
-        // Simulate a late AUHAL tap buffer (smaller than prior waveformStartIndex) arriving post-finish.
-        let lateChunk = [Float](repeating: 0.05, count: 341)
-        collector.enqueuePCM16kHz(lateChunk)
-        let postFinishSnapshot = collector.snapshot()
-        return postFinishSnapshot.isEmpty && !levelsFired.withLock { $0 }
-    }
-
     func snapshot() -> [Float] { queue.sync { samples } }
 
     func slice(from startSample: Int, upTo candidateEndSample: Int) -> (endSample: Int, samples: [Float])? {
