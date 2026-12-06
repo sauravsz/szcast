@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct DictationVADDiarizationTest {
-    static func main() {
+    static func main() async {
         // 1. Validate VAD span detection & gap merging.
         var samples = [Float](repeating: 0, count: 16_000 * 6)
         // Burst 1: 1.0s .. 2.0s
@@ -32,6 +32,28 @@ struct DictationVADDiarizationTest {
         let forcedThree = SpeakerClusterer.cluster(embeddings: embeddings, targetSpeakerCount: 3)
         guard Set(forcedThree).count == 3 else {
             fatalError("Pinned speaker count=3 failed: \(forcedThree)")
+        }
+        let strayTurns = [
+            SpeakerTurn(speaker: "Speaker 1", start: 0.0, end: 5.0),
+            SpeakerTurn(speaker: "Speaker 2", start: 5.5, end: 6.1),
+            SpeakerTurn(speaker: "Speaker 3", start: 7.0, end: 11.5)
+        ]
+        let prunedAuto = SpeakerClusterer.pruneStraySpeakers(in: strayTurns, autoSpeakerMode: true)
+        guard Set(prunedAuto.map(\.speaker)) == ["Speaker 1", "Speaker 2"],
+            prunedAuto.count == 2
+        else {
+            fatalError("Stray speaker (<2s) pruning failed: \(prunedAuto)")
+        }
+        let keptManual = SpeakerClusterer.pruneStraySpeakers(in: strayTurns, autoSpeakerMode: false)
+        guard Set(keptManual.map(\.speaker)).count == 3 else {
+            fatalError("Manual speaker mode must keep all speakers: \(keptManual)")
+        }
+        let deadlineNil = await TranscriptAIService.runWithinDeadline(seconds: 0.05) {
+            try? await Task.sleep(for: .seconds(2))
+            return "late"
+        }
+        guard deadlineNil == nil, TranscriptAIService.usableAppleContextWindow(reported: 0) == 4_096 else {
+            fatalError("Apple deadline or context window fallback failed")
         }
 
         // 3. Validate Support models metadata invariants.

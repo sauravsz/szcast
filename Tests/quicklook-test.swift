@@ -22,6 +22,14 @@ struct QuickLookTest {
             check(((coordinator.previewPanel(nil, previewItemAt: 0) as? NSURL)?.path) ?? "", temp.path)
             coordinator.close()
             check(coordinator.numberOfPreviewItems(in: nil).description, "0")
+
+            coordinator.toggle(url: temp, title: "Image")
+            check(coordinator.numberOfPreviewItems(in: nil).description, "1")
+            let titled = coordinator.previewPanel(nil, previewItemAt: 0)
+            check(titled?.previewItemURL?.path ?? "", temp.path)
+            check((titled?.previewItemTitle ?? nil) ?? "", "Image")
+            coordinator.close()
+            check(coordinator.numberOfPreviewItems(in: nil).description, "0")
         }
     }
 

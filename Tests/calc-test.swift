@@ -312,10 +312,12 @@ struct CalcTests {
         expectDisplay("2*3 kg", "6 kg")  // an operator keeps the answer in the units written
         expectDisplay("20 celsius", "68 °F")
         expectDisplay("50cm", "19.68503937 in")
-        // Ambiguous single-letter aliases stay app searches, not bare temperatures
+        expectDisplay("100 c", "212 °F")
+        expectDisplay("32f", "0 °C")
+        expectDisplay("10C", "50 °F")
+        expectDisplay("10ºC", "50 °F")
+        expectDisplay("50 ºf", "10 °C")
         expectNil("5 k")
-        expectNil("100 c")
-        expectNil("32f")
 
         // Unit expressions — addition/subtraction converts the RHS and keeps the leftmost unit
         expectDisplay("10kg + 5kg", "15 kg")
@@ -1336,9 +1338,18 @@ struct CalcTests {
         expectBadgesAt("9am-5pm et in cet", source: "New York", target: "Paris")
         expectNilAt("9am-5pm")
         expectNilAt("9am-5pm et in new york")
-        // A spaced meridiem joins a clock with minutes, and an overnight end advances in the source zone
+        // A spaced meridiem joins a clock with minutes or bare hours, and an overnight end advances in the source zone
         expectDisplayAt("9:30 am to 5:30 pm et in cet", "3:30 PM – 11:30 PM")
+        expectDisplayAt("9 am - 5 pm et in cet", "3:00 PM – 11:00 PM")
         expectDisplayAt("tomorrow at 1:30 pm et in tokyo", "Saturday, 25 July at 2:30 AM")
+        expectDisplayAt("sunday 11 am gmt", "Sunday, 26 July at 11:00 AM")
+        var kolkata = clock.calendar
+        kolkata.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        expectDisplayAt("sunday 11 am gmt", "Sunday, 26 July at 4:30 PM", calendar: kolkata)
+        expectDisplayAt("sunday 11 a.m. gmt", "Sunday, 26 July at 4:30 PM", calendar: kolkata)
+        expectDisplayAt("sunday 11 am gmt to ist", "Sunday, 26 July at 4:30 PM")
+        expectDisplayAt("sunday 11 am in gmt", "Sunday, 26 July at 5:30 AM", calendar: kolkata)
+        expectBadgesAt("sunday 11 am gmt", source: "UTC", target: "Kolkata", calendar: kolkata)
         expectDisplayAt("oct 31 9pm-5am et in london", "Sunday, 1 November, 1:00 AM – 10:00 AM")
         expectNilAt("2026-03-07 11pm-2:30am et in london")
         expectDisplayAt("dec 31 10pm-2am et in london", "Friday, 1 January, 2027, 3:00 AM – 7:00 AM")

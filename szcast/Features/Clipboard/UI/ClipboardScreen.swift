@@ -76,6 +76,10 @@ struct ClipboardScreen: PaletteScreen {
             guard let item = item(at: selection), item.kind != .text else { return false }
             core.clipboardCoordinator.revealClip(item)
             return true
+        case .quickLook:
+            guard let item = item(at: selection), item.offersQuickLook else { return false }
+            core.clipboardCoordinator.toggleQuickLook(item)
+            return true
         case .edit:
             guard let item = item(at: selection), item.kind == .text else { return false }
             Task { await core.clipboardCoordinator.editClip(item) }
@@ -133,7 +137,7 @@ struct ClipboardScreen: PaletteScreen {
     /// ⌘⌫ / ⌃X — the screen owns the chord whether or not a row sits under the selection.
     private func delete(at selection: Int) {
         guard let item = item(at: selection) else { return }
-        store.remove(item)
+        core.clipboardCoordinator.delete(item)
     }
 
     /// ⌃⇧X — mirrors the Actions row, confirmation included; pinned entries go with the rest.
@@ -292,6 +296,14 @@ enum ClipboardActionsMenu {
                     core.clipboardCoordinator.revealClip(item)
                 })
         }
+        if item.offersQuickLook {
+            items.append(
+                PopoverMenuItem(
+                    title: String(localized: "Quick Look"), systemImage: "eye", shortcut: "⌘Y"
+                ) {
+                    core.clipboardCoordinator.toggleQuickLook(item)
+                })
+        }
         if item.kind == .file {
             items.append(
                 PopoverMenuItem(title: String(localized: "Open"), systemImage: "arrow.up.forward.app") {
@@ -307,7 +319,7 @@ enum ClipboardActionsMenu {
                 title: String(localized: "Delete Entry"), systemImage: "trash", startsSection: true,
                 shortcut: "⌃X", isDestructive: true
             ) {
-                store.remove(item)
+                core.clipboardCoordinator.delete(item)
             })
         items.append(
             PopoverMenuItem(

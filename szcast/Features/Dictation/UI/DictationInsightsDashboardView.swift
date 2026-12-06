@@ -70,6 +70,11 @@ enum DashboardTimeWindow: String, CaseIterable, Identifiable {
     }
 }
 
+private enum DashboardSectionTab {
+    case usage
+    case voice
+}
+
 // MARK: - Main Dashboard View
 
 /// Dictation Intelligence Dashboard uniting tactile editorial clarity with szcast's
@@ -78,10 +83,12 @@ struct DictationInsightsDashboardView: View {
     @Environment(DictationCoordinator.self) private var coordinator
     @Environment(AppSettings.self) private var settings
 
+    @State private var selectedSection: DashboardSectionTab = .usage
     @State private var selectedWindow: DashboardTimeWindow = .all
     @State private var cachedMetrics: DictationIntelligenceMetrics = .empty
     @State private var copiedNotice = false
     @State private var showingClearConfirmation = false
+    @State private var showingVoiceShareSheet = false
     @State private var audioPlayer = DictationAudioPlayer()
     @State private var copyResetTask: Task<Void, Never>?
 
@@ -129,20 +136,36 @@ struct DictationInsightsDashboardView: View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 16) {
                 headerBand
+                sectionTabsRow
 
-                // Row 1: Editorial Rating Hero + Craft + Volume Bento Row
-                heroBentoRow
+                if selectedSection == .usage {
+                    // Row 1: Editorial Rating Hero + Craft + Volume Bento Row
+                    heroBentoRow
 
-                // Row 2: Interactive Speech Cadence Bars
-                SpeechCadenceSectionCard(
-                    cadence: cachedMetrics.dailyCadence,
-                    dailyAverage: cachedMetrics.dailyAverageWords,
-                    currentStreak: cachedMetrics.currentStreak,
-                    subtitle: selectedWindow.cadenceSubtitle
-                )
+                    // Row 2: Interactive Speech Cadence Bars
+                    SpeechCadenceSectionCard(
+                        cadence: cachedMetrics.dailyCadence,
+                        dailyAverage: cachedMetrics.dailyAverageWords,
+                        currentStreak: cachedMetrics.currentStreak,
+                        subtitle: selectedWindow.cadenceSubtitle
+                    )
 
-                // Row 3: Workflow by App & Recent Captures
-                bottomBentoRow
+                    // Row 3: Workflow by App & Recent Captures
+                    bottomBentoRow
+                } else {
+                    let vpStore = coordinator.voiceProfileStore
+                    DictationVoiceProfileSection(
+                        profile: vpStore.profile,
+                        totalWords: vpStore.totalWords,
+                        isGenerating: vpStore.isGenerating,
+                        nextMilestoneTarget: vpStore.nextMilestoneTarget,
+                        wordsRemaining: vpStore.wordsRemainingUntilNextUpdate,
+                        progressFraction: vpStore.progressFraction,
+                        onRegenerate: {
+                            coordinator.refreshVoiceProfileIfEligible(force: true)
+                        }
+                    )
+                }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 18)
@@ -150,8 +173,26 @@ struct DictationInsightsDashboardView: View {
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { recomputeMetrics() }
-        .onChange(of: cacheKey) { _, _ in recomputeMetrics() }
+        .environment(\.settingsFontFamily, BundledFontCatalog.plusJakartaSans)
+        .onAppear {
+            BundledFontCatalog.registerIfNeeded()
+            recomputeMetrics()
+            let count = coordinator.historyStore.store.totalDictationWordCount()
+            coordinator.voiceProfileStore.updateWordCount(count)
+            if selectedSection == .voice {
+                coordinator.refreshVoiceProfileIfEligible()
+            }
+        }
+        .onChange(of: cacheKey) { _, _ in
+            recomputeMetrics()
+            let count = coordinator.historyStore.store.totalDictationWordCount()
+            coordinator.voiceProfileStore.updateWordCount(count)
+        }
+        .onChange(of: selectedSection) { _, section in
+            if section == .voice {
+                coordinator.refreshVoiceProfileIfEligible()
+            }
+        }
         .onDisappear {
             copyResetTask?.cancel()
             audioPlayer.stop()
@@ -163,10 +204,16 @@ struct DictationInsightsDashboardView: View {
         ) {
             Button("Clear All History", role: .destructive) {
                 coordinator.historyStore.clearAll()
+                coordinator.voiceProfileStore.clear()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("This will permanently clear all recorded dictation history and reset intelligence telemetry.")
+        }
+        .sheet(isPresented: $showingVoiceShareSheet) {
+            if let profile = coordinator.voiceProfileStore.profile {
+                DictationVoiceShareSheet(profile: profile)
+            }
         }
     }
 
@@ -183,12 +230,12 @@ struct DictationInsightsDashboardView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Dictation Intelligence")
-                    .dashboardFont(size: 22, weight: .medium)
+                    .dashboardJakartaFont(size: 22, weight: .medium)
                     .tracking(-0.44)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
                 Text("Velocity, neural polish & desktop flow.")
-                    .dashboardFont(size: 12)
+                    .dashboardJakartaFont(size: 12)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -197,44 +244,103 @@ struct DictationInsightsDashboardView: View {
             Spacer(minLength: 8)
 
             // Unified search-bar-pill toolbar + coral-rose orb CTA
-            HStack(spacing: 5) {
-                EngineStatusChip(
-                    isEnabled: settings.dictationEnabled,
-                    summary: engineSummary
-                )
+            if selectedSection == .usage {
+                HStack(spacing: 5) {
+                    EngineStatusChip(
+                        isEnabled: settings.dictationEnabled,
+                        summary: engineSummary
+                    )
 
-                hairlineDivider
+                    hairlineDivider
 
-                HStack(spacing: 2) {
-                    ForEach(DashboardTimeWindow.allCases) { window in
-                        TimeWindowPillButton(
-                            title: window.rawValue,
-                            isSelected: selectedWindow == window
+                    HStack(spacing: 2) {
+                        ForEach(DashboardTimeWindow.allCases) { window in
+                            TimeWindowPillButton(
+                                title: window.rawValue,
+                                isSelected: selectedWindow == window
+                            ) {
+                                selectedWindow = window
+                            }
+                        }
+                    }
+                    .padding(2)
+                    .background(DashboardPalette.surfaceSoft)
+                    .clipShape(Capsule())
+
+                    hairlineDivider
+
+                    RauschActionOrbButton(copiedNotice: copiedNotice) {
+                        copyShareSummary()
+                    }
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(DashboardPalette.surfaceCard)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
+                .fixedSize(horizontal: true, vertical: false)
+            } else {
+                HStack(spacing: 6) {
+                    EngineStatusChip(
+                        isEnabled: settings.dictationEnabled,
+                        summary: engineSummary
+                    )
+
+                    if coordinator.voiceProfileStore.isUnlocked {
+                        hairlineDivider
+
+                        DashboardCircleIconButton(
+                            systemImage: "arrow.clockwise",
+                            helpText: String(localized: "Refresh Voice Profile"),
+                            disabled: coordinator.voiceProfileStore.isGenerating
                         ) {
-                            selectedWindow = window
+                            coordinator.refreshVoiceProfileIfEligible(force: true)
                         }
                     }
                 }
-                .padding(2)
-                .background(DashboardPalette.surfaceSoft)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 5)
+                .background(DashboardPalette.surfaceCard)
                 .clipShape(Capsule())
-
-                hairlineDivider
-
-                RauschActionOrbButton(copiedNotice: copiedNotice) {
-                    copyShareSummary()
-                }
+                .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(.horizontal, 7)
-            .padding(.vertical, 5)
-            .background(DashboardPalette.surfaceCard)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
-            .fixedSize(horizontal: true, vertical: false)
 
             CircleOverflowMenuButton {
                 showingClearConfirmation = true
             }
+
+            if selectedSection == .voice, coordinator.voiceProfileStore.profile != nil {
+                VoiceProfileShareStampButton {
+                    showingVoiceShareSheet = true
+                }
+            }
+        }
+    }
+
+    private var sectionTabsRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 22) {
+                DashboardUnderlineTab(
+                    title: String(localized: "Your Usage"),
+                    isSelected: selectedSection == .usage
+                ) {
+                    selectedSection = .usage
+                }
+
+                DashboardUnderlineTab(
+                    title: String(localized: "Your Voice"),
+                    isSelected: selectedSection == .voice
+                ) {
+                    selectedSection = .voice
+                }
+
+                Spacer()
+            }
+
+            Rectangle()
+                .fill(DashboardPalette.hairline)
+                .frame(height: 1)
         }
     }
 
@@ -353,7 +459,7 @@ private struct EngineStatusChip: View {
                 .fill(isEnabled ? DashboardPalette.liveGreen : DashboardPalette.muted)
                 .frame(width: 7, height: 7)
             Text(summary)
-                .dashboardFont(size: 11, weight: .semibold)
+                .dashboardJakartaFont(size: 11, weight: .semibold)
                 .foregroundStyle(DashboardPalette.ink)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -377,7 +483,7 @@ private struct TimeWindowPillButton: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .dashboardFont(size: 11, weight: .semibold)
+                .dashboardJakartaFont(size: 11, weight: .semibold)
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(
@@ -414,9 +520,9 @@ private struct RauschActionOrbButton: View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: copiedNotice ? "checkmark" : "square.and.arrow.up")
-                    .dashboardFont(size: 10.5, weight: .bold)
+                    .dashboardJakartaFont(size: 10.5, weight: .bold)
                 Text(copiedNotice ? "Copied" : "Report")
-                    .dashboardFont(size: 11, weight: .semibold)
+                    .dashboardJakartaFont(size: 11, weight: .semibold)
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -446,7 +552,7 @@ private struct CircleOverflowMenuButton: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .dashboardFont(size: 12, weight: .semibold)
+                .dashboardJakartaFont(size: 12, weight: .semibold)
                 .foregroundStyle(isHovered ? DashboardPalette.ink : DashboardPalette.muted)
                 .frame(width: 30, height: 30)
                 .background(isHovered ? DashboardPalette.surfaceStrong : DashboardPalette.surfaceCard)
@@ -489,7 +595,7 @@ private struct HoverableStatRow<Trailing: View>: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: icon)
-                .dashboardFont(size: 12, weight: .medium)
+                .dashboardJakartaFont(size: 12, weight: .medium)
                 .foregroundStyle(isHovered ? DashboardPalette.rausch : iconColor)
                 .frame(width: 24, height: 24)
                 .background(isHovered ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
@@ -497,12 +603,12 @@ private struct HoverableStatRow<Trailing: View>: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
-                    .dashboardFont(size: 12, weight: .medium)
+                    .dashboardJakartaFont(size: 12, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
                 if let detail {
                     Text(detail)
-                        .dashboardFont(size: 10.5)
+                        .dashboardJakartaFont(size: 10.5)
                         .foregroundStyle(DashboardPalette.muted)
                 }
             }
@@ -538,7 +644,7 @@ private struct VelocityHeroCard: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 6) {
                     Text("VOICE PACE")
-                        .dashboardFont(size: 10, weight: .bold)
+                        .dashboardJakartaFont(size: 10, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(1)
@@ -547,10 +653,10 @@ private struct VelocityHeroCard: View {
 
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.fill")
-                            .dashboardFont(size: 8.5, weight: .bold)
+                            .dashboardJakartaFont(size: 8.5, weight: .bold)
                             .foregroundStyle(DashboardPalette.rausch)
                         Text(metrics.wordsPerMinute > 0 ? "\(metrics.speedMultiplier)x" : "Ready")
-                            .dashboardFont(size: 10, weight: .semibold)
+                            .dashboardJakartaFont(size: 10, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                             .lineLimit(1)
                             .fixedSize()
@@ -565,24 +671,24 @@ private struct VelocityHeroCard: View {
                 // Rating centerpiece flanked by laurel ornaments
                 HStack(alignment: .center, spacing: 5) {
                     Image(systemName: "laurel.leading")
-                        .dashboardFont(size: 20, weight: .light)
+                        .dashboardJakartaFont(size: 20, weight: .light)
                         .foregroundStyle(metrics.wordsPerMinute > 0 ? DashboardPalette.rausch.opacity(0.85) : DashboardPalette.muted.opacity(0.45))
 
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(metrics.wordsPerMinute > 0 ? "\(metrics.wordsPerMinute)" : "—")
-                            .font(.system(size: 36, weight: .bold, design: .rounded))
+                            .dashboardJakartaFont(size: 36, weight: .bold)
                             .tracking(-1.0)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
 
                         Text("WPM")
-                            .dashboardFont(size: 10.5, weight: .semibold)
+                            .dashboardJakartaFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(DashboardPalette.muted)
                     }
 
                     Image(systemName: "laurel.trailing")
-                        .dashboardFont(size: 20, weight: .light)
+                        .dashboardJakartaFont(size: 20, weight: .light)
                         .foregroundStyle(metrics.wordsPerMinute > 0 ? DashboardPalette.rausch.opacity(0.85) : DashboardPalette.muted.opacity(0.45))
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -592,12 +698,12 @@ private struct VelocityHeroCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text("vs 45 WPM")
-                            .dashboardFont(size: 10.5, weight: .medium)
+                            .dashboardJakartaFont(size: 10.5, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         Text(isComparingHover && wpmGain > 0 ? "+\(wpmGain) WPM" : "Saved ~\(metrics.timeSavedFormatted)")
-                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(isComparingHover ? DashboardPalette.rausch : DashboardPalette.ink)
                             .lineLimit(1)
                             .fixedSize()
@@ -664,13 +770,13 @@ private struct NeuralCraftCard: View {
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(DashboardFormatters.number(metrics.fixesCount))
-                            .font(.system(size: 28, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 28, weight: .semibold)
                             .tracking(-0.5)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
                         Text("NEURAL EDITS")
-                            .dashboardFont(size: 10, weight: .bold)
+                            .dashboardJakartaFont(size: 10, weight: .bold)
                             .tracking(0.5)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -683,7 +789,7 @@ private struct NeuralCraftCard: View {
                             .fill(s1Enabled ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
                             .frame(width: 6, height: 6)
                         Text(daemonLabel)
-                            .dashboardFont(size: 10, weight: .semibold)
+                            .dashboardJakartaFont(size: 10, weight: .semibold)
                             .foregroundStyle(DashboardPalette.body)
                             .lineLimit(1)
                             .fixedSize()
@@ -701,7 +807,7 @@ private struct NeuralCraftCard: View {
                         label: "Fillers purged"
                     ) {
                         Text(DashboardFormatters.number(metrics.fillerWordsPurged))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
                             .monospacedDigit()
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.ink)
@@ -713,7 +819,7 @@ private struct NeuralCraftCard: View {
                         label: "Punctuation"
                     ) {
                         Text(DashboardFormatters.number(metrics.punctuationInserted))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
                             .monospacedDigit()
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.ink)
@@ -725,7 +831,7 @@ private struct NeuralCraftCard: View {
                         label: "Polished"
                     ) {
                         Text(DashboardFormatters.number(metrics.wordsCorrected))
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
                             .monospacedDigit()
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.ink)
@@ -736,7 +842,7 @@ private struct NeuralCraftCard: View {
                 Spacer(minLength: 0)
 
                 Text(s1Enabled ? "Local daemon ready" : "Deterministic fast-path")
-                    .dashboardFont(size: 10)
+                    .dashboardJakartaFont(size: 10)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
@@ -761,13 +867,13 @@ private struct VolumeMomentumCard: View {
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(DashboardFormatters.number(metrics.totalWords))
-                            .font(.system(size: 28, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 28, weight: .semibold)
                             .tracking(-0.5)
                             .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
                         Text("TOTAL WORDS")
-                            .dashboardFont(size: 10, weight: .bold)
+                            .dashboardJakartaFont(size: 10, weight: .bold)
                             .tracking(0.5)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -777,10 +883,10 @@ private struct VolumeMomentumCard: View {
 
                     HStack(spacing: 4) {
                         Image(systemName: "flame.fill")
-                            .dashboardFont(size: 9)
+                            .dashboardJakartaFont(size: 9)
                             .foregroundStyle(metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted)
                         Text("\(metrics.currentStreak)d")
-                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 10, weight: .semibold)
                             .foregroundStyle(metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted)
                             .lineLimit(1)
                             .fixedSize()
@@ -798,7 +904,7 @@ private struct VolumeMomentumCard: View {
                         label: "\(DashboardFormatters.duration(metrics.totalDuration))"
                     ) {
                         Text("\(metrics.totalItems) bursts")
-                            .dashboardFont(size: 11, weight: .semibold)
+                            .dashboardJakartaFont(size: 11, weight: .semibold)
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.muted)
                     }
@@ -809,7 +915,7 @@ private struct VolumeMomentumCard: View {
                         label: "Avg burst"
                     ) {
                         Text("\(metrics.averageSessionDuration)s")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.ink)
                     }
@@ -820,7 +926,7 @@ private struct VolumeMomentumCard: View {
                         label: "Best streak"
                     ) {
                         Text("\(metrics.longestStreak)d")
-                            .font(.system(size: 11.5, weight: .semibold, design: .rounded))
+                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
                             .fixedSize()
                             .foregroundStyle(metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted)
                     }
@@ -830,7 +936,7 @@ private struct VolumeMomentumCard: View {
                 Spacer(minLength: 0)
 
                 Text(equivalentPagesText)
-                    .dashboardFont(size: 10)
+                    .dashboardJakartaFont(size: 10)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
@@ -863,7 +969,7 @@ private struct SpeechCadenceSectionCard: View {
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Speech Cadence & Momentum")
-                            .dashboardFont(size: 15.5, weight: .semibold)
+                            .dashboardJakartaFont(size: 15.5, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                             .lineLimit(1)
 
@@ -873,14 +979,14 @@ private struct SpeechCadenceSectionCard: View {
                                     .fill(DashboardPalette.rausch)
                                     .frame(width: 6, height: 6)
                                 Text("\(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) words across \(day.sessionCount) session\(day.sessionCount == 1 ? "" : "s")")
-                                    .dashboardFont(size: 11.5, weight: .semibold)
+                                    .dashboardJakartaFont(size: 11.5, weight: .semibold)
                                     .foregroundStyle(DashboardPalette.ink)
                                     .lineLimit(1)
                             }
                             .transition(.opacity)
                         } else {
                             Text(subtitle)
-                                .dashboardFont(size: 11.5)
+                                .dashboardJakartaFont(size: 11.5)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .lineLimit(1)
                                 .transition(.opacity)
@@ -916,7 +1022,7 @@ private struct SpeechCadenceSectionCard: View {
                         Spacer()
                         HStack(spacing: 6) {
                             Text("AVG")
-                                .dashboardFont(size: 8.5, weight: .bold)
+                                .dashboardJakartaFont(size: 8.5, weight: .bold)
                                 .foregroundStyle(DashboardPalette.muted.opacity(0.8))
                             DashedHorizontalRule()
                                 .stroke(DashboardPalette.hairline, style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
@@ -958,13 +1064,13 @@ private struct CadenceBadgePill: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 1) {
             Text(value)
-                .font(.system(size: 12.5, weight: .bold, design: .rounded))
+                .dashboardJakartaFont(size: 12.5, weight: .bold)
                 .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(accent)
             Text(label)
-                .dashboardFont(size: 8, weight: .bold)
+                .dashboardJakartaFont(size: 8, weight: .bold)
                 .tracking(0.5)
                 .foregroundStyle(DashboardPalette.muted)
                 .lineLimit(1)
@@ -1011,7 +1117,7 @@ private struct CadenceBarColumn: View {
                     .overlay(alignment: .top) {
                         if isHovered {
                             Text(DashboardFormatters.number(day.wordCount))
-                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .dashboardJakartaFont(size: 10, weight: .bold)
                                 .monospacedDigit()
                                 .foregroundStyle(DashboardPalette.ink)
                                 .padding(.horizontal, 7)
@@ -1028,7 +1134,7 @@ private struct CadenceBarColumn: View {
             }
 
             Text(day.dayLabel)
-                .font(.system(size: 9.5, weight: (isHovered || day.isToday) ? .bold : .medium))
+                .dashboardJakartaFont(size: 9.5, weight: (isHovered || day.isToday) ? .bold : .medium)
                 .foregroundStyle(isHovered ? DashboardPalette.rausch : (day.isToday ? DashboardPalette.ink : DashboardPalette.muted))
                 .lineLimit(1)
         }
@@ -1058,11 +1164,11 @@ private struct DesktopWorkflowCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("Desktop Application Workflow")
-                        .dashboardFont(size: 15.5, weight: .semibold)
+                        .dashboardJakartaFont(size: 15.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                     Spacer()
                     Text("\(entries.count) APPS")
-                        .dashboardFont(size: 9.5, weight: .bold)
+                        .dashboardJakartaFont(size: 9.5, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                         .padding(.horizontal, 8)
@@ -1074,13 +1180,13 @@ private struct DesktopWorkflowCard: View {
                 if entries.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "macwindow")
-                            .dashboardFont(size: 22)
+                            .dashboardJakartaFont(size: 22)
                             .foregroundStyle(DashboardPalette.muted)
                         Text("No application telemetry yet.")
-                            .dashboardFont(size: 12, weight: .medium)
+                            .dashboardJakartaFont(size: 12, weight: .medium)
                             .foregroundStyle(DashboardPalette.body)
                         Text("Dictate inside Obsidian, iTerm2, Xcode, or Slack to build your desktop map.")
-                            .dashboardFont(size: 11)
+                            .dashboardJakartaFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .multilineTextAlignment(.center)
                     }
@@ -1114,7 +1220,7 @@ private struct WorkflowAppRow: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(entry.name)
-                        .dashboardFont(size: 12.5, weight: .semibold)
+                        .dashboardJakartaFont(size: 12.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                         .lineLimit(1)
 
@@ -1123,16 +1229,16 @@ private struct WorkflowAppRow: View {
                     HStack(spacing: 6) {
                         if isHovered {
                             Text("\(entry.sessionCount) session\(entry.sessionCount == 1 ? "" : "s")")
-                                .dashboardFont(size: 10.5, weight: .medium)
+                                .dashboardJakartaFont(size: 10.5, weight: .medium)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .transition(.opacity)
                         }
                         Text("\(DashboardFormatters.number(entry.wordCount)) w")
-                            .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                            .dashboardJakartaFont(size: 11.5, weight: .bold)
                             .monospacedDigit()
                             .foregroundStyle(DashboardPalette.ink)
                         Text("\(entry.percent)%")
-                            .dashboardFont(size: 10.5, weight: .semibold)
+                            .dashboardJakartaFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(isHovered || isTopApp ? DashboardPalette.rausch : DashboardPalette.muted)
                     }
                 }
@@ -1183,11 +1289,11 @@ private struct RecentTransformationsCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
                     Text("Recent Normalizations")
-                        .dashboardFont(size: 15.5, weight: .semibold)
+                        .dashboardJakartaFont(size: 15.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                     Spacer()
                     Text("CLICK TO INSPECT")
-                        .dashboardFont(size: 9.5, weight: .bold)
+                        .dashboardJakartaFont(size: 9.5, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                         .padding(.horizontal, 8)
@@ -1199,13 +1305,13 @@ private struct RecentTransformationsCard: View {
                 if items.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "waveform.badge.magnifyingglass")
-                            .dashboardFont(size: 22)
+                            .dashboardJakartaFont(size: 22)
                             .foregroundStyle(DashboardPalette.muted)
                         Text("No recent captures yet.")
-                            .dashboardFont(size: 12, weight: .medium)
+                            .dashboardJakartaFont(size: 12, weight: .medium)
                             .foregroundStyle(DashboardPalette.body)
                         Text("Your raw voice transcripts and S1-mini polished prose will appear here.")
-                            .dashboardFont(size: 11)
+                            .dashboardJakartaFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .multilineTextAlignment(.center)
                     }
@@ -1257,13 +1363,13 @@ private struct TransformationFeedRow: View {
                     .frame(width: 16, height: 16)
 
                 Text(item.appName ?? "System")
-                    .dashboardFont(size: 11.5, weight: .semibold)
+                    .dashboardJakartaFont(size: 11.5, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
 
                 if showingRaw {
                     Text("RAW")
-                        .dashboardFont(size: 8.5, weight: .bold)
+                        .dashboardJakartaFont(size: 8.5, weight: .bold)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(DashboardPalette.rawAmber.opacity(0.18))
@@ -1271,7 +1377,7 @@ private struct TransformationFeedRow: View {
                         .clipShape(Capsule())
                 } else if hasDiff {
                     Text("POLISHED")
-                        .dashboardFont(size: 8.5, weight: .bold)
+                        .dashboardJakartaFont(size: 8.5, weight: .bold)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(DashboardPalette.rauschSoft)
@@ -1322,12 +1428,12 @@ private struct TransformationFeedRow: View {
                 .opacity(isHovered || isPlayingAudio || isExpanded ? 1.0 : 0.65)
 
                 Text(DashboardFormatters.relativeTime(from: item.timestamp))
-                    .dashboardFont(size: 10)
+                    .dashboardJakartaFont(size: 10)
                     .foregroundStyle(DashboardPalette.muted)
             }
 
             Text(displayText)
-                .dashboardFont(size: 12, weight: showingRaw ? .regular : .medium)
+                .dashboardJakartaFont(size: 12, weight: showingRaw ? .regular : .medium)
                 .foregroundStyle(showingRaw ? DashboardPalette.muted : DashboardPalette.body)
                 .lineLimit(isExpanded ? 6 : 2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1335,11 +1441,11 @@ private struct TransformationFeedRow: View {
             if isExpanded && hasDiff {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(showingRaw ? "POLISHED OUTPUT" : "RAW SPOKEN INPUT")
-                        .dashboardFont(size: 8.5, weight: .bold)
+                        .dashboardJakartaFont(size: 8.5, weight: .bold)
                         .tracking(0.5)
                         .foregroundStyle(DashboardPalette.muted)
                     Text(showingRaw ? item.text : item.rawText)
-                        .dashboardFont(size: 11)
+                        .dashboardJakartaFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(4)
                 }
@@ -1388,7 +1494,7 @@ private struct CircleMiniActionButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .dashboardFont(size: 9.5, weight: .semibold)
+                .dashboardJakartaFont(size: 9.5, weight: .semibold)
                 .foregroundStyle(isHovered ? DashboardPalette.rausch : tint)
                 .frame(width: 22, height: 22)
                 .background(
@@ -1441,7 +1547,7 @@ struct DictationAppIconView: View {
                 .aspectRatio(contentMode: .fit)
         } else {
             Image(systemName: Self.fallbackSymbol(for: fallbackName))
-                .dashboardFont(size: 12, weight: .medium)
+                .dashboardJakartaFont(size: 12, weight: .medium)
                 .foregroundStyle(DashboardPalette.muted)
         }
     }

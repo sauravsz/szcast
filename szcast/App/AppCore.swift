@@ -814,8 +814,37 @@ final class AppCore {
 
             observeFeatureSwitches()
 
+            dictationCoordinator.macVocabularySourceProvider = { [weak self] in
+                guard let self else { return .init() }
+                return await self.collectMacVocabularySnapshot()
+            }
+            dictationCoordinator.appleIntelligenceNarrativeGenerator = { system, user in
+                guard AppleIntelligenceProvider.status().isAvailable else { return nil }
+                let provider = AppleIntelligenceProvider(guardrails: .permissiveContentTransformations)
+                return try? await Self.collectText(
+                    from: provider,
+                    systemPrompt: system,
+                    userPrompt: user,
+                    maxOutputTokens: 256
+                )
+            }
+
             if settings.dictationEnabled {
                 dictationCoordinator.prewarm()
+                if settings.dictationMacWordRepoEnabled {
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(for: .seconds(4))
+                        guard let self,
+                              self.settings.dictationEnabled,
+                              self.settings.dictationMacWordRepoEnabled,
+                              let provider = self.dictationCoordinator.macVocabularySourceProvider
+                        else { return }
+                        self.dictationCoordinator.wordRepository.refreshIfNeeded(
+                            minimumInterval: 300,
+                            sourceProvider: provider
+                        )
+                    }
+                }
             }
 
             // First launch binds no hotkey, so guide once; the marker is written at show-time.
@@ -1130,6 +1159,13 @@ final class AppCore {
         track(
             { _ = $0.notesShowsInMenuBar }, reproject: { $0.notesCoordinator.applyMenuBarItem() })
         track({ _ = $0.aiEnabled }, reproject: { $0.aiChatCoordinator.applyEnabled() })
+        track(
+            { _ = $0.appThemePreset },
+            reproject: {
+                if $0.settings.appThemePreset == .funUs {
+                    $0.aiSettings.chatFontFamily = BundledFontDefaults.family
+                }
+            })
         track(
             { _ = $0.dictationIdleRelease },
             reproject: {
@@ -1552,6 +1588,100 @@ final class AppCore {
         learningStore.recordInteraction(
             scope: scope, itemKey: itemKey, query: nil, signal: .hotkey,
             context: currentLearningContext())
+    }
+
+    private func collectMacVocabularySnapshot() async -> DictationWordRepository.MacVocabularySnapshot {
+        var appTitles: [String] = []
+        appTitles.reserveCapacity(appIndex.apps.count + customCommands.commands.count + 16)
+        for app in appIndex.apps {
+            appTitles.append(app.name)
+            appTitles.append(contentsOf: app.alternateTitles)
+        }
+        for cmd in customCommands.commands {
+            appTitles.append(cmd.name)
+        }
+        for running in NSWorkspace.shared.runningApplications where running.activationPolicy == .regular {
+            if let name = running.localizedName { appTitles.append(name) }
+        }
+
+        var noteTitlesAndSnippets: [String] = notesStore.summaries.flatMap {
+            [$0.title, $0.firstLine].compactMap { $0 }
+        }
+        if !notesStore.activeTitle.isEmpty {
+            noteTitlesAndSnippets.append(notesStore.activeTitle)
+        }
+        if !notesStore.source.isEmpty {
+            noteTitlesAndSnippets.append(String(notesStore.source.prefix(4_000)))
+        }
+        for snippet in snippetsStore.snippets {
+            if let kw = snippet.snippet.keyword {
+                noteTitlesAndSnippets.append(kw)
+            }
+            noteTitlesAndSnippets.append(snippet.snippet.name)
+        }
+
+        let dictationRecords: [(text: String, bundleID: String?, date: Date)] =
+            dictationCoordinator.historyStore.store.all(kind: nil, limit: 200).map { record in
+                let combined = record.title.isEmpty ? record.text : "\(record.title) \(record.text)"
+                return (combined, record.appBundleID, record.createdAt)
+            }
+
+        var chatTexts = chatHistory.conversations.prefix(80).map(\.displayTitle)
+        chatTexts.append(contentsOf: chatHistory.recentTextSnippets(limit: 100))
+
+        let fileSnapshot = fileIndexer.index.snapshot
+        let fileNames = await Task.detached(priority: .utility) { () -> [String] in
+            if let fileSnapshot, fileSnapshot.nameCount > 0 {
+                let total = fileSnapshot.nameCount
+                let limit = 4_000
+                let step = max(1, total / limit)
+                var sampled: [String] = []
+                sampled.reserveCapacity(min(total, limit))
+                var idx = 0
+                while idx < total && sampled.count < limit {
+                    sampled.append(String(decoding: fileSnapshot.name(id: idx), as: UTF8.self))
+                    idx += step
+                }
+                return sampled
+            }
+            return Self.recentSpotlightFilenames(limit: 300)
+        }.value
+
+        return DictationWordRepository.MacVocabularySnapshot(
+            appTitles: appTitles,
+            fileNames: fileNames,
+            noteTitlesAndSnippets: noteTitlesAndSnippets,
+            dictationRecords: dictationRecords,
+            chatTexts: chatTexts
+        )
+    }
+
+    private nonisolated static func recentSpotlightFilenames(limit: Int) -> [String] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
+        process.arguments = [
+            "-onlyin", FileManager.default.homeDirectoryForCurrentUser.path,
+            "kMDItemLastUsedDate >= $time.today(-14)"
+        ]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = Pipe()
+        do {
+            try process.run()
+        } catch {
+            return []
+        }
+        let deadline = Date().addingTimeInterval(1.5)
+        while process.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        if process.isRunning { process.terminate() }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        guard let output = String(bytes: data, encoding: .utf8) else { return [] }
+        return output
+            .split(whereSeparator: \.isNewline)
+            .prefix(limit)
+            .map { URL(fileURLWithPath: String($0)).lastPathComponent }
     }
 
     func configureSnippetFolder(

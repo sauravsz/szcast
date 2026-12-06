@@ -21,6 +21,7 @@ final class DictationHistoryStore {
     @ObservationIgnored private var pendingWrites: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var audioPlayer: AVAudioPlayer?
     @ObservationIgnored private var playbackTimer: Task<Void, Never>?
+    @ObservationIgnored var onHistoryChanged: (@MainActor () -> Void)?
 
     init(
         fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-history.json"),
@@ -225,6 +226,7 @@ final class DictationHistoryStore {
                 modelID: modelID
             )
             self.store.upsert(record, refreshCache: false)
+            self.onHistoryChanged?()
         }
         pendingWrites[id] = task
     }
@@ -241,6 +243,7 @@ final class DictationHistoryStore {
         pendingWrites.removeValue(forKey: id)
         store.delete(id: id)
         refreshItems()
+        onHistoryChanged?()
     }
 
     func clearAll() {
@@ -249,6 +252,7 @@ final class DictationHistoryStore {
         pendingWrites.removeAll()
         store.clearAll(kind: .dictation)
         refreshItems()
+        onHistoryChanged?()
     }
 
     func updateTranscription(

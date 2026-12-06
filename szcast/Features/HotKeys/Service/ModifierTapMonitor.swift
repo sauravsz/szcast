@@ -48,6 +48,9 @@ final class ModifierTapMonitor: HealthCheckable {
     var isPaused = false {
         didSet {
             guard isPaused != oldValue else { return }
+            if isPaused, holding {
+                releaseActiveHoldOnInterruption()
+            }
             resetDetectors()
         }
     }
@@ -99,17 +102,21 @@ final class ModifierTapMonitor: HealthCheckable {
             let flags = CGEventFlags(rawValue: flagsRaw)
             let modifiers = Self.modifiers(in: flags)
             if keyCode == kVK_Function { globeDown = flags.contains(.maskSecondaryFn) }
+            // Never cancel an active long hold just because another modifier key was brushed alongside holdKey.
+            if holding, let holdKey {
+                if !Self.isHoldKeyPhysicallyDown(holdKey: holdKey, flagsRaw: flagsRaw, globeDown: globeDown) {
+                    finishHoldOnKeyRelease()
+                }
+                return
+            }
             let keys = ModifierKey.held(in: flagsRaw, globeDown: globeDown)
             if let event = modifierDetector.handle(keys, at: now) {
                 handleModifier(event)
             }
             input = .modifiers(modifiers, hasOtherModifiers: Self.hasOtherModifiers(in: flags))
         } else {
-            // Return and Escape belong to the dictation panel while a hold is active.
-            if holding,
-                keyCode == kVK_Return || keyCode == kVK_ANSI_KeypadEnter
-                    || keyCode == kVK_Escape
-            {
+            // While a push-to-talk hold is active, mouse clicks and unrelated keys must never abort dictation.
+            if holding {
                 return
             }
             modifierDetector.cancel()
@@ -202,6 +209,33 @@ final class ModifierTapMonitor: HealthCheckable {
         onHoldCancelled?()
     }
 
+    private func releaseActiveHoldOnInterruption() {
+        pendingHold?.cancel()
+        pendingHold = nil
+        guard holding else { return }
+        holding = false
+        onHoldReleased?()
+    }
+
+    private func finishHoldOnKeyRelease() {
+        pendingHold?.cancel()
+        pendingHold = nil
+        modifierDetector.reset()
+        doubleTapDetector.reset()
+        guard holding else { return }
+        holding = false
+        onHoldReleased?()
+    }
+
+    private static func isHoldKeyPhysicallyDown(
+        holdKey: ModifierKey,
+        flagsRaw: UInt64,
+        globeDown: Bool
+    ) -> Bool {
+        if holdKey == .globe { return globeDown }
+        return holdKey.isHeld(in: flagsRaw)
+    }
+
     private func resetDetectors() {
         doubleTapDetector.reset()
         modifierDetector.reset()
@@ -250,6 +284,9 @@ final class ModifierTapMonitor: HealthCheckable {
 
     private func sessionDidChange(active: Bool) {
         sessionActive = active
+        if !active, holding {
+            releaseActiveHoldOnInterruption()
+        }
         resetDetectors()
         syncTapPresence()
     }
@@ -313,10 +350,27 @@ final class ModifierTapMonitor: HealthCheckable {
         }
     }
 
-    /// Called when the system disables the tap; any half-tracked press is stale by then.
+    /// Called when the system disables the tap; preserve any active hold unless holdKey was genuinely released.
     fileprivate func tapWasDisabled() {
-        resetDetectors()
         if let tapPort { CGEvent.tapEnable(tap: tapPort, enable: true) }
+        reconcileHoldAfterTapReset(liveFlagsRaw: CGEventSource.flagsState(.combinedSessionState).rawValue)
+    }
+
+    func reconcileHoldAfterTapReset(liveFlagsRaw: UInt64) {
+        let flags = CGEventFlags(rawValue: liveFlagsRaw)
+        let liveGlobe = flags.contains(.maskSecondaryFn)
+        if holding, let holdKey {
+            globeDown = liveGlobe
+            doubleTapDetector.reset()
+            cancelPendingSingle()
+            if !Self.isHoldKeyPhysicallyDown(holdKey: holdKey, flagsRaw: liveFlagsRaw, globeDown: liveGlobe) {
+                finishHoldOnKeyRelease()
+            } else {
+                modifierDetector.reset()
+            }
+            return
+        }
+        resetDetectors()
     }
 
     /// One-second watchdog while something is bound. See docs/features/hotkeys.md#lifecycle.
@@ -325,11 +379,12 @@ final class ModifierTapMonitor: HealthCheckable {
         if tapPort == nil {
             installTapIfNeeded()
         } else if !Permissions.isAccessibilityTrusted() {
+            if holding { releaseActiveHoldOnInterruption() }
             tearDownTap()
             needsAccessibility = true
         } else if let tapPort, !CGEvent.tapIsEnabled(tap: tapPort) {
-            resetDetectors()
             CGEvent.tapEnable(tap: tapPort, enable: true)
+            reconcileHoldAfterTapReset(liveFlagsRaw: CGEventSource.flagsState(.combinedSessionState).rawValue)
         }
     }
 }

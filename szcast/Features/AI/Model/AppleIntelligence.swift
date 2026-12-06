@@ -39,7 +39,13 @@ enum AppleIntelligence {
 
     /// The on-device window holds prompt and reply together, so each leaves room for the other.
     static let contextBudget = 6_000
+    static let contextWindowFloor = 4_096
     static let maxOutputTokens = 1_024
+
+    /// Falls back to the standard 4096 floor when the system model transiently reports `contextSize == 0`.
+    static func usableContextWindow(reported: Int) -> Int {
+        reported > 0 ? reported : contextWindowFloor
+    }
 }
 
 /// FoundationModels reports the whole answer so far; every other transport speaks in deltas.

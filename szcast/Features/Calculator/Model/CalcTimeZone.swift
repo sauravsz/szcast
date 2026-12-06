@@ -16,8 +16,14 @@ enum CalcTimeZone {
         if raw.utf8.contains(44), let list = worldClock(raw.lowercased(), now: now, calendar: calendar) {
             return list
         }
-        if Self.hintsAtClock(raw) {
-            let lowered = raw.lowercased()
+        let clockText: String = {
+            guard raw.utf8.contains(46) else { return raw }
+            return raw.lowercased()
+                .replacingOccurrences(of: "a.m.", with: "am")
+                .replacingOccurrences(of: "p.m.", with: "pm")
+        }()
+        if Self.hintsAtClock(clockText) {
+            let lowered = clockText.lowercased()
             if let range = clockRange(lowered, now: now, calendar: calendar) { return range }
             if let dated = datedMoment(lowered, now: now, calendar: calendar) { return dated }
         }

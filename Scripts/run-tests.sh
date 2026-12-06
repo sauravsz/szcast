@@ -417,7 +417,7 @@ run fallback-test          Szcast/Features/Launcher/Model/Fallback.swift \
                            Szcast/Platform/LocalizedResource.swift
 run dictionary-test        Szcast/Features/Dictionary/Model/DictionaryEntry.swift \
                            Szcast/Features/Dictionary/Model/DictionaryMarkup.swift
-run dictation-test         Szcast/Platform/ASCIIKeyboardLayout.swift Szcast/Features/HotKeys/Model/HIDKeyMapping.swift Szcast/Features/HotKeys/Model/HyperKey.swift Szcast/Features/HotKeys/Model/DoubleTapModifier.swift Szcast/Features/HotKeys/Model/ModifierKey.swift Szcast/Features/HotKeys/Model/HotKeyBinding.swift Szcast/Features/HotKeys/Service/KeyShortcut.swift Szcast/Features/Dictation/Model/DictationHotkeyPreset.swift Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationTextModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift Szcast/Features/Dictation/Model/DictationPasteMode.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationBengaliMode.swift Szcast/Features/Dictation/Model/AvroPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationHindiMode.swift Szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AppStyleRouter.swift Szcast/Features/Dictation/Model/DictationTransform.swift Szcast/Features/Dictation/Model/DictationHistoryItem.swift Szcast/Features/Dictation/Model/MeetingNote.swift Szcast/Features/Dictation/Model/TimedTranscript.swift Szcast/Features/Dictation/Model/TranscriptExporter.swift Szcast/Features/Dictation/Model/TranscriptStore.swift Szcast/Features/Dictation/Service/DictationHistoryStore.swift Szcast/Features/Dictation/Model/CustomWord.swift Szcast/Features/Dictation/Model/DictationSnippet.swift Szcast/Features/Dictation/Model/VocabularyPack.swift Szcast/Features/Dictation/Service/DictationDictionaryStore.swift Szcast/Features/Dictation/Service/DictationS1Polisher.swift Szcast/Features/Dictation/Service/DictationS1Downloader.swift Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift Szcast/Platform/AppPaths.swift Szcast/Platform/Compression/Zlib.swift
+run dictation-test         Szcast/Platform/ASCIIKeyboardLayout.swift Szcast/Features/HotKeys/Model/HIDKeyMapping.swift Szcast/Features/HotKeys/Model/HyperKey.swift Szcast/Features/HotKeys/Model/DoubleTapModifier.swift Szcast/Features/HotKeys/Model/ModifierKey.swift Szcast/Features/HotKeys/Model/HotKeyBinding.swift Szcast/Features/HotKeys/Service/KeyShortcut.swift Szcast/Features/Dictation/Model/DictationHotkeyPreset.swift Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationTextModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift Szcast/Features/Dictation/Model/DictationPasteMode.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationBengaliMode.swift Szcast/Features/Dictation/Model/AvroPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationHindiMode.swift Szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AppStyleRouter.swift Szcast/Features/Dictation/Model/DictationTransform.swift Szcast/Features/Dictation/Model/DictationHistoryItem.swift Szcast/Features/Dictation/Model/MeetingNote.swift Szcast/Features/Dictation/Model/TimedTranscript.swift Szcast/Features/Dictation/Model/TranscriptExporter.swift Szcast/Features/Dictation/Model/TranscriptStore.swift Szcast/Features/Dictation/Service/DictationHistoryStore.swift Szcast/Features/Dictation/Model/CustomWord.swift Szcast/Features/Dictation/Model/DictationSnippet.swift Szcast/Features/Dictation/Model/VocabularyPack.swift Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift Szcast/Features/Dictation/Service/DictationDictionaryStore.swift Szcast/Features/Dictation/Service/DictationWordRepository.swift Szcast/Features/Dictation/Model/DictationVoiceProfile.swift Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift Szcast/Features/Dictation/Service/DictationS1Polisher.swift Szcast/Features/Dictation/Service/DictationS1Downloader.swift Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift Szcast/Platform/AppPaths.swift Szcast/Platform/Compression/Zlib.swift
 run dictation-bench-test   Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationAudioChunks.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AvroPhoneticConverter.swift Szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationBengaliMode.swift Szcast/Features/Dictation/Model/DictationHindiMode.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift
 run dictation-cue-test     Szcast/Features/Dictation/Service/DictationCueRunner.swift
 run dictation-capture-test Szcast/Features/Dictation/Model/DictationModel.swift \
@@ -460,7 +460,13 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationLivePreviewRecognizer.swift \
                            Szcast/Features/Dictation/Service/DictationWire.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator.swift \
+                           Szcast/Features/Dictation/Model/DictationVoiceProfile.swift \
+                           Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift \
+                           Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift \
                            Szcast/Features/Dictation/Service/DictationInsertionContext.swift \
+                           Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
+                           Szcast/Features/Dictation/Service/DictationScreenContextService.swift \
+                           Szcast/Features/Dictation/Service/DictationWordRepository.swift \
                            Szcast/Features/Dictation/Service/DictationDictionaryStore.swift \
                            Szcast/Features/Dictation/Service/DictationHistoryStore.swift \
                            Szcast/Features/Dictation/Service/TranscriptAIService.swift \
@@ -515,12 +521,14 @@ run dictation-worker-test  Szcast/Features/Dictation/Model/DictationModel.swift 
 run transcript-store-test  Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
                            Szcast/Features/Dictation/Model/MeetingNote.swift \
                            Szcast/Features/Dictation/Model/TimedTranscript.swift \
+                           Szcast/Features/Dictation/Model/DictationVoiceProfile.swift \
                            Szcast/Features/Dictation/Model/TranscriptStore.swift \
                            Szcast/Features/Dictation/Service/DictationHistoryStore.swift \
                            Szcast/Platform/AppPaths.swift
 run transcript-migration-test Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
                            Szcast/Features/Dictation/Model/MeetingNote.swift \
                            Szcast/Features/Dictation/Model/TimedTranscript.swift \
+                           Szcast/Features/Dictation/Model/DictationVoiceProfile.swift \
                            Szcast/Features/Dictation/Model/TranscriptStore.swift \
                            Szcast/Platform/AppPaths.swift
 run transcript-export-test Szcast/Features/Dictation/Model/TimedTranscript.swift \
@@ -531,6 +539,7 @@ run notetaker-test         Szcast/Features/Dictation/Model/MeetingNote.swift \
                            Szcast/Features/Dictation/Model/MeetingNoteTemplate.swift \
                            Szcast/Features/Dictation/Model/TimedTranscript.swift \
                            Szcast/Features/Dictation/Model/TranscriptExporter.swift \
+                           Szcast/Features/Dictation/Model/DictationVoiceProfile.swift \
                            Szcast/Features/Dictation/Model/TranscriptStore.swift \
                            Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
                            Szcast/Platform/AppPaths.swift \

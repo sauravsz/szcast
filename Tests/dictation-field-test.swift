@@ -23,6 +23,7 @@ struct DictationFieldTest {
         try await testPhase3VoiceMetaCommandsAndSyntax()
         try await testPhase4InjectionAndPillHUD()
         try await testOffMainAudioCallbacks()
+        try await testLongHoldRescueAndAutoStopGuard()
         print("ALL PASSED")
     }
 
@@ -541,6 +542,70 @@ struct DictationFieldTest {
         expect(true, "Coordinator capture callbacks run on background audio queue without MainActor trap")
     }
 
+    private static func testLongHoldRescueAndAutoStopGuard() async throws {
+        // 1. Long PTT hold (>= 2.5s) interrupted by cancel() still saves transcript + audio to History even when retainCancelled == false.
+        do {
+            let fixture = Fixture()
+            fixture.settings.dictationMode = .pushToTalk
+            fixture.settings.dictationRetainCancelled = false
+            fixture.settings.dictationAutoStopSilenceSeconds = 8.0
+            fixture.hotKeys.dictationBinding = .init(shortcut: nil, holdKey: 63)
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            expect(
+                fixture.capture.lastAutoStopSilenceSeconds == 0,
+                "Active physical push-to-talk hold ignores auto-stop silence timer"
+            )
+
+            let marker1 = String(UUID().uuidString.prefix(6)).lowercased()
+            fixture.capture.simulatedSamples = [Float](repeating: 0.04, count: 48_000)
+            fixture.coordinator.cancel()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("independent \(marker1). at least try to be")
+            let expected1 = "Independent \(marker1). At least try to be"
+            try await wait {
+                fixture.coordinator.historyStore.items.contains { $0.text == expected1 }
+                    && fixture.coordinator.lastDictation == expected1
+            }
+            if let rescued = fixture.coordinator.historyStore.items.first(where: { $0.text == expected1 }) {
+                fixture.coordinator.historyStore.delete(id: rescued.id)
+            }
+            expect(
+                true,
+                "Interrupted long hold rescues transcript into History and normalizes sentence capitalization"
+            )
+        }
+
+        // 2. Cancelling while .transcribing is still running rescues activeTranscriptionSamples into History.
+        do {
+            let fixture = Fixture()
+            fixture.settings.dictationMode = .pushToTalk
+            fixture.settings.dictationRetainCancelled = false
+            fixture.hotKeys.dictationBinding = .init(shortcut: nil, holdKey: 63)
+
+            let marker2 = String(UUID().uuidString.prefix(6)).lowercased()
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.capture.simulatedSamples = [Float](repeating: 0.04, count: 52_000)
+            fixture.coordinator.accept()
+            try await wait { fixture.models.pending != nil }
+            fixture.coordinator.cancel()
+            // Unblock the in-flight accept() mock continuation first, then answer the rescue call cleanly.
+            fixture.models.fail(CancellationError())
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("recovered after transcribing cancel \(marker2)")
+            let expected2 = "Recovered after transcribing cancel \(marker2)"
+            try await wait {
+                fixture.coordinator.historyStore.items.contains { $0.text == expected2 }
+            }
+            if let rescued = fixture.coordinator.historyStore.items.first(where: { $0.text == expected2 }) {
+                fixture.coordinator.historyStore.delete(id: rescued.id)
+            }
+            expect(true, "Cancelling during .transcribing rescues buffered audio instead of dropping it")
+        }
+    }
+
     /// The live poll sleeps longer than `wait` allows.
     private static func waitLong(until condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
@@ -685,6 +750,7 @@ final class AppSettings {
     var dictationTranscriptionProvider = DictationTranscriptionProvider.local
     var dictationCloudSpeechProvider = DictationCloudSpeechProvider.groq
     var dictationPolishProvider = DictationPolishProvider.localS1
+    var dictationLocalTextModel = DictationTextModel.s1Mini
     var dictationGroqTranscriptionModel = "whisper-large-v3-turbo"
     var dictationDeepgramModel = "nova-3"
     var dictationGroqPolishModel = "openai/gpt-oss-120b"
@@ -696,6 +762,9 @@ final class AppSettings {
     var dictationAutoAppRouting = true
     var dictationWhisperMode = false
     var dictationAutoLearnDictionary = true
+    var dictationScreenContextEnabled = true
+    var dictationScreenOCREnabled = false
+    var dictationMacWordRepoEnabled = true
     var dictationVoiceSubmit = true
     var dictationCodeAndMarkdownSyntax = true
     var dictationVoiceCommandsEnabled = true
@@ -746,6 +815,7 @@ final class DictationCapture {
     var isMuted = false
     var isBluetooth = false
     var stopCount = 0
+    var lastAutoStopSilenceSeconds: TimeInterval = 0
     var simulatedSamples: [Float]?
 
     init() { Self.latest = self }
@@ -760,6 +830,7 @@ final class DictationCapture {
         autoStopSilenceSeconds: TimeInterval = 0,
         voiceProcessing: Bool = false
     ) async throws {
+        lastAutoStopSilenceSeconds = autoStopSilenceSeconds
         isMuted = startMuted
         isRecording = true
     }
@@ -913,9 +984,11 @@ final class ClipboardManager {
 @MainActor
 enum Permissions {
     static var accessibilityTrusted = false
+    static var screenRecordingGranted = false
     @discardableResult
     static func ensureAccessibility() -> Bool { accessibilityTrusted }
     static func isAccessibilityTrusted() -> Bool { accessibilityTrusted }
+    static func hasScreenRecordingAccess() -> Bool { screenRecordingGranted }
 }
 
 @MainActor

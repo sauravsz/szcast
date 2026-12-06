@@ -192,6 +192,10 @@ final class SpeakerDiarizer {
             let label = "\(labelPrefix) \(prev + 1)"
             turns.append(SpeakerTurn(speaker: label, start: activeStart, end: totalDuration))
         }
-        return turns
+        return SpeakerClusterer.pruneStraySpeakers(
+            in: turns,
+            autoSpeakerMode: speakerCount == nil || speakerCount == 0,
+            labelPrefix: labelPrefix
+        )
     }
 }

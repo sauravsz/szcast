@@ -989,6 +989,36 @@ final class ChatHistoryStore {
             ChatAgentConfiguration.self, from: Data(text(statement, 0).utf8))
     }
 
+    /// Returns bounded recent message text paired with conversation titles, excluding sensitive topics.
+    func recentTextSnippets(limit: Int = 120) -> [String] {
+        guard limit > 0, ensureDatabase(), let database else { return [] }
+        let sql = """
+            SELECT c.title, COALESCE(m.custom_title, ''), m2.text
+            FROM messages m2
+            JOIN conversations c ON c.id = m2.conversation_id
+            LEFT JOIN conversation_details m ON m.conversation_id = c.id
+            WHERE m2.state = 'complete' AND length(m2.text) > 0
+            ORDER BY m2.sent_at DESC
+            LIMIT ?;
+            """
+        guard let statement = prepare(sql, in: database) else { return [] }
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_int64(statement, 1, Int64(limit))
+        var snippets: [String] = []
+        snippets.reserveCapacity(min(limit, 128))
+        while sqlite3_step(statement) == SQLITE_ROW {
+            let title = text(statement, 0)
+            let customTitle = text(statement, 1)
+            let body = text(statement, 2)
+            let combinedTitle = customTitle.isEmpty ? title : "\(title) \(customTitle)"
+            if !combinedTitle.isEmpty {
+                snippets.append(combinedTitle)
+            }
+            snippets.append(body.count > 480 ? String(body.prefix(480)) : body)
+        }
+        return snippets
+    }
+
     private func prepare(_ sql: String, in database: OpaquePointer) -> OpaquePointer? {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else { return nil }

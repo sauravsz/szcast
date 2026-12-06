@@ -87,6 +87,70 @@ enum SpeakerClusterer {
         }
         return count > 0 ? total / Float(count) : 0
     }
+
+    /// Minimum cumulative speech before a diarized voice counts as a distinct speaker in auto mode.
+    static let minimumDistinctVoiceSeconds: TimeInterval = 2.0
+
+    /// Drops/folds brief stray voices (`< 2s` cumulative speech) when auto-diarization finds longer speakers.
+    static func pruneStraySpeakers(
+        in turns: [SpeakerTurn],
+        autoSpeakerMode: Bool,
+        minimumVoiceSeconds: TimeInterval = minimumDistinctVoiceSeconds,
+        labelPrefix: String = "Speaker"
+    ) -> [SpeakerTurn] {
+        guard autoSpeakerMode, !turns.isEmpty else { return turns }
+        var durations: [String: TimeInterval] = [:]
+        var firstSeen: [String: TimeInterval] = [:]
+        for turn in turns {
+            let duration = max(0, turn.end - turn.start)
+            durations[turn.speaker, default: 0] += duration
+            if firstSeen[turn.speaker] == nil || turn.start < firstSeen[turn.speaker]! {
+                firstSeen[turn.speaker] = turn.start
+            }
+        }
+        let validSpeakers = Set(durations.filter { $0.value >= minimumVoiceSeconds }.keys)
+        guard !validSpeakers.isEmpty, validSpeakers.count < durations.count else { return turns }
+
+        // Keep chronological order and fold stray blips into nearest surviving speaker turn.
+        var remapped: [SpeakerTurn] = []
+        remapped.reserveCapacity(turns.count)
+        for index in turns.indices {
+            var turn = turns[index]
+            if !validSpeakers.contains(turn.speaker) {
+                let prevSpeaker = remapped.last?.speaker
+                let nextSpeaker = turns[(index + 1)...].first { validSpeakers.contains($0.speaker) }?.speaker
+                turn.speaker = prevSpeaker ?? nextSpeaker ?? validSpeakers.max {
+                    (durations[$0] ?? 0) < (durations[$1] ?? 0)
+                }!
+            }
+            if var last = remapped.last, last.speaker == turn.speaker, turn.start - last.end <= 0.6 {
+                last.end = max(last.end, turn.end)
+                remapped[remapped.count - 1] = last
+            } else {
+                remapped.append(turn)
+            }
+        }
+        // Renumber surviving speakers 1..N in earliest-appearance order when prefix matches cleanly.
+        let orderedValid = durations.keys
+            .filter { validSpeakers.contains($0) }
+            .sorted { (firstSeen[$0] ?? 0) < (firstSeen[$1] ?? 0) }
+        var renameMap: [String: String] = [:]
+        for (idx, oldName) in orderedValid.enumerated() where oldName.hasPrefix(labelPrefix + " ") {
+            renameMap[oldName] = "\(labelPrefix) \(idx + 1)"
+        }
+        guard !renameMap.isEmpty else { return remapped }
+        var normalized: [SpeakerTurn] = []
+        for var turn in remapped {
+            if let mapped = renameMap[turn.speaker] { turn.speaker = mapped }
+            if var last = normalized.last, last.speaker == turn.speaker, turn.start - last.end <= 0.6 {
+                last.end = max(last.end, turn.end)
+                normalized[normalized.count - 1] = last
+            } else {
+                normalized.append(turn)
+            }
+        }
+        return normalized
+    }
 }
 
 enum DictationVADChunker {

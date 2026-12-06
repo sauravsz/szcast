@@ -18,6 +18,7 @@ struct AppleIntelligenceTests {
 
     static func main() async {
         statusCopyCoversEveryReason()
+        contextWindowFallbackUsesFloor()
         deltasFollowCumulativeSnapshots()
         turnsSplitThePromptFromItsHistory()
         generationErrorsBecomeReadableFailures()
@@ -51,6 +52,12 @@ struct AppleIntelligenceTests {
             AppleIntelligenceStatus.notEnabled.isSupported
                 && AppleIntelligenceStatus.modelNotReady.isSupported,
             "a Mac that could run it after a change in System Settings is supported")
+    }
+
+    static func contextWindowFallbackUsesFloor() {
+        expect(AppleIntelligence.usableContextWindow(reported: 0) == 4_096, "0 contextSize uses 4096 floor")
+        expect(AppleIntelligence.usableContextWindow(reported: -1) == 4_096, "negative contextSize uses 4096 floor")
+        expect(AppleIntelligence.usableContextWindow(reported: 8_192) == 8_192, "reported positive window is preserved")
     }
 
     static func deltasFollowCumulativeSnapshots() {

@@ -8,10 +8,13 @@ extension CalcTimeZone {
         let words = zoneQuery.split(whereSeparator: \.isWhitespace).map(String.init)
         guard words.count >= 3 else { return nil }
         let (head, target) = splitTarget(words, home: calendar.timeZone)
+        let hasExplicitTarget = head.count < words.count
         let tokens = clockTokens(head)
-        guard tokens.count >= 3, tokens.contains(where: { parseClock($0) != nil }) else { return nil }
+        guard tokens.count >= (hasExplicitTarget ? 2 : 3),
+            tokens.contains(where: { parseClock($0) != nil })
+        else { return nil }
 
-        return extractZone(tokens, minimumRest: 2) { source, rest in
+        func convert(source: TimeZone, rest: [String]) -> CalcResult? {
             guard let phrase = dayAndClock(rest),
                 var instant = CalcDateTime.wallMoment(phrase, now: now, calendar: wall(source, calendar))
             else { return nil }
@@ -27,6 +30,12 @@ extension CalcTimeZone {
                 sourceBadge: label(for: source), targetBadge: label(for: target),
                 payload: .value(display: answer, copyText: answer))
         }
+
+        if let explicit = extractZone(tokens, minimumRest: 2, accept: convert) {
+            return explicit
+        }
+        guard hasExplicitTarget else { return nil }
+        return convert(source: calendar.timeZone, rest: tokens)
     }
 
     /// `9am-5pm et in cet`, `9am to 5pm london in tokyo`: a span, with the day as spoken or today.
@@ -129,12 +138,13 @@ extension CalcTimeZone {
     private static func clockTokens(_ words: [String]) -> [String] {
         var tokens: [String] = []
         for word in words where word != "at" && word != "on" {
-            if word == "am" || word == "pm", let last = tokens.last, parseClock(last) != nil,
-                parseClock(last + word) != nil
+            let normalized = word == "a.m." ? "am" : (word == "p.m." ? "pm" : word)
+            if normalized == "am" || normalized == "pm", let last = tokens.last,
+                parseClock(last + normalized) != nil
             {
-                tokens[tokens.count - 1] = last + word
+                tokens[tokens.count - 1] = last + normalized
             } else {
-                tokens.append(word)
+                tokens.append(normalized)
             }
         }
         return tokens

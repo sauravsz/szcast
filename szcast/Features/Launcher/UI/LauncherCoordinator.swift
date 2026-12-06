@@ -441,6 +441,7 @@ final class LauncherCoordinator {
             paletteCoordinator.togglePalette(mode: .systemStats)
         case .dictationInsights:
             dismissPalette()
+            core.dictationCoordinator.revealInsightsSection()
             core.settingsCoordinator.showSettings(tab: .dictation)
         case .switchTranscriptionModel:
             paletteCoordinator.togglePalette(mode: .switchTranscriptionModel, seeding: searchQuery)

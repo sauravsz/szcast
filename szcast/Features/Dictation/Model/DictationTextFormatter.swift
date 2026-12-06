@@ -246,7 +246,12 @@ enum DictationTextFormatter {
     )
 
     private static let spaceBeforePunctRegex = try? NSRegularExpression(
-        pattern: #"[ \t]+([,.:;?!…\)\]\}])"#, options: []
+        pattern: #"[ \t]+([,:;?!…\)\]\}])"#, options: []
+    )
+    /// Keep the space between a word and a leading-dot decimal ("is .567"); tighten every other
+    /// space before a period ("20 .5", "1 .2 .3", "$ .50", "hello .").
+    private static let spaceBeforePeriodRegex = try? NSRegularExpression(
+        pattern: #"(?<![\p{L}\s])[ \t]+(?=\.)|[ \t]+(?=\.(?!\d))"#, options: []
     )
     private static let spaceAfterBracketRegex = try? NSRegularExpression(
         pattern: #"([\(\[\{])[ \t]+"#, options: []
@@ -321,7 +326,21 @@ enum DictationTextFormatter {
         options: [.caseInsensitive]
     )
     private static let timeAMPMRegex = try? NSRegularExpression(
-        pattern: #"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(oh\s+(?:one|two|three|four|five|six|seven|eight|nine|\d)|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|o'?clock|[0-5]\d)(?:\s+(five))?\s+(a\.?\s*m\.?|p\.?\s*m\.?)\b"#,
+        pattern: #"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(oh\s+(?:one|two|three|four|five|six|seven|eight|nine|\d)|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|o[’']?clock|[0-5]\d)(?:\s+(five))?\s+(a\.?\s*m\.?|p\.?\s*m\.?)\b"#,
+        options: [.caseInsensitive]
+    )
+    private static let spelledOClockRegex = try? NSRegularExpression(
+        pattern: #"\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+o[’']?clock\b"#,
+        options: [.caseInsensitive]
+    )
+    private static let spokenDigitWords: [String: String] = [
+        "zero": "0", "oh": "0", "o": "0",
+        "one": "1", "two": "2", "three": "3", "four": "4",
+        "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9"
+    ]
+    /// Digits or single-digit words including spoken "o"/"oh"/"zero", never splitting "o'clock" or "O'Neil".
+    private static let digitZeroRunRegex = try? NSRegularExpression(
+        pattern: #"(?:\b(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine)\b(?!(?<=\bo)['’]\p{L})|\b\d{1,4}\b)(?:[ \t]+(?:\b(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine)\b(?!(?<=\bo)['’]\p{L})|\b\d{1,4}\b))+"#,
         options: [.caseInsensitive]
     )
     private static let spokenEmailRegex = try? NSRegularExpression(
@@ -382,7 +401,7 @@ enum DictationTextFormatter {
                 else { continue }
                 let minuteStr = String(result[minRange]).lowercased().trimmingCharacters(in: .whitespaces)
                 let minutes: Int?
-                if minuteStr == "o'clock" || minuteStr == "oclock" {
+                if minuteStr == "o'clock" || minuteStr == "o\u{2019}clock" || minuteStr == "oclock" {
                     minutes = 0
                 } else if minuteStr.hasPrefix("oh ") {
                     let tail = String(minuteStr.dropFirst(3)).trimmingCharacters(in: .whitespaces)
@@ -401,6 +420,46 @@ enum DictationTextFormatter {
                 guard let m = minutes, (0...59).contains(m) else { continue }
                 let mer = String(result[ampmRange]).lowercased().contains("p") ? "PM" : "AM"
                 result.replaceSubrange(full, with: String(format: "%d:%02d %@", hour, m, mer))
+            }
+        }
+
+        // 3b. Standalone spelled-out hours before o'clock ("three o'clock" -> "3:00"), preserving digit hours ("3 o'clock").
+        if let spelledOClockRegex {
+            let matches = spelledOClockRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for match in matches.reversed() {
+                guard let full = Range(match.range, in: result),
+                      let hrRange = Range(match.range(at: 1), in: result),
+                      let hour = numberWords[String(result[hrRange]).lowercased()],
+                      (1...12).contains(hour)
+                else { continue }
+                result.replaceSubrange(full, with: "\(hour):00")
+            }
+        }
+
+        // 3c. Spoken zero digit-read runs ("two o five" -> "205", "room 3 o 5" -> "room 305", keeping "3 o'clock" and "O'Neil").
+        if let digitZeroRunRegex {
+            let matches = digitZeroRunRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for match in matches.reversed() {
+                guard let full = Range(match.range, in: result) else { continue }
+                let tokens = result[full].split(whereSeparator: \.isWhitespace).map(String.init)
+                guard tokens.count >= 2 else { continue }
+                let hasWordZero = tokens.contains { ["zero", "oh", "o"].contains($0.lowercased()) }
+                let hasDigitWord = tokens.contains { spokenDigitWords[$0.lowercased()] != nil }
+                guard hasWordZero, hasDigitWord else { continue }
+                var digits = ""
+                var valid = true
+                for token in tokens {
+                    if let mapped = spokenDigitWords[token.lowercased()] {
+                        digits += mapped
+                    } else if token.allSatisfy(\.isASCII) && token.allSatisfy(\.isNumber) && (1...4).contains(token.count) {
+                        digits += token
+                    } else {
+                        valid = false
+                        break
+                    }
+                }
+                guard valid, digits.count <= 6 else { continue }
+                result.replaceSubrange(full, with: digits)
             }
         }
 
@@ -480,6 +539,10 @@ enum DictationTextFormatter {
         if let regex = spaceBeforePunctRegex {
             let range = NSRange(result.startIndex..<result.endIndex, in: result)
             result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "$1")
+        }
+        if let regex = spaceBeforePeriodRegex {
+            let range = NSRange(result.startIndex..<result.endIndex, in: result)
+            result = regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: "")
         }
         if let regex = spaceAfterBracketRegex {
             let range = NSRange(result.startIndex..<result.endIndex, in: result)
@@ -1128,6 +1191,10 @@ enum DictationTextFormatter {
         var text = transcription.replacingOccurrences(of: #"^\s+"#, with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return text }
+
+        if adaptCapitalization {
+            text = DictationS1Settings.normalizeSentenceCapitalization(text)
+        }
 
         // List/checkbox continuation awareness: avoid duplicate "- " or "1. " when already on a list line.
         if let context {

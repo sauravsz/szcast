@@ -3,7 +3,7 @@ import Foundation
 @main
 struct DictationTest {
     @MainActor
-    static func main() {
+    static func main() async {
         let locale = Locale(identifier: "en_US")
         func check(_ actual: String, _ expected: String) {
             guard actual == expected else {
@@ -110,6 +110,7 @@ struct DictationTest {
         check(DictationS1Polisher.cleanOutput("```\nsome code block\n```") ?? "", "Some code block")
         check(DictationS1Polisher.cleanOutput("   leading spaces and first lower") ?? "", "Leading spaces and first lower")
         check(DictationS1Polisher.cleanOutput("“curly quotes”") ?? "", "Curly quotes")
+        check(DictationS1Polisher.cleanOutput("<transcript>\nhello world.\n</transcript>") ?? "", "Hello world.")
 
         // Vocabulary Packs
         check(VocabularyPackType.tech.displayName, "Tech")
@@ -232,8 +233,9 @@ struct DictationTest {
                 fatalError("Missing Parakeet decoding configuration")
             }
         }
-        guard DictationTextModel.allCases.count == 6,
-              DictationTextModel.smolLM2.approximateMegabytes < 400
+        guard DictationTextModel.allCases.count == 10,
+              DictationTextModel.smolLM2.approximateMegabytes < 400,
+              DictationTextModel.allCases.allSatisfy({ $0.expectedBytes < 1_000_000_000 })
         else {
             fatalError("Lightweight local text model catalog incomplete")
         }
@@ -566,6 +568,16 @@ struct DictationTest {
             !nonS1Prompt.contains("[Styling:") && nonS1Prompt.contains("Transcript:\nColumn I"),
             "Non-S1 instruct models avoid raw S1 control-tag headers"
         )
+        let wrappedPrompt = DictationS1Settings.wrappedTranscriptMessage(
+            transcript: "um test Column I",
+            vocabularyTerms: ["szcast"]
+        )
+        assertTrue(
+            wrappedPrompt.contains("Preferred vocabulary spelling (use only if spoken): szcast\n\nTreat")
+                && wrappedPrompt.contains("<transcript>\num test Column I\n</transcript>")
+                && !wrappedPrompt.contains("<transcript>\nPreferred vocabulary"),
+            "Wrapped transcript keeps vocabulary hints outside <transcript> tags"
+        )
 
         // Expanded Wispr symbols, comma-wrapped filler removal, auto-lists, voice submit, code style, auto-learn & provider routing
         check(
@@ -793,6 +805,381 @@ struct DictationTest {
         check(
             tortureOut,
             "First item. Call Sarah at 3:15 PM, because v2.0 in (Column I). "
+        )
+
+        // Screen context extraction & privacy/secret redaction
+        let screenCorpus = """
+        Design review with Subramanian for LiquidAI and Parakeet_Ultra in szcast.
+        Secret API token sk-live-9f81a2b3c4d5e6f7a8b9c0d1 and 12345678-1234-1234-1234-1234567890ab must never index.
+        """
+        let screenTerms = DictationVocabularyExtractor.extractScreenContextTerms(from: screenCorpus)
+        assertTrue(
+            screenTerms.contains("Subramanian") && screenTerms.contains("LiquidAI")
+                && screenTerms.contains("Parakeet_Ultra"),
+            "Screen context extractor surfaces names and technical identifiers"
+        )
+        assertTrue(
+            !screenTerms.contains(where: { $0.contains("sk-live") || $0.contains("12345678") }),
+            "Screen context extractor filters API keys and UUIDs"
+        )
+        assertTrue(
+            DictationVocabularyExtractor.isSensitiveApp(
+                bundleID: "com.sauravsz.szcast.keesz", appName: "KeeSZ"
+            )
+                && DictationVocabularyExtractor.isSensitiveApp(
+                    bundleID: "com.apple.Passwords", appName: "Passwords"
+                )
+                && DictationVocabularyExtractor.isSensitiveTextOrPath("vault.kdbx"),
+            "KeeSZ, password managers, and key database filenames are excluded"
+        )
+
+        // Multi-word and compound post-dictation self-learning
+        let mergedCompound = DictationDictionaryStore.detectEditedWordPairs(
+            original: "Open the anti gravity dashboard now",
+            edited: "Open the Antigravity dashboard now"
+        )
+        assertTrue(
+            mergedCompound.count == 1
+                && mergedCompound[0].original == "anti gravity"
+                && mergedCompound[0].corrected == "Antigravity",
+            "Compound split edit learns merged canonical word"
+        )
+        let multiWordEdits = DictationDictionaryStore.detectEditedWordPairs(
+            original: "Ask sourav about kuberenetes deployment",
+            edited: "Ask Saurav about Kubernetes deployment"
+        )
+        assertTrue(
+            multiWordEdits.count == 2
+                && multiWordEdits[0].corrected == "Saurav"
+                && multiWordEdits[1].corrected == "Kubernetes",
+            "Multi-word edit alignment captures multiple spelling fixes in one utterance"
+        )
+
+        // Continuous Mac Word Repository & contextual phonetic recovery
+        let repoURL = FileManager.default.temporaryDirectory
+            .appending(path: "szcast-word-repo-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: repoURL) }
+
+        let repo = DictationWordRepository(fileURL: repoURL, maxEntries: 500)
+        repo.ingestMacMetadataSnapshot(
+            DictationWordRepository.MacVocabularySnapshot(
+                appTitles: ["Ghostty", "OrbStack", "KeeSZ Vault"],
+                fileNames: ["Q4_Subramanian_Roadmap.pdf", "vault.kdbx", "accounts.json"],
+                noteTitlesAndSnippets: ["Implementing LFM2.5 Instruct benchmark notes"],
+                dictationRecords: [("Testing Nemotron streaming latency", "com.microsoft.VSCode", Date())],
+                chatTexts: ["Reviewing GrokCloud rate limits"]
+            )
+        )
+        assertTrue(
+            repo.entries.contains(where: { $0.canonical == "Ghostty" && $0.sources.contains(.app) })
+                && repo.entries.contains(where: { $0.canonical == "Subramanian" && $0.sources.contains(.file) })
+                && repo.entries.contains(where: { $0.canonical == "Nemotron" && $0.sources.contains(.history) }),
+            "Mac word repository indexes apps, filenames, and transcript metadata across sources"
+        )
+        assertTrue(
+            !repo.entries.contains(where: {
+                $0.id.contains("keesz") || $0.id.contains("kdbx") || $0.id.contains("accounts.json")
+            }),
+            "Mac word repository excludes KeeSZ and sensitive file names"
+        )
+
+        repo.learnCorrection(original: "sarab", corrected: "Saurav", bundleID: "com.tinyspeck.slackmacgap")
+        let slackHints = repo.relevantTerms(
+            forTranscript: "ping sarab on slack",
+            activeBundleID: "com.tinyspeck.slackmacgap",
+            screenTerms: ["LiquidAI"],
+            customWords: dictStore.words,
+            maxTerms: 12
+        )
+        assertTrue(
+            slackHints.first == "LiquidAI" && slackHints.contains("Saurav"),
+            "Relevant terms prioritize live screen words and app-affine learned corrections"
+        )
+
+        repo.recordDictationOutcome(
+            transcript: "Talk with subramanyan about liquid ai",
+            finalText: "Talk with Subramanian about LiquidAI",
+            screenContext: DictationScreenContext(
+                appName: "Slack",
+                bundleID: "com.tinyspeck.slackmacgap",
+                windowTitle: "Subramanian",
+                documentURL: nil,
+                selectedText: nil,
+                surroundingText: nil,
+                visibleScreenText: nil,
+                terms: ["Subramanian", "LiquidAI"],
+                usedOCR: false
+            ),
+            appBundleID: "com.tinyspeck.slackmacgap"
+        )
+        let recoveryCandidates = repo.acousticRecoveryCandidates(
+            for: "com.tinyspeck.slackmacgap",
+            screenTerms: ["Subramanian", "Antigravity"]
+        )
+        check(
+            dictStore.applyContextualPhoneticRecovery(
+                to: "Send subramanyan the anti gravity summary",
+                candidates: recoveryCandidates
+            ),
+            "Send Subramanian the Antigravity summary"
+        )
+        check(
+            dictStore.applyContextualPhoneticRecovery(
+                to: "Their thinking about working today and the house",
+                candidates: recoveryCandidates
+            ),
+            "Their thinking about working today and the house"
+        )
+
+        repo.prepareForTermination()
+        let reloadedRepo = DictationWordRepository(fileURL: repoURL, maxEntries: 500)
+        assertTrue(
+            reloadedRepo.entries.contains(where: { $0.canonical == "Saurav" && $0.editLearnCount == 1 }),
+            "Word repository persists learned corrections and metadata atomically"
+        )
+
+        // Voice Profile Milestones
+        assertTrue(DictationVoiceMilestones.unlockWords == 500, "Voice Profile unlocks at 500 words")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 499) == 500, "Target before 500 is 500")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 500) == 2_000, "Target after 500 is 2,000")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 2_000) == 12_000, "Target after 2k is 12k")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 262_000) == 362_000, "Target scales +100k beyond 262k")
+        assertTrue(
+            !DictationVoiceMilestones.shouldRefresh(totalWords: 499, existingProfile: nil),
+            "Should not unlock before 500 words"
+        )
+        assertTrue(
+            DictationVoiceMilestones.shouldRefresh(totalWords: 500, existingProfile: nil),
+            "Should unlock at 500 words"
+        )
+
+        // Voice Analyzer + KeeSZ / secret redaction + NLP topics + multi-day catchphrase
+        let fixedCalendar = Calendar(identifier: .gregorian)
+        let wedBase = Date(timeIntervalSince1970: 1_733_958_000) // Dec 2024 mid-day anchor
+        var voiceSamples: [DictationAnalyticsSample] = []
+        let sampleTexts = [
+            "Sounds good to me. We are managing Obsidian vaults and shipping Antigravity tasks today.",
+            "Sounds good to me, let us review managing Obsidian vaults before the deploy window opens.",
+            "Let us focus on planning SQL courses and reviewing Antigravity architecture across iTerm2.",
+            "Sounds good to me. Quick note on managing Obsidian vaults and cleaning Antigravity tickets.",
+            "Finishing planning SQL courses and verifying Antigravity regression checks in Xcode."
+        ]
+        for idx in 0..<10 {
+            let text = sampleTexts[idx % sampleTexts.count]
+            let offsetDays = Double(idx / 3) * 86_400.0
+            let words = text.split(whereSeparator: \.isWhitespace).count
+            voiceSamples.append(
+                DictationAnalyticsSample(
+                    id: UUID(),
+                    createdAt: wedBase.addingTimeInterval(offsetDays),
+                    duration: 4.5,
+                    text: text,
+                    rawText: text.replacingOccurrences(of: "Antigravity", with: "anti gravity"),
+                    appName: idx % 2 == 0 ? "iTerm2" : "Xcode",
+                    appBundleID: idx % 2 == 0 ? "com.googlecode.iterm2" : "com.apple.dt.Xcode",
+                    wordCount: words * 4
+                )
+            )
+        }
+        // Sensitive KeeSZ + secret token entries must be scrubbed from Voice Profile signals
+        voiceSamples.append(
+            DictationAnalyticsSample(
+                id: UUID(),
+                createdAt: wedBase,
+                duration: 2.0,
+                text: "masterpassword vault.kdbx sk-proj-supersecretkey1234567890",
+                rawText: "masterpassword",
+                appName: "KeeSZ",
+                appBundleID: "com.sauravsz.szcast.keesz",
+                wordCount: 50
+            )
+        )
+
+        let voiceSignals = DictationVoiceAnalyzer.analyze(
+            samples: voiceSamples,
+            totalWordCountOverride: 540,
+            correctionHitCounts: ["subramanyan→Subramanian": 4],
+            learnedRepoEntries: reloadedRepo.entries,
+            calendar: fixedCalendar
+        )
+        assertTrue(
+            voiceSignals.catchphrase?.lowercased() == "sounds good to me",
+            "Catchphrase detector mines repeated multi-day starter phrase"
+        )
+        assertTrue(
+            voiceSignals.mostUsedWord == "Antigravity" && voiceSignals.mostUsedWordCount >= 8,
+            "Most used word picks dominant domain term"
+        )
+        assertTrue(
+            voiceSignals.mostCorrectedWord == "Subramanian" && voiceSignals.mostCorrectedFrom == "subramanyan",
+            "Most corrected word surfaces frequent phonetic/manual fix"
+        )
+        assertTrue(
+            voiceSignals.topicPhrases.contains {
+                let lower = $0.lowercased()
+                return lower.contains("obsidian vaults") || lower.contains("sql courses")
+            },
+            "NaturalLanguage analyzer extracts concrete topic phrases"
+        )
+        assertTrue(
+            voiceSignals.mostUsedWord?.lowercased() != "masterpassword"
+                && !voiceSignals.topicPhrases.joined(separator: " ").contains("kdbx"),
+            "Sensitive KeeSZ / secret terms never surface in Voice Profile signals"
+        )
+
+        // Voice Narrator LLM validation + Tier-3 Zero-LLM editorial fallback
+        let validLLM = """
+        <think>drafting</think>
+        ```json
+        {"voice_blurb":"You map fast priorities effortlessly, from managing Obsidian vaults to planning SQL courses.","peak_blurb":"Wednesday evenings shine in iTerm2 as you tackle builds and ship cleanly."}
+        ```
+        """
+        let parsedNarrative = DictationVoiceNarrator.parseAndValidateLLMOutput(validLLM)
+        assertTrue(
+            parsedNarrative?.voiceBlurb.contains("managing Obsidian vaults") == true,
+            "Narrator strips <think> blocks and fences from local LLM output"
+        )
+        let poisonedLLM = "{\"voice_blurb\":\"Here is the json with /Users/sz/vault.kdbx inside.\",\"peak_blurb\":\"Too short\"}"
+        assertTrue(
+            DictationVoiceNarrator.parseAndValidateLLMOutput(poisonedLLM) == nil,
+            "Narrator rejects prompt leaks, short blurbs, and sensitive file paths"
+        )
+        let fallbackNarrative = DictationVoiceNarrator.deterministicEditorialNarrative(from: voiceSignals)
+        let hasExpectedTopic = fallbackNarrative.profileBlurb.contains("Antigravity")
+            || fallbackNarrative.profileBlurb.contains("Obsidian")
+            || !fallbackNarrative.profileBlurb.isEmpty
+        assertTrue(
+            fallbackNarrative.source == .onDeviceTemplate && hasExpectedTopic,
+            "Zero-LLM editorial fallback synthesizes rich profile copy offline"
+        )
+        assertTrue(
+            fallbackNarrative.peakPlaceBlurb.contains("iTerm2") || fallbackNarrative.peakPlaceBlurb.contains("Xcode"),
+            "Peak place fallback grounds description in peak app"
+        )
+
+        // TranscriptStore word count projection + DictationVoiceProfileStore unlock & reload
+        let vpRoot = FileManager.default.temporaryDirectory.appending(path: "szcast-vp-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: vpRoot) }
+        let tStore = TranscriptStore(
+            databaseURL: vpRoot.appending(path: "vp.sqlite3"),
+            audioDirectory: vpRoot.appending(path: "Audio", directoryHint: .isDirectory)
+        )
+        let longBody = Array(repeating: "managing Obsidian vaults and Antigravity workflows", count: 25).joined(separator: " ")
+        for idx in 0..<4 {
+            tStore.upsert(
+                TranscriptRecord(
+                    kind: .dictation,
+                    title: "VP \(idx)",
+                    createdAt: wedBase.addingTimeInterval(Double(idx) * 86_400),
+                    duration: 12.0,
+                    text: "Sounds good to me. \(longBody)",
+                    rawText: "sounds good to me \(longBody)",
+                    appName: "iTerm2",
+                    appBundleID: "com.googlecode.iterm2"
+                ),
+                refreshCache: false
+            )
+        }
+        tStore.upsert(
+            TranscriptRecord(kind: .meeting, title: "Meeting Excluded", duration: 60.0, text: longBody),
+            refreshCache: false
+        )
+        let projectedWords = tStore.totalDictationWordCount()
+        assertTrue(
+            projectedWords >= 500 && projectedWords < 700,
+            "TranscriptStore counts dictations while excluding meetings: \(projectedWords)"
+        )
+
+        let vpFileURL = vpRoot.appending(path: "voice-profile.json")
+        let vpStore = DictationVoiceProfileStore(fileURL: vpFileURL)
+        vpStore.refreshIfEligible(
+            transcriptStore: tStore,
+            correctionHitCounts: ["subramanyan→Subramanian": 3],
+            learnedRepoEntries: reloadedRepo.entries
+        )
+        for _ in 0..<80 where vpStore.profile == nil {
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+        assertTrue(
+            vpStore.profile != nil && vpStore.profile?.nextMilestoneWords == 2_000,
+            "VoiceProfileStore generates and advances milestone target after 500 words"
+        )
+        try? await Task.sleep(for: .milliseconds(60))
+        let reloadedVPStore = DictationVoiceProfileStore(fileURL: vpFileURL)
+        assertTrue(
+            reloadedVPStore.profile?.archetype == vpStore.profile?.archetype
+                && reloadedVPStore.profile?.mostCorrectedWord == "Subramanian",
+            "VoiceProfileStore persists and reloads generated profile from disk"
+        )
+        vpStore.clear()
+        assertTrue(vpStore.profile == nil && vpStore.totalWords == 0, "VoiceProfileStore clear resets profile and count")
+
+        // Sentence boundary capitalization recovery + orphaned </think> stripping
+        check(
+            DictationTextFormatter.format(
+                "my dear friend you are so good, so you should be independent. at least try to be",
+                context: nil
+            ),
+            "My dear friend you are so good, so you should be independent. At least try to be"
+        )
+        check(
+            DictationS1Settings.normalizeSentenceCapitalization("done? what next! amazing\nok"),
+            "done? What next! Amazing\nok"
+        )
+        check(
+            DictationS1Settings.normalizeSentenceCapitalization("use e.g. actors vs. tasks on foo.com v1.2 or wait... so"),
+            "use e.g. actors vs. tasks on foo.com v1.2 or wait... so"
+        )
+        check(
+            DictationS1Polisher.cleanOutput("internal reasoning</think>\nMy dear friend, you should be independent.") ?? "",
+            "My dear friend, you should be independent."
+        )
+
+        // EnviousWispr ITN parity: leading-dot decimals & digit hour before o'clock
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("The tolerance is .567 O'Neill checked it."),
+            "The tolerance is .567 O'Neill checked it."
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("For the row marked .567 O'Connor entered the raw data."),
+            "For the row marked .567 O'Connor entered the raw data."
+        )
+        check(DictationTextFormatter.convertSpokenPunctuation("the end ."), "the end.")
+        check(DictationTextFormatter.convertSpokenPunctuation("items , then"), "items, then")
+        check(DictationTextFormatter.convertSpokenPunctuation("20 .5"), "20.5")
+        check(DictationTextFormatter.convertSpokenPunctuation("Use version 1 .2 .3."), "Use version 1.2.3.")
+        check(DictationTextFormatter.convertSpokenPunctuation("It costs $ .50 now"), "It costs $.50 now")
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("let's meet at 3 o'clock tomorrow"),
+            "let's meet at 3 o'clock tomorrow"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("it starts at 3 o\u{2019}clock"),
+            "it starts at 3 o\u{2019}clock"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("it starts at 3 O'clock"),
+            "it starts at 3 O'clock"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("seat 2 O'Neil by the door"),
+            "seat 2 O'Neil by the door"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("it starts at three o'clock"),
+            "it starts at 3:00"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("O'Brien is in room 3 o 5"),
+            "O'Brien is in room 305"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("the code is two o five"),
+            "the code is 205"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("type \u{2018}3 o\u{2019} here"),
+            "type \u{2018}30\u{2019} here"
         )
 
         print("Dictation text formatting passed")

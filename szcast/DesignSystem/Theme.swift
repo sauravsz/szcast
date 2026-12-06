@@ -819,7 +819,7 @@ enum DashboardPalette {
 /// Registers bundled optional typefaces and exposes deduplicated font-family groups for pickers.
 @MainActor
 enum BundledFontCatalog {
-    static let plusJakartaSans = "Plus Jakarta Sans"
+    nonisolated static let plusJakartaSans = "Plus Jakarta Sans"
     static let featuredFamilies: [String] = [plusJakartaSans]
 
     private static var didRegister = false

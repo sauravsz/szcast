@@ -100,6 +100,50 @@ final class TranscriptStore {
         fetchAll(kind: kind, limit: limit, offset: offset)
     }
 
+    func totalDictationWordCount() -> Int {
+        guard let db else { return 0 }
+        let sql = "SELECT COALESCE(SUM(word_count), 0) FROM transcripts WHERE kind = 'dictation';"
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return 0 }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+        return Int(sqlite3_column_int64(stmt, 0))
+    }
+
+    func dictationAnalyticsSamples(limit: Int = 5_000) -> [DictationAnalyticsSample] {
+        guard let db, limit > 0 else { return [] }
+        let sql = """
+            SELECT id, created_at, duration, text, raw_text, app_name, app_bundle_id, word_count
+            FROM transcripts
+            WHERE kind = 'dictation'
+            ORDER BY created_at DESC
+            LIMIT ?;
+            """
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int(stmt, 1, Int32(limit))
+
+        var samples: [DictationAnalyticsSample] = []
+        samples.reserveCapacity(min(limit, 512))
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let id = UUID(uuidString: Self.string(stmt, 0)) else { continue }
+            samples.append(
+                DictationAnalyticsSample(
+                    id: id,
+                    createdAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 1)),
+                    duration: sqlite3_column_double(stmt, 2),
+                    text: Self.string(stmt, 3),
+                    rawText: Self.string(stmt, 4),
+                    appName: Self.optionalString(stmt, 5),
+                    appBundleID: Self.optionalString(stmt, 6),
+                    wordCount: Int(sqlite3_column_int64(stmt, 7))
+                )
+            )
+        }
+        return samples
+    }
+
     func allNonDictation(limit: Int = 500, offset: Int = 0) -> [TranscriptRecord] {
         guard let db else { return [] }
         let sql = """

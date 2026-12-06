@@ -14,18 +14,19 @@ struct MenuBarMenu: View {
     let appName: String
 
     var body: some View {
+        let core = AppCore.shared
+        let notetakerEnabled = core.settings.notetakerEnabled
+        let dictationEnabled = core.settings.dictationEnabled
+
         Button("Open \(appName)") {
-            AppCore.shared.paletteCoordinator.showPalette(mode: .launcher)
+            core.paletteCoordinator.showPalette(mode: .launcher)
         }
-        // Read through Observation, so switching the feature off takes the row with it.
-        if AppCore.shared.settings.clipboardEnabled {
-            Button("Clipboard History") {
-                AppCore.shared.paletteCoordinator.showPalette(mode: .clipboard)
-            }
-        }
-        if AppCore.shared.settings.notetakerEnabled {
-            let notetaker = AppCore.shared.meetingNotetaker
+
+        if notetakerEnabled || dictationEnabled {
             Divider()
+        }
+        if notetakerEnabled {
+            let notetaker = core.meetingNotetaker
             if notetaker.isRecording {
                 let clock = TranscriptTimeFormat.formatClock(notetaker.recordingElapsed)
                 Button("Stop & Summarize Meeting (\(clock))") {
@@ -35,7 +36,7 @@ struct MenuBarMenu: View {
                     notetaker.toggleMute()
                 }
                 Button("Open Live Notes & Catch Me Up…") {
-                    AppCore.shared.transcriptStudio.showWindow()
+                    core.transcriptStudio.showWindow()
                 }
                 Button("Cancel Meeting Recording") {
                     notetaker.cancelRecording()
@@ -50,29 +51,40 @@ struct MenuBarMenu: View {
                     notetaker.startRecording()
                 }
                 Button("Open Notetaker…") {
-                    AppCore.shared.transcriptStudio.showWindow()
+                    core.transcriptStudio.showWindow()
                 }
             }
-            Button("Import Meeting Transcript…") {
-                notetaker.promptImportTranscript()
-            }
-            Button("Transcribe URL / Podcast…") {
-                AppCore.shared.transcriptStudio.showWindow(openURLSheet: true)
+        }
+        if dictationEnabled {
+            Button("Open Dictation Insights…") {
+                core.dictationCoordinator.revealInsightsSection()
+                core.settingsCoordinator.showSettings(tab: .dictation)
             }
         }
-        if AppCore.shared.settings.dictationEnabled {
+
+        if dictationEnabled || notetakerEnabled {
             Divider()
-            Button("Transcribe File…") {
-                AppCore.shared.dictationCoordinator.transcribeFile()
-            }
-            Button("Copy Last Dictation") {
-                AppCore.shared.dictationCoordinator.copyLastDictation()
-            }
-            .disabled(AppCore.shared.dictationCoordinator.lastDictation?.isEmpty ?? true)
         }
+        if dictationEnabled {
+            Button("Transcribe File…") {
+                core.dictationCoordinator.transcribeFile()
+            }
+        }
+        if notetakerEnabled {
+            Button("Transcribe URL / Podcast…") {
+                core.transcriptStudio.showWindow(openURLSheet: true)
+            }
+        }
+        if dictationEnabled {
+            Button("Copy Last Dictation") {
+                core.dictationCoordinator.copyLastDictation()
+            }
+            .disabled(core.dictationCoordinator.lastDictation?.isEmpty ?? true)
+        }
+
         Divider()
-        Button("Check for Updates…") { AppCore.shared.updateCoordinator.checkForUpdates() }
-        Button("Settings…") { AppCore.shared.settingsCoordinator.showSettings() }
+        Button("Check for Updates…") { core.updateCoordinator.checkForUpdates() }
+        Button("Settings…") { core.settingsCoordinator.showSettings() }
             .keyboardShortcut(",")
         Divider()
         // No ⌘Q: the app menu binds it to Close Settings, and two contradictory ⌘Qs is a lie.

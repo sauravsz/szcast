@@ -414,6 +414,7 @@ private struct SettingsTypographyRows: View {
 
 private struct ThemePresetSelectorRow: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(AISettingsStore.self) private var aiSettings
 
     var body: some View {
         @Bindable var settings = settings
@@ -440,6 +441,10 @@ private struct ThemePresetSelectorRow: View {
                         isSelected: settings.appThemePreset == preset
                     ) {
                         settings.appThemePreset = preset
+                        if preset == .funUs {
+                            settings.applyFunThemeTypography()
+                            aiSettings.chatFontFamily = BundledFontDefaults.family
+                        }
                     }
                 }
             }

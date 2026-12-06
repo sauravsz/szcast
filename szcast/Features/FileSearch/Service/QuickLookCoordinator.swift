@@ -7,6 +7,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
     static let shared = QuickLookCoordinator()
 
     private(set) var currentURL: URL?
+    private(set) var currentTitle: String?
     private(set) var isOpenOrOpening = false
     private weak var activePanel: QLPreviewPanel?
     private var closeObserver: Any?
@@ -15,7 +16,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
         isOpenOrOpening || (activePanel?.isVisible == true)
     }
 
-    func toggle(url: URL) {
+    func toggle(url: URL, title: String? = nil) {
         guard let panel = QLPreviewPanel.shared() else { return }
         self.activePanel = panel
         if panel.isVisible && currentURL == url {
@@ -23,6 +24,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
         } else {
             isOpenOrOpening = true
             currentURL = url
+            currentTitle = title
             panel.level = NSWindow.Level(rawValue: NSWindow.Level.modalPanel.rawValue + 2)
             panel.dataSource = self
             panel.delegate = self
@@ -40,6 +42,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
         }
         guard currentURL != url else { return }
         currentURL = url
+        currentTitle = nil
         panel.reloadData()
     }
 
@@ -53,6 +56,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
             panel.orderOut(nil)
         }
         currentURL = nil
+        currentTitle = nil
         // Restore key focus to Palette window if visible
         if let paletteWindow = NSApp.windows.first(where: { $0.isVisible && !($0 is QLPreviewPanel) && $0.level.rawValue >= NSWindow.Level.modalPanel.rawValue }) {
             paletteWindow.makeKeyAndOrderFront(nil)
@@ -71,6 +75,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
             MainActor.assumeIsolated {
                 self?.isOpenOrOpening = false
                 self?.currentURL = nil
+                self?.currentTitle = nil
                 if let paletteWindow = NSApp.windows.first(where: { $0.isVisible && !($0 is QLPreviewPanel) && $0.level.rawValue >= NSWindow.Level.modalPanel.rawValue }) {
                     paletteWindow.makeKeyAndOrderFront(nil)
                 }
@@ -88,6 +93,9 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
         guard let url = currentURL else {
             return URL(fileURLWithPath: "/") as NSURL
         }
+        if let title = currentTitle {
+            return TitledPreviewItem(url: url, title: title)
+        }
         return url as NSURL
     }
 
@@ -99,8 +107,8 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
             close()
             return true
         }
-        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers == "y" {
-            close()
+        if event.modifierFlags.contains(.command), event.charactersIgnoringModifiers?.lowercased() == "y" {
+            if !event.isARepeat { close() }
             return true
         }
         // Down / Up arrow keys: forward to palette so selection navigates live
@@ -111,5 +119,15 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
             }
         }
         return false
+    }
+}
+
+private final class TitledPreviewItem: NSObject, QLPreviewItem {
+    let previewItemURL: URL?
+    let previewItemTitle: String?
+
+    init(url: URL, title: String) {
+        self.previewItemURL = url
+        self.previewItemTitle = title
     }
 }

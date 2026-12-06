@@ -51,12 +51,7 @@ VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/
 DMG="build/szcast-${VERSION}.dmg"
 
 echo "▸ Packaging ${DMG}"
-STAGE="$(mktemp -d)"
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-diskutil image create from "$STAGE" --format UDZO --volumeName "szcast" "$DMG" >/dev/null
-rm -rf "$STAGE"
+"$(dirname "$0")/make-dmg.sh" "$APP" "$DMG"
 
 ZIP="build/szcast-${VERSION}.zip"
 echo "▸ Packaging ${ZIP}"

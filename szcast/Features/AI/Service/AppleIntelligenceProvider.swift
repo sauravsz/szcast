@@ -32,12 +32,15 @@ struct AppleIntelligenceProvider: AIProvider {
                     guard let prompt = turn.prompt else {
                         throw AIProviderError.responseFailed(String(localized: "There was nothing to send."))
                     }
+                    let model = SystemLanguageModel(guardrails: guardrails)
+                    let windowTokens = AppleIntelligence.usableContextWindow(reported: model.contextSize)
                     let session = LanguageModelSession(
-                        model: SystemLanguageModel(guardrails: guardrails),
+                        model: model,
                         transcript: turn.transcript)
-                    let options = GenerationOptions(
-                        maximumResponseTokens: min(
-                            request.maxOutputTokens, AppleIntelligence.maxOutputTokens))
+                    let maxOut = min(
+                        request.maxOutputTokens,
+                        min(AppleIntelligence.maxOutputTokens, max(256, windowTokens / 4)))
+                    let options = GenerationOptions(maximumResponseTokens: maxOut)
                     var delta = AppleIntelligenceDelta()
                     for try await snapshot in session.streamResponse(to: prompt, options: options) {
                         try Task.checkCancellation()

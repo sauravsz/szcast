@@ -1145,6 +1145,14 @@
 		FF9E2AE967B05F2BAF583DEF /* CalendarSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B712B7F50CDCC6342F3FB8C /* CalendarSettingsView.swift */; };
 		FFC6E02B14CF300674AE0213 /* ChatPromptPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C987FBB40C299416DA4A0BE1 /* ChatPromptPicker.swift */; };
 		FFEFB2C2A4BC3F428E4C10ED /* DictationDictionaryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B5B9027F406D1E2E9FDDA1E7 /* DictationDictionaryStore.swift */; };
+		D1C700000000000000000001 /* DictationVocabularyExtractor.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000004 /* DictationVocabularyExtractor.swift */; };
+		D1C700000000000000000002 /* DictationScreenContextService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000005 /* DictationScreenContextService.swift */; };
+		D1C700000000000000000003 /* DictationWordRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000006 /* DictationWordRepository.swift */; };
+		D1C700000000000000000007 /* DictationVoiceProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000010 /* DictationVoiceProfile.swift */; };
+		D1C700000000000000000008 /* DictationVoiceAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000011 /* DictationVoiceAnalyzer.swift */; };
+		D1C700000000000000000009 /* DictationVoiceNarrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000012 /* DictationVoiceNarrator.swift */; };
+		D1C700000000000000000013 /* DictationVoiceProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000014 /* DictationVoiceProfileView.swift */; };
+		D1C700000000000000000015 /* DictationVoiceShareCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C700000000000000000016 /* DictationVoiceShareCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1977,6 +1985,14 @@
 		B52ABFFE663805BFF4DE4C9B /* CameraSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraSession.swift; sourceTree = "<group>"; };
 		B58368D1CE16B96C44E2A9F3 /* WindowDragHandle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowDragHandle.swift; sourceTree = "<group>"; };
 		B5B9027F406D1E2E9FDDA1E7 /* DictationDictionaryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationDictionaryStore.swift; sourceTree = "<group>"; };
+		D1C700000000000000000004 /* DictationVocabularyExtractor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationVocabularyExtractor.swift; sourceTree = "<group>"; };
+		D1C700000000000000000005 /* DictationScreenContextService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationScreenContextService.swift; sourceTree = "<group>"; };
+		D1C700000000000000000006 /* DictationWordRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationWordRepository.swift; sourceTree = "<group>"; };
+		D1C700000000000000000010 /* DictationVoiceProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationVoiceProfile.swift; sourceTree = "<group>"; };
+		D1C700000000000000000011 /* DictationVoiceAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationVoiceAnalyzer.swift; sourceTree = "<group>"; };
+		D1C700000000000000000012 /* DictationVoiceNarrator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationVoiceNarrator.swift; sourceTree = "<group>"; };
+		D1C700000000000000000014 /* DictationVoiceProfileView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationVoiceProfileView.swift; sourceTree = "<group>"; };
+		D1C700000000000000000016 /* DictationVoiceShareCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationVoiceShareCard.swift; sourceTree = "<group>"; };
 		B5D9EAA88C44DCD421A6A418 /* ExtensionInstallPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionInstallPolicy.swift; sourceTree = "<group>"; };
 		B62171068C173CF540B5014D /* AppLanguage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLanguage.swift; sourceTree = "<group>"; };
 		B655C75CF6E25F65ABB5A2DE /* AIProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProvider.swift; sourceTree = "<group>"; };
@@ -4027,6 +4043,9 @@
 				FCF8AD66A4D0B439526DB443 /* DictationTextFormatter.swift */,
 				84E6CECE093A1A78960661C0 /* DictationTextModel.swift */,
 				0FAF36A3D8033A2044CA9152 /* DictationTransform.swift */,
+				D1C700000000000000000004 /* DictationVocabularyExtractor.swift */,
+				D1C700000000000000000011 /* DictationVoiceAnalyzer.swift */,
+				D1C700000000000000000010 /* DictationVoiceProfile.swift */,
 				774B083D06FB782CD8EF33DF /* DictationVolumeSnapshot.swift */,
 				966D9D896FE8D390ECDC535C /* HinglishPhoneticConverter.swift */,
 				13DB1F7CECCC9E213AD67361 /* MeetingNote.swift */,
@@ -4752,6 +4771,8 @@
 			isa = PBXGroup;
 			children = (
 				44EC9B5AEAC2C62E82E3F16F /* DictationInsightsDashboardView.swift */,
+				D1C700000000000000000014 /* DictationVoiceProfileView.swift */,
+				D1C700000000000000000016 /* DictationVoiceShareCard.swift */,
 				CE3A6C98EB02BB1E375547D3 /* DictationModelSwitcherScreen.swift */,
 				0EB7A17F6F9847CF4981C6C2 /* DictationPanel.swift */,
 				57CCD25E0A4DFFEBD40B9D66 /* NotetakerSecondaryViews.swift */,
@@ -4900,8 +4921,11 @@
 				8EF73967177089BABD335DB7 /* DictationModelStore.swift */,
 				61C785B31A4D05B3435E152D /* DictationS1Downloader.swift */,
 				AE6E6DF74264F0AE7B454E19 /* DictationS1Polisher.swift */,
+				D1C700000000000000000005 /* DictationScreenContextService.swift */,
 				CB4351C95EA7BE82EE48FE18 /* DictationSpectrum.swift */,
+				D1C700000000000000000012 /* DictationVoiceNarrator.swift */,
 				624DF187620F907DFD7F0BE2 /* DictationWire.swift */,
+				D1C700000000000000000006 /* DictationWordRepository.swift */,
 				486FB9E248CCD2D6617A9156 /* DictationWorker.swift */,
 				57C4DFB017413A8181F9165C /* GroqAudioService.swift */,
 				79AB6B8BE695D3A857149637 /* GroqPolishService.swift */,
@@ -5632,6 +5656,14 @@
 				687027EDDD1B742BC5CAE0CA /* DictationPanel.swift in Sources */,
 				039A3290F24CA058D4A2A46F /* DictationPasteMode.swift in Sources */,
 				FD9CE6660B103C604B2B73E6 /* DictationProvider.swift in Sources */,
+				D1C700000000000000000001 /* DictationVocabularyExtractor.swift in Sources */,
+				D1C700000000000000000002 /* DictationScreenContextService.swift in Sources */,
+				D1C700000000000000000003 /* DictationWordRepository.swift in Sources */,
+				D1C700000000000000000007 /* DictationVoiceProfile.swift in Sources */,
+				D1C700000000000000000008 /* DictationVoiceAnalyzer.swift in Sources */,
+				D1C700000000000000000009 /* DictationVoiceNarrator.swift in Sources */,
+				D1C700000000000000000013 /* DictationVoiceProfileView.swift in Sources */,
+				D1C700000000000000000015 /* DictationVoiceShareCard.swift in Sources */,
 				A0D28579070A16BB59C9381A /* DictationS1Downloader.swift in Sources */,
 				EDA0844560AE0F8B5B8E4CA5 /* DictationS1Polisher.swift in Sources */,
 				89E19755E20F04010F990964 /* DictationS1Settings.swift in Sources */,

@@ -36,6 +36,9 @@ final class DictationCoordinator {
     private let hotKeys: HotKeyManager
     let models: DictationModelStore
     let dictionaryStore = DictationDictionaryStore()
+    let wordRepository = DictationWordRepository()
+    let voiceProfileStore = DictationVoiceProfileStore()
+    private(set) var insightsRevealToken: Int = 0
     let historyStore = DictationHistoryStore()
     let s1Downloader = DictationS1Downloader()
     private let s1Polisher = DictationS1Polisher()
@@ -47,6 +50,8 @@ final class DictationCoordinator {
     @ObservationIgnored var aiTextCompletion: TranscriptAIService.AICleanupHandler?
     @ObservationIgnored var byokGroqAPIKey: (@MainActor () -> String?)?
     @ObservationIgnored var ollamaConnectionConfig: (@MainActor () -> (baseURL: String, defaultModel: String?)?)?
+    @ObservationIgnored var macVocabularySourceProvider: (@MainActor () async -> DictationWordRepository.MacVocabularySnapshot)?
+    @ObservationIgnored var appleIntelligenceNarrativeGenerator: DictationVoiceNarrator.NarrativeGenerator?
 
     private var effectiveGroqAPIKey: String {
         let direct = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -100,6 +105,8 @@ final class DictationCoordinator {
     @ObservationIgnored private var cueTask: Task<Void, Never>?
     @ObservationIgnored private var releaseGraceTask: Task<Void, Never>?
     @ObservationIgnored private var autoLearnTask: Task<Void, Never>?
+    @ObservationIgnored private var screenContextTask: Task<DictationScreenContext, Never>?
+    @ObservationIgnored private var activeScreenContext: DictationScreenContext = .empty
     @ObservationIgnored private var speculativeTask: Task<Void, Never>?
     @ObservationIgnored private var speculativeCoveredSample = 0
     @ObservationIgnored private var speculativeChunks: [(startSample: Int, endSample: Int, text: String, words: [TranscriptWord], segments: [TranscriptSegment])] = []
@@ -107,6 +114,7 @@ final class DictationCoordinator {
     @ObservationIgnored private var deepgramStream: DeepgramStreamingSession?
     @ObservationIgnored private var deepgramStreamActive = false
     @ObservationIgnored private var pendingStartCue: UUID?
+    @ObservationIgnored private var activeTranscriptionSamples: [Float] = []
     @ObservationIgnored private var finishWhenStarted = false
     @ObservationIgnored private var rawModeSession = false
     @ObservationIgnored private var target: InjectionTarget?
@@ -131,6 +139,7 @@ final class DictationCoordinator {
         self.confirmEnable = confirmEnable
         self.showMessage = showMessage
         self.dictionaryStore.selfLearningEnabled = settings.dictationAutoLearnDictionary
+        self.wordRepository.isEnabled = settings.dictationMacWordRepoEnabled
         panel.onAccept = { [weak self] in self?.accept() }
         panel.onCancel = { [weak self] in self?.cancel() }
         capture.onLevels = { [weak self] levels in
@@ -163,6 +172,10 @@ final class DictationCoordinator {
             }
         }
         self.lastDictation = historyStore.items.first?.text
+        self.voiceProfileStore.updateWordCount(historyStore.store.totalDictationWordCount())
+        self.historyStore.onHistoryChanged = { [weak self] in
+            self?.refreshVoiceProfileIfEligible()
+        }
         historyStore.skipAudioArchiveOnSuccess = (settings.dictationAudioRetentionDays == 0)
         syncCapturePreferences()
     }
@@ -517,6 +530,7 @@ final class DictationCoordinator {
         speculativeChunks = []
         captureStartInstant = CFAbsoluteTimeGetCurrent()
         self.target = target
+        startScreenContextCapture(for: target?.externalApp ?? NSWorkspace.shared.frontmostApplication)
         if settings.dictationCommandModeEnabled,
            let sel = DictationInsertionContext.readSelectedText(in: target),
            !sel.isEmpty {
@@ -576,12 +590,14 @@ final class DictationCoordinator {
         startTask = Task { [weak self] in
             guard let self else { return }
             do {
+                let autoStopSeconds = (settings.dictationMode != .pushToTalk || isHandsFreeLocked || rawModeSession)
+                    ? settings.dictationAutoStopSilenceSeconds : 0
                 try await capture.start(
                     microphoneID: settings.dictationMicrophone,
                     whisperMode: settings.dictationWhisperMode,
-                    allowLongCapture: isHandsFreeLocked || rawModeSession,
+                    allowLongCapture: isHandsFreeLocked || rawModeSession || settings.dictationMode == .pushToTalk,
                     startMuted: false,
-                    autoStopSilenceSeconds: settings.dictationAutoStopSilenceSeconds,
+                    autoStopSilenceSeconds: autoStopSeconds,
                     voiceProcessing: settings.dictationVoiceProcessing
                 )
                 guard token == current, settings.dictationEnabled else {
@@ -595,6 +611,7 @@ final class DictationCoordinator {
                 }
                 if finishWhenStarted { accept() }
             } catch {
+                activeTranscriptionSamples = []
                 guard token == current else { return }
                 reset()
                 showMessage(error.localizedDescription, .danger)
@@ -724,6 +741,7 @@ final class DictationCoordinator {
             await speculativeTask?.value
             speculativeTask = nil
             guard token == current else { return }
+            activeTranscriptionSamples = rawSamples
             let destination = field == nil ? settings.dictationDestination : .paste
             if rawSamples.count < 1_600 {
                 reset(cancelTranscription: false)
@@ -734,6 +752,11 @@ final class DictationCoordinator {
             }
 
             let frontApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
+            let resolvedScreenContext = await resolvedScreenContextForCurrentSession()
+            activeScreenContext = resolvedScreenContext
+            if settings.dictationMacWordRepoEnabled {
+                wordRepository.ingestScreenContext(resolvedScreenContext)
+            }
             let hasContiguousCoverage: Bool = {
                 guard speculativeCoveredSample > 0,
                       speculativeCoveredSample <= rawSamples.count,
@@ -764,6 +787,22 @@ final class DictationCoordinator {
             guard token == current else { return }
             let prepMs = (CFAbsoluteTimeGetCurrent() - prepStart) * 1000
             if coveredOffset == 0 && conditionedTail.count < 1_600 {
+                if rawSamples.count >= 40_000 {
+                    historyStore.addAsync(
+                        text: String(localized: "[Audio Saved — Re-transcribe from History]"),
+                        rawText: "",
+                        duration: Double(rawSamples.count) / Double(DictationWire.sampleRate),
+                        appName: frontApp?.localizedName,
+                        appBundleID: frontApp?.bundleIdentifier,
+                        samples: rawSamples,
+                        modelID: model.rawValue
+                    )
+                    activeTranscriptionSamples = []
+                    reset(cancelTranscription: false)
+                    showMessage(String(localized: "Audio saved in Dictation History"), .neutral)
+                    return
+                }
+                activeTranscriptionSamples = []
                 reset(cancelTranscription: false)
                 if settings.dictationMode != .pushToTalk {
                     showMessage(String(localized: "No speech detected"), .neutral)
@@ -1020,7 +1059,7 @@ final class DictationCoordinator {
                         processed,
                         provider: polishProvider,
                         s1Settings: s1,
-                        vocabularyTerms: dictionaryStore.promptVocabularyHint(for: processed),
+                        vocabularyTerms: mergedVocabularyHints(for: processed),
                         groqAPIKey: groqKey,
                         groqModel: settings.dictationGroqPolishModel,
                         ollamaModel: ollamaConfig.model,
@@ -1054,6 +1093,17 @@ final class DictationCoordinator {
                     isCloud: settings.dictationTranscriptionProvider == .cloud,
                     localModel: model
                 )
+                let contextBundleID = resolvedScreenContext.bundleID ?? frontApp?.bundleIdentifier
+                let contextualCandidates = wordRepository.acousticRecoveryCandidates(
+                    for: contextBundleID,
+                    screenTerms: settings.dictationScreenContextEnabled ? resolvedScreenContext.terms : []
+                )
+                if !contextualCandidates.isEmpty {
+                    processed = dictionaryStore.applyContextualPhoneticRecovery(
+                        to: processed,
+                        candidates: contextualCandidates
+                    )
+                }
                 processed = HinglishPhoneticConverter.normalizeIfNeeded(
                     processed,
                     hindiMode: settings.dictationHindiMode,
@@ -1061,6 +1111,9 @@ final class DictationCoordinator {
                     localModel: model
                 )
 
+                if !rawModeSession && appCategory != .code {
+                    processed = DictationS1Settings.normalizeSentenceCapitalization(processed)
+                }
                 if !rawModeSession {
                     processed = DictationTextFormatter.formatSpokenEnumerations(processed)
                 }
@@ -1095,9 +1148,25 @@ final class DictationCoordinator {
                 let plainTextOnly = (appCategory == .code || appCategory == .notes || rawModeSession)
                 let target = self.target
                 guard !text.isEmpty else {
+                    if rawSamples.count >= 40_000 {
+                        historyStore.addAsync(
+                            text: String(localized: "[Audio Saved — Re-transcribe from History]"),
+                            rawText: transcript,
+                            duration: Double(rawSamples.count) / Double(DictationWire.sampleRate),
+                            appName: frontApp?.localizedName,
+                            appBundleID: frontApp?.bundleIdentifier,
+                            samples: rawSamples,
+                            words: timed.words,
+                            segments: timed.segments,
+                            modelID: model.rawValue
+                        )
+                        showMessage(String(localized: "Audio saved in Dictation History"), .neutral)
+                    }
+                    activeTranscriptionSamples = []
                     reset(cancelTranscription: false)
                     return
                 }
+                activeTranscriptionSamples = []
 
                 lastDictation = text
                 let formatMs = (CFAbsoluteTimeGetCurrent() - formatStart) * 1000
@@ -1126,6 +1195,18 @@ final class DictationCoordinator {
                     words: timed.words,
                     segments: timed.segments,
                     modelID: model.rawValue)
+
+                if settings.dictationMacWordRepoEnabled {
+                    wordRepository.recordDictationOutcome(
+                        transcript: transcript,
+                        finalText: text,
+                        screenContext: settings.dictationScreenContextEnabled ? resolvedScreenContext : nil,
+                        appBundleID: contextBundleID
+                    )
+                    if let sourceProvider = macVocabularySourceProvider {
+                        wordRepository.refreshIfNeeded(minimumInterval: 300, sourceProvider: sourceProvider)
+                    }
+                }
 
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .default)
 
@@ -1253,6 +1334,7 @@ final class DictationCoordinator {
                     reset(cancelTranscription: false, keepPanel: true)
                 }
             } catch {
+                activeTranscriptionSamples = []
                 guard token == current else { return }
                 if !(error is CancellationError), rawSamples.count >= 12_800 {
                     historyStore.addAsync(
@@ -1294,10 +1376,13 @@ final class DictationCoordinator {
         let pendingStart = startTask
         let pendingTranscription = transcriptionTask
         let retainCancelled = settings.dictationRetainCancelled
-        let capturedSnapshot = retainCancelled && phase == .listening ? capture.snapshot() : []
+        let capturedSnapshot = phase == .listening ? capture.snapshot() : []
+        let inFlightSamples = activeTranscriptionSamples
+        activeTranscriptionSamples = []
         let activeModel = settings.dictationModel
         let activeLanguage = settings.dictationLanguage
         let frontApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
+        let wasLongHoldRecovery = !retainCancelled
         if phase == .listening {
             NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
         }
@@ -1307,18 +1392,31 @@ final class DictationCoordinator {
         stopTask = Task { [weak self] in
             guard let self else { return }
             await pendingStart?.value
-            let stoppedSamples = await capture.stop()
-            let samplesToKeep = stoppedSamples.isEmpty ? capturedSnapshot : stoppedSamples
-            if retainCancelled, samplesToKeep.count >= 8_000,
-                settings.dictationTranscriptionProvider == .local,
-                models.isInstalled(activeModel)
-            {
-                if let timed = try? await models.transcribeTimed(
-                    samplesToKeep, model: activeModel, language: activeLanguage,
-                    useVAD: settings.dictationVADEnabled
-                ), !timed.text.isEmpty {
+            await pendingTranscription?.value
+            let stoppedSamples = inFlightSamples.isEmpty ? await capture.stop() : []
+            let samplesToKeep = [stoppedSamples, capturedSnapshot, inFlightSamples]
+                .max(by: { $0.count < $1.count }) ?? []
+            // Always rescue long interrupted sessions (>= 2.5s) or any session when retainCancelled is enabled.
+            let shouldRescueAudio = (retainCancelled && samplesToKeep.count >= 8_000)
+                || samplesToKeep.count >= 40_000
+            if shouldRescueAudio {
+                let rescueModel: DictationModel? = (settings.dictationTranscriptionProvider == .local
+                    && models.isInstalled(activeModel))
+                    ? activeModel
+                    : installedFallbackLocalModel()
+                var savedTranscribed = false
+                if let rescueModel,
+                   let timed = try? await models.transcribeTimed(
+                       samplesToKeep, model: rescueModel, language: activeLanguage,
+                       useVAD: settings.dictationVADEnabled
+                   ),
+                   !timed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                {
+                    let formatted = DictationS1Settings.normalizeSentenceCapitalization(
+                        DictationTextFormatter.format(timed.text, context: nil)
+                    )
                     historyStore.add(
-                        text: timed.text,
+                        text: formatted,
                         rawText: timed.text,
                         duration: Double(samplesToKeep.count) / Double(DictationWire.sampleRate),
                         appName: frontApp?.localizedName,
@@ -1326,11 +1424,28 @@ final class DictationCoordinator {
                         samples: samplesToKeep,
                         words: timed.words,
                         segments: timed.segments,
-                        modelID: activeModel.rawValue
+                        modelID: rescueModel.rawValue
+                    )
+                    lastDictation = formatted
+                    savedTranscribed = true
+                } else {
+                    historyStore.add(
+                        text: String(localized: "[Interrupted Dictation — Audio Saved]"),
+                        rawText: "",
+                        duration: Double(samplesToKeep.count) / Double(DictationWire.sampleRate),
+                        appName: frontApp?.localizedName,
+                        appBundleID: frontApp?.bundleIdentifier,
+                        samples: samplesToKeep,
+                        modelID: (rescueModel ?? activeModel).rawValue
                     )
                 }
+                if wasLongHoldRecovery {
+                    let msg = savedTranscribed
+                        ? String(localized: "Interrupted dictation saved to History")
+                        : String(localized: "Interrupted audio saved to History")
+                    showMessage(msg, .neutral)
+                }
             }
-            await pendingTranscription?.value
             if !settings.dictationEnabled { await models.stop() }
             if token == current { phase = .idle; stopTask = nil }
         }
@@ -1340,6 +1455,7 @@ final class DictationCoordinator {
         enableTask?.cancel()
         releaseGraceTask?.cancel()
         autoLearnTask?.cancel()
+        screenContextTask?.cancel()
         speculativeTask?.cancel()
         capture.configureWarmPreRoll(enabled: false, microphoneID: nil, voiceProcessing: false)
         cancel()
@@ -1348,17 +1464,23 @@ final class DictationCoordinator {
         models.prepareForTermination()
         s1Downloader.cancelDownload()
         DictationLlamaServerManager.shared.stop()
+        wordRepository.prepareForTermination()
+        voiceProfileStore.prepareForTermination()
     }
 
     private func reset(cancelTranscription: Bool = true, keepPanel: Bool = false) {
         token = UUID()
         releaseGraceTask?.cancel()
         releaseGraceTask = nil
+        screenContextTask?.cancel()
+        screenContextTask = nil
+        activeScreenContext = .empty
         speculativeTask?.cancel()
         speculativeTask = nil
         speculativeCoveredSample = 0
         speculativeChunks = []
         deepgramStreamActive = false
+        activeTranscriptionSamples = []
         let pendingStream = deepgramStream
         Task { await pendingStream?.cancel() }
         livePreviewCoordinator.stop()
@@ -1431,18 +1553,37 @@ final class DictationCoordinator {
         autoLearnTask?.cancel()
         let pastedClean = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !pastedClean.isEmpty else { return }
+        let appBundleID = target?.externalApp?.bundleIdentifier
         autoLearnTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            guard let self, !Task.isCancelled, settings.dictationAutoLearnDictionary else { return }
-            guard let updatedText = DictationInsertionContext.readFieldText(in: target),
-                  updatedText != baselineText else { return }
-            let editedSegment = Self.extractInsertedSegment(baseline: baselineText, updated: updatedText)
-            if let pair = DictationDictionaryStore.detectEditedWordPair(
-                original: pastedClean,
-                edited: editedSegment
-            ) {
+            let activeBaseline = baselineText
+            var expectedSegment = pastedClean
+
+            for delaySeconds in [3, 5] {
+                try? await Task.sleep(for: .seconds(delaySeconds))
+                guard let self, !Task.isCancelled, settings.dictationAutoLearnDictionary else { return }
+                guard let updatedText = DictationInsertionContext.readFieldText(in: target),
+                      updatedText != activeBaseline
+                else { continue }
+
+                let editedSegment = Self.extractInsertedSegment(baseline: activeBaseline, updated: updatedText)
+                guard !editedSegment.isEmpty else { continue }
+                let pairs = DictationDictionaryStore.detectEditedWordPairs(
+                    original: expectedSegment,
+                    edited: editedSegment
+                )
+                guard !pairs.isEmpty else { continue }
                 dictionaryStore.selfLearningEnabled = true
-                dictionaryStore.learnCorrection(original: pair.original, corrected: pair.corrected)
+                for pair in pairs {
+                    dictionaryStore.learnCorrection(original: pair.original, corrected: pair.corrected)
+                    if settings.dictationMacWordRepoEnabled {
+                        wordRepository.learnCorrection(
+                            original: pair.original,
+                            corrected: pair.corrected,
+                            bundleID: appBundleID
+                        )
+                    }
+                }
+                expectedSegment = editedSegment
             }
         }
     }
@@ -1657,16 +1798,108 @@ final class DictationCoordinator {
         }
     }
 
-    private func mergedVocabularyHints() -> [String] {
-        var base = dictionaryStore.promptVocabularyHint()
-        let extra = focusedWindowVocabularyTerms()
-        var seen = Set(base.map { $0.lowercased() })
-        for term in extra where base.count < 40 {
-            if seen.insert(term.lowercased()).inserted {
-                base.append(term)
+    func revealInsightsSection() {
+        insightsRevealToken &+= 1
+    }
+
+    func refreshVoiceProfileIfEligible(force: Bool = false) {
+        let s1 = currentS1Settings
+        let polisher = s1Polisher
+        let hasSelectedGGUF = DictationLlamaServerManager.resolveGGUFModel(for: settings.dictationLocalTextModel) != nil
+        let allowGGUF = hasSelectedGGUF && (force || DictationLlamaServerManager.shared.isRunning)
+        let ggufGen: DictationVoiceNarrator.NarrativeGenerator?
+        if allowGGUF {
+            ggufGen = { @Sendable system, user in
+                await polisher.generateCompletion(
+                    systemPrompt: system,
+                    userMessage: user,
+                    idleRelease: s1.idleRelease
+                )
             }
+        } else {
+            ggufGen = nil
         }
-        return base
+
+        voiceProfileStore.refreshIfEligible(
+            transcriptStore: historyStore.store,
+            correctionHitCounts: dictionaryStore.correctionHitCounts,
+            learnedRepoEntries: wordRepository.entries,
+            force: force,
+            localGGUFGenerator: ggufGen,
+            appleIntelligenceGenerator: appleIntelligenceNarrativeGenerator
+        )
+    }
+
+    private func startScreenContextCapture(for app: NSRunningApplication?) {
+        screenContextTask?.cancel()
+        guard let app else {
+            activeScreenContext = .empty
+            screenContextTask = nil
+            return
+        }
+        let includeAXContext = settings.dictationScreenContextEnabled
+        let includeOCR = includeAXContext && settings.dictationScreenOCREnabled
+        let fast = DictationScreenContextService.captureFastAXContext(
+            for: app,
+            includeVisibleTree: includeAXContext
+        )
+        activeScreenContext = fast
+        let pid = app.processIdentifier
+        screenContextTask = Task { @MainActor [weak self] in
+            defer { self?.screenContextTask = nil }
+            guard includeOCR else { return fast }
+            let enriched = await DictationScreenContextService.enrichWithOCRFallbackIfNeeded(
+                base: fast,
+                pid: pid,
+                allowOCR: includeOCR
+            )
+            if let self, !Task.isCancelled {
+                self.activeScreenContext = enriched
+            }
+            return enriched
+        }
+    }
+
+    private func resolvedScreenContextForCurrentSession() async -> DictationScreenContext {
+        guard settings.dictationScreenOCREnabled, !activeScreenContext.usedOCR else {
+            return activeScreenContext
+        }
+        var waitedMs = 0
+        while screenContextTask != nil && !activeScreenContext.usedOCR && waitedMs < 140 {
+            try? await Task.sleep(for: .milliseconds(20))
+            waitedMs += 20
+        }
+        return activeScreenContext
+    }
+
+    private func mergedVocabularyHints(for transcript: String? = nil) -> [String] {
+        let contextApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
+        let bundleID = activeScreenContext.bundleID ?? contextApp?.bundleIdentifier
+        let screenTerms: [String] = {
+            guard settings.dictationScreenContextEnabled else { return [] }
+            if !activeScreenContext.terms.isEmpty { return activeScreenContext.terms }
+            return focusedWindowVocabularyTerms()
+        }()
+        let repoTerms = settings.dictationMacWordRepoEnabled
+            ? wordRepository.relevantTerms(
+                forTranscript: transcript,
+                activeBundleID: bundleID,
+                screenTerms: screenTerms,
+                customWords: dictionaryStore.words,
+                maxTerms: 40
+            )
+            : []
+        let customTerms = dictionaryStore.promptVocabularyHint(for: transcript, maxTerms: 40)
+
+        var merged: [String] = []
+        var seen = Set<String>()
+        for term in screenTerms + customTerms + repoTerms {
+            let key = term.lowercased()
+            guard seen.insert(key).inserted else { continue }
+            merged.append(term)
+            if merged.count >= 45 { break }
+        }
+        return merged
     }
 
     private func focusedWindowVocabularyTerms() -> [String] {

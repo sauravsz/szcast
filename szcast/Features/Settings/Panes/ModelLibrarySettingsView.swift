@@ -607,17 +607,46 @@ struct ModelLibrarySettingsView: View {
         }
     }
 
+    private var activeBYOKCleanupSelection: (connectionID: UUID, model: String)? {
+        guard settings.dictationS1Enabled,
+              settings.dictationPolishProvider == .aiDefault,
+              case .api(let connID, let model, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel)
+        else { return nil }
+        return (connID, model)
+    }
+
+    private func activateBYOKCleanupModel(_ entry: BYOKTextModelEntry) {
+        let existingEffort: String? = {
+            if case .api(entry.connection.id, entry.model, let effort) = aiSettings.cleanupModel {
+                return effort
+            }
+            return nil
+        }()
+        let resolvedEffort = entry.connection.reasoningOptions(for: entry.model)?.resolvedEffort(existingEffort)
+        aiSettings.enableRoute(.api(entry.connection.id))
+        aiSettings.selectCleanup(.api(connection: entry.connection.id, model: entry.model, effort: resolvedEffort))
+        settings.dictationPolishProvider = .aiDefault
+        settings.dictationS1Enabled = true
+    }
+
     @ViewBuilder
     private func byokTextModelCard(_ entry: BYOKTextModelEntry) -> some View {
         let displayTitle = entry.connection.displayName(for: entry.model)
         let hasKey = byokKeyStatuses[entry.connection.id] == true
         let isReady = hasKey || AIEndpointPolicy.isLoopback(entry.connection.baseURL)
+        let isSelected = activeBYOKCleanupSelection.map {
+            $0.connectionID == entry.connection.id && $0.model == entry.model
+        } ?? false
         let icon = AIModelOption.icon(for: entry.connection.provider, model: entry.model)
 
-        SettingsInteractiveCard(isActive: false) {
+        SettingsInteractiveCard(isActive: isSelected) {
             HStack(alignment: .center, spacing: 10) {
                 Button {
-                    byokModelEditor = entry
+                    if isReady {
+                        activateBYOKCleanupModel(entry)
+                    } else {
+                        openBYOKEditor(for: entry.connection)
+                    }
                 } label: {
                     HStack(alignment: .center, spacing: 10) {
                         MenuIconImage(icon: icon, edge: 16)
@@ -638,13 +667,28 @@ struct ModelLibrarySettingsView: View {
 
                         Spacer(minLength: 4)
 
-                        Circle()
-                            .fill(isReady ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
-                            .frame(width: 7, height: 7)
+                        if isSelected {
+                            DashboardStatusBadge(text: "Active", style: .rausch)
+                        } else {
+                            Circle()
+                                .fill(isReady ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
+                                .frame(width: 7, height: 7)
+                        }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help(
+                    isReady
+                        ? String(localized: "Use \(displayTitle) for transcript refinement")
+                        : String(localized: "Add API key for \(entry.connection.title)")
+                )
+
+                if !isSelected && isReady {
+                    DashboardSecondaryPillButton("Select") {
+                        activateBYOKCleanupModel(entry)
+                    }
+                }
 
                 DashboardCircleIconButton(
                     systemImage: "pencil",
@@ -664,7 +708,9 @@ struct ModelLibrarySettingsView: View {
 
     @ViewBuilder
     private func localTextModelCard(_ model: DictationTextModel) -> some View {
-        let isSelected = settings.dictationLocalTextModel == model
+        let isSelected = settings.dictationS1Enabled
+            && settings.dictationPolishProvider == .localS1
+            && settings.dictationLocalTextModel == model
         let isInstalled = coordinator.s1Downloader.isInstalled(model)
         let isDownloadingThis = coordinator.s1Downloader.isDownloading
             && coordinator.s1Downloader.activeDownloadModel == model
@@ -1030,48 +1076,77 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var textModelsBentoTitle: String {
-        if settings.dictationS1Enabled,
-           settings.dictationPolishProvider == .aiDefault,
-           case .api(let connID, let model, _) = aiSettings.cleanupModel {
-            return aiSettings.connection(id: connID)?.displayName(for: model) ?? model
+        if settings.dictationS1Enabled {
+            switch settings.dictationPolishProvider {
+            case .aiDefault:
+                if case .api(let connID, let model, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel) {
+                    return aiSettings.connection(id: connID)?.displayName(for: model) ?? model
+                }
+            case .ollama:
+                return settings.dictationOllamaPolishModel.isEmpty
+                    ? "Ollama" : settings.dictationOllamaPolishModel
+            case .appleIntelligence:
+                return String(localized: "Apple Intelligence")
+            case .groq:
+                return settings.dictationGroqPolishModel
+            case .localS1:
+                break
+            }
         }
         return settings.dictationLocalTextModel.title
     }
 
     private var textModelsBentoStatus: String {
         let base: String
-        if settings.dictationS1Enabled,
-           settings.dictationPolishProvider == .aiDefault,
-           case .api(let connID, _, _) = aiSettings.cleanupModel,
-           let conn = aiSettings.connection(id: connID) {
-            base = "\(conn.title) Cleanup"
-        } else if !settings.dictationS1Enabled {
+        if !settings.dictationS1Enabled {
             base = "Cleanup Off"
         } else {
-            base = coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
-                ? "On-Device GGUF" : "Download Required"
+            switch settings.dictationPolishProvider {
+            case .aiDefault:
+                if case .api(let connID, _, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel),
+                   let conn = aiSettings.connection(id: connID) {
+                    base = "\(conn.title) Cleanup"
+                } else {
+                    base = "szcast AI Cleanup"
+                }
+            case .ollama:
+                base = "Ollama Cleanup"
+            case .appleIntelligence:
+                base = "On-Device Apple AI"
+            case .groq:
+                base = "Groq Cleanup"
+            case .localS1:
+                base = coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
+                    ? "On-Device GGUF" : "Download Required"
+            }
         }
         let byokCount = allBYOKTextModels.count
         return byokCount > 0 ? "\(base) · \(byokCount) BYOK" : base
     }
 
     private var textModelsBentoStatusColor: Color {
-        if settings.dictationS1Enabled,
-           settings.dictationPolishProvider == .aiDefault,
-           aiSettings.cleanupModel != nil {
+        guard settings.dictationS1Enabled else { return DashboardPalette.muted }
+        switch settings.dictationPolishProvider {
+        case .aiDefault:
+            if case .api(let connID, _, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel),
+               let conn = aiSettings.connection(id: connID) {
+                let isReady = byokKeyStatuses[connID] == true || AIEndpointPolicy.isLoopback(conn.baseURL)
+                return isReady ? DashboardPalette.liveGreen : DashboardPalette.rawAmber
+            }
+            return DashboardPalette.rawAmber
+        case .ollama, .appleIntelligence, .groq:
             return DashboardPalette.liveGreen
+        case .localS1:
+            return coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
+                ? DashboardPalette.liveGreen : DashboardPalette.rawAmber
         }
-        if !settings.dictationS1Enabled {
-            return DashboardPalette.muted
-        }
-        return coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
-            ? DashboardPalette.liveGreen : DashboardPalette.rawAmber
     }
 
     private var filteredTextModels: [DictationTextModel] {
         DictationTextModel.allCases.filter { model in
             if installedOnly && !coordinator.s1Downloader.isInstalled(model) { return false }
-            return matchesSearch(model.title, model.quantizationBadge, "gguf", "local", "text")
+            return matchesSearch(
+                model.title, model.rawValue, model.quantizationBadge, "gguf", "local", "text")
         }
     }
 
@@ -1368,8 +1443,8 @@ private extension DictationTextModel {
         switch self {
         case .smolLM2: 2
         case .s1Mini, .qwen25Small: 3
-        case .qwen3Small, .llama32OneB: 4
-        case .gemma3OneB: 5
+        case .qwen3Small, .llama32OneB, .olmo2OneB: 4
+        case .gemma3OneB, .qwen35Small, .lfm25Instruct, .qwen25OneHalfB: 5
         }
     }
 }

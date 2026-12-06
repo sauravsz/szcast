@@ -91,8 +91,10 @@ final class CustomCommandCoordinator {
         guard settings.customCommandsEnabled, let editor, editor.canSave else { return }
         do {
             var draft = editor.draft()
+            let confirmation: String
             if editor.original == nil {
                 try addCustomCommand(draft)
+                confirmation = String(localized: "Command created")
             } else {
                 guard let current = store.command(id: editor.id) else {
                     editor.errorMessage = String(
@@ -101,8 +103,10 @@ final class CustomCommandCoordinator {
                 }
                 draft.isEnabled = current.isEnabled
                 try updateCustomCommand(draft)
+                confirmation = String(localized: "Command saved")
             }
             cancelCustomCommandEditing()
+            core.showMessage(confirmation)
         } catch {
             editor.errorMessage = error.localizedDescription
         }
@@ -134,8 +138,14 @@ final class CustomCommandCoordinator {
                 fileURLWithPath: (editor.workingDirectory as NSString).expandingTildeInPath)
         }
         NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url, self.editor === editor else { return }
-        editor.workingDirectory = (url.path as NSString).abbreviatingWithTildeInPath
+        panel.begin { [weak self, weak editor] response in
+            MainActor.assumeIsolated {
+                guard let self, let editor, self.editor === editor, response == .OK,
+                    let url = panel.url
+                else { return }
+                editor.workingDirectory = (url.path as NSString).abbreviatingWithTildeInPath
+            }
+        }
     }
 
     @discardableResult
@@ -184,7 +194,7 @@ final class CustomCommandCoordinator {
 
     /// Adds a folder of Raycast script commands, skipping any name already in the library.
     func importScriptDirectory() async {
-        guard let directory = chooseScriptDirectory() else { return }
+        guard let directory = await chooseScriptDirectory() else { return }
         let drafts = await Task.detached(priority: .userInitiated) {
             RaycastScriptImport.scan(directory: directory)
         }.value
@@ -212,7 +222,7 @@ final class CustomCommandCoordinator {
     }
 
     /// An accessory app must activate first, or the panel opens behind the frontmost app.
-    private func chooseScriptDirectory() -> URL? {
+    private func chooseScriptDirectory() async -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
@@ -220,8 +230,11 @@ final class CustomCommandCoordinator {
         panel.prompt = String(localized: "Import")
         panel.message = String(localized: "Choose a folder of Raycast script commands.")
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK else { return nil }
-        return panel.url
+        return await withCheckedContinuation { continuation in
+            panel.begin { response in
+                continuation.resume(returning: response == .OK ? panel.url : nil)
+            }
+        }
     }
 
     /// Scripts run arbitrary code, so this warns the way a backup of custom commands does.

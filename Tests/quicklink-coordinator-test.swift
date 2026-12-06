@@ -294,6 +294,9 @@ struct QuicklinkCoordinatorTests {
                 && fixture.store.quicklink(id: fixture.link.id)?.isEnabled == false,
             "saving an edit preserves the current enabled state from Settings")
         expect(
+            fixture.core.messages.last == "Quicklink saved",
+            "saving an edit confirms with a HUD message")
+        expect(
             fixture.coordinator.editor == nil && !fixture.window.isVisible,
             "saving closes a directly summoned editor")
 

@@ -270,7 +270,17 @@ final class AppSettings {
         didSet {
             defaults.set(appThemePreset.rawValue, forKey: Key.appThemePreset.rawValue)
             Theme.activePreset = appThemePreset
+            if appThemePreset == .funUs && oldValue != .funUs {
+                applyFunThemeTypography()
+            }
         }
+    }
+
+    func applyFunThemeTypography() {
+        let jakarta = BundledFontDefaults.family
+        settingsFontFamily = jakarta
+        launcherFontFamily = jakarta
+        defaults.set(jakarta, forKey: Key.chatFontFamily.rawValue)
     }
 
     /// Whether Stats system monitoring is enabled.
@@ -683,6 +693,18 @@ final class AppSettings {
 
     var dictationAutoLearnDictionary: Bool {
         didSet { defaults.set(dictationAutoLearnDictionary, forKey: Key.dictationAutoLearnDictionary.rawValue) }
+    }
+
+    var dictationScreenContextEnabled: Bool {
+        didSet { defaults.set(dictationScreenContextEnabled, forKey: Key.dictationScreenContextEnabled.rawValue) }
+    }
+
+    var dictationScreenOCREnabled: Bool {
+        didSet { defaults.set(dictationScreenOCREnabled, forKey: Key.dictationScreenOCREnabled.rawValue) }
+    }
+
+    var dictationMacWordRepoEnabled: Bool {
+        didSet { defaults.set(dictationMacWordRepoEnabled, forKey: Key.dictationMacWordRepoEnabled.rawValue) }
     }
 
     var dictationVoiceSubmit: Bool {
@@ -1547,6 +1569,11 @@ final class AppSettings {
         dictationWhisperMode = defaults.bool(forKey: Key.dictationWhisperMode.rawValue)
         dictationAutoLearnDictionary = defaults.object(forKey: Key.dictationAutoLearnDictionary.rawValue) == nil
             || defaults.bool(forKey: Key.dictationAutoLearnDictionary.rawValue)
+        dictationScreenContextEnabled = defaults.object(forKey: Key.dictationScreenContextEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.dictationScreenContextEnabled.rawValue)
+        dictationScreenOCREnabled = defaults.bool(forKey: Key.dictationScreenOCREnabled.rawValue)
+        dictationMacWordRepoEnabled = defaults.object(forKey: Key.dictationMacWordRepoEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.dictationMacWordRepoEnabled.rawValue)
         dictationVoiceSubmit = defaults.object(forKey: Key.dictationVoiceSubmit.rawValue) == nil
             || defaults.bool(forKey: Key.dictationVoiceSubmit.rawValue)
         dictationCodeAndMarkdownSyntax = defaults.object(forKey: Key.dictationCodeAndMarkdownSyntax.rawValue) == nil
