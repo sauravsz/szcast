@@ -565,6 +565,9 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 ## Active State & Next Steps
 - **Active State (`2026-12-06`)**: Source synced cleanly on `origin/main` (`70ab2b34` feature commit, no GitHub Release), `./Scripts/lint.sh` (`lint-clean`), `./Scripts/run-tests.sh` (`143/143` harnesses), signed Release `./Scripts/build-dmg.sh` (`2.0.1`), and `codesign --verify --deep --strict /Applications/szcast.app` passing; `/Applications/szcast.app` running live (`PID 45687`) with `AppIcon` and `Plus Jakarta Sans`.
 - **Immediate Next Steps**:
+  1. **Next `szcast` session reminder (deferred from 2026-12-06)**: Profile and optimize dictation wake-up latency and transcript-cleanup speed (confirm which STT and cleanup models the user has selected before benchmarking/tuning).
+  2. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
+- **Immediate Next Steps**:
   1. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
 
 Attribution: AGPL-3.0. Copyright © 2026 Abue Ammar in LICENSE; NOTICE.md keeps third-party material.
