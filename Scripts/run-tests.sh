@@ -203,6 +203,7 @@ run index calc-performance Szcast/Features/Calculator/Model/*.swift Szcast/Platf
 run calendar-test          Szcast/Features/Calendar/Model/*.swift \
                            Szcast/Features/Calendar/UI/EventEditorSession.swift
 run clipboard-test         Szcast/Features/Clipboard/Model/ClipboardStore.swift \
+                           Szcast/Platform/QuickLookPolicy.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFilter.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFileKind.swift \
@@ -213,6 +214,8 @@ run clipboard-coordinator-test Szcast/Features/Clipboard/UI/ClipboardCoordinator
                            $LEARNING \
                            Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/Clipboard/Model/*.swift \
+                           Szcast/Platform/QuickLookPolicy.swift \
+                           Szcast/Features/FileSearch/Service/QuickLookCoordinator.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
                            Szcast/Palette/PaletteState.swift Szcast/Palette/PaletteMode.swift \
                            Szcast/Palette/HoverArming.swift \
@@ -222,6 +225,7 @@ run clipboard-coordinator-test Szcast/Features/Clipboard/UI/ClipboardCoordinator
                            Szcast/Features/Quicklinks/Model/QuicklinkDestination.swift \
                            Szcast/Features/CustomCommands/Model/CustomCommand.swift
 run clipboard-thumbnail-test Szcast/Features/Clipboard/Model/ClipboardStore.swift \
+                           Szcast/Platform/QuickLookPolicy.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFilter.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFileKind.swift \
@@ -233,14 +237,17 @@ run clipboard-thumbnail-test Szcast/Features/Clipboard/Model/ClipboardStore.swif
                            Szcast/Platform/Images/ThumbnailCache.swift
 # `Q` is the URL detector a drag payload builds its link with, rather than a second one.
 Q=Szcast/Features/Quicklinks/Model/QuicklinkDestination.swift
-run clipboard-search-test  Szcast/Features/Clipboard/Model/*.swift Szcast/Platform/Images/ImageDerivative.swift $Q
-run paste-sequence-test    Szcast/Features/Clipboard/Model/*.swift Szcast/Platform/Images/ImageDerivative.swift $Q
-run clipboard-text-test    Szcast/Features/Clipboard/Model/*.swift Szcast/Platform/Images/ImageDerivative.swift $Q \
+run clipboard-search-test  Szcast/Features/Clipboard/Model/*.swift Szcast/Platform/QuickLookPolicy.swift Szcast/Platform/Images/ImageDerivative.swift $Q
+run paste-sequence-test    Szcast/Features/Clipboard/Model/*.swift Szcast/Platform/QuickLookPolicy.swift Szcast/Platform/Images/ImageDerivative.swift $Q
+run clipboard-text-test    Szcast/Features/Clipboard/Model/*.swift Szcast/Platform/QuickLookPolicy.swift Szcast/Platform/Images/ImageDerivative.swift $Q \
                            Szcast/Features/Clipboard/Service/ClipboardTextExtractor.swift \
                            Szcast/Features/Clipboard/Service/ClipboardTextIndexer.swift \
                            Szcast/Features/Clipboard/Service/ClipboardTextWorker.swift \
                            Szcast/Platform/ProcessExit.swift
 run pasteboard-test        Szcast/Platform/PasteboardFiles.swift \
+                           Szcast/Platform/QuickLookPolicy.swift \
+                           Szcast/Platform/AccessibilityText.swift \
+                           Szcast/Features/Dictation/Model/RemoteDesktopPasteMode.swift \
                            Szcast/Features/Clipboard/Model/ClipboardStore.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFilter.swift \
@@ -252,6 +259,7 @@ run pasteboard-test        Szcast/Platform/PasteboardFiles.swift \
                            Szcast/Features/Clipboard/Service/Paster.swift
 run index clipboard-file-performance \
                            Szcast/Platform/PasteboardFiles.swift \
+                           Szcast/Platform/QuickLookPolicy.swift \
                            Szcast/Features/Clipboard/Model/ClipboardStore.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFilter.swift \
@@ -359,6 +367,7 @@ run palette-navigation-test Szcast/Palette/PaletteState.swift \
                            Szcast/Palette/HoverArming.swift \
                            Szcast/Features/Emoji/Model/EmojiCatalog.swift \
                            Szcast/Features/Clipboard/Model/ClipboardStore.swift \
+                           Szcast/Platform/QuickLookPolicy.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFilter.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFileKind.swift \
@@ -417,7 +426,7 @@ run fallback-test          Szcast/Features/Launcher/Model/Fallback.swift \
                            Szcast/Platform/LocalizedResource.swift
 run dictionary-test        Szcast/Features/Dictionary/Model/DictionaryEntry.swift \
                            Szcast/Features/Dictionary/Model/DictionaryMarkup.swift
-run dictation-test         Szcast/Platform/ASCIIKeyboardLayout.swift Szcast/Features/HotKeys/Model/HIDKeyMapping.swift Szcast/Features/HotKeys/Model/HyperKey.swift Szcast/Features/HotKeys/Model/DoubleTapModifier.swift Szcast/Features/HotKeys/Model/ModifierKey.swift Szcast/Features/HotKeys/Model/HotKeyBinding.swift Szcast/Features/HotKeys/Service/KeyShortcut.swift Szcast/Features/Dictation/Model/DictationHotkeyPreset.swift Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationTextModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift Szcast/Features/Dictation/Model/DictationPasteMode.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationBengaliMode.swift Szcast/Features/Dictation/Model/AvroPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationHindiMode.swift Szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AppStyleRouter.swift Szcast/Features/Dictation/Model/DictationTransform.swift Szcast/Features/Dictation/Model/DictationHistoryItem.swift Szcast/Features/Dictation/Model/MeetingNote.swift Szcast/Features/Dictation/Model/TimedTranscript.swift Szcast/Features/Dictation/Model/TranscriptExporter.swift Szcast/Features/Dictation/Model/TranscriptStore.swift Szcast/Features/Dictation/Service/DictationHistoryStore.swift Szcast/Features/Dictation/Model/CustomWord.swift Szcast/Features/Dictation/Model/DictationSnippet.swift Szcast/Features/Dictation/Model/VocabularyPack.swift Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift Szcast/Features/Dictation/Service/DictationDictionaryStore.swift Szcast/Features/Dictation/Service/DictationWordRepository.swift Szcast/Features/Dictation/Model/DictationVoiceProfile.swift Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift Szcast/Features/Dictation/Service/DictationS1Polisher.swift Szcast/Features/Dictation/Service/DictationS1Downloader.swift Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift Szcast/Platform/AppPaths.swift Szcast/Platform/Compression/Zlib.swift
+run dictation-test         Szcast/Platform/ASCIIKeyboardLayout.swift Szcast/Features/HotKeys/Model/HIDKeyMapping.swift Szcast/Features/HotKeys/Model/HyperKey.swift Szcast/Features/HotKeys/Model/DoubleTapModifier.swift Szcast/Features/HotKeys/Model/ModifierKey.swift Szcast/Features/HotKeys/Model/HotKeyBinding.swift Szcast/Features/HotKeys/Service/KeyShortcut.swift Szcast/Features/Dictation/Model/DictationHotkeyPreset.swift Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationTextModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift Szcast/Features/Dictation/Model/DictationPasteMode.swift Szcast/Features/Dictation/Model/RemoteDesktopPasteMode.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationBengaliMode.swift Szcast/Features/Dictation/Model/AvroPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationHindiMode.swift Szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AppStyleRouter.swift Szcast/Features/Dictation/Model/DictationTransform.swift Szcast/Features/Dictation/Model/DictationHistoryItem.swift Szcast/Features/Dictation/Model/MeetingNote.swift Szcast/Features/Dictation/Model/TimedTranscript.swift Szcast/Features/Dictation/Model/TranscriptExporter.swift Szcast/Features/Dictation/Model/TranscriptStore.swift Szcast/Features/Dictation/Service/DictationHistoryStore.swift Szcast/Features/Dictation/Model/CustomWord.swift Szcast/Features/Dictation/Model/CustomWordsCSV.swift Szcast/Features/Dictation/Model/DictationSnippet.swift Szcast/Features/Dictation/Model/VocabularyPack.swift Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift Szcast/Features/Dictation/Service/DictationDictionaryStore.swift Szcast/Features/Dictation/Service/DictationWordRepository.swift Szcast/Features/Dictation/Model/DictationVoiceProfile.swift Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift Szcast/Features/Dictation/Service/DictationS1Polisher.swift Szcast/Features/Dictation/Service/DictationS1Downloader.swift Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift Szcast/Features/Dictation/Model/OffMainModelTeardown.swift Szcast/Platform/AppPaths.swift Szcast/Platform/Compression/Zlib.swift
 run dictation-bench-test   Szcast/Features/Dictation/Model/DictationProvider.swift Szcast/Features/Dictation/Model/DictationModel.swift Szcast/Features/Dictation/Model/DictationSupportModel.swift Szcast/Features/Dictation/Model/DictationLanguage.swift Szcast/Features/Dictation/Model/DictationAudioChunks.swift Szcast/Features/Dictation/Model/DictationTextFormatter.swift Szcast/Features/Dictation/Model/DictationS1Settings.swift Szcast/Features/Dictation/Model/AvroPhoneticConverter.swift Szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift Szcast/Features/Dictation/Model/DictationBengaliMode.swift Szcast/Features/Dictation/Model/DictationHindiMode.swift Szcast/Features/Dictation/Model/DictationIdleRelease.swift
 run dictation-cue-test     Szcast/Features/Dictation/Service/DictationCueRunner.swift
 run dictation-capture-test Szcast/Features/Dictation/Model/DictationModel.swift \
@@ -433,6 +442,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Model/DictationTextModel.swift \
                            Szcast/Features/Dictation/Model/DictationSupportModel.swift \
                            Szcast/Features/Dictation/Model/DictationPasteMode.swift \
+                           Szcast/Features/Dictation/Model/RemoteDesktopPasteMode.swift \
                            Szcast/Features/Dictation/Model/DictationLanguage.swift \
                            Szcast/Features/Dictation/Model/DictationAudioChunks.swift \
                            Szcast/Features/Dictation/Model/DictationMode.swift \
@@ -448,6 +458,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Model/DictationTransform.swift \
                            Szcast/Features/Dictation/Model/DictationIdleRelease.swift \
                            Szcast/Features/Dictation/Model/CustomWord.swift \
+                           Szcast/Features/Dictation/Model/CustomWordsCSV.swift \
                            Szcast/Features/Dictation/Model/VocabularyPack.swift \
                            Szcast/Features/Dictation/Model/DictationSnippet.swift \
                            Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
@@ -473,6 +484,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationS1Polisher.swift \
                            Szcast/Features/Dictation/Service/DictationS1Downloader.swift \
                            Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift \
+                           Szcast/Features/Dictation/Model/OffMainModelTeardown.swift \
                            Szcast/Features/Dictation/Service/GroqAudioService.swift \
                            Szcast/Features/Dictation/Service/DeepgramAudioService.swift \
                            Szcast/Features/Dictation/Service/GroqPolishService.swift \
@@ -564,6 +576,7 @@ run dictation-vad-diarization-test \
                            Szcast/Features/Dictation/Service/DictationS1Polisher.swift \
                            Szcast/Features/Dictation/Service/DictationS1Downloader.swift \
                            Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift \
+                           Szcast/Features/Dictation/Model/OffMainModelTeardown.swift \
                            Szcast/Features/Dictation/Service/GroqPolishService.swift \
                            Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Compression/Zlib.swift
@@ -877,6 +890,7 @@ run slow -O raycast-test   Szcast/Features/Backup/Model/RaycastImportError.swift
                            Szcast/Platform/Compression/Zlib.swift \
                            Szcast/Features/Clipboard/Model/RaycastClipboardImport.swift \
                            Szcast/Features/Clipboard/Model/ClipboardStore.swift \
+                           Szcast/Platform/QuickLookPolicy.swift \
                            Szcast/Platform/Images/ImageDerivative.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFilter.swift \
                            Szcast/Features/Clipboard/Model/ClipboardFileKind.swift \

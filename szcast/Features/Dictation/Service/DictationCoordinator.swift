@@ -35,8 +35,8 @@ final class DictationCoordinator {
     private let settings: AppSettings
     private let hotKeys: HotKeyManager
     let models: DictationModelStore
-    let dictionaryStore = DictationDictionaryStore()
-    let wordRepository = DictationWordRepository()
+    let dictionaryStore: DictationDictionaryStore
+    let wordRepository: DictationWordRepository
     let voiceProfileStore = DictationVoiceProfileStore()
     private(set) var insightsRevealToken: Int = 0
     let historyStore = DictationHistoryStore()
@@ -128,6 +128,8 @@ final class DictationCoordinator {
     init(
         settings: AppSettings, hotKeys: HotKeyManager, models: DictationModelStore,
         injector: TextInjector, audioDucker: DictationAudioDucker,
+        dictionaryStore: DictationDictionaryStore? = nil,
+        wordRepository: DictationWordRepository? = nil,
         confirmEnable: @escaping () async -> Bool,
         showMessage: @escaping (String, DialogTone) -> Void
     ) {
@@ -136,6 +138,8 @@ final class DictationCoordinator {
         self.models = models
         self.injector = injector
         self.audioDucker = audioDucker
+        self.dictionaryStore = dictionaryStore ?? DictationDictionaryStore()
+        self.wordRepository = wordRepository ?? DictationWordRepository()
         self.confirmEnable = confirmEnable
         self.showMessage = showMessage
         self.dictionaryStore.selfLearningEnabled = settings.dictationAutoLearnDictionary
@@ -324,6 +328,12 @@ final class DictationCoordinator {
             return String(localized: "This shortcut is also used by \(owner). Record another shortcut.")
         }
         return nil
+    }
+
+    var accessibilityStuckIssue: String? {
+        (Permissions.isAccessibilityTrusted() && hotKeys.accessibilityStuck)
+            ? String(localized: "Dictation shortcut stopped responding even though Accessibility looks allowed.")
+            : nil
     }
 
     func pressed() {
@@ -697,8 +707,30 @@ final class DictationCoordinator {
     }
 
     func released() {
-        guard settings.dictationMode == .pushToTalk else { return }
+        guard settings.dictationMode == .pushToTalk, !rawModeSession else { return }
         if isHandsFreeLocked { return }
+        if phase == .starting { finishWhenStarted = true }
+        if phase == .listening {
+            let current = token
+            releaseGraceTask?.cancel()
+            releaseGraceTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(120))
+                guard let self,
+                      !Task.isCancelled,
+                      token == current,
+                      phase == .listening,
+                      !isHandsFreeLocked else { return }
+                accept()
+            }
+        }
+    }
+
+    /// Release of the secondary "dictate without AI polish" shortcut: holding > 0.28s acts as
+    /// push-to-talk; a quick tap stays listening until tapped again.
+    func releasedSecondary() {
+        guard settings.dictationMode == .pushToTalk, rawModeSession else { return }
+        if isHandsFreeLocked { return }
+        guard CFAbsoluteTimeGetCurrent() - captureStartInstant > 0.28 else { return }
         if phase == .starting { finishWhenStarted = true }
         if phase == .listening {
             let current = token
@@ -1240,10 +1272,10 @@ final class DictationCoordinator {
                         panel.state.onCopyFallback = { Paster.copyConcealedText(text) }
                         panel.showFallbackCard(
                             text: text,
-                            subtitle: String(localized: "Secure input active — copied (⌘V when ready)")
+                            subtitle: String(localized: "Secure input active — copied to clipboard")
                         )
                         reset(cancelTranscription: false, keepPanel: true)
-                        showMessage(String(localized: "Secure input active — copied (⌘V when ready)"), .neutral)
+                        showMessage(String(localized: "Secure input active — copied to clipboard"), .neutral)
                         return
                     } else if !Permissions.isAccessibilityTrusted() {
                         lastDeliveryWasDirectAX = false
@@ -1254,32 +1286,39 @@ final class DictationCoordinator {
                         panel.state.onRetryPasteFallback = { [weak self] in
                             guard let self else { return }
                             if Permissions.ensureAccessibility() {
-                                Paster.pasteString(
+                                Paster.pasteDictation(
                                     text,
                                     previousApp: NSWorkspace.shared.frontmostApplication,
                                     restorePasteboard: true,
-                                    plainTextOnly: plainTextOnly
-                                )
-                                self.panel.close()
+                                    pressReturnAfter: false,
+                                    plainTextOnly: plainTextOnly,
+                                    remotePasteMode: settings.remoteDesktopPasteMode
+                                ) { _ in
+                                    self.panel.close()
+                                }
                             } else {
                                 Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                             }
                         }
                         panel.showFallbackCard(
                             text: text,
-                            subtitle: String(localized: "Copied — Enable Accessibility or press ⌘V")
+                            subtitle: String(localized: "Copied — Enable Accessibility to auto-paste")
                         )
                         reset(cancelTranscription: false, keepPanel: true)
                         showMessage(String(localized: "Accessibility permission needed to auto-paste (Copied to clipboard)"), .neutral)
                         return
                     } else {
+                        let isRemoteApp = RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: app?.bundleIdentifier)
+                            || RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: app?.bundleIdentifier)
                         var axBaseline: String?
-                        let insertedDirectly = !submitSplit.shouldSubmit && DictationInsertionContext.tryDirectAccessibilityInsert(
-                            text,
-                            cursorOffsetFromEnd: cursorOffset,
-                            into: app,
-                            autoLearnBaseline: &axBaseline
-                        )
+                        let insertedDirectly = !submitSplit.shouldSubmit
+                            && !isRemoteApp
+                            && DictationInsertionContext.tryDirectAccessibilityInsert(
+                                text,
+                                cursorOffsetFromEnd: cursorOffset,
+                                into: app,
+                                autoLearnBaseline: &axBaseline
+                            )
                         if insertedDirectly {
                             lastDeliveryWasDirectAX = true
                             if destination.copies || settings.dictationAutoCopyToClipboard {
@@ -1301,29 +1340,77 @@ final class DictationCoordinator {
                                 ? DictationInsertionContext.readFieldText(in: target)
                                 : nil
 
-                            Paster.pasteString(
+                            Paster.pasteDictation(
                                 text,
                                 previousApp: app,
                                 restorePasteboard: restoreClipboard,
                                 pressReturnAfter: submitSplit.shouldSubmit,
-                                plainTextOnly: plainTextOnly
-                            ) { [weak self] in
+                                plainTextOnly: plainTextOnly,
+                                remotePasteMode: settings.remoteDesktopPasteMode,
+                                cursorOffset: cursorOffset
+                            ) { [weak self] outcome in
                                 guard let self, token == current else { return }
-                                if let cursorOffset, cursorOffset > 0 {
-                                    Self.postLeftArrows(count: cursorOffset, toPid: app?.processIdentifier)
+                                switch outcome {
+                                case .pasted:
+                                    if !RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: app?.bundleIdentifier),
+                                       let cursorOffset, cursorOffset > 0
+                                    {
+                                        Self.postLeftArrows(count: cursorOffset, toPid: app?.processIdentifier)
+                                    }
+                                    if destination.copies || settings.dictationAutoCopyToClipboard {
+                                        Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                                    }
+                                    panel.showSuccessAndClose()
+                                    if let baselineFieldText, settings.dictationAutoLearnDictionary {
+                                        scheduleAutoLearnCheck(
+                                            pastedText: text,
+                                            baselineText: baselineFieldText,
+                                            target: target
+                                        )
+                                    }
+                                    reset(cancelTranscription: false, keepPanel: true)
+                                case .fallback(let reason):
+                                    if destination.copies || settings.dictationAutoCopyToClipboard {
+                                        Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                                    }
+                                    switch reason {
+                                    case .remoteCopied:
+                                        let msg = String(localized: "Copied — paste in remote session")
+                                        panel.state.onCopyFallback = {
+                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                                        }
+                                        panel.showFallbackCard(text: text, subtitle: msg)
+                                        showMessage(msg, .neutral)
+                                        reset(cancelTranscription: false, keepPanel: true)
+                                    case .screenSharingClipboardOff:
+                                        let msg = String(localized: "Enable Shared Clipboard in Screen Sharing — copied")
+                                        panel.state.onCopyFallback = {
+                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                                        }
+                                        panel.showFallbackCard(text: text, subtitle: msg)
+                                        showMessage(msg, .neutral)
+                                        reset(cancelTranscription: false, keepPanel: true)
+                                    case .screenSharingClipboardUnreadable:
+                                        let msg = String(localized: "Copied — paste inside Screen Sharing")
+                                        panel.state.onCopyFallback = {
+                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                                        }
+                                        panel.showFallbackCard(text: text, subtitle: msg)
+                                        showMessage(msg, .neutral)
+                                        reset(cancelTranscription: false, keepPanel: true)
+                                    case .suppressedByNewerWrite:
+                                        panel.close()
+                                        reset(cancelTranscription: false, keepPanel: true)
+                                    case .standard:
+                                        let msg = String(localized: "Copied — Focus field and paste")
+                                        panel.state.onCopyFallback = {
+                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                                        }
+                                        panel.showFallbackCard(text: text, subtitle: msg)
+                                        showMessage(msg, .neutral)
+                                        reset(cancelTranscription: false, keepPanel: true)
+                                    }
                                 }
-                                if destination.copies || settings.dictationAutoCopyToClipboard {
-                                    Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                                }
-                                panel.showSuccessAndClose()
-                                if let baselineFieldText, settings.dictationAutoLearnDictionary {
-                                    scheduleAutoLearnCheck(
-                                        pastedText: text,
-                                        baselineText: baselineFieldText,
-                                        target: target
-                                    )
-                                }
-                                reset(cancelTranscription: false, keepPanel: true)
                             }
                         }
                     }

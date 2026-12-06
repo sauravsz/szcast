@@ -40,6 +40,32 @@ actor DictationLivePreviewRecognizer {
         cachedRequestedLocaleID = nil
     }
 
+    /// Sweeps any leaked `AssetInventory` locale reservations other than the single active kept locale (#5167)
+    /// so repeated previews or language switches never exhaust per-app locale claim slots (error code 11).
+    private func sweepUnkeptLocaleClaims(keeping keptLocale: Locale?) async {
+        let reserved = await AssetInventory.reservedLocales
+        guard !reserved.isEmpty else { return }
+        for locale in reserved {
+            if let keptLocale, Self.localesMatch(locale, keptLocale) {
+                continue
+            }
+            await AssetInventory.release(reservedLocale: locale)
+        }
+    }
+
+    private func claimLocaleIfNeeded(_ locale: Locale) async {
+        await sweepUnkeptLocaleClaims(keeping: locale)
+        let reserved = await AssetInventory.reservedLocales
+        if reserved.contains(where: { Self.localesMatch($0, locale) }) {
+            return
+        }
+        _ = try? await AssetInventory.reserve(locale: locale)
+    }
+
+    nonisolated static func localesMatch(_ lhs: Locale, _ rhs: Locale) -> Bool {
+        lhs.identifier.caseInsensitiveCompare(rhs.identifier) == .orderedSame
+    }
+
     func prewarm(locale: Locale = .current) async {
         if cachedRequestedLocaleID == locale.identifier, targetFormat != nil { return }
         if cachedRequestedLocaleID != locale.identifier {
@@ -47,6 +73,7 @@ actor DictationLivePreviewRecognizer {
         }
         guard let source = sourceFormat else { return }
         let effectiveLocale = await resolveEffectiveLocale(locale)
+        await claimLocaleIfNeeded(effectiveLocale)
         cachedRequestedLocaleID = locale.identifier
         self.cachedEffectiveLocale = effectiveLocale
         let probe = DictationTranscriber(locale: effectiveLocale, preset: .progressiveLongDictation)
@@ -82,6 +109,7 @@ actor DictationLivePreviewRecognizer {
                 effectiveLocale = cached
             } else {
                 effectiveLocale = await resolveEffectiveLocale(locale)
+                await claimLocaleIfNeeded(effectiveLocale)
                 cachedEffectiveLocale = effectiveLocale
                 cachedRequestedLocaleID = locale.identifier
             }
@@ -132,8 +160,9 @@ actor DictationLivePreviewRecognizer {
                 }
             }
         } catch {
-            // Clear stale SpeechAnalyzer format/locale caches on failure so the next take recovers cleanly.
+            // Clear stale SpeechAnalyzer format/locale caches and sweep unkept claims on failure.
             resetAudioPreparationCache()
+            await sweepUnkeptLocaleClaims(keeping: nil)
             self.analyzer = nil
             self.streamContinuation = nil
             startSFSpeechFallback(locale: locale, onText: onText)
@@ -311,7 +340,10 @@ actor DictationLivePreviewRecognizer {
         streamContinuation?.finish()
         streamContinuation = nil
         if let analyzer {
-            Task { await analyzer.cancelAndFinishNow() }
+            Task { [weak self] in
+                await analyzer.cancelAndFinishNow()
+                await self?.sweepUnkeptLocaleClaims(keeping: self?.cachedEffectiveLocale)
+            }
         }
         analyzer = nil
     }

@@ -83,8 +83,12 @@ struct WindowLayoutArgumentField: View {
         panel.allowsMultipleSelection = false
         // An accessory app's panel opens behind the frontmost app without this.
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        isEditingURL = false
-        draft.setArgument((url.path as NSString).abbreviatingWithTildeInPath)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                isEditingURL = false
+                draft.setArgument((url.path as NSString).abbreviatingWithTildeInPath)
+            }
+        }
     }
 }

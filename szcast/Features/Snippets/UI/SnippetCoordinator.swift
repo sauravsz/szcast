@@ -52,12 +52,15 @@ final class SnippetCoordinator {
 
     /// Points the library at a folder as it is; nothing is moved out of the old one.
     func chooseSnippetsFolder() {
-        guard
-            let url = FolderPicker.choose(
-                message: String(localized: "Choose the folder your snippets are kept in."),
-                startingAt: store.snippetsDirectory)
-        else { return }
-        settings.snippetsFolder = AppPaths.contentFolderSetting(for: url, named: "Snippets")
+        let currentDir = store.snippetsDirectory
+        Task {
+            guard
+                let url = await FolderPicker.choose(
+                    message: String(localized: "Choose the folder your snippets are kept in."),
+                    startingAt: currentDir)
+            else { return }
+            settings.snippetsFolder = AppPaths.contentFolderSetting(for: url, named: "Snippets")
+        }
     }
 
     func resetSnippetsFolder() {

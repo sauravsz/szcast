@@ -39,14 +39,20 @@ enum AppLauncher {
 @MainActor
 final class ModifierTapMonitor {
     var isPaused = false
+    private(set) var accessibilityStuck = false
     var onTrigger: ((HotKeyBinding) -> Void)?
     var onHoldPressed: (() -> Void)?
     var onHoldReleased: (() -> Void)?
     var onHoldCancelled: (() -> Void)?
     var onHoldTap: (() -> Void)?
     var onHoldDoubleTap: (() -> Void)?
+    var onSecondaryHoldPressed: (() -> Void)?
+    var onSecondaryHoldReleased: (() -> Void)?
+    var onSecondaryHoldCancelled: (() -> Void)?
     func start() {}
-    func update(bound: Set<HotKeyBinding>, holdKey: ModifierKey?) {}
+    func update(bound: Set<HotKeyBinding>, holdKey: ModifierKey?, secondaryHoldKey: ModifierKey? = nil) {}
+    @discardableResult
+    func forceRepairTap() -> Bool { false }
 }
 @MainActor
 final class ShortcutCaptureSession {

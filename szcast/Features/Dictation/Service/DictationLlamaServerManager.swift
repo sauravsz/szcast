@@ -211,7 +211,9 @@ final class DictationLlamaServerManager {
         }
 
         stop()
-        terminateOrphanListeners(on: port)
+        await OffMainModelTeardown.perform {
+            Self.terminateOrphanListenersOffMain(on: port)
+        }
 
         guard let modelURL = Self.resolveGGUFModel(for: targetModel) else {
             throw NSError(
@@ -305,7 +307,7 @@ final class DictationLlamaServerManager {
         return decoded.data.contains { $0.id.localizedCaseInsensitiveContains(expectedFileName) }
     }
 
-    private func terminateOrphanListeners(on port: Int) {
+    nonisolated private static func terminateOrphanListenersOffMain(on port: Int) {
         let lsof = Process()
         lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
         lsof.arguments = ["-ti", ":\(port)", "-sTCP:LISTEN"]
@@ -343,11 +345,14 @@ final class DictationLlamaServerManager {
     func stop() {
         idleTask?.cancel()
         idleTask = nil
-        if let p = process, p.isRunning {
-            p.terminate()
-        }
+        let p = process
         process = nil
         runningPort = nil
         runningModel = nil
+        if let p {
+            OffMainModelTeardown.run {
+                if p.isRunning { p.terminate() }
+            }
+        }
     }
 }

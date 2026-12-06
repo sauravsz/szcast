@@ -24,28 +24,34 @@ enum BackupActions {
     // MARK: - szcast native (own file panels; dialogs come from `AppCore`)
 
     /// The shared save panel; an accessory app must activate first or it opens behind.
-    static func chooseSaveLocation(named base: String, type: UTType = .json) -> URL? {
+    static func chooseSaveLocation(named base: String, type: UTType = .json) async -> URL? {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
         let ext = type.preferredFilenameExtension ?? "json"
         panel.nameFieldStringValue = "\(base)-\(dateStamp()).\(ext)"
         panel.canCreateDirectories = true
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK else { return nil }
-        return panel.url
+        return await withCheckedContinuation { continuation in
+            panel.begin { response in
+                continuation.resume(returning: response == .OK ? panel.url : nil)
+            }
+        }
     }
 
-    static func chooseJSONFile() -> URL? { chooseFile(ofType: .json) }
+    static func chooseJSONFile() async -> URL? { await chooseFile(ofType: .json) }
 
-    static func chooseBackupFile() -> URL? { chooseFile(ofType: .szcastBackup) }
+    static func chooseBackupFile() async -> URL? { await chooseFile(ofType: .szcastBackup) }
 
-    private static func chooseFile(ofType type: UTType) -> URL? {
+    private static func chooseFile(ofType type: UTType) async -> URL? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [type]
         panel.allowsMultipleSelection = false
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK else { return nil }
-        return panel.url
+        return await withCheckedContinuation { continuation in
+            panel.begin { response in
+                continuation.resume(returning: response == .OK ? panel.url : nil)
+            }
+        }
     }
 
     // MARK: - szcast backups
@@ -56,7 +62,7 @@ enum BackupActions {
     ) async throws
         -> BackupComposer.Result
     {
-        guard let destination = chooseSaveLocation(named: "szcast", type: .szcastBackup) else {
+        guard let destination = await chooseSaveLocation(named: "szcast", type: .szcastBackup) else {
             throw CancellationError()
         }
         let plan = BackupComposer.plan(categories, from: core)
@@ -115,7 +121,7 @@ enum BackupActions {
     }
 
     static func runImportCommand(core: AppCore) async {
-        guard let file = chooseBackupFile() else { return }
+        guard let file = await chooseBackupFile() else { return }
         do {
             let (staging, manifest) = try await openBackup(at: file)
             defer { staging.discard() }
@@ -200,12 +206,16 @@ enum BackupActions {
         }
     }
 
-    static func pickRaycastFile() -> URL? {
+    static func pickRaycastFile() async -> URL? {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         NSApp.activate(ignoringOtherApps: true)
-        return panel.runModal() == .OK ? panel.url : nil
+        return await withCheckedContinuation { continuation in
+            panel.begin { response in
+                continuation.resume(returning: response == .OK ? panel.url : nil)
+            }
+        }
     }
 
     /// Reads only the leading bytes, mapped, so a file is labelled before a passphrase is typed.

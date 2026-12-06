@@ -226,8 +226,12 @@ struct ChatPresetEditorPanel: View {
                         panel.canChooseFiles = false
                         panel.canChooseDirectories = true
                         panel.allowsMultipleSelection = false
-                        if panel.runModal() == .OK, let url = panel.url {
-                            preferredWorkDirectoryPath = url.path
+                        NSApp.activate(ignoringOtherApps: true)
+                        panel.begin { response in
+                            guard response == .OK, let url = panel.url else { return }
+                            Task { @MainActor in
+                                preferredWorkDirectoryPath = url.path
+                            }
                         }
                     }
                     .buttonStyle(.brandSecondary(compact: true))

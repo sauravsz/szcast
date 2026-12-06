@@ -311,8 +311,10 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         savePanel.allowedContentTypes = [item.kind.contentType]
         savePanel.nameFieldStringValue = "artifact.\(item.kind.fileExtension)"
         NSApp.activate()
-        guard savePanel.runModal() == .OK, let url = savePanel.url else { return }
-        try? Data(item.code.utf8).write(to: url, options: .atomic)
+        savePanel.begin { response in
+            guard response == .OK, let url = savePanel.url else { return }
+            try? Data(item.code.utf8).write(to: url, options: .atomic)
+        }
     }
 
     @objc private func detachToWindow() {

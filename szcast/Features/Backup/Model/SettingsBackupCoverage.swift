@@ -97,6 +97,8 @@ enum SettingsBackupCoverage {
             "An import must not change where dictated text is sent.",
         AppSettingsKey.dictationPasteMode.rawValue:
             "Dictation pasting mode preferences stay local until backup supports them.",
+        AppSettingsKey.remoteDesktopPasteMode.rawValue:
+            "Remote desktop and VM paste preferences stay local to this Mac.",
         AppSettingsKey.dictationLivePreviewEnabled.rawValue:
             "Dictation live preview preferences stay local until backup supports them.",
         AppSettingsKey.dictationAdaptsCapitalization.rawValue:

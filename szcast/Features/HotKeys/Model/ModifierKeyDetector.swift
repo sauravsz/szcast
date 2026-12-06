@@ -50,4 +50,11 @@ struct ModifierKeyDetector: Sendable {
         held = []
         cancel()
     }
+
+    /// Synchronizes `held` directly with live hardware modifier flags so a stale key left
+    /// behind by Secure Input or fast user switching cannot block subsequent holds or taps.
+    mutating func reconcileHeld(_ liveKeys: Set<ModifierKey>) {
+        held = liveKeys
+        cancel()
+    }
 }

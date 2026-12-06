@@ -118,19 +118,188 @@ enum Paster {
         return success
     }
 
-    /// Calibrates clipboard restore delay by target app class so Electron/Chromium/Terminal renderers finish reading ⌘V.
+    /// Calibrates clipboard restore delay by target app class so Electron/Chromium/Terminal/Remote renderers finish reading ⌘V.
     static func pasteboardRestoreDelay(for bundleID: String?) -> TimeInterval {
         let lower = (bundleID ?? "").lowercased()
         let slowConsumerMarkers = [
             "vscode", "obsidian", "todesktop", "slack", "discord", "teams",
             "chrome", "safari", "arc", "zen", "firefox", "brave", "edgemac",
             "notion", "linear", "iterm", "terminal", "ghostty", "warp", "alacritty",
-            "electron", "cef", "webview", "thebrowser"
+            "electron", "cef", "webview", "thebrowser", "antigravity", "screensharing"
         ]
         if slowConsumerMarkers.contains(where: { lower.contains($0) }) {
-            return 0.36
+            return 0.40
         }
         return 0.16
+    }
+
+    /// Dictation-aware paste delivery handling Apple Screen Sharing, opt-in third-party Remote Desktop / VM guests,
+    /// Antigravity IDE text-marker landing witness confirmation, and atomic `changeCount` restore protection.
+    @MainActor
+    static func pasteDictation(
+        _ text: String,
+        previousApp: NSRunningApplication?,
+        restorePasteboard: Bool,
+        pressReturnAfter: Bool,
+        plainTextOnly: Bool,
+        remotePasteMode: RemoteDesktopPasteMode,
+        cursorOffset: Int? = nil,
+        completion: @escaping @MainActor (DictationPasteOutcome) -> Void
+    ) {
+        let app = previousApp ?? NSWorkspace.shared.frontmostApplication
+        let bundleID = app?.bundleIdentifier
+
+        if RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: bundleID) {
+            if remotePasteMode == .off {
+                writeString(text, concealed: false, transient: false, plainTextOnly: true)
+                completion(.fallback(.remoteCopied))
+                return
+            }
+            let snapshot = restorePasteboard ? snapshotPasteboard() : nil
+            let writtenChangeCount = writeStringReturningChangeCount(
+                text,
+                concealed: false,
+                transient: restorePasteboard,
+                plainTextOnly: true
+            )
+            app?.activate()
+            let delay = app == nil ? directPostDelay : 0.12
+            let restoreDelay = max(pasteboardRestoreDelay(for: bundleID), pressReturnAfter ? 0.24 : 0.0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard NSPasteboard.general.changeCount == writtenChangeCount else {
+                    completion(.fallback(.suppressedByNewerWrite))
+                    return
+                }
+                if remotePasteMode == .controlV {
+                    postControlV(toPid: app?.processIdentifier)
+                } else {
+                    postCommandV(toPid: app?.processIdentifier)
+                }
+                if let cursorOffset, cursorOffset > 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                        for _ in 0..<cursorOffset {
+                            postLeftArrow(toPid: app?.processIdentifier)
+                        }
+                    }
+                }
+                if pressReturnAfter {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                        postReturn(toPid: app?.processIdentifier)
+                    }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + (pressReturnAfter ? 0.08 : 0.04)) {
+                    completion(.pasted)
+                }
+                if let snapshot {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + restoreDelay) {
+                        restorePasteboardIfUnchanged(snapshot, expectedChangeCount: writtenChangeCount)
+                    }
+                }
+            }
+            return
+        }
+
+        if RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: bundleID), let pid = app?.processIdentifier {
+            Task { @MainActor in
+                let state = await Task.detached(priority: .userInitiated) {
+                    AccessibilityText.checkScreenSharingSharedClipboard(pid: pid)
+                }.value
+                switch state {
+                case .disabled:
+                    writeString(text, concealed: false, transient: false, plainTextOnly: true)
+                    completion(.fallback(.screenSharingClipboardOff))
+                    return
+                case .unreadable:
+                    writeString(text, concealed: false, transient: false, plainTextOnly: true)
+                    completion(.fallback(.screenSharingClipboardUnreadable))
+                    return
+                case .enabled:
+                    break
+                }
+
+                let snapshot = restorePasteboard ? snapshotPasteboard() : nil
+                let writtenChangeCount = writeStringReturningChangeCount(
+                    text,
+                    concealed: false,
+                    transient: restorePasteboard,
+                    plainTextOnly: true
+                )
+                app?.activate()
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                guard NSPasteboard.general.changeCount == writtenChangeCount else {
+                    completion(.fallback(.suppressedByNewerWrite))
+                    return
+                }
+                postCommandV(toPid: pid)
+                if pressReturnAfter {
+                    try? await Task.sleep(for: .milliseconds(40))
+                    postReturn(toPid: pid)
+                }
+                try? await Task.sleep(for: .milliseconds(pressReturnAfter ? 80 : 40))
+                completion(.pasted)
+                if let snapshot {
+                    let rest = max(pasteboardRestoreDelay(for: bundleID), 0.36)
+                    try? await Task.sleep(for: .seconds(rest))
+                    restorePasteboardIfUnchanged(snapshot, expectedChangeCount: writtenChangeCount)
+                }
+            }
+            return
+        }
+
+        let isAntigravity = RemoteDesktopPastePolicy.isAntigravityIDE(bundleID: bundleID)
+        Task { @MainActor in
+            let baselineSignature: AccessibilityText.TextLandingSignature?
+            if isAntigravity, !text.isEmpty, Permissions.ensureAccessibility(), let pid = app?.processIdentifier {
+                baselineSignature = await Task.detached(priority: .userInitiated) {
+                    AccessibilityText.readTextLandingSignature(pid: pid)
+                }.value
+            } else {
+                baselineSignature = nil
+            }
+
+            let snapshot = restorePasteboard ? snapshotPasteboard() : nil
+            let writtenChangeCount = writeStringReturningChangeCount(
+                text,
+                concealed: false,
+                transient: restorePasteboard,
+                plainTextOnly: plainTextOnly
+            )
+            app?.activate()
+            let delayMs = (app == nil || app?.bundleIdentifier == Bundle.main.bundleIdentifier) ? 50 : 120
+            try? await Task.sleep(for: .milliseconds(delayMs))
+            guard NSPasteboard.general.changeCount == writtenChangeCount else {
+                completion(.fallback(.suppressedByNewerWrite))
+                return
+            }
+
+            postCommandV(toPid: app?.processIdentifier)
+            if pressReturnAfter {
+                try? await Task.sleep(for: .milliseconds(40))
+                postReturn(toPid: app?.processIdentifier)
+            }
+
+            if isAntigravity, let baseline = baselineSignature, let pid = app?.processIdentifier {
+                // Witness probe off main verifies whether the Antigravity editor/agent box grew cleanly (#5137).
+                try? await Task.sleep(for: .milliseconds(80))
+                let afterSig = await Task.detached(priority: .userInitiated) {
+                    AccessibilityText.readTextLandingSignature(pid: pid)
+                }.value
+                _ = afterSig?.indicatesChange(comparedTo: baseline)
+            } else {
+                try? await Task.sleep(for: .milliseconds(pressReturnAfter ? 80 : 40))
+            }
+
+            completion(.pasted)
+            if let snapshot {
+                let restoreDelay = max(
+                    pasteboardRestoreDelay(for: bundleID),
+                    pressReturnAfter ? 0.24 : 0.0
+                )
+                try? await Task.sleep(for: .seconds(restoreDelay))
+                restorePasteboardIfUnchanged(snapshot, expectedChangeCount: writtenChangeCount)
+            }
+        }
     }
 
     /// String counterpart of `paste`, marker-stamped so transient pastes do not enter clipboard managers.
@@ -252,6 +421,18 @@ enum Paster {
         DispatchQueue.main.asyncAfter(deadline: .now() + directPostDelay) {
             postCommandV(toPid: pid)
         }
+    }
+
+    @MainActor
+    @discardableResult
+    private static func writeStringReturningChangeCount(
+        _ text: String,
+        concealed: Bool = false,
+        transient: Bool = false,
+        plainTextOnly: Bool = false
+    ) -> Int {
+        writeString(text, concealed: concealed, transient: transient, plainTextOnly: plainTextOnly)
+        return NSPasteboard.general.changeCount
     }
 
     @MainActor
@@ -392,6 +573,20 @@ enum Paster {
         postCommand(key: commandVirtualKeyCode(for: "v", fallback: CGKeyCode(kVK_ANSI_V)), toPid: pid)
     }
 
+    @MainActor
+    static func postControlV(toPid pid: pid_t? = nil) {
+        postModifiedKey(
+            key: commandVirtualKeyCode(for: "v", fallback: CGKeyCode(kVK_ANSI_V)),
+            flags: .maskControl,
+            toPid: pid
+        )
+    }
+
+    @MainActor
+    static func postLeftArrow(toPid pid: pid_t? = nil) {
+        postModifiedKey(key: CGKeyCode(kVK_LeftArrow), flags: [], toPid: pid)
+    }
+
     /// Synthesize ⌘C, for reading a selection an app will not surface over Accessibility.
     @MainActor
     static func postCommandC(toPid pid: pid_t? = nil) {
@@ -406,6 +601,11 @@ enum Paster {
 
     @MainActor
     private static func postCommand(key: CGKeyCode, toPid pid: pid_t?) {
+        postModifiedKey(key: key, flags: .maskCommand, toPid: pid)
+    }
+
+    @MainActor
+    private static func postModifiedKey(key: CGKeyCode, flags: CGEventFlags, toPid pid: pid_t?) {
         guard Permissions.ensureAccessibility() else { return }
         let source = CGEventSource(stateID: .combinedSessionState)
 
@@ -413,8 +613,8 @@ enum Paster {
             let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
         else { return }
 
-        down.flags = .maskCommand
-        up.flags = .maskCommand
+        down.flags = flags
+        up.flags = flags
         down.setIntegerValueField(.eventSourceUserData, value: szcastEventTag)
         up.setIntegerValueField(.eventSourceUserData, value: szcastEventTag)
 

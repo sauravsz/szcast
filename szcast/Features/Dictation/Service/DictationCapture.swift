@@ -238,6 +238,18 @@ final class DictationCapture {
     private var warmPreRollDeviceUID: String?
     private var warmPreRollVoiceProcessing = false
     private static let sessionStartTimeoutSeconds: Double = 4.0
+    private static let staleEngineDrainBudgetSeconds: Double = 0.35
+
+    /// Retires an `AVAudioEngine` (including tap removal & AUHAL stop) strictly off `@MainActor`
+    /// so a wedged Bluetooth/CoreAudio driver never stalls UI events or subsequent starts.
+    nonisolated private static func retireAudioEngineOffMain(_ engine: AVAudioEngine, priorStop: Task<Void, Never>?) -> Task<Void, Never> {
+        let box = AudioEngineBox(engine)
+        return Task.detached(priority: .utility) {
+            _ = await priorStop?.value
+            box.engine.inputNode.removeTap(onBus: 0)
+            box.engine.stop()
+        }
+    }
 
     func setMuted(_ muted: Bool) {
         isMuted = muted
@@ -278,32 +290,27 @@ final class DictationCapture {
             onLimit: {}
         )
         let deviceID = Self.audioDeviceID(forUID: device.uniqueID)
-        let engine = try Self.buildAudioEngine(
-            deviceID: deviceID, isBluetooth: isBT, voiceProcessing: voiceProcessing, collector: preCollector)
-        let box = AudioEngineBox(engine)
+        let builtBox: AudioEngineBox = try await Task.detached(priority: .userInitiated) {
+            let engine = try Self.buildAudioEngine(
+                deviceID: deviceID, isBluetooth: isBT, voiceProcessing: voiceProcessing, collector: preCollector)
+            return AudioEngineBox(engine)
+        }.value
         let started = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
-            try? box.engine.start()
+            try? builtBox.engine.start()
         }
-        guard started, warmPreRollActive, session == nil, audioEngine == nil, engine.isRunning else {
-            box.engine.inputNode.removeTap(onBus: 0)
-            box.engine.stop()
+        guard started, warmPreRollActive, session == nil, audioEngine == nil, builtBox.engine.isRunning else {
+            sessionStopTask = Self.retireAudioEngineOffMain(builtBox.engine, priorStop: sessionStopTask)
             return
         }
-        self.audioEngine = engine
+        self.audioEngine = builtBox.engine
         self.collector = preCollector
     }
 
     private func stopWarmEngineIfNeeded() {
         guard let engine = audioEngine, session == nil else { return }
-        engine.inputNode.removeTap(onBus: 0)
         self.audioEngine = nil
         self.collector = nil
-        let box = AudioEngineBox(engine)
-        let previousStop = sessionStopTask
-        sessionStopTask = Task.detached(priority: .utility) {
-            await previousStop?.value
-            box.engine.stop()
-        }
+        sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
     }
 
     func start(
@@ -400,23 +407,33 @@ final class DictationCapture {
             onAutoStopSilence: callbacks.onAutoStopSilence)
 
         if let pendingStop = sessionStopTask {
-            let drained = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
+            let drained = await Self.awaitWithin(seconds: Self.staleEngineDrainBudgetSeconds) {
                 await pendingStop.value
             }
-            if drained { sessionStopTask = nil }
+            if drained {
+                sessionStopTask = nil
+            } else {
+                Self.logger.debug("Detaching slow AUHAL engine retire in background so capture start proceeds without stall")
+            }
         }
 
-        // Fast path 2: Low-latency AVAudioEngine with CoreAudio device binding & Voice Processing.
+        // Fast path 2: Low-latency AVAudioEngine built & started off `@MainActor` with CoreAudio device binding.
         let deviceID = Self.audioDeviceID(forUID: device.uniqueID)
-        if let engine = try? Self.buildAudioEngine(
-            deviceID: deviceID,
-            isBluetooth: isBluetooth,
-            voiceProcessing: voiceProcessing,
-            collector: collector
-        ) {
+        let btFlag = isBluetooth
+        let vpFlag = voiceProcessing
+        let engineStartBox: AudioEngineBox? = try? await Task.detached(priority: .userInitiated) {
+            let engine = try Self.buildAudioEngine(
+                deviceID: deviceID,
+                isBluetooth: btFlag,
+                voiceProcessing: vpFlag,
+                collector: collector
+            )
+            return AudioEngineBox(engine)
+        }.value
+        if let box = engineStartBox {
+            let engine = box.engine
             self.audioEngine = engine
             self.collector = collector
-            let box = AudioEngineBox(engine)
             let startTask = Task.detached { _ = try? box.engine.start() }
             sessionStartTask = startTask
             let started = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
@@ -426,10 +443,9 @@ final class DictationCapture {
             if started, self.audioEngine === engine, engine.isRunning {
                 return
             }
-            engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
             self.audioEngine = nil
             self.collector = nil
+            sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
         }
 
         // Fallback path: AVCaptureSession (handles exotic aggregate/virtual drivers gracefully).
@@ -574,16 +590,16 @@ final class DictationCapture {
                 return samples
             }
             self.audioEngine = nil
-            engine.inputNode.removeTap(onBus: 0)
             let samples = collector?.finish() ?? []
             collector = nil
-            let box = AudioEngineBox(engine)
             let previousStart = sessionStartTask
             sessionStartTask = nil
             let previousStop = sessionStopTask
+            let box = AudioEngineBox(engine)
             sessionStopTask = Task.detached(priority: .utility) {
                 await previousStop?.value
                 await previousStart?.value
+                box.engine.inputNode.removeTap(onBus: 0)
                 box.engine.stop()
             }
             return samples

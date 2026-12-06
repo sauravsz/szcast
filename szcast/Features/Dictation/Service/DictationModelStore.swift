@@ -517,7 +517,11 @@ final class DictationModelStore {
         let worker = self.worker
         self.worker = nil
         loadedModel = nil
-        await worker?.stop()
+        if let worker {
+            await Task.detached(priority: .utility) {
+                await worker.stop()
+            }.value
+        }
     }
 
     func stop() async {

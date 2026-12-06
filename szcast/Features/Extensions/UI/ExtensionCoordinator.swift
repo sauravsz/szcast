@@ -333,4 +333,20 @@ final class ExtensionCoordinator {
             confirmRole: alert.isDestructive ? .destructive : .standard,
             dismissTitle: alert.dismissTitle)
     }
+
+    func chooseOpenWithOption(fileName: String, appNames: [String]) async -> Int? {
+        guard !appNames.isEmpty else { return nil }
+        NSApp.activate(ignoringOtherApps: true)
+        var options = appNames.map { DialogAction(title: $0) }
+        options.append(DialogAction(title: String(localized: "Cancel"), role: .cancel))
+        let choice = await core.choose(
+            title: String(localized: "Open With"),
+            message: fileName,
+            symbol: "arrow.up.forward.app",
+            options: options,
+            defaultIndex: 0,
+            tone: .neutral)
+        guard choice >= 0, choice < appNames.count else { return nil }
+        return choice
+    }
 }

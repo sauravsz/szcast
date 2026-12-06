@@ -1182,6 +1182,83 @@ struct DictationTest {
             "type \u{2018}30\u{2019} here"
         )
 
+        // CustomWordsCSV: RFC-4180 round-trip, BOM stripping, semicolon header rules, validation errors
+        let csvWords = [
+            CustomWord(canonical: "PostgreSQL", aliases: ["postgres", "post gres \"db\""], category: "tech"),
+            CustomWord(canonical: "Kubernetes, Inc.", aliases: [], category: "brand")
+        ]
+        let encodedCSV = CustomWordsCSV.encode(words: csvWords)
+        let parsedBack = try? CustomWordsCSV.parse("\u{FEFF}" + encodedCSV)
+        assertTrue(parsedBack?.count == 2, "CustomWordsCSV round-trip preserves 2 canonical entries")
+        assertTrue(
+            parsedBack?.first(where: { $0.canonical == "PostgreSQL" })?.aliases == ["postgres", "post gres \"db\""],
+            "CustomWordsCSV escapes commas/quotes and coalesces duplicate aliases in order"
+        )
+        assertTrue(
+            parsedBack?.first(where: { $0.canonical == "Kubernetes, Inc." })?.category == "brand",
+            "CustomWordsCSV preserves quoted canonical with comma and category"
+        )
+        let semiParsed = try? CustomWordsCSV.parse("word;replacement;category\npg;PostgreSQL;tech\n")
+        assertTrue(
+            semiParsed?.first?.canonical == "PostgreSQL" && semiParsed?.first?.aliases == ["pg"],
+            "CustomWordsCSV supports semicolon delimiter with recognized semicolon header"
+        )
+        do {
+            _ = try CustomWordsCSV.parse("word,replacement\n\"unclosed,PostgreSQL\n")
+            assertTrue(false, "Malformed CSV quote must throw")
+        } catch CustomWordsCSV.CSVError.malformedQuote(let line) {
+            assertTrue(line == 2, "Malformed quote reports line 2")
+        } catch {
+            assertTrue(false, "Unexpected CSV error: \(error)")
+        }
+        do {
+            _ = try CustomWordsCSV.parse("word,replacement\npg;PostgreSQL\n")
+            assertTrue(false, "Hidden semicolon in comma CSV must throw")
+        } catch CustomWordsCSV.CSVError.hiddenSemicolonColumns(let line) {
+            assertTrue(line == 2, "Hidden semicolon reports line 2")
+        } catch {
+            assertTrue(false, "Unexpected semicolon CSV error: \(error)")
+        }
+        do {
+            _ = try CustomWordsCSV.parse("word,replacement\npg,PostgreSQL\nword,replacement\n")
+            assertTrue(false, "Repeated CSV header must throw")
+        } catch CustomWordsCSV.CSVError.repeatedHeader(let line) {
+            assertTrue(line == 3, "Repeated header reports line 3")
+        } catch {
+            assertTrue(false, "Unexpected repeated header CSV error: \(error)")
+        }
+
+        // Blocked words list with Undo + Forget All fileID invalidation + learnCorrection suppression
+        let blockedTempDir = FileManager.default.temporaryDirectory.appendingPathComponent("szcast-blocked-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: blockedTempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: blockedTempDir) }
+        let blockedStore = DictationDictionaryStore(
+            fileURL: blockedTempDir.appendingPathComponent("words.json"),
+            snippetsFileURL: blockedTempDir.appendingPathComponent("snippets.json"),
+            blockedWordsFileURL: blockedTempDir.appendingPathComponent("blocked.json")
+        )
+        blockedStore.selfLearningEnabled = true
+        blockedStore.addWord(canonical: "React", aliases: ["re-act"], category: "tech", isAutoLearned: true)
+        blockedStore.blockWord(heard: "re-act", canonical: "React")
+        assertTrue(blockedStore.blockedWords.count == 1, "Blocking word records entry")
+        assertTrue(blockedStore.words.isEmpty, "Blocking removes matching auto-learned rule")
+        blockedStore.learnCorrection(original: "re-act", corrected: "React")
+        assertTrue(blockedStore.words.isEmpty, "Blocked pair suppresses self-learning re-add")
+        let blockedEntryID = blockedStore.blockedWords[0].id
+        let undoToken = blockedStore.unblockWord(id: blockedEntryID)
+        assertTrue(undoToken != nil && blockedStore.blockedWords.isEmpty, "Unblock removes entry and issues Undo token")
+        assertTrue(blockedStore.restoreUnblockedWord(undoToken!), "Undo restores entry while fileID matches")
+        assertTrue(blockedStore.blockedWords.count == 1, "Restored blocked word count == 1")
+        blockedStore.clearBlockedWords()
+        assertTrue(blockedStore.blockedWords.isEmpty, "Forget All clears blocked words")
+        assertTrue(!blockedStore.restoreUnblockedWord(undoToken!), "Stale Undo token is rejected after Forget All")
+
+        // Remote desktop & Antigravity IDE detection policy
+        assertTrue(RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: "com.apple.ScreenSharing"), "Screen Sharing detected")
+        assertTrue(!RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.apple.ScreenSharing"), "Screen Sharing excluded from third-party RD")
+        assertTrue(RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.microsoft.rdc.macos"), "Microsoft Remote Desktop detected")
+        assertTrue(RemoteDesktopPastePolicy.isAntigravityIDE(bundleID: "com.google.antigravity"), "Antigravity IDE detected")
+
         print("Dictation text formatting passed")
     }
 

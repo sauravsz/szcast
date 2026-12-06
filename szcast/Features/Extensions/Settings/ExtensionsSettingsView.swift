@@ -491,14 +491,18 @@ struct ExtensionsSettingsView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Add")
-        guard panel.runModal() == .OK else { return }
-        Task {
-            error = nil
-            for url in panel.urls {
-                do {
-                    try await core.extensions.install(from: url)
-                } catch {
-                    self.error = error.localizedDescription
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK else { return }
+            let urls = panel.urls
+            Task { @MainActor in
+                error = nil
+                for url in urls {
+                    do {
+                        try await core.extensions.install(from: url)
+                    } catch {
+                        self.error = error.localizedDescription
+                    }
                 }
             }
         }
@@ -979,9 +983,14 @@ private struct ExtensionPreferenceRow: View {
             panel.directoryURL = URL(fileURLWithPath: "/Applications")
             panel.allowedContentTypes = [.application]
         }
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        text = url.path
-        save(url.path)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                text = url.path
+                save(url.path)
+            }
+        }
     }
 }
 

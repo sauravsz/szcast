@@ -396,10 +396,12 @@ final class OnboardingModel {
     }
 
     func chooseFile() {
-        guard let url = BackupActions.pickRaycastFile() else { return }
-        file = url
-        isRaycastExport = BackupActions.isRaycastExport(url)
-        status = nil
+        Task {
+            guard let url = await BackupActions.pickRaycastFile() else { return }
+            file = url
+            isRaycastExport = BackupActions.isRaycastExport(url)
+            status = nil
+        }
     }
 
     func run(core: AppCore) {

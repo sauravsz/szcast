@@ -1350,13 +1350,17 @@ struct ModelLibrarySettingsView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        if panel.runModal() == .OK, let folder = panel.url {
-            coordinator.models.setCustomDirectory(folder, for: model)
-            if !coordinator.models.isInstalled(model) {
-                coordinator.models.setCustomDirectory(nil, for: model)
-                downloadErrorMessage = String(localized: "Selected folder is missing required files for \(model.title).")
-            } else {
-                downloadErrorMessage = nil
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let folder = panel.url else { return }
+            Task { @MainActor in
+                coordinator.models.setCustomDirectory(folder, for: model)
+                if !coordinator.models.isInstalled(model) {
+                    coordinator.models.setCustomDirectory(nil, for: model)
+                    downloadErrorMessage = String(localized: "Selected folder is missing required files for \(model.title).")
+                } else {
+                    downloadErrorMessage = nil
+                }
             }
         }
     }
@@ -1399,8 +1403,10 @@ struct ModelLibrarySettingsView: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.message = "Select \(model.fileName)"
-        if panel.runModal() == .OK, let url = panel.url {
-            Task {
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
                 try? await coordinator.s1Downloader.importModelFile(from: url, as: model)
                 if let bytes = coordinator.s1Downloader.installedSize(model) {
                     textModelSizes[model] = bytes

@@ -146,6 +146,7 @@ enum AppSettingsKey: String, CaseIterable {
     case dictationMicrophone = "dictationMicrophone"
     case dictationDestination = "dictationDestination"
     case dictationPasteMode = "dictationPasteMode"
+    case remoteDesktopPasteMode = "remoteDesktopPasteMode"
     case dictationLivePreviewEnabled = "dictationLivePreviewEnabled"
     case dictationAdaptsCapitalization = "dictationAdaptsCapitalization"
     case dictationLiveInsertion = "dictationLiveInsertion"

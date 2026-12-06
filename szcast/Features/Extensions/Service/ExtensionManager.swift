@@ -1038,17 +1038,14 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             NSWorkspace.shared.open(target)
             return
         }
-        let panel = NSAlert()
-        panel.messageText = String(localized: "Open With")
-        panel.informativeText = target.lastPathComponent
-        for candidate in candidates.prefix(4) {
-            panel.addButton(withTitle: candidate.deletingPathExtension().lastPathComponent)
-        }
-        panel.addButton(withTitle: String(localized: "Cancel"))
-        let response = panel.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-        guard response >= 0, response < min(candidates.count, 4) else { return }
+        let options = Array(candidates.prefix(4))
+        let appNames = options.map { $0.deletingPathExtension().lastPathComponent }
+        guard let choice = await coordinator?.chooseOpenWithOption(
+            fileName: target.lastPathComponent,
+            appNames: appNames
+        ), options.indices.contains(choice) else { return }
         NSWorkspace.shared.open(
-            [target], withApplicationAt: candidates[Int(response)],
+            [target], withApplicationAt: options[choice],
             configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
     }
 

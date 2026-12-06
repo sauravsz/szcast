@@ -457,7 +457,12 @@ private struct ExtensionFilePicker: View {
         panel.canChooseFiles = node.bool("canChooseFiles") ?? true
         // An accessory app's panel opens behind the frontmost app without this.
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK else { return }
-        onChange(node, panel.urls.map(\.path))
+        panel.begin { response in
+            guard response == .OK else { return }
+            let paths = panel.urls.map(\.path)
+            Task { @MainActor in
+                onChange(node, paths)
+            }
+        }
     }
 }

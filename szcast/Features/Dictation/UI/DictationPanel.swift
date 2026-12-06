@@ -120,7 +120,7 @@ private struct DictationPanelView: View {
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(state.fallbackSubtitle ?? String(localized: "Copied — Focus field & press ⌘V"))
+                Text(state.fallbackSubtitle ?? String(localized: "Copied — Focus field and paste"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(1)

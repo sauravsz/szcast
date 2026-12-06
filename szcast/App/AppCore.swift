@@ -437,6 +437,21 @@ final class AppCore {
     }()
     @ObservationIgnored private(set) lazy var cleanKeyboardService: CleanKeyboardService = {
         let service = CleanKeyboardService.shared
+        service.onNeedsAccessibility = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if await self.confirm(
+                    title: String(localized: "Accessibility Permission Required"),
+                    message: String(localized: "Clean Keyboard mode requires Accessibility permission to intercept keyboard input. Please grant permission in System Settings > Privacy & Security > Accessibility."),
+                    symbol: "keyboard",
+                    confirmTitle: String(localized: "Open Settings"),
+                    tone: .neutral,
+                    confirmRole: .standard
+                ) {
+                    Permissions.openAccessibilitySettings()
+                }
+            }
+        }
         _ = CleanKeyboardWindowController(service: service)
         return service
     }()
@@ -657,6 +672,7 @@ final class AppCore {
             hotKeys.dictationHoldToTalk = settings.dictationMode == .pushToTalk
             hotKeys.onDictationPressed = { [weak self] in self?.dictationCoordinator.pressed() }
             hotKeys.onDictationSecondaryPressed = { [weak self] in self?.dictationCoordinator.pressedSecondary() }
+            hotKeys.onDictationSecondaryReleased = { [weak self] in self?.dictationCoordinator.releasedSecondary() }
             hotKeys.onDictationReleased = { [weak self] in self?.dictationCoordinator.released() }
             hotKeys.onDictationCancelled = { [weak self] in self?.dictationCoordinator.cancel() }
             hotKeys.onDictationHoldTap = { [weak self] in self?.dictationCoordinator.holdTapped() }

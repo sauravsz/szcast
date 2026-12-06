@@ -22,6 +22,7 @@ final class CleanKeyboardService: Observable {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     weak var presenter: CleanKeyboardPresenter?
+    var onNeedsAccessibility: (() -> Void)?
 
     private(set) var isCleaning: Bool = false
     private(set) var remainingSeconds: Int = 0
@@ -35,16 +36,24 @@ final class CleanKeyboardService: Observable {
 
         guard AXIsProcessTrusted() else {
             Self.logger.warning("Accessibility permission is required for Clean Keyboard mode.")
-            let alert = NSAlert()
-            alert.messageText = String(localized: "Accessibility Permission Required")
-            alert.informativeText = String(localized: "Clean Keyboard mode requires Accessibility permission to intercept keyboard input. Please grant permission in System Settings > Privacy & Security > Accessibility.")
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: String(localized: "Open Settings"))
-            alert.addButton(withTitle: String(localized: "Cancel"))
-            if alert.runModal() == .alertFirstButtonReturn {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
+            if let onNeedsAccessibility {
+                onNeedsAccessibility()
+            } else if let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible }) {
+                let alert = NSAlert()
+                alert.messageText = String(localized: "Accessibility Permission Required")
+                alert.informativeText = String(localized: "Clean Keyboard mode requires Accessibility permission to intercept keyboard input. Please grant permission in System Settings > Privacy & Security > Accessibility.")
+                alert.alertStyle = .warning
+                alert.addButton(withTitle: String(localized: "Open Settings"))
+                alert.addButton(withTitle: String(localized: "Cancel"))
+                alert.beginSheetModal(for: window) { response in
+                    if response == .alertFirstButtonReturn,
+                       let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                    {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
+            } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
             }
             return
         }

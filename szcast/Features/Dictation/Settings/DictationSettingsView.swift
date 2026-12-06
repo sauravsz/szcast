@@ -30,10 +30,14 @@ struct DictationSettingsView: View {
     // Dictionary sheet states
     @State private var showingAddWordSheet = false
     @State private var showingImportSheet = false
+    @State private var showingBlockedWordsSheet = false
     @State private var newWordCanonical = ""
     @State private var newWordAliases = ""
     @State private var newWordCategory = "general"
     @State private var importPasteText = ""
+    @State private var blockedSearchQuery = ""
+    @State private var unblockUndoToken: UnblockWordToken?
+    @State private var confirmClearBlockedWords = false
 
     // Snippets state
     @State private var showingAddSnippetSheet = false
@@ -172,6 +176,9 @@ struct DictationSettingsView: View {
         .sheet(isPresented: $showingAddSnippetSheet) {
             addSnippetSheet
         }
+        .sheet(isPresented: $showingBlockedWordsSheet) {
+            blockedWordsSheet
+        }
     }
 
     private func syncSectionForScrollRequest(_ request: SettingsScrollRequest?) {
@@ -188,10 +195,10 @@ struct DictationSettingsView: View {
                     "When finished", "Pasting method", "Auto-copy to clipboard",
                     "Voice activity detection (VAD)", "Speaker diarization",
                     "Capture system audio in meetings", "Start meetings muted",
-                    "Auto-stop on prolonged silence":
+                    "Auto-stop on prolonged silence", "Remote desktop paste":
                     selectedSection = .general
                 case "Self-Learning Dictionary", "Screen context awareness",
-                    "Screen OCR fallback", "Mac word repository":
+                    "Screen OCR fallback", "Mac word repository", "Blocked words":
                     selectedSection = .dictionary
                 case "Audio archive retention":
                     selectedSection = .history
@@ -574,6 +581,25 @@ struct DictationSettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.dictationOutput, "Remote desktop paste")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(settings.remoteDesktopPasteMode.summary)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $bSettings.remoteDesktopPasteMode) {
+                        ForEach(RemoteDesktopPasteMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 220)
                 }
             }
 
@@ -1001,15 +1027,22 @@ struct DictationSettingsView: View {
 
             DashboardDivider()
 
+            let stuckIssue = coordinator.accessibilityStuckIssue
             healthStatusRow(
                 title: "Accessibility & direct paste",
-                detail: axTrusted
-                    ? "Direct AX insertion & auto-paste enabled"
-                    : "Needed for auto-paste (otherwise copied cleanly)",
-                isHealthy: axTrusted,
-                actionTitle: axTrusted ? nil : "Open Settings"
+                detail: !axTrusted
+                    ? "Needed for auto-paste (otherwise copied cleanly)"
+                    : (stuckIssue ?? "Direct AX insertion & auto-paste enabled"),
+                isHealthy: axTrusted && stuckIssue == nil,
+                actionTitle: !axTrusted
+                    ? "Open Settings"
+                    : (stuckIssue != nil ? "Repair Access…" : nil)
             ) {
-                Permissions.openAccessibilitySettings()
+                if !axTrusted {
+                    Permissions.openAccessibilitySettings()
+                } else if !hotKeys.repairStuckHotKeyListener() {
+                    Permissions.repairStuckAccessibility(force: true)
+                }
             }
 
             DashboardDivider()
@@ -1512,6 +1545,13 @@ struct DictationSettingsView: View {
                 }
                 .buttonStyle(.brandSecondary(compact: true))
 
+                Button {
+                    exportWordsCSV()
+                } label: {
+                    Label("Export .csv", systemImage: "tablecells")
+                }
+                .buttonStyle(.brandSecondary(compact: true))
+
                 Spacer()
             }
         }
@@ -1626,6 +1666,32 @@ struct DictationSettingsView: View {
                     coordinator.wordRepository.refreshIfNeeded(minimumInterval: 0, sourceProvider: provider)
                 }
             }
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.dictationOutput, "Blocked words")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Prevents specific auto-learned word pairs from being added back.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                HStack(spacing: 8) {
+                    if !coordinator.dictionaryStore.blockedWords.isEmpty {
+                        Text("\(coordinator.dictionaryStore.blockedWords.count)")
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .monospacedDigit()
+                    }
+                    Button("Manage…") {
+                        blockedSearchQuery = ""
+                        unblockUndoToken = nil
+                        showingBlockedWordsSheet = true
+                    }
+                    .buttonStyle(.brandSecondary(compact: true))
+                }
+            }
         }
 
         DashboardSettingsCard(
@@ -1699,13 +1765,29 @@ struct DictationSettingsView: View {
                             }
                         }
                         Spacer()
-                        Button(role: .destructive) {
-                            coordinator.dictionaryStore.removeWord(id: word.id)
-                        } label: {
-                            Image(systemName: "trash")
-                                .foregroundStyle(DashboardPalette.errorText)
+                        HStack(spacing: 10) {
+                            if word.isAutoLearned {
+                                Button {
+                                    coordinator.dictionaryStore.blockWord(
+                                        heard: word.aliases.first ?? "",
+                                        canonical: word.canonical
+                                    )
+                                } label: {
+                                    Image(systemName: "hand.raised")
+                                        .foregroundStyle(DashboardPalette.muted)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Block auto-learned correction")
+                                .accessibilityLabel("Block auto-learned word “\(word.canonical)”")
+                            }
+                            Button(role: .destructive) {
+                                coordinator.dictionaryStore.removeWord(id: word.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(DashboardPalette.errorText)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -2091,9 +2173,12 @@ struct DictationSettingsView: View {
                     let panel = NSOpenPanel()
                     panel.allowedContentTypes = [.json, .plainText, .commaSeparatedText]
                     panel.allowsMultipleSelection = false
-                    if panel.runModal() == .OK, let url = panel.url {
-                        _ = try? coordinator.dictionaryStore.importFromFile(at: url)
-                        showingImportSheet = false
+                    panel.begin { response in
+                        guard response == .OK, let url = panel.url else { return }
+                        Task { @MainActor in
+                            _ = try? coordinator.dictionaryStore.importFromFile(at: url)
+                            showingImportSheet = false
+                        }
                     }
                 }
                 .buttonStyle(.brandSecondary)
@@ -2153,12 +2238,130 @@ struct DictationSettingsView: View {
         .frame(width: 420)
     }
 
+    private var blockedWordsSheet: some View {
+        let query = blockedSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = coordinator.dictionaryStore.blockedWords.filter { entry in
+            guard !query.isEmpty else { return true }
+            return entry.canonical.lowercased().contains(query)
+                || entry.heard.lowercased().contains(query)
+        }
+
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center) {
+                Text("Blocked Words")
+                    .dashboardFont(size: 18, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
+                Spacer()
+                if !coordinator.dictionaryStore.blockedWords.isEmpty {
+                    Button("Forget All") {
+                        confirmClearBlockedWords = true
+                    }
+                    .buttonStyle(.brandSecondary(compact: true))
+                }
+            }
+
+            Text("Pairs blocked here won't be auto-learned again from corrections.")
+                .dashboardFont(size: 12)
+                .foregroundStyle(DashboardPalette.muted)
+
+            if let undo = unblockUndoToken {
+                HStack(spacing: 8) {
+                    Text("Unblocked “\(undo.entry.canonical)”")
+                        .dashboardFont(size: 12, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Undo") {
+                        _ = coordinator.dictionaryStore.restoreUnblockedWord(undo)
+                        unblockUndoToken = nil
+                    }
+                    .buttonStyle(.brandSecondary(compact: true))
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(DashboardPalette.surfaceSoft)
+                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous))
+            }
+
+            TextField("Search blocked words…", text: $blockedSearchQuery)
+                .dashboardTextInput()
+
+            if filtered.isEmpty {
+                VStack(spacing: 6) {
+                    Text(coordinator.dictionaryStore.blockedWords.isEmpty
+                        ? "No blocked words yet."
+                        : "No matching blocked words.")
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+                .frame(maxWidth: .infinity, minHeight: 140)
+                .background(DashboardPalette.surfaceSoft)
+                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous))
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(filtered) { entry in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(entry.canonical)
+                                        .dashboardFont(size: 13, weight: .medium)
+                                        .foregroundStyle(DashboardPalette.ink)
+                                    if !entry.heard.isEmpty {
+                                        Text("When heard as: “\(entry.heard)”")
+                                            .font(.caption)
+                                            .foregroundStyle(DashboardPalette.muted)
+                                    }
+                                }
+                                Spacer()
+                                Button("Remove") {
+                                    unblockUndoToken = coordinator.dictionaryStore.unblockWord(id: entry.id)
+                                }
+                                .buttonStyle(.brandSecondary(compact: true))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(DashboardPalette.surfaceSoft)
+                            .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous))
+                        }
+                    }
+                }
+                .frame(height: 220)
+            }
+
+            HStack {
+                Spacer()
+                Button("Done") { showingBlockedWordsSheet = false }
+                    .buttonStyle(.brandPrimary)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(Theme.Spacing.dialogInset)
+        .background(DashboardPalette.surfaceCard)
+        .frame(width: 460)
+        .confirmationDialog(
+            "Forget all blocked words?",
+            isPresented: $confirmClearBlockedWords,
+            titleVisibility: .visible
+        ) {
+            Button("Forget All", role: .destructive) {
+                coordinator.dictionaryStore.clearBlockedWords()
+                unblockUndoToken = nil
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Previously blocked corrections may be learned again if you edit them.")
+        }
+    }
+
     private func exportWords() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = "szcast Words.json"
-        if panel.runModal() == .OK, let url = panel.url {
-            try? coordinator.dictionaryStore.exportToJSON(to: url)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                try? coordinator.dictionaryStore.exportToJSON(to: url)
+            }
         }
     }
 
@@ -2166,8 +2369,23 @@ struct DictationSettingsView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "szcast Hotwords.txt"
-        if panel.runModal() == .OK, let url = panel.url {
-            try? coordinator.dictionaryStore.exportToPlainText(to: url)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                try? coordinator.dictionaryStore.exportToPlainText(to: url)
+            }
+        }
+    }
+
+    private func exportWordsCSV() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.commaSeparatedText]
+        panel.nameFieldStringValue = "szcast Words.csv"
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                try? coordinator.dictionaryStore.exportToCSV(to: url)
+            }
         }
     }
 

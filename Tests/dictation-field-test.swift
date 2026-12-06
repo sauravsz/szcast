@@ -641,12 +641,38 @@ struct DictationFieldTest {
         let models = DictationModelStore()
         let queue = DeliveryQueue()
         var messages: [String] = []
+        private let isolatedSuiteName = "com.sauravsz.szcast.fieldtest.\(UUID().uuidString)"
+        private let isolatedDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-fieldtest-\(UUID().uuidString)")
+        lazy var isolatedDictionaryStore: DictationDictionaryStore = {
+            try? FileManager.default.createDirectory(at: isolatedDir, withIntermediateDirectories: true)
+            let defaults = UserDefaults(suiteName: isolatedSuiteName) ?? .standard
+            let store = DictationDictionaryStore(
+                fileURL: isolatedDir.appendingPathComponent("words.json"),
+                snippetsFileURL: isolatedDir.appendingPathComponent("snippets.json"),
+                blockedWordsFileURL: isolatedDir.appendingPathComponent("blocked.json"),
+                defaults: defaults
+            )
+            store.enabledPacks = []
+            return store
+        }()
+        lazy var isolatedWordRepository = DictationWordRepository(
+            fileURL: isolatedDir.appendingPathComponent("word-repo.json")
+        )
         lazy var coordinator = DictationCoordinator(
             settings: settings, hotKeys: hotKeys, models: models,
             injector: TextInjector(
                 clipboardManager: ClipboardManager(), settings: settings, deliveryQueue: queue),
-            audioDucker: DictationAudioDucker(), confirmEnable: { false },
+            audioDucker: DictationAudioDucker(),
+            dictionaryStore: isolatedDictionaryStore,
+            wordRepository: isolatedWordRepository,
+            confirmEnable: { false },
             showMessage: { [weak self] message, _ in self?.messages.append(message) })
+
+        deinit {
+            UserDefaults().removePersistentDomain(forName: isolatedSuiteName)
+            try? FileManager.default.removeItem(at: isolatedDir)
+        }
 
         var capture: DictationCapture { DictationCapture.latest! }
         var panel: DictationPanelController { DictationPanelController.latest! }
@@ -779,6 +805,7 @@ final class AppSettings {
     var dictationWarmPreRoll = false
     var dictationVoiceProcessing = false
     var dictationPauseMedia = false
+    var remoteDesktopPasteMode = RemoteDesktopPasteMode.off
     var dictationMeetingCapturesSystemAudio = true
     var dictationMeetingStartMuted = false
     var dictationAutoStopSilenceSeconds: Double = 0
@@ -796,6 +823,7 @@ final class HotKeyManager {
         var holdKey: Int?
     }
     var dictationBinding: Binding?
+    var accessibilityStuck = false
     func binding(for action: HotKeyAction) -> Binding? { action == .dictation ? dictationBinding : nil }
     func conflictOwner(of binding: Binding, excluding action: HotKeyAction) -> String? { nil }
 }
@@ -1011,6 +1039,21 @@ enum Paster {
         lastRestorePasteboard = restorePasteboard
         lastPressReturn = pressReturnAfter
         completion?()
+    }
+    static func pasteDictation(
+        _ text: String,
+        previousApp: NSRunningApplication?,
+        restorePasteboard: Bool,
+        pressReturnAfter: Bool,
+        plainTextOnly: Bool,
+        remotePasteMode: RemoteDesktopPasteMode,
+        cursorOffset: Int? = nil,
+        completion: @escaping @MainActor (DictationPasteOutcome) -> Void
+    ) {
+        copies.append(text)
+        lastRestorePasteboard = restorePasteboard
+        lastPressReturn = pressReturnAfter
+        completion(.pasted)
     }
     @MainActor static func copyPlainText(_ text: String, plainTextOnly: Bool = false) { copies.append(text) }
     @MainActor static func copyConcealedText(_ text: String) { copies.append(text) }

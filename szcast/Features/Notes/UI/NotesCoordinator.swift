@@ -507,12 +507,18 @@ final class NotesCoordinator {
             savePanel.allowedContentTypes = [.html]
         }
         savePanel.nameFieldStringValue = "\(baseName).\(ext)"
-        guard savePanel.runModal() == .OK, let url = savePanel.url else { return }
-        do {
-            try content.write(to: url, atomically: true, encoding: .utf8)
-            core.showMessage(String(localized: "Note exported"))
-        } catch {
-            core.showMessage(String(localized: "Couldn’t export note"), tone: .danger)
+        NSApp.activate(ignoringOtherApps: true)
+        savePanel.begin { [weak self] response in
+            guard response == .OK, let url = savePanel.url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    try content.write(to: url, atomically: true, encoding: .utf8)
+                    core.showMessage(String(localized: "Note exported"))
+                } catch {
+                    core.showMessage(String(localized: "Couldn’t export note"), tone: .danger)
+                }
+            }
         }
     }
 
@@ -712,12 +718,15 @@ final class NotesCoordinator {
 
     /// Points Notes at a folder as it is; nothing is moved out of the old one.
     func chooseNotesFolder() {
-        guard
-            let url = FolderPicker.choose(
-                message: String(localized: "Choose the folder your notes are kept in."),
-                startingAt: store.notesDirectory)
-        else { return }
-        settings.notesFolder = AppPaths.contentFolderSetting(for: url, named: "Notes")
+        let currentDir = store.notesDirectory
+        Task {
+            guard
+                let url = await FolderPicker.choose(
+                    message: String(localized: "Choose the folder your notes are kept in."),
+                    startingAt: currentDir)
+            else { return }
+            settings.notesFolder = AppPaths.contentFolderSetting(for: url, named: "Notes")
+        }
     }
 
     func resetNotesFolder() {

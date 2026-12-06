@@ -342,11 +342,16 @@ final class AIChatCoordinator {
         // A title may hold a slash or a colon, neither of which a file name can.
         panel.nameFieldStringValue = markdown.title.replacing(/[\/:]/, with: "-") + ".md"
         NSApp.activate()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            try Data(markdown.text.utf8).write(to: url, options: .atomic)
-        } catch {
-            core.showMessage(String(localized: "The chat could not be exported."), tone: .danger)
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                do {
+                    try Data(markdown.text.utf8).write(to: url, options: .atomic)
+                } catch {
+                    core.showMessage(String(localized: "The chat could not be exported."), tone: .danger)
+                }
+            }
         }
     }
 
@@ -1012,10 +1017,15 @@ final class AIChatCoordinator {
         panel.prompt = String(localized: "Select Work Folder")
         panel.message = String(localized: "Choose the workspace folder Agent Mode can inspect and edit.")
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        chat.agentConfig.workDirectoryPath = url.path
-        chat.agentConfig.isEnabled = true
-        core.chatHistory.saveAgentConfig(chat.agentConfig, for: chat.session.id)
+        panel.begin { [weak self] response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                chat.agentConfig.workDirectoryPath = url.path
+                chat.agentConfig.isEnabled = true
+                core.chatHistory.saveAgentConfig(chat.agentConfig, for: chat.session.id)
+            }
+        }
     }
 
     func clearWorkDirectory(in chat: AIChatState) {
@@ -1348,8 +1358,13 @@ final class AIChatCoordinator {
         panel.message = String(
             localized: "Choose images, PDFs or text files to send with your next message.")
         NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK else { return }
-        attach(files: panel.urls, to: chat)
+        panel.begin { [weak self] response in
+            guard response == .OK else { return }
+            let urls = panel.urls
+            Task { @MainActor [weak self] in
+                self?.attach(files: urls, to: chat)
+            }
+        }
     }
 
     func clearAttachments(in chat: AIChatState) {

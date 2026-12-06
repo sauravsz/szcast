@@ -21,16 +21,27 @@ struct PermissionsSectionContent: View {
             DashboardAnchorHeader(anchor: .generalPermissions, trailingText: nil)
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
+                let isStuck = accessibilityTrusted && core.hotKeys.accessibilityStuck
                 PermissionCard(
                     anchor: .generalPermissionsAccessibility,
                     title: "Accessibility",
-                    subtitle: "Allows pasting and window management.",
-                    statusText: accessibilityStatus.title,
-                    statusStyle: accessibilityTrusted ? .greenSoft : .amberSoft,
-                    isGranted: accessibilityTrusted,
-                    actionTitle: accessibilityTrusted ? "Open…" : "Grant Access…",
+                    subtitle: isStuck
+                        ? "Shortcuts stopped responding even though Accessibility looks allowed. Tap Repair or toggle szcast off and on."
+                        : "Allows pasting and window management.",
+                    statusText: isStuck ? String(localized: "Needs repair") : accessibilityStatus.title,
+                    statusStyle: isStuck ? .amberSoft : (accessibilityTrusted ? .greenSoft : .amberSoft),
+                    isGranted: accessibilityTrusted && !isStuck,
+                    actionTitle: isStuck ? "Repair Access…" : (accessibilityTrusted ? "Open…" : "Grant Access…"),
                     helpText: "Opens Privacy & Security › Accessibility.",
-                    action: { Permissions.openAccessibilitySettings() }
+                    action: {
+                        if isStuck {
+                            if !core.hotKeys.repairStuckHotKeyListener() {
+                                Permissions.repairStuckAccessibility()
+                            }
+                        } else {
+                            Permissions.openAccessibilitySettings()
+                        }
+                    }
                 ) {
                     PermissionSettingsIcon(
                         path:
@@ -150,17 +161,20 @@ struct PermissionsSectionContent: View {
     }
 
     private func refresh() {
-        let trusted = Permissions.isAccessibilityTrusted()
-        if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
-        let diskAccess = Permissions.hasFullDiskAccess()
-        if diskAccess != fullDiskAccess {
-            fullDiskAccess = diskAccess
-            core.fileIndexer.refreshAccess()
+        Task {
+            async let trustedTask = Permissions.checkAccessibilityTrustedAsync()
+            async let diskTask = Permissions.checkFullDiskAccessAsync()
+            let (trusted, diskAccess) = await (trustedTask, diskTask)
+            if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
+            if diskAccess != fullDiskAccess {
+                fullDiskAccess = diskAccess
+                core.fileIndexer.refreshAccess()
+            }
+            let access = Permissions.calendarAccess()
+            if access != calendarAccess { calendarAccess = access }
+            let microphone = Permissions.microphoneAccess()
+            if microphone != microphoneAccess { microphoneAccess = microphone }
         }
-        let access = Permissions.calendarAccess()
-        if access != calendarAccess { calendarAccess = access }
-        let microphone = Permissions.microphoneAccess()
-        if microphone != microphoneAccess { microphoneAccess = microphone }
     }
 }
 

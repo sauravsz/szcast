@@ -480,7 +480,7 @@ final class QuicklinkCoordinator {
                 symbol: Quicklink.sfSymbol, tone: .neutral)
             return
         }
-        guard let url = BackupActions.chooseSaveLocation(named: "szcast-Quicklinks") else {
+        guard let url = await BackupActions.chooseSaveLocation(named: "szcast-Quicklinks") else {
             return
         }
         do {
@@ -519,7 +519,7 @@ final class QuicklinkCoordinator {
     }
 
     func importQuicklinks() async {
-        guard let url = BackupActions.chooseJSONFile() else { return }
+        guard let url = await BackupActions.chooseJSONFile() else { return }
         do {
             let incoming = try QuicklinkArchive.decode(Data(contentsOf: url))
             let added = addImportedQuicklinks(incoming)

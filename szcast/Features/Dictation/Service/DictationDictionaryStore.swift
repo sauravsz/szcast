@@ -1,17 +1,49 @@
 import Foundation
 import OSLog
 
+struct BlockedWordEntry: Codable, Identifiable, Equatable, Sendable {
+    let id: UUID
+    let heard: String
+    let canonical: String
+    let blockedAt: Date
+
+    init(id: UUID = UUID(), heard: String, canonical: String, blockedAt: Date = Date()) {
+        self.id = id
+        self.heard = heard
+        self.canonical = canonical
+        self.blockedAt = blockedAt
+    }
+
+    var pairKey: String {
+        "\(heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())→\(canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+    }
+}
+
+struct UnblockWordToken: Equatable, Sendable {
+    let entry: BlockedWordEntry
+    let fileID: UUID
+}
+
 @MainActor
 @Observable
 final class DictationDictionaryStore {
+    private struct BlockedWordsFile: Codable {
+        var fileID: UUID
+        var entries: [BlockedWordEntry]
+    }
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationDictionary")
     private static let enabledPacksDefaultsKey = "dictationEnabledVocabularyPacks"
     private let fileURL: URL
     private let snippetsFileURL: URL
+    private let blockedWordsFileURL: URL
+    private let defaults: UserDefaults
+    private var blockedFileID = UUID()
 
     private(set) var words: [CustomWord] = [] {
         didSet { cachedCustomRules = nil }
     }
+    private(set) var blockedWords: [BlockedWordEntry] = []
     private(set) var snippets: [DictationSnippet] = [] {
         didSet { cachedSnippetRules = nil }
     }
@@ -35,27 +67,33 @@ final class DictationDictionaryStore {
 
     init(
         fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-words.json"),
-        snippetsFileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-snippets.json")
+        snippetsFileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-snippets.json"),
+        blockedWordsFileURL: URL? = nil,
+        defaults: UserDefaults = .standard
     ) {
         self.fileURL = fileURL
         self.snippetsFileURL = snippetsFileURL
-        if let saved = UserDefaults.standard.stringArray(forKey: Self.enabledPacksDefaultsKey) {
+        self.blockedWordsFileURL = blockedWordsFileURL
+            ?? fileURL.deletingLastPathComponent().appending(path: "dictation-blocked-words.json")
+        self.defaults = defaults
+        if let saved = defaults.stringArray(forKey: Self.enabledPacksDefaultsKey) {
             let loaded = saved.compactMap { VocabularyPackType(rawValue: $0) }
             self.enabledPacks = Set(loaded)
         } else {
             self.enabledPacks = [.tech, .brands]
         }
-        if let stats = UserDefaults.standard.dictionary(forKey: Self.correctionStatsDefaultsKey) as? [String: Int] {
+        if let stats = defaults.dictionary(forKey: Self.correctionStatsDefaultsKey) as? [String: Int] {
             self.correctionHitCounts = stats
         }
         loadPacks()
         loadWords()
+        loadBlockedWords()
         loadSnippets()
     }
 
     private func saveEnabledPacks() {
         let keys = enabledPacks.map(\.rawValue)
-        UserDefaults.standard.set(keys, forKey: Self.enabledPacksDefaultsKey)
+        defaults.set(keys, forKey: Self.enabledPacksDefaultsKey)
     }
 
     // MARK: - Word Management
@@ -100,10 +138,80 @@ final class DictationDictionaryStore {
         let origClean = original.trimmingCharacters(in: .whitespacesAndNewlines)
         let corrClean = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !origClean.isEmpty, !corrClean.isEmpty, origClean.caseInsensitiveCompare(corrClean) != .orderedSame else { return }
+        guard !isBlockedPair(heard: origClean, canonical: corrClean) else { return }
         let statKey = "\(origClean.lowercased())→\(corrClean)"
         correctionHitCounts[statKey, default: 0] += 1
-        UserDefaults.standard.set(correctionHitCounts, forKey: Self.correctionStatsDefaultsKey)
+        defaults.set(correctionHitCounts, forKey: Self.correctionStatsDefaultsKey)
         addWord(canonical: corrClean, aliases: [origClean], category: "learned", isAutoLearned: true)
+    }
+
+    // MARK: - Blocked Words List (with Undo & fileID safety)
+
+    func isBlockedPair(heard: String, canonical: String) -> Bool {
+        let h = heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let c = canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return blockedWords.contains {
+            ($0.heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == h || $0.heard.isEmpty)
+                && $0.canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == c
+        }
+    }
+
+    func blockWord(heard: String, canonical: String) {
+        let cleanHeard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanCanonical = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanCanonical.isEmpty else { return }
+
+        let entry = BlockedWordEntry(heard: cleanHeard, canonical: cleanCanonical)
+        if !blockedWords.contains(where: { $0.pairKey == entry.pairKey }) {
+            blockedWords.insert(entry, at: 0)
+            saveBlockedWords()
+        }
+
+        // Remove matching auto-learned rule or matching alias immediately so it stops rewriting.
+        var wordsChanged = false
+        words = words.compactMap { word in
+            guard word.canonical.caseInsensitiveCompare(cleanCanonical) == .orderedSame else {
+                return word
+            }
+            if cleanHeard.isEmpty {
+                wordsChanged = true
+                return nil
+            }
+            var updated = word
+            let before = updated.aliases.count
+            updated.aliases.removeAll { $0.caseInsensitiveCompare(cleanHeard) == .orderedSame }
+            if updated.aliases.count != before { wordsChanged = true }
+            if updated.isAutoLearned && updated.aliases.isEmpty {
+                wordsChanged = true
+                return nil
+            }
+            return updated
+        }
+        if wordsChanged { save() }
+    }
+
+    func unblockWord(id: UUID) -> UnblockWordToken? {
+        guard let idx = blockedWords.firstIndex(where: { $0.id == id }) else { return nil }
+        let removed = blockedWords.remove(at: idx)
+        let token = UnblockWordToken(entry: removed, fileID: blockedFileID)
+        saveBlockedWords()
+        return token
+    }
+
+    @discardableResult
+    func restoreUnblockedWord(_ token: UnblockWordToken) -> Bool {
+        guard token.fileID == blockedFileID else { return false }
+        if !blockedWords.contains(where: { $0.pairKey == token.entry.pairKey }) {
+            blockedWords.insert(token.entry, at: 0)
+            saveBlockedWords()
+        }
+        return true
+    }
+
+    func clearBlockedWords() {
+        blockedWords.removeAll()
+        blockedFileID = UUID()
+        saveBlockedWords()
     }
 
     /// Detects single-word or short multi-word manual spelling fixes between pasted text and post-edit field text.
@@ -833,7 +941,18 @@ final class DictationDictionaryStore {
             }
         }
 
-        // Plain text or CSV list: one per line ("canonical -> alias1, alias2", "canonical: alias", or CSV "canonical,alias1,alias2")
+        // Structured RFC-4180 CSV spreadsheet (preferred when structured header or CSV syntax matches)
+        if CustomWordsCSV.looksLikeStructuredCSV(content) || (content.contains("\"") && content.contains(",")) {
+            if let rows = try? CustomWordsCSV.parse(content), !rows.isEmpty {
+                for row in rows {
+                    addWord(canonical: row.canonical, aliases: row.aliases, category: row.category)
+                    count += 1
+                }
+                return count
+            }
+        }
+
+        // Plain text or legacy list: one per line ("canonical -> alias1, alias2", "canonical: alias", or CSV "canonical,alias1,alias2")
         let lines = content.components(separatedBy: .newlines)
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -866,6 +985,13 @@ final class DictationDictionaryStore {
 
     func importFromFile(at url: URL) throws -> Int {
         let content = try String(contentsOf: url, encoding: .utf8)
+        if url.pathExtension.lowercased() == "csv" {
+            let rows = try CustomWordsCSV.parse(content)
+            for row in rows {
+                addWord(canonical: row.canonical, aliases: row.aliases, category: row.category)
+            }
+            return rows.count
+        }
         return importFromText(content)
     }
 
@@ -873,6 +999,12 @@ final class DictationDictionaryStore {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(words)
+        try data.write(to: url, options: .atomic)
+    }
+
+    func exportToCSV(to url: URL) throws {
+        let csv = CustomWordsCSV.encode(words: words)
+        guard let data = csv.data(using: .utf8) else { return }
         try data.write(to: url, options: .atomic)
     }
 
@@ -884,6 +1016,29 @@ final class DictationDictionaryStore {
     }
 
     // MARK: - Persistence
+
+    private func loadBlockedWords() {
+        guard FileManager.default.fileExists(atPath: blockedWordsFileURL.path),
+              let data = try? Data(contentsOf: blockedWordsFileURL),
+              let file = try? JSONDecoder().decode(BlockedWordsFile.self, from: data)
+        else { return }
+        blockedFileID = file.fileID
+        blockedWords = file.entries.sorted { $0.blockedAt > $1.blockedAt }
+    }
+
+    private func saveBlockedWords() {
+        do {
+            let dir = blockedWordsFileURL.deletingLastPathComponent()
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted]
+            let file = BlockedWordsFile(fileID: blockedFileID, entries: blockedWords)
+            let data = try encoder.encode(file)
+            try data.write(to: blockedWordsFileURL, options: .atomic)
+        } catch {
+            Self.logger.error("Failed to save blocked words: \(error.localizedDescription)")
+        }
+    }
 
     private func loadWords() {
         if FileManager.default.fileExists(atPath: fileURL.path) {

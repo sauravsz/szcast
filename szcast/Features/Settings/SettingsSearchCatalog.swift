@@ -436,6 +436,8 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Input device", keywords: ["microphone", "audio", "input"]),
         .init(.dictationOutput, "When finished"),
         .init(.dictationOutput, "Pasting method", keywords: ["paste", "typewriter", "instant"]),
+        .init(.dictationOutput, "Remote desktop paste", keywords: ["remote desktop", "vm", "screen sharing", "ctrl+v", "windows", "linux"]),
+        .init(.dictationOutput, "Blocked words", keywords: ["blocked", "ignore", "never learn", "csv", "spreadsheet", "words"]),
         .init(.dictationOutput, "Enable AI Polish (S1-mini)", keywords: ["s1", "polish", "clean", "normalize"]),
         .init(.dictationOutput, "Cleanup model", keywords: ["cleanup", "polish", "s1-mini", "groq", "byok", "local"]),
         .init(.dictationOutput, "Screen context awareness", keywords: ["context", "window", "screen", "accessibility", "vocabulary"]),

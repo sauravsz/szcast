@@ -7,6 +7,7 @@ final class HotKeyManager {
     var onTogglePalette: (() -> Void)?
     var onDictationPressed: (() -> Void)?
     var onDictationSecondaryPressed: (() -> Void)?
+    var onDictationSecondaryReleased: (() -> Void)?
     var onDictationReleased: (() -> Void)?
     var onDictationCancelled: (() -> Void)?
     var onDictationHoldTap: (() -> Void)?
@@ -81,6 +82,12 @@ final class HotKeyManager {
     /// Part of `AppIndex`'s cache key: a bound entry leaves the launcher's Suggestions.
     private(set) var revision = 0
     var bindsDictationKey: Bool { bindings.values.contains { $0.shortcut?.isDictationKey == true } }
+    var accessibilityStuck: Bool { modifierTapMonitor.accessibilityStuck }
+
+    @discardableResult
+    func repairStuckHotKeyListener() -> Bool {
+        modifierTapMonitor.forceRepairTap()
+    }
     @ObservationIgnored private var candidateActionsCache: [HotKeyAction]?
     /// Bound combos left unregistered because `allowsAction` refuses them.
     @ObservationIgnored private var suppressedActions: Set<HotKeyAction> = []
@@ -132,6 +139,9 @@ final class HotKeyManager {
         modifierTapMonitor.onHoldCancelled = { [weak self] in self?.onDictationCancelled?() }
         modifierTapMonitor.onHoldTap = { [weak self] in self?.onDictationHoldTap?() }
         modifierTapMonitor.onHoldDoubleTap = { [weak self] in self?.onDictationHoldDoubleTap?() }
+        modifierTapMonitor.onSecondaryHoldPressed = { [weak self] in self?.perform(.dictationSecondary) }
+        modifierTapMonitor.onSecondaryHoldReleased = { [weak self] in self?.onDictationSecondaryReleased?() }
+        modifierTapMonitor.onSecondaryHoldCancelled = { [weak self] in self?.onDictationCancelled?() }
         modifierTapMonitor.start()
         syncModifierTaps()
     }
@@ -484,19 +494,30 @@ final class HotKeyManager {
         center.register(
             id: action.defaultsKey, shortcut: shortcut,
             onKeyDown: { [weak self] _ in self?.perform(action) },
-            onKeyUp: action == .dictation ? { [weak self] in self?.onDictationReleased?() } : nil)
+            onKeyUp: {
+                if action == .dictation { return { [weak self] in self?.onDictationReleased?() } }
+                if action == .dictationSecondary { return { [weak self] in self?.onDictationSecondaryReleased?() } }
+                return nil
+            }())
     }
 
     /// Rebuilt wholesale, so the map can't drift from what is on disk.
     private func syncModifierTaps() {
         modifierTaps = [:]
         let dictationBinding = binding(for: .dictation)
+        let secondaryBinding = binding(for: .dictationSecondary)
         let holdKey = dictationHoldToTalk ? dictationBinding?.holdKey : nil
+        let secondaryHoldKey = dictationHoldToTalk ? secondaryBinding?.holdKey : nil
         for action in candidateActions {
             guard let binding = binding(for: action), binding.usesModifierTapMonitor else { continue }
-            if action == .dictation, !dictationEnabled { continue }
+            if (action == .dictation || action == .dictationSecondary), !dictationEnabled { continue }
             if action == .dictation, dictationHoldToTalk {
                 guard holdKey != nil, conflictOwner(of: binding, excluding: action) == nil else {
+                    continue
+                }
+            }
+            if action == .dictationSecondary, dictationHoldToTalk {
+                guard secondaryHoldKey != nil, conflictOwner(of: binding, excluding: action) == nil else {
                     continue
                 }
             }
@@ -504,7 +525,9 @@ final class HotKeyManager {
         }
         modifierTapMonitor.update(
             bound: Set(modifierTaps.keys),
-            holdKey: dictationBinding.flatMap { modifierTaps[$0] == .dictation ? holdKey : nil })
+            holdKey: dictationBinding.flatMap { modifierTaps[$0] == .dictation ? holdKey : nil },
+            secondaryHoldKey: secondaryBinding.flatMap { modifierTaps[$0] == .dictationSecondary ? secondaryHoldKey : nil }
+        )
     }
 
     func perform(_ action: HotKeyAction) {

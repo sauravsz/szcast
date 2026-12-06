@@ -196,12 +196,15 @@ struct AIProviderAdvancedSection: View {
         let start =
             detected?.deletingLastPathComponent()
             ?? FileManager.default.homeDirectoryForCurrentUser
-        guard
-            let url = ExecutablePicker.choose(
-                message: String(localized: "Choose the \(kind.command) command szcast should run."),
-                startingAt: start)
-        else { return }
-        path = (url.path as NSString).abbreviatingWithTildeInPath
-        save()
+        let cmd = kind.command
+        Task {
+            guard
+                let url = await ExecutablePicker.choose(
+                    message: String(localized: "Choose the \(cmd) command szcast should run."),
+                    startingAt: start)
+            else { return }
+            path = (url.path as NSString).abbreviatingWithTildeInPath
+            save()
+        }
     }
 }

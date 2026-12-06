@@ -559,6 +559,10 @@ final class AppSettings {
         didSet { defaults.set(dictationPasteMode.rawValue, forKey: Key.dictationPasteMode.rawValue) }
     }
 
+    var remoteDesktopPasteMode: RemoteDesktopPasteMode {
+        didSet { defaults.set(remoteDesktopPasteMode.rawValue, forKey: Key.remoteDesktopPasteMode.rawValue) }
+    }
+
     var dictationLivePreviewEnabled: Bool {
         didSet { defaults.set(dictationLivePreviewEnabled, forKey: Key.dictationLivePreviewEnabled.rawValue) }
     }
@@ -1471,6 +1475,9 @@ final class AppSettings {
         dictationPasteMode =
             defaults.string(forKey: Key.dictationPasteMode.rawValue)
             .flatMap(DictationPasteMode.init) ?? .allAtOnce
+        remoteDesktopPasteMode =
+            defaults.string(forKey: Key.remoteDesktopPasteMode.rawValue)
+            .flatMap(RemoteDesktopPasteMode.init) ?? .off
         dictationLivePreviewEnabled =
             defaults.object(forKey: Key.dictationLivePreviewEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.dictationLivePreviewEnabled.rawValue)

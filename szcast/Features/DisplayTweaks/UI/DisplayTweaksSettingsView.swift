@@ -318,15 +318,18 @@ struct DisplayTweaksSettingsView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "gammaset") ?? .data]
         panel.prompt = "Import"
         panel.message = "Choose a Gamma Control .gammaset file to import"
-
-        if panel.runModal() == .OK, let url = panel.url {
-            if let data = DisplayTweaksService.GammaSetData.parse(from: url) {
-                gammaSet = data
-                gammaSet.updateResolvedPoints()
-                settings.displayTweaksPreset = "Gamma Control"
-                settings.displayTweaksEnabled = true
-                settings.displayTweaksGammaSet = gammaSet
-                service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                if let data = DisplayTweaksService.GammaSetData.parse(from: url) {
+                    gammaSet = data
+                    gammaSet.updateResolvedPoints()
+                    settings.displayTweaksPreset = "Gamma Control"
+                    settings.displayTweaksEnabled = true
+                    settings.displayTweaksGammaSet = gammaSet
+                    service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
+                }
             }
         }
     }

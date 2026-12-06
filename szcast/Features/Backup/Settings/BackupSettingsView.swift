@@ -280,11 +280,11 @@ struct BackupSettingsView: View {
     }
 
     private func chooseBackupFile() {
-        guard let url = BackupActions.chooseBackupFile() else { return }
-        discardStagedBackup()
-        backupFile = url
-        backupStatus = nil
         Task {
+            guard let url = await BackupActions.chooseBackupFile() else { return }
+            discardStagedBackup()
+            backupFile = url
+            backupStatus = nil
             do {
                 let (staging, manifest) = try await BackupActions.openBackup(at: url)
                 openedStaging = staging
@@ -321,10 +321,12 @@ struct BackupSettingsView: View {
     }
 
     private func chooseRaycastFile() {
-        guard let url = BackupActions.pickRaycastFile() else { return }
-        raycastFile = url
-        isRaycastExport = BackupActions.isRaycastExport(url)
-        status = nil
+        Task {
+            guard let url = await BackupActions.pickRaycastFile() else { return }
+            raycastFile = url
+            isRaycastExport = BackupActions.isRaycastExport(url)
+            status = nil
+        }
     }
 
     private func runRaycastImport() {

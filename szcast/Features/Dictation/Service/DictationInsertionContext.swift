@@ -99,14 +99,22 @@ enum DictationInsertionContext {
         AccessibilityText.focusedWindowMetadata(for: app)
     }
 
-    /// Electron, Chromium, WebViews, terminals, and code editors reliably accept `⌘V` rather than `AXSelectedTextAttribute`.
+    /// Reads focused field signature off `@MainActor` with a bounded timeout for Antigravity / Chromium landing confirmation.
+    static func captureLandingSignatureOffMain(for app: NSRunningApplication?) async -> AccessibilityText.TextLandingSignature? {
+        guard let pid = app?.processIdentifier, Permissions.isAccessibilityTrusted() else { return nil }
+        return await Task.detached(priority: .userInitiated) {
+            AccessibilityText.readTextLandingSignature(pid: pid)
+        }.value
+    }
+
+    /// Electron, Chromium, WebViews, terminals, remote clients, and code editors reliably accept keystrokes rather than `AXSelectedTextAttribute`.
     static func isEventOnlyTarget(_ bundleID: String?) -> Bool {
         let lower = (bundleID ?? "").lowercased()
         let markers = [
             "vscode", "obsidian", "todesktop", "slack", "discord", "teams",
             "chrome", "safari", "arc", "zen", "firefox", "brave", "edgemac",
             "notion", "linear", "iterm", "terminal", "ghostty", "warp", "alacritty",
-            "electron", "cef", "webview", "thebrowser", "xcode"
+            "electron", "cef", "webview", "thebrowser", "xcode", "antigravity", "screensharing"
         ]
         return markers.contains { lower.contains($0) }
     }

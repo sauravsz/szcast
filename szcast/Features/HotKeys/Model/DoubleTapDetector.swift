@@ -32,6 +32,12 @@ struct DoubleTapDetector {
         invalidate()
     }
 
+    /// Reconciles `held` with live modifier flags when recovering from missed key-up events.
+    mutating func reconcileHeld(_ liveModifiers: Set<DoubleTapModifier>) {
+        held = liveModifiers
+        invalidate()
+    }
+
     private mutating func handle(
         _ modifiers: Set<DoubleTapModifier>, hasOtherModifiers: Bool, at now: TimeInterval
     ) -> DoubleTapModifier? {

@@ -189,4 +189,143 @@ enum AccessibilityText {
         }
         return (windowTitle, documentURL)
     }
+
+    // MARK: - Off-Main Paste Confirmation & Remote Desktop Probes
+
+    struct TextLandingSignature: Equatable, Sendable {
+        let value: String?
+        let markerSelection: String?
+        let numberOfCharacters: Int?
+        let selectionLocation: Int?
+        let selectionLength: Int?
+
+        func indicatesChange(comparedTo baseline: TextLandingSignature) -> Bool {
+            if let value, value != baseline.value, !value.isEmpty { return true }
+            if let numberOfCharacters, let prev = baseline.numberOfCharacters, numberOfCharacters > prev {
+                return true
+            }
+            if let selectionLocation, let prevLoc = baseline.selectionLocation, selectionLocation > prevLoc {
+                return true
+            }
+            if let markerSelection, markerSelection != baseline.markerSelection, !markerSelection.isEmpty {
+                return true
+            }
+            return false
+        }
+    }
+
+    enum ScreenSharingClipboardState: Equatable, Sendable {
+        case enabled
+        case disabled
+        case unreadable
+    }
+
+    /// Reads focused element value/range/web-marker state with strict bounded timeout off main thread (#3305 / #2705).
+    nonisolated static func readTextLandingSignature(pid: pid_t) -> TextLandingSignature? {
+        let probeTimeout: Float = 0.35
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, probeTimeout)
+        activateManualAccessibility(of: appEl)
+
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appEl, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+              let focusedRef, CFGetTypeID(focusedRef) == AXUIElementGetTypeID()
+        else { return nil }
+
+        let element = unsafeDowncast(focusedRef, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(element, probeTimeout)
+
+        var valueRef: CFTypeRef?
+        let value = (AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success)
+            ? (valueRef as? String)
+            : nil
+
+        var countRef: CFTypeRef?
+        let numberOfCharacters = (AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &countRef) == .success)
+            ? (countRef as? NSNumber)?.intValue
+            : nil
+
+        var rangeRef: CFTypeRef?
+        var selectionLocation: Int?
+        var selectionLength: Int?
+        if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
+           let rangeRef, CFGetTypeID(rangeRef) == AXValueGetTypeID()
+        {
+            let axRange = unsafeDowncast(rangeRef, to: AXValue.self)
+            var cfRange = CFRange()
+            if AXValueGetType(axRange) == .cfRange, AXValueGetValue(axRange, .cfRange, &cfRange) {
+                selectionLocation = cfRange.location
+                selectionLength = cfRange.length
+            }
+        }
+
+        let markerSelection = webSelection(in: element) ?? enclosingWebAreaSelection(from: element)
+        return TextLandingSignature(
+            value: value,
+            markerSelection: markerSelection,
+            numberOfCharacters: numberOfCharacters,
+            selectionLocation: selectionLocation,
+            selectionLength: selectionLength
+        )
+    }
+
+    /// Reads Apple Screen Sharing's `Edit > Use Shared Clipboard` check mark state under a strict timeout (#1070).
+    nonisolated static func checkScreenSharingSharedClipboard(pid: pid_t) -> ScreenSharingClipboardState {
+        let probeTimeout: Float = 0.40
+        let appEl = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(appEl, probeTimeout)
+
+        var menuBarRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appEl, kAXMenuBarAttribute as CFString, &menuBarRef) == .success,
+              let menuBarRef, CFGetTypeID(menuBarRef) == AXUIElementGetTypeID()
+        else { return .unreadable }
+        let menuBar = unsafeDowncast(menuBarRef, to: AXUIElement.self)
+        AXUIElementSetMessagingTimeout(menuBar, probeTimeout)
+
+        var barChildrenRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(menuBar, kAXChildrenAttribute as CFString, &barChildrenRef) == .success,
+              let barChildren = barChildrenRef as? [AXUIElement]
+        else { return .unreadable }
+
+        let editNames = ["edit", "bearbeiten", "édition", "edición", "editar", "modifica"]
+        for barItem in barChildren {
+            AXUIElementSetMessagingTimeout(barItem, probeTimeout)
+            var titleRef: CFTypeRef?
+            let title = (AXUIElementCopyAttributeValue(barItem, kAXTitleAttribute as CFString, &titleRef) == .success
+                ? (titleRef as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                : nil) ?? ""
+            guard editNames.contains(title) else { continue }
+
+            var submenuRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(barItem, kAXChildrenAttribute as CFString, &submenuRef) == .success,
+                  let submenus = submenuRef as? [AXUIElement], let editMenu = submenus.first
+            else { return .unreadable }
+            AXUIElementSetMessagingTimeout(editMenu, probeTimeout)
+
+            var itemsRef: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(editMenu, kAXChildrenAttribute as CFString, &itemsRef) == .success,
+                  let menuItems = itemsRef as? [AXUIElement]
+            else { return .unreadable }
+
+            for item in menuItems {
+                AXUIElementSetMessagingTimeout(item, probeTimeout)
+                var itemTitleRef: CFTypeRef?
+                let itemTitle = (AXUIElementCopyAttributeValue(item, kAXTitleAttribute as CFString, &itemTitleRef) == .success
+                    ? (itemTitleRef as? String)?.lowercased()
+                    : nil) ?? ""
+                guard itemTitle.contains("shared clipboard") || itemTitle.contains("geteilte zwischenablage")
+                    || itemTitle.contains("presse-papiers partagé") || itemTitle.contains("portapapeles compartido")
+                else { continue }
+
+                var markRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(item, kAXMenuItemMarkCharAttribute as CFString, &markRef) == .success,
+                   let mark = markRef as? String, !mark.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                {
+                    return .enabled
+                }
+                return .disabled
+            }
+        }
+        return .unreadable
+    }
 }

@@ -72,6 +72,7 @@ struct DoubleTapDetectorTests {
         interruptions()
         repeats()
         resetting()
+        reconcileHeldRecovery()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -744,5 +745,26 @@ struct DoubleTapDetectorTests {
         stuck.tap(.command, at: 0.10)
         stuck.tap(.command, at: 0.25)
         expect(stuck.fired, [.command], "reset clears a half-held press")
+    }
+
+    static func reconcileHeldRecovery() {
+        var dt = Keyboard()
+        dt.press([.option], at: 0)
+        // Simulate missed key-up (phantom held Option), then reconcile with live empty flags.
+        dt.detector.reconcileHeld([])
+        dt.tap(.option, at: 0.10)
+        dt.tap(.option, at: 0.25)
+        expect(dt.fired, [.option], "DoubleTapDetector.reconcileHeld([]) clears phantom held modifier")
+
+        var mtd = ModifierKeyDetector()
+        _ = mtd.handle([.globe], at: 0)
+        mtd.reconcileHeld([])
+        expect(mtd.held.isEmpty, "ModifierKeyDetector.reconcileHeld([]) clears phantom held holdKey")
+        let next = mtd.handle([.globe], at: 0.10)
+        expect(next == .pressed(.globe), "clean press fires immediately after reconcileHeld([])")
+
+        _ = mtd.handle([.globe, .leftControl], at: 0.20)
+        mtd.reconcileHeld([.leftControl])
+        expect(mtd.held == [.leftControl], "reconcileHeld preserves still-held live keys")
     }
 }

@@ -678,7 +678,6 @@ private struct VelocityHeroCard: View {
                         Text(metrics.wordsPerMinute > 0 ? "\(metrics.wordsPerMinute)" : "—")
                             .dashboardJakartaFont(size: 36, weight: .bold)
                             .tracking(-1.0)
-                            .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
 
@@ -772,7 +771,6 @@ private struct NeuralCraftCard: View {
                         Text(DashboardFormatters.number(metrics.fixesCount))
                             .dashboardJakartaFont(size: 28, weight: .semibold)
                             .tracking(-0.5)
-                            .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
                         Text("NEURAL EDITS")
@@ -808,7 +806,6 @@ private struct NeuralCraftCard: View {
                     ) {
                         Text(DashboardFormatters.number(metrics.fillerWordsPurged))
                             .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .monospacedDigit()
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.ink)
                     }
@@ -820,7 +817,6 @@ private struct NeuralCraftCard: View {
                     ) {
                         Text(DashboardFormatters.number(metrics.punctuationInserted))
                             .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .monospacedDigit()
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.ink)
                     }
@@ -832,7 +828,6 @@ private struct NeuralCraftCard: View {
                     ) {
                         Text(DashboardFormatters.number(metrics.wordsCorrected))
                             .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .monospacedDigit()
                             .fixedSize()
                             .foregroundStyle(DashboardPalette.ink)
                     }
@@ -869,7 +864,6 @@ private struct VolumeMomentumCard: View {
                         Text(DashboardFormatters.number(metrics.totalWords))
                             .dashboardJakartaFont(size: 28, weight: .semibold)
                             .tracking(-0.5)
-                            .monospacedDigit()
                             .contentTransition(.numericText())
                             .foregroundStyle(DashboardPalette.ink)
                         Text("TOTAL WORDS")
@@ -1065,7 +1059,6 @@ private struct CadenceBadgePill: View {
         VStack(alignment: .trailing, spacing: 1) {
             Text(value)
                 .dashboardJakartaFont(size: 12.5, weight: .bold)
-                .monospacedDigit()
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(accent)
@@ -1118,7 +1111,6 @@ private struct CadenceBarColumn: View {
                         if isHovered {
                             Text(DashboardFormatters.number(day.wordCount))
                                 .dashboardJakartaFont(size: 10, weight: .bold)
-                                .monospacedDigit()
                                 .foregroundStyle(DashboardPalette.ink)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2.5)
@@ -1235,7 +1227,6 @@ private struct WorkflowAppRow: View {
                         }
                         Text("\(DashboardFormatters.number(entry.wordCount)) w")
                             .dashboardJakartaFont(size: 11.5, weight: .bold)
-                            .monospacedDigit()
                             .foregroundStyle(DashboardPalette.ink)
                         Text("\(entry.percent)%")
                             .dashboardJakartaFont(size: 10.5, weight: .semibold)

@@ -10,10 +10,40 @@ enum Permissions {
         AXIsProcessTrusted()
     }
 
+    nonisolated static func checkAccessibilityTrustedAsync() async -> Bool {
+        await Task.detached(priority: .utility) {
+            AXIsProcessTrusted()
+        }.value
+    }
+
     @discardableResult
     static func ensureAccessibility() -> Bool {
         let key = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
+    }
+
+    /// Repairs a stale TCC Accessibility record when trust reads false or `force` is requested, then opens Settings.
+    @MainActor
+    static func repairStuckAccessibility(force: Bool = false) {
+        let bundleID = Bundle.main.bundleIdentifier
+        Task.detached(priority: .utility) {
+            if (force || !AXIsProcessTrusted()), let bundleID,
+               bundleID == "com.sauravsz.szcast" || bundleID == "com.sauravsz.szcast.beta" || bundleID == "com.sauravsz.szcast.dev" {
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                task.arguments = ["reset", "Accessibility", bundleID]
+                task.standardOutput = FileHandle.nullDevice
+                task.standardError = FileHandle.nullDevice
+                try? task.run()
+                task.waitUntilExit()
+                await MainActor.run {
+                    _ = Permissions.ensureAccessibility()
+                }
+            }
+            await MainActor.run {
+                Permissions.openAccessibilitySettings()
+            }
+        }
     }
 
     @MainActor
@@ -32,7 +62,7 @@ enum Permissions {
     }
 
     /// Full Disk Access has no prompt and no API; opening a file it guards is the only probe.
-    static func hasFullDiskAccess() -> Bool {
+    nonisolated static func hasFullDiskAccess() -> Bool {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let guarded = [
             home + "/Library/Application Support/com.apple.TCC/TCC.db",
@@ -45,6 +75,18 @@ enum Permissions {
             close(descriptor)
             return true
         }
+    }
+
+    nonisolated static func checkFullDiskAccessAsync() async -> Bool {
+        await Task.detached(priority: .utility) {
+            hasFullDiskAccess()
+        }.value
+    }
+
+    nonisolated static func checkInputMonitoringAsync() async -> Bool {
+        await Task.detached(priority: .utility) {
+            hasInputMonitoring()
+        }.value
     }
 
     @MainActor

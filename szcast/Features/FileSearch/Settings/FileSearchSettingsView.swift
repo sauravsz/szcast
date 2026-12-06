@@ -238,10 +238,12 @@ private struct FileSearchScopesSection: View {
     }
 
     private func addScopes() {
-        guard let urls = chooseFolders(message: String(localized: "Choose folders to index and search."))
-        else { return }
-        settings.fileSearchScopes = FileSearchScope.normalize(
-            settings.fileSearchScopes + urls.map(\.path), homeDirectory: home)
+        Task {
+            guard let urls = await chooseFolders(message: String(localized: "Choose folders to index and search."))
+            else { return }
+            settings.fileSearchScopes = FileSearchScope.normalize(
+                settings.fileSearchScopes + urls.map(\.path), homeDirectory: home)
+        }
     }
 }
 
@@ -293,12 +295,14 @@ private struct FileSearchIgnoreSection: View {
     }
 
     private func addFolders() {
-        guard
-            let urls = chooseFolders(
-                message: String(localized: "Choose folders to leave out of the index."))
-        else { return }
-        for url in urls {
-            add(FileSearchScope.abbreviate(url.standardizedFileURL.path, homeDirectory: home))
+        Task {
+            guard
+                let urls = await chooseFolders(
+                    message: String(localized: "Choose folders to leave out of the index."))
+            else { return }
+            for url in urls {
+                add(FileSearchScope.abbreviate(url.standardizedFileURL.path, homeDirectory: home))
+            }
         }
     }
 
@@ -328,7 +332,7 @@ private struct FileSearchIgnoreSection: View {
 }
 
 @MainActor
-private func chooseFolders(message: String) -> [URL]? {
+private func chooseFolders(message: String) async -> [URL]? {
     let panel = NSOpenPanel()
     panel.canChooseDirectories = true
     panel.canChooseFiles = false
@@ -337,8 +341,11 @@ private func chooseFolders(message: String) -> [URL]? {
     panel.message = message
     // szcast is an accessory app, so the panel opens behind the frontmost app without this.
     NSApp.activate()
-    guard panel.runModal() == .OK else { return nil }
-    return panel.urls
+    return await withCheckedContinuation { continuation in
+        panel.begin { response in
+            continuation.resume(returning: response == .OK ? panel.urls : nil)
+        }
+    }
 }
 
 private struct PatternRow: View {
