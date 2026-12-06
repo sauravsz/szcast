@@ -70,11 +70,6 @@ enum DashboardTimeWindow: String, CaseIterable, Identifiable {
     }
 }
 
-private enum DashboardSectionTab {
-    case usage
-    case voice
-}
-
 // MARK: - Main Dashboard View
 
 /// Dictation Intelligence Dashboard uniting tactile editorial clarity with szcast's
@@ -83,12 +78,11 @@ struct DictationInsightsDashboardView: View {
     @Environment(DictationCoordinator.self) private var coordinator
     @Environment(AppSettings.self) private var settings
 
-    @State private var selectedSection: DashboardSectionTab = .usage
     @State private var selectedWindow: DashboardTimeWindow = .all
     @State private var cachedMetrics: DictationIntelligenceMetrics = .empty
     @State private var copiedNotice = false
     @State private var showingClearConfirmation = false
-    @State private var showingVoiceShareSheet = false
+    @State private var showingVoiceProfileSheet = false
     @State private var audioPlayer = DictationAudioPlayer()
     @State private var copyResetTask: Task<Void, Never>?
 
@@ -136,36 +130,20 @@ struct DictationInsightsDashboardView: View {
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 16) {
                 headerBand
-                sectionTabsRow
 
-                if selectedSection == .usage {
-                    // Row 1: Editorial Rating Hero + Craft + Volume Bento Row
-                    heroBentoRow
+                // Row 1: Editorial Rating Hero + Craft + Volume Bento Row
+                heroBentoRow
 
-                    // Row 2: Interactive Speech Cadence Bars
-                    SpeechCadenceSectionCard(
-                        cadence: cachedMetrics.dailyCadence,
-                        dailyAverage: cachedMetrics.dailyAverageWords,
-                        currentStreak: cachedMetrics.currentStreak,
-                        subtitle: selectedWindow.cadenceSubtitle
-                    )
+                // Row 2: Interactive Speech Cadence Bars
+                SpeechCadenceSectionCard(
+                    cadence: cachedMetrics.dailyCadence,
+                    dailyAverage: cachedMetrics.dailyAverageWords,
+                    currentStreak: cachedMetrics.currentStreak,
+                    subtitle: selectedWindow.cadenceSubtitle
+                )
 
-                    // Row 3: Workflow by App & Recent Captures
-                    bottomBentoRow
-                } else {
-                    let vpStore = coordinator.voiceProfileStore
-                    DictationVoiceProfileSection(
-                        profile: vpStore.profile,
-                        totalWords: vpStore.totalWords,
-                        isGenerating: vpStore.isGenerating,
-                        nextMilestoneTarget: vpStore.nextMilestoneTarget,
-                        wordsRemaining: vpStore.wordsRemainingUntilNextUpdate,
-                        progressFraction: vpStore.progressFraction,
-                        onRegenerate: {
-                            coordinator.refreshVoiceProfileIfEligible(force: true)
-                        }
-                    )
-                }
+                // Row 3: Workflow by App & Recent Captures
+                bottomBentoRow
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 18)
@@ -179,19 +157,13 @@ struct DictationInsightsDashboardView: View {
             recomputeMetrics()
             let count = coordinator.historyStore.store.totalDictationWordCount()
             coordinator.voiceProfileStore.updateWordCount(count)
-            if selectedSection == .voice {
-                coordinator.refreshVoiceProfileIfEligible()
-            }
+            coordinator.refreshVoiceProfileIfEligible()
         }
         .onChange(of: cacheKey) { _, _ in
             recomputeMetrics()
             let count = coordinator.historyStore.store.totalDictationWordCount()
             coordinator.voiceProfileStore.updateWordCount(count)
-        }
-        .onChange(of: selectedSection) { _, section in
-            if section == .voice {
-                coordinator.refreshVoiceProfileIfEligible()
-            }
+            coordinator.refreshVoiceProfileIfEligible()
         }
         .onDisappear {
             copyResetTask?.cancel()
@@ -210,10 +182,17 @@ struct DictationInsightsDashboardView: View {
         } message: {
             Text("This will permanently clear all recorded dictation history and reset intelligence telemetry.")
         }
-        .sheet(isPresented: $showingVoiceShareSheet) {
-            if let profile = coordinator.voiceProfileStore.profile {
-                DictationVoiceShareSheet(profile: profile)
-            }
+        .sheet(isPresented: $showingVoiceProfileSheet) {
+            let lifetimeMetrics = selectedWindow == .all
+                ? cachedMetrics
+                : DictationIntelligenceMetrics.compute(from: items, window: .all)
+            DictationVoiceProfileSheet(
+                store: coordinator.voiceProfileStore,
+                metrics: lifetimeMetrics,
+                onRefresh: {
+                    coordinator.refreshVoiceProfileIfEligible(force: true)
+                }
+            )
         }
     }
 
@@ -244,103 +223,44 @@ struct DictationInsightsDashboardView: View {
             Spacer(minLength: 8)
 
             // Unified search-bar-pill toolbar + coral-rose orb CTA
-            if selectedSection == .usage {
-                HStack(spacing: 5) {
-                    EngineStatusChip(
-                        isEnabled: settings.dictationEnabled,
-                        summary: engineSummary
-                    )
+            HStack(spacing: 5) {
+                EngineStatusChip(
+                    isEnabled: settings.dictationEnabled,
+                    summary: engineSummary
+                )
 
-                    hairlineDivider
+                hairlineDivider
 
-                    HStack(spacing: 2) {
-                        ForEach(DashboardTimeWindow.allCases) { window in
-                            TimeWindowPillButton(
-                                title: window.rawValue,
-                                isSelected: selectedWindow == window
-                            ) {
-                                selectedWindow = window
-                            }
-                        }
-                    }
-                    .padding(2)
-                    .background(DashboardPalette.surfaceSoft)
-                    .clipShape(Capsule())
-
-                    hairlineDivider
-
-                    RauschActionOrbButton(copiedNotice: copiedNotice) {
-                        copyShareSummary()
-                    }
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 5)
-                .background(DashboardPalette.surfaceCard)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
-                .fixedSize(horizontal: true, vertical: false)
-            } else {
-                HStack(spacing: 6) {
-                    EngineStatusChip(
-                        isEnabled: settings.dictationEnabled,
-                        summary: engineSummary
-                    )
-
-                    if coordinator.voiceProfileStore.isUnlocked {
-                        hairlineDivider
-
-                        DashboardCircleIconButton(
-                            systemImage: "arrow.clockwise",
-                            helpText: String(localized: "Refresh Voice Profile"),
-                            disabled: coordinator.voiceProfileStore.isGenerating
+                HStack(spacing: 2) {
+                    ForEach(DashboardTimeWindow.allCases) { window in
+                        TimeWindowPillButton(
+                            title: window.rawValue,
+                            isSelected: selectedWindow == window
                         ) {
-                            coordinator.refreshVoiceProfileIfEligible(force: true)
+                            selectedWindow = window
                         }
                     }
                 }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 5)
-                .background(DashboardPalette.surfaceCard)
+                .padding(2)
+                .background(DashboardPalette.surfaceSoft)
                 .clipShape(Capsule())
-                .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
-                .fixedSize(horizontal: true, vertical: false)
+
+                hairlineDivider
+
+                RauschActionOrbButton(copiedNotice: copiedNotice) {
+                    copyShareSummary()
+                }
             }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 5)
+            .background(DashboardPalette.surfaceCard)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
+            .fixedSize(horizontal: true, vertical: false)
 
             CircleOverflowMenuButton {
                 showingClearConfirmation = true
             }
-
-            if selectedSection == .voice, coordinator.voiceProfileStore.profile != nil {
-                VoiceProfileShareStampButton {
-                    showingVoiceShareSheet = true
-                }
-            }
-        }
-    }
-
-    private var sectionTabsRow: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 22) {
-                DashboardUnderlineTab(
-                    title: String(localized: "Your Usage"),
-                    isSelected: selectedSection == .usage
-                ) {
-                    selectedSection = .usage
-                }
-
-                DashboardUnderlineTab(
-                    title: String(localized: "Your Voice"),
-                    isSelected: selectedSection == .voice
-                ) {
-                    selectedSection = .voice
-                }
-
-                Spacer()
-            }
-
-            Rectangle()
-                .fill(DashboardPalette.hairline)
-                .frame(height: 1)
         }
     }
 
@@ -376,9 +296,19 @@ struct DictationInsightsDashboardView: View {
     // MARK: - Row 1: Bento Hero Row
 
     private var heroBentoRow: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VelocityHeroCard(metrics: cachedMetrics)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        let vpStore = coordinator.voiceProfileStore
+        return HStack(alignment: .top, spacing: 12) {
+            VelocityHeroCard(
+                metrics: cachedMetrics,
+                voiceProfile: vpStore.profile,
+                totalWords: vpStore.totalWords,
+                isGeneratingProfile: vpStore.isGenerating,
+                onOpenVoiceProfile: {
+                    coordinator.refreshVoiceProfileIfEligible()
+                    showingVoiceProfileSheet = true
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             NeuralCraftCard(
                 metrics: cachedMetrics,
@@ -633,10 +563,43 @@ private struct HoverableStatRow<Trailing: View>: View {
 
 private struct VelocityHeroCard: View {
     let metrics: DictationIntelligenceMetrics
+    let voiceProfile: DictationVoiceProfile?
+    let totalWords: Int
+    let isGeneratingProfile: Bool
+    let onOpenVoiceProfile: () -> Void
     @State private var isComparingHover = false
+    @State private var isPillHovered = false
 
     private var wpmGain: Int {
         max(0, metrics.wordsPerMinute - 45)
+    }
+
+    private var isUnlocked: Bool {
+        totalWords >= DictationVoiceMilestones.unlockWords
+    }
+
+    private var pillSymbol: String {
+        voiceProfile?.archetype.systemSymbol ?? (isUnlocked ? "waveform" : "sparkles")
+    }
+
+    private var pillTitle: String {
+        if let voiceProfile, isUnlocked {
+            return voiceProfile.archetype.title
+        }
+        if isUnlocked && isGeneratingProfile {
+            return String(localized: "Building...")
+        }
+        if isUnlocked {
+            return String(localized: "Voice Profile")
+        }
+        return "\(totalWords)/\(DictationVoiceMilestones.unlockWords)"
+    }
+
+    private var pillHelp: String {
+        if let voiceProfile, isUnlocked {
+            return String(localized: "Open \(voiceProfile.archetype.title) Voice Profile")
+        }
+        return String(localized: "Open Voice Profile")
     }
 
     var body: some View {
@@ -651,28 +614,57 @@ private struct VelocityHeroCard: View {
 
                     Spacer(minLength: 4)
 
-                    HStack(spacing: 4) {
-                        Image(systemName: "bolt.fill")
-                            .dashboardJakartaFont(size: 8.5, weight: .bold)
-                            .foregroundStyle(DashboardPalette.rausch)
-                        Text(metrics.wordsPerMinute > 0 ? "\(metrics.speedMultiplier)x" : "Ready")
-                            .dashboardJakartaFont(size: 10, weight: .semibold)
-                            .foregroundStyle(DashboardPalette.ink)
-                            .lineLimit(1)
-                            .fixedSize()
+                    Button(action: onOpenVoiceProfile) {
+                        HStack(spacing: 4) {
+                            if isUnlocked && isGeneratingProfile && voiceProfile == nil {
+                                ProgressView()
+                                    .controlSize(.mini)
+                                    .scaleEffect(0.55)
+                                    .frame(width: 10, height: 10)
+                            } else {
+                                Image(systemName: pillSymbol)
+                                    .dashboardJakartaFont(size: 8.5, weight: .bold)
+                                    .foregroundStyle(DashboardPalette.rausch)
+                            }
+
+                            Text(pillTitle)
+                                .dashboardJakartaFont(size: 10, weight: .semibold)
+                                .foregroundStyle(DashboardPalette.ink)
+                                .lineLimit(1)
+                                .fixedSize()
+
+                            Image(systemName: "chevron.right")
+                                .dashboardJakartaFont(size: 7.5, weight: .bold)
+                                .foregroundStyle(isPillHovered ? DashboardPalette.rausch : DashboardPalette.muted)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(isPillHovered ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule().stroke(
+                                isPillHovered ? DashboardPalette.rausch.opacity(0.45) : DashboardPalette.hairline,
+                                lineWidth: 1
+                            )
+                        )
+                        .scaleEffect(isPillHovered ? 1.03 : 1.0)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(DashboardPalette.surfaceSoft)
-                    .clipShape(Capsule())
-                    .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
+                    .buttonStyle(.plain)
+                    .animation(DashboardMetricsMotion.pop, value: isPillHovered)
+                    .onHover { isPillHovered = $0 }
+                    .help(pillHelp)
+                    .accessibilityLabel(pillHelp)
                 }
 
                 // Rating centerpiece flanked by laurel ornaments
                 HStack(alignment: .center, spacing: 5) {
                     Image(systemName: "laurel.leading")
                         .dashboardJakartaFont(size: 20, weight: .light)
-                        .foregroundStyle(metrics.wordsPerMinute > 0 ? DashboardPalette.rausch.opacity(0.85) : DashboardPalette.muted.opacity(0.45))
+                        .foregroundStyle(
+                            metrics.wordsPerMinute > 0
+                                ? DashboardPalette.rausch.opacity(0.85)
+                                : DashboardPalette.muted.opacity(0.45)
+                        )
 
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(metrics.wordsPerMinute > 0 ? "\(metrics.wordsPerMinute)" : "—")
@@ -688,7 +680,11 @@ private struct VelocityHeroCard: View {
 
                     Image(systemName: "laurel.trailing")
                         .dashboardJakartaFont(size: 20, weight: .light)
-                        .foregroundStyle(metrics.wordsPerMinute > 0 ? DashboardPalette.rausch.opacity(0.85) : DashboardPalette.muted.opacity(0.45))
+                        .foregroundStyle(
+                            metrics.wordsPerMinute > 0
+                                ? DashboardPalette.rausch.opacity(0.85)
+                                : DashboardPalette.muted.opacity(0.45)
+                        )
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 2)
@@ -696,12 +692,16 @@ private struct VelocityHeroCard: View {
                 // Interactive speed comparison track
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("vs 45 WPM")
+                        Text(metrics.wordsPerMinute > 0 ? "vs 45 WPM · \(metrics.speedMultiplier)x" : "vs 45 WPM")
                             .dashboardJakartaFont(size: 10.5, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                         Spacer(minLength: 4)
-                        Text(isComparingHover && wpmGain > 0 ? "+\(wpmGain) WPM" : "Saved ~\(metrics.timeSavedFormatted)")
+                        Text(
+                            isComparingHover && wpmGain > 0
+                                ? "+\(wpmGain) WPM"
+                                : "Saved ~\(metrics.timeSavedFormatted)"
+                        )
                             .dashboardJakartaFont(size: 10.5, weight: .semibold)
                             .foregroundStyle(isComparingHover ? DashboardPalette.rausch : DashboardPalette.ink)
                             .lineLimit(1)
@@ -835,11 +835,6 @@ private struct NeuralCraftCard: View {
                 .padding(.horizontal, -6)
 
                 Spacer(minLength: 0)
-
-                Text(s1Enabled ? "Local daemon ready" : "Deterministic fast-path")
-                    .dashboardJakartaFont(size: 10)
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(1)
             }
         }
     }
@@ -849,12 +844,6 @@ private struct NeuralCraftCard: View {
 
 private struct VolumeMomentumCard: View {
     let metrics: DictationIntelligenceMetrics
-
-    private var equivalentPagesText: String {
-        guard metrics.totalWords > 0 else { return "Awaiting first capture" }
-        let pages = max(1, Int(round(Double(metrics.totalWords) / 250.0)))
-        return "~\(pages) page\(pages == 1 ? "" : "s") of prose"
-    }
 
     var body: some View {
         DashboardInteractiveCard {
@@ -928,11 +917,6 @@ private struct VolumeMomentumCard: View {
                 .padding(.horizontal, -6)
 
                 Spacer(minLength: 0)
-
-                Text(equivalentPagesText)
-                    .dashboardJakartaFont(size: 10)
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(1)
             }
         }
     }

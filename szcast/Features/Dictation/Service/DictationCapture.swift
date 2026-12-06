@@ -360,7 +360,7 @@ final class DictationCapture {
     /// so a wedged Bluetooth/CoreAudio driver never stalls UI events or subsequent starts.
     nonisolated private static func retireAudioEngineOffMain(_ engine: AVAudioEngine, priorStop: Task<Void, Never>?) -> Task<Void, Never> {
         let box = AudioEngineBox(engine)
-        return Task.detached(priority: .utility) {
+        return Task.detached(priority: .userInitiated) {
             _ = await priorStop?.value
             box.engine.inputNode.removeTap(onBus: 0)
             box.engine.stop()
@@ -586,10 +586,28 @@ final class DictationCapture {
             return
         }
         if let engine = startOutcome.box?.engine {
+            _ = collector.finish()
             sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
         }
 
         // Fallback path: AVCaptureSession (handles exotic aggregate/virtual drivers gracefully).
+        let fallbackCollector = startOutcome.box == nil
+            ? collector
+            : try AudioCollector(
+                preRollOnly: false,
+                whisperMode: whisperMode,
+                maximumSamples: maxSamples,
+                startMuted: startMuted,
+                autoStopSilenceSamples: autoStopSamples,
+                onLevels: callbacks.onLevels,
+                onLimit: callbacks.onLimit,
+                onSamples: callbacks.onSamples,
+                onPauseBoundary: callbacks.onPauseBoundary,
+                onSilenceWarning: callbacks.onSilenceWarning,
+                onClippingWarning: callbacks.onClippingWarning,
+                onAutoStopSilence: callbacks.onAutoStopSilence
+            )
+
         guard let input = try? AVCaptureDeviceInput(device: device) else {
             throw Failure.captureUnavailable
         }
@@ -609,10 +627,10 @@ final class DictationCapture {
         }
         capture.addInput(input)
         capture.addOutput(output)
-        output.setSampleBufferDelegate(collector, queue: collector.queue)
+        output.setSampleBufferDelegate(fallbackCollector, queue: fallbackCollector.queue)
         self.session = capture
         self.output = output
-        self.collector = collector
+        self.collector = fallbackCollector
 
         let box = CaptureSessionBox(capture)
         let startTask = Task.detached { box.session.startRunning() }
@@ -737,7 +755,7 @@ final class DictationCapture {
             sessionStartTask = nil
             let previousStop = sessionStopTask
             let box = AudioEngineBox(engine)
-            sessionStopTask = Task.detached(priority: .utility) {
+            sessionStopTask = Task.detached(priority: .userInitiated) {
                 await previousStop?.value
                 await previousStart?.value
                 box.engine.inputNode.removeTap(onBus: 0)
@@ -756,7 +774,7 @@ final class DictationCapture {
         let previousStart = sessionStartTask
         sessionStartTask = nil
         let previousStop = sessionStopTask
-        sessionStopTask = Task.detached(priority: .utility) {
+        sessionStopTask = Task.detached(priority: .userInitiated) {
             await previousStop?.value
             await previousStart?.value
             box.session.stopRunning()
@@ -783,6 +801,30 @@ final class DictationCapture {
                 }
             }
         }
+    }
+
+    nonisolated static func verifyPostFinishAudioChunkSafety() -> Bool {
+        let levelsFired = OSAllocatedUnfairLock(initialState: false)
+        guard let collector = try? AudioCollector(
+            preRollOnly: false,
+            onLevels: { _ in levelsFired.withLock { $0 = true } },
+            onLimit: {}
+        ) else {
+            return false
+        }
+        let initial = [Float](repeating: 0.05, count: 1_024)
+        collector.enqueuePCM16kHz(initial)
+        // Drain serial audio queue to ensure initial chunk updates waveformStartIndex = 1_024.
+        _ = collector.snapshot()
+        let collected = collector.finish()
+        guard collected.count == 1_024 else { return false }
+
+        levelsFired.withLock { $0 = false }
+        // Simulate a late AUHAL tap buffer (smaller than prior waveformStartIndex) arriving post-finish.
+        let lateChunk = [Float](repeating: 0.05, count: 341)
+        collector.enqueuePCM16kHz(lateChunk)
+        let postFinishSnapshot = collector.snapshot()
+        return postFinishSnapshot.isEmpty && !levelsFired.withLock { $0 }
     }
 
     func snapshot() -> [Float] {
@@ -817,6 +859,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
     private let spectrum: DictationSpectrum
     private let preRollRing = PreRollRingBuffer(capacity: 5_600)
     private var preRollOnly: Bool
+    private var isFinished = false
     private var waveformStartIndex = 0
     private var lastLevelUpdate: TimeInterval = 0
     private var reachedLimit = false
@@ -917,6 +960,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             self.onClippingWarning = onClippingWarning
             self.onAutoStopSilence = onAutoStopSilence
             self.preRollOnly = false
+            self.isFinished = false
         }
     }
 
@@ -925,6 +969,9 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             let out = samples
             samples.removeAll(keepingCapacity: true)
             preRollRing.clear()
+            waveformStartIndex = 0
+            lastLevelUpdate = 0
+            isFinished = false
             preRollOnly = true
             onLevels = { _ in }
             onLimit = {}
@@ -966,6 +1013,7 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
     }
 
     private func processIncoming(_ incoming: [Float]) {
+        guard !isFinished else { return }
         if preRollOnly {
             preRollRing.append(incoming)
             return
@@ -1068,9 +1116,11 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastLevelUpdate >= 0.05 else { return }
         lastLevelUpdate = now
-        let levels = spectrum.levels(for: samples[waveformStartIndex...])
+        let safeStart = max(0, min(waveformStartIndex, samples.count))
+        let levels = spectrum.levels(for: samples[safeStart...])
         waveformStartIndex = samples.count
-        for index in levels.indices {
+        let levelCount = min(levels.count, displayedLevels.count)
+        for index in 0..<levelCount {
             let response: Float = levels[index] > displayedLevels[index] ? 0.6 : 0.25
             displayedLevels[index] += (levels[index] - displayedLevels[index]) * response
         }
@@ -1079,10 +1129,45 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
 
     func finish() -> [Float] {
         queue.sync {
+            isFinished = true
             let out = samples
             samples.removeAll(keepingCapacity: false)
+            preRollRing.clear()
+            waveformStartIndex = 0
+            lastLevelUpdate = 0
+            onLevels = { _ in }
+            onLimit = {}
+            onSamples = nil
+            onPauseBoundary = nil
+            onSilenceWarning = nil
+            onClippingWarning = nil
+            onAutoStopSilence = nil
             return out
         }
+    }
+
+    nonisolated static func verifyPostFinishAudioChunkSafety() -> Bool {
+        let levelsFired = OSAllocatedUnfairLock(initialState: false)
+        guard let collector = try? AudioCollector(
+            preRollOnly: false,
+            onLevels: { _ in levelsFired.withLock { $0 = true } },
+            onLimit: {}
+        ) else {
+            return false
+        }
+        let initial = [Float](repeating: 0.05, count: 1_024)
+        collector.enqueuePCM16kHz(initial)
+        // Drain serial audio queue to ensure initial chunk updates waveformStartIndex = 1_024.
+        _ = collector.snapshot()
+        let collected = collector.finish()
+        guard collected.count == 1_024 else { return false }
+
+        levelsFired.withLock { $0 = false }
+        // Simulate a late AUHAL tap buffer (smaller than prior waveformStartIndex) arriving post-finish.
+        let lateChunk = [Float](repeating: 0.05, count: 341)
+        collector.enqueuePCM16kHz(lateChunk)
+        let postFinishSnapshot = collector.snapshot()
+        return postFinishSnapshot.isEmpty && !levelsFired.withLock { $0 }
     }
 
     func snapshot() -> [Float] { queue.sync { samples } }

@@ -9,6 +9,10 @@ struct DictationCaptureTest {
         try await testBackgroundQueueTapBlockDoesNotTrap()
         try await testOfflineAVAudioEngineInstallTapReceivesResampledPCM()
         testBasicCaptureAndSystemTapLifecycle()
+        assertTrue(
+            DictationCapture.verifyPostFinishAudioChunkSafety(),
+            "Late audio tap chunks after AudioCollector.finish() never trap or slice out of bounds"
+        )
         print("Dictation capture concurrency tests passed")
     }
 

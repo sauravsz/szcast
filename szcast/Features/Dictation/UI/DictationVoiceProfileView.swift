@@ -21,6 +21,266 @@ private enum VoiceProfileFormatters {
     }
 }
 
+struct DictationVoiceProfileSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    let store: DictationVoiceProfileStore
+    let metrics: DictationIntelligenceMetrics
+    let onRefresh: () -> Void
+
+    @State private var showingShareSheet = false
+
+    private var subtitleText: String {
+        if let profile = store.profile, store.isUnlocked {
+            let wordStr = VoiceProfileFormatters.words(store.totalWords)
+            return String(localized: "\(profile.archetype.title) · \(wordStr) dictated words")
+        }
+        let wordsDone = VoiceProfileFormatters.words(store.totalWords)
+        let unlockGoal = VoiceProfileFormatters.words(DictationVoiceMilestones.unlockWords)
+        return String(localized: "\(wordsDone) / \(unlockGoal) dictated words")
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            headerBar
+
+            Rectangle()
+                .fill(DashboardPalette.hairline)
+                .frame(height: 1)
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 16) {
+                    DictationVoiceProfileSection(
+                        profile: store.profile,
+                        totalWords: store.totalWords,
+                        isGenerating: store.isGenerating,
+                        nextMilestoneTarget: store.nextMilestoneTarget,
+                        wordsRemaining: store.wordsRemainingUntilNextUpdate,
+                        progressFraction: store.progressFraction,
+                        showsPrivacyFooter: false,
+                        onRegenerate: onRefresh
+                    )
+
+                    VoiceSpeakingRhythmCard(metrics: metrics)
+
+                    VoiceProfilePrivacyFooter()
+                }
+                .padding(20)
+            }
+        }
+        .background(DashboardPalette.canvas)
+        .frame(
+            minWidth: 700,
+            idealWidth: 740,
+            maxWidth: 780,
+            minHeight: 580,
+            idealHeight: 670,
+            maxHeight: 740
+        )
+        .environment(\.settingsFontFamily, BundledFontCatalog.plusJakartaSans)
+        .onAppear {
+            BundledFontCatalog.registerIfNeeded()
+        }
+        .sheet(isPresented: $showingShareSheet) {
+            if let profile = store.profile {
+                DictationVoiceShareSheet(profile: profile)
+            }
+        }
+    }
+
+    private var headerBar: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(localized: "Voice Profile"))
+                    .dashboardJakartaFont(size: 17, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
+
+                Text(subtitleText)
+                    .dashboardJakartaFont(size: 11.5)
+                    .foregroundStyle(DashboardPalette.muted)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
+            if store.isUnlocked {
+                DashboardCircleIconButton(
+                    systemImage: "arrow.clockwise",
+                    helpText: String(localized: "Refresh Voice Profile"),
+                    disabled: store.isGenerating,
+                    action: onRefresh
+                )
+            }
+
+            if store.profile != nil {
+                VoiceProfileShareStampButton {
+                    showingShareSheet = true
+                }
+            }
+
+            DashboardSecondaryPillButton(String(localized: "Done")) {
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
+    }
+}
+
+private struct VoiceSpeakingRhythmCard: View {
+    let metrics: DictationIntelligenceMetrics
+
+    var body: some View {
+        SettingsInteractiveCard(isActive: false) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Text(String(localized: "SPEAKING RHYTHM & WORKFLOW"))
+                        .dashboardJakartaFont(size: 9.5, weight: .bold)
+                        .tracking(0.8)
+                        .foregroundStyle(DashboardPalette.muted)
+
+                    Spacer(minLength: 8)
+
+                    let takesText = metrics.totalItems > 0
+                        ? String(localized: "\(metrics.totalItems) takes")
+                        : String(localized: "Ready")
+                    Text(takesText)
+                        .dashboardJakartaFont(size: 10, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.body)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(DashboardPalette.surfaceSoft)
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
+                }
+
+                HStack(spacing: 10) {
+                    RhythmStatTile(
+                        label: String(localized: "PACE"),
+                        value: metrics.wordsPerMinute > 0 ? "\(metrics.wordsPerMinute) WPM" : "—",
+                        detail: metrics.wordsPerMinute > 0
+                            ? String(localized: "\(metrics.speedMultiplier)x typing pace")
+                            : String(localized: "Awaiting sample")
+                    )
+
+                    RhythmStatTile(
+                        label: String(localized: "AVG TAKE"),
+                        value: metrics.totalItems > 0 ? "\(metrics.averageSessionDuration)s" : "—",
+                        detail: metrics.totalItems > 0
+                            ? String(localized: "\(metrics.dailyAverageWords) w/day avg")
+                            : String(localized: "No takes yet")
+                    )
+
+                    RhythmStatTile(
+                        label: String(localized: "POLISHED"),
+                        value: VoiceProfileFormatters.words(metrics.fixesCount),
+                        detail: String(localized: "\(metrics.fillerWordsPurged) fillers · \(metrics.wordsCorrected) edits")
+                    )
+
+                    RhythmStatTile(
+                        label: String(localized: "STREAK"),
+                        value: "\(metrics.currentStreak)d",
+                        detail: String(localized: "Best \(metrics.longestStreak)d")
+                    )
+                }
+
+                if !metrics.appUsage.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(String(localized: "TOP APPS"))
+                            .dashboardJakartaFont(size: 9.5, weight: .bold)
+                            .tracking(0.8)
+                            .foregroundStyle(DashboardPalette.muted)
+
+                        HStack(spacing: 8) {
+                            ForEach(Array(metrics.appUsage.prefix(3))) { entry in
+                                HStack(spacing: 7) {
+                                    DictationAppIconView(
+                                        bundleID: entry.bundleID,
+                                        fallbackName: entry.name
+                                    )
+                                    .frame(width: 16, height: 16)
+                                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+
+                                    Text(entry.name)
+                                        .dashboardJakartaFont(size: 11.5, weight: .medium)
+                                        .foregroundStyle(DashboardPalette.ink)
+                                        .lineLimit(1)
+
+                                    Spacer(minLength: 4)
+
+                                    Text("\(entry.percent)%")
+                                        .dashboardJakartaFont(size: 11, weight: .semibold)
+                                        .foregroundStyle(DashboardPalette.rausch)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 7)
+                                .frame(maxWidth: .infinity)
+                                .background(DashboardPalette.surfaceSoft)
+                                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .stroke(DashboardPalette.hairline, lineWidth: 1)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(2)
+        }
+    }
+}
+
+private struct RhythmStatTile: View {
+    let label: String
+    let value: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .dashboardJakartaFont(size: 9, weight: .bold)
+                .tracking(0.6)
+                .foregroundStyle(DashboardPalette.muted)
+                .lineLimit(1)
+
+            Text(value)
+                .dashboardJakartaFont(size: 16, weight: .semibold)
+                .foregroundStyle(DashboardPalette.ink)
+                .lineLimit(1)
+
+            Text(detail)
+                .dashboardJakartaFont(size: 10.5)
+                .foregroundStyle(DashboardPalette.muted)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DashboardPalette.surfaceSoft)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(DashboardPalette.hairline, lineWidth: 1)
+        )
+    }
+}
+
+private struct VoiceProfilePrivacyFooter: View {
+    var body: some View {
+        Text(
+            String(
+                localized: "Your dictations are private and only stored locally. Never shared outside this Mac."
+            )
+        )
+        .font(DashboardFonts.plusJakartaSans(size: 11, weight: .regular).italic())
+        .foregroundStyle(DashboardPalette.mutedSoft)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.top, 2)
+    }
+}
+
 struct DictationVoiceProfileSection: View {
     let profile: DictationVoiceProfile?
     let totalWords: Int
@@ -28,6 +288,7 @@ struct DictationVoiceProfileSection: View {
     let nextMilestoneTarget: Int
     let wordsRemaining: Int
     let progressFraction: Double
+    var showsPrivacyFooter: Bool = true
     let onRegenerate: () -> Void
 
     @State private var showMilestonePopover = false
@@ -44,7 +305,9 @@ struct DictationVoiceProfileSection: View {
                 lockedUnlockCard
             }
 
-            privacyFooter
+            if showsPrivacyFooter {
+                VoiceProfilePrivacyFooter()
+            }
         }
     }
 
@@ -276,18 +539,6 @@ struct DictationVoiceProfileSection: View {
             }
             .padding(6)
         }
-    }
-
-    private var privacyFooter: some View {
-        Text(
-            String(
-                localized: "Your dictations are private and only stored locally. Never shared outside this Mac."
-            )
-        )
-        .font(DashboardFonts.plusJakartaSans(size: 11, weight: .regular).italic())
-        .foregroundStyle(DashboardPalette.mutedSoft)
-        .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.top, 2)
     }
 }
 
