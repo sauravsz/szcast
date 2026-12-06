@@ -90,6 +90,21 @@ final class FileIndex: Sendable {
 
     var snapshot: FileIndexSnapshot? { state.withLock { $0.snapshot } }
 
+    func vocabularyEntries() -> (snapshot: FileIndexSnapshot?, addedFolders: [String], addedFiles: [String]) {
+        state.withLock { state in
+            var addedFolders: [String] = []
+            var addedFiles: [String] = []
+            for entry in state.added.values where entry.prior >= 1 {
+                if entry.isDirectory {
+                    addedFolders.append(entry.name)
+                } else {
+                    addedFiles.append(entry.name)
+                }
+            }
+            return (state.snapshot, addedFolders, addedFiles)
+        }
+    }
+
     var itemCount: Int {
         state.withLock { state in
             guard let snapshot = state.snapshot else { return 0 }

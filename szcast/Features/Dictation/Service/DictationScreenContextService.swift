@@ -94,7 +94,11 @@ enum DictationScreenContextService {
 
         let terms = mergeTerms(
             DictationVocabularyExtractor.extractContextSymbols(fromWindowTitle: meta.windowTitle),
-            DictationVocabularyExtractor.extractScreenContextTerms(from: corpusText, maxTerms: 28),
+            DictationVocabularyExtractor.extractScreenContextTerms(
+                from: corpusText,
+                maxTerms: 28,
+                isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+            ),
             limit: 32
         )
 
@@ -156,7 +160,11 @@ enum DictationScreenContextService {
             return base
         }
 
-        let ocrTerms = DictationVocabularyExtractor.extractScreenContextTerms(from: ocrText, maxTerms: 24)
+        let ocrTerms = DictationVocabularyExtractor.extractScreenContextTerms(
+            from: ocrText,
+            maxTerms: 24,
+            isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+        )
         storeOCRCache(CachedOCR(key: cacheKey, text: ocrText, terms: ocrTerms, capturedAt: Date()))
         let merged = mergeTerms(base.terms, ocrTerms, limit: 36)
 

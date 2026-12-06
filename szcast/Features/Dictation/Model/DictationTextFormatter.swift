@@ -197,11 +197,28 @@ enum DictationTextFormatter {
         (#"\b(?:tilde)\b"#, "~")
     ]
 
-    private static let compiledPunctuationRules: [(regex: NSRegularExpression, template: String)] = {
+    private static let articleGuardedReplacements: Set<String> = [
+        ",", ".", ":", ";", "?", "!", "'", "…", "-", "~"
+    ]
+
+    private static let literalPunctuationArticles: Set<String> = [
+        "an", "the", "another", "every"
+    ]
+
+    private static let labelPrefixWords: Set<String> = [
+        "option", "part", "section", "item", "step", "column", "row",
+        "plan", "grade", "type", "group", "tier", "list", "set", "class", "series"
+    ]
+
+    private static let compiledPunctuationRules: [(regex: NSRegularExpression, template: String, guardPrecedingArticle: Bool)] = {
         punctuationCommands.compactMap { pattern, replacement in
             guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
             else { return nil }
-            return (regex: regex, template: NSRegularExpression.escapedTemplate(for: replacement))
+            return (
+                regex: regex,
+                template: NSRegularExpression.escapedTemplate(for: replacement),
+                guardPrecedingArticle: articleGuardedReplacements.contains(replacement)
+            )
         }
     }()
 
@@ -290,8 +307,23 @@ enum DictationTextFormatter {
         }
 
         for rule in compiledPunctuationRules {
-            let range = NSRange(result.startIndex..<result.endIndex, in: result)
-            result = rule.regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: rule.template)
+            if !rule.guardPrecedingArticle {
+                let range = NSRange(result.startIndex..<result.endIndex, in: result)
+                result = rule.regex.stringByReplacingMatches(in: result, options: [], range: range, withTemplate: rule.template)
+                continue
+            }
+            let nsResult = result as NSString
+            let matches = rule.regex.matches(in: result, options: [], range: NSRange(location: 0, length: nsResult.length))
+            guard !matches.isEmpty else { continue }
+            let mutable = NSMutableString(string: result)
+            for match in matches.reversed() {
+                if hasPrecedingArticle(in: nsResult, beforeLocation: match.range.location) {
+                    continue
+                }
+                let replacement = rule.regex.replacementString(for: match, in: result, offset: 0, template: rule.template)
+                mutable.replaceCharacters(in: match.range, with: replacement)
+            }
+            result = mutable as String
         }
 
         // Collapse spaces around explicit spoken quotes, slashes, backslashes, underscores, and bullets
@@ -309,6 +341,77 @@ enum DictationTextFormatter {
 
         result = applyDeterministicITN(result)
         return normalizePostPolishSymbols(result)
+    }
+
+    private static func hasPrecedingArticle(in text: NSString, beforeLocation location: Int) -> Bool {
+        guard location > 0 else { return false }
+        var idx = location - 1
+        var sawSpace = false
+        while idx >= 0 {
+            let code = text.character(at: idx)
+            if code == 0x20 || code == 0x09 {
+                sawSpace = true
+                idx -= 1
+                continue
+            }
+            break
+        }
+        guard sawSpace, idx >= 0 else { return false }
+        let wordEnd = idx + 1
+        while idx >= 0 {
+            let code = text.character(at: idx)
+            guard let scalar = UnicodeScalar(code), CharacterSet.alphanumerics.contains(scalar) else {
+                break
+            }
+            idx -= 1
+        }
+        let wordStart = idx + 1
+        guard wordStart < wordEnd else { return false }
+        // Ensure a space/boundary precedes this token rather than mid-symbol syntax (e.g. "-a").
+        if wordStart > 0 {
+            let beforeWord = text.character(at: wordStart - 1)
+            if let scalar = UnicodeScalar(beforeWord),
+               !(CharacterSet.whitespacesAndNewlines.contains(scalar) || "\"'(\u{201C}\u{2018}[{".unicodeScalars.contains(scalar)) {
+                return false
+            }
+        }
+        let rawToken = text.substring(with: NSRange(location: wordStart, length: wordEnd - wordStart))
+        let lowerToken = rawToken.lowercased()
+        if literalPunctuationArticles.contains(lowerToken) {
+            return true
+        }
+        guard lowerToken == "a" else { return false }
+
+        // Look one word further back to distinguish article "a"/"A" from letter labels ("Option A, Option B").
+        var prevEnd = wordStart - 1
+        while prevEnd >= 0 {
+            let code = text.character(at: prevEnd)
+            if code == 0x20 || code == 0x09 {
+                prevEnd -= 1
+                continue
+            }
+            break
+        }
+        if prevEnd < 0 {
+            return true
+        }
+        let prevChar = text.character(at: prevEnd)
+        if prevChar == 0x0A || prevChar == 0x0D || prevChar == 0x2E || prevChar == 0x21 || prevChar == 0x3F {
+            return true
+        }
+        if rawToken == "A" {
+            return false
+        }
+        var prevStart = prevEnd
+        while prevStart >= 0 {
+            let code = text.character(at: prevStart)
+            guard let scalar = UnicodeScalar(code), CharacterSet.alphanumerics.contains(scalar) else {
+                break
+            }
+            prevStart -= 1
+        }
+        let prevWord = text.substring(with: NSRange(location: prevStart + 1, length: prevEnd - prevStart)).lowercased()
+        return !labelPrefixWords.contains(prevWord)
     }
 
     // MARK: - Deterministic ITN (Times, Versions, Percentages, Emails, Ratios)

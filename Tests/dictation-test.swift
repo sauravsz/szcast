@@ -1253,6 +1253,113 @@ struct DictationTest {
         assertTrue(blockedStore.blockedWords.isEmpty, "Forget All clears blocked words")
         assertTrue(!blockedStore.restoreUnblockedWord(undoToken!), "Stale Undo token is rejected after Forget All")
 
+        // Regression: common English words stay intact even alongside phonetically close custom words/acronyms
+        let simpleWordTempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-simplewords-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: simpleWordTempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: simpleWordTempDir) }
+        let simpleSuiteName = "com.sauravsz.szcast.simpletest.\(UUID().uuidString)"
+        let simpleDefaults = UserDefaults(suiteName: simpleSuiteName) ?? .standard
+        defer { UserDefaults().removePersistentDomain(forName: simpleSuiteName) }
+        let simpleStore = DictationDictionaryStore(
+            fileURL: simpleWordTempDir.appendingPathComponent("words.json"),
+            snippetsFileURL: simpleWordTempDir.appendingPathComponent("snippets.json"),
+            blockedWordsFileURL: simpleWordTempDir.appendingPathComponent("blocked.json"),
+            defaults: simpleDefaults
+        )
+        simpleStore.enabledPacks = []
+        for custom in ["Phone", "MECE", "Claude"] {
+            simpleStore.addWord(canonical: custom, aliases: [])
+        }
+        check(
+            simpleStore.applyDictionaryAndPacks("done make clause"),
+            "done make clause"
+        )
+        let repoNoiseCandidates: [(canonical: String, aliases: [String])] = [
+            "Phone", "MECE", "Claude", "Proceed", "Everything", "Session", "Antigravity"
+        ].map { ($0, []) }
+        let contextualInput =
+            "it is done and we can make progress so please proceed with the clause for everything in this session about anti gravity"
+        let contextualExpected =
+            "it is done and we can make progress so please proceed with the clause for everything in this session about Antigravity"
+        check(
+            simpleStore.applyContextualPhoneticRecovery(
+                to: contextualInput,
+                candidates: repoNoiseCandidates
+            ),
+            contextualExpected
+        )
+
+        // Regression: stale auto-learned no-op entries ("One <- ['One']") scrub cleanly on load
+        let staleFileURL = simpleWordTempDir.appendingPathComponent("stale-words.json")
+        let staleEntries = [
+            CustomWord(canonical: "One", aliases: ["One"], category: "auto", isAutoLearned: true),
+            CustomWord(canonical: "Subramanian", aliases: ["subramanyan"], category: "auto", isAutoLearned: true)
+        ]
+        if let encoded = try? JSONEncoder().encode(staleEntries) {
+            try? encoded.write(to: staleFileURL, options: .atomic)
+        }
+        let reloadedSimpleStore = DictationDictionaryStore(
+            fileURL: staleFileURL,
+            snippetsFileURL: simpleWordTempDir.appendingPathComponent("snippets2.json"),
+            blockedWordsFileURL: simpleWordTempDir.appendingPathComponent("blocked2.json"),
+            defaults: simpleDefaults
+        )
+        assertTrue(
+            !reloadedSimpleStore.words.contains(where: { $0.canonical == "One" })
+                && reloadedSimpleStore.words.contains(where: { $0.canonical == "Subramanian" }),
+            "Reloading dictionary scrubs stale case-only auto-learned words"
+        )
+
+        // Regression: literal noun-phrase punctuation mentions stay verbatim while commands convert
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("there is a full stop after independent"),
+            "there is a full stop after independent"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("forgot the comma before a colon or an apostrophe"),
+            "forgot the comma before a colon or an apostrophe"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("a period in history and another comma here"),
+            "a period in history and another comma here"
+        )
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("Option A comma Option B period"),
+            "Option A, Option B."
+        )
+
+        // Regression: whole-Mac folder/file indexing captures folder names while dropping noise/hashes/common English
+        let macFolderRepoURL = simpleWordTempDir.appendingPathComponent("mac-folder-repo.json")
+        let macFolderRepo = DictationWordRepository(fileURL: macFolderRepoURL, maxEntries: 500)
+        macFolderRepo.ingestMacMetadataSnapshot(
+            DictationWordRepository.MacVocabularySnapshot(
+                folderNames: [
+                    "torsz", "szcast", "Amul SIP", "Utilities", "Recovery", "0AC2ECFE-1234", "node_modules"
+                ],
+                fileNames: [
+                    "0HqDEnLpxiQ-video.mp4", "segment_001.m4s", "ABOUT.md",
+                    "KeeSZ_Backup.kdbx", "RouteIQ_Architecture.pdf"
+                ]
+            )
+        )
+        assertTrue(
+            macFolderRepo.entries.contains(where: { $0.canonical == "torsz" && $0.sources.contains(.folder) })
+                && macFolderRepo.entries.contains(where: { $0.canonical == "szcast" && $0.sources.contains(.folder) })
+                && macFolderRepo.entries.contains(where: { $0.canonical == "Amul SIP" && $0.sources.contains(.folder) })
+                && macFolderRepo.entries.contains(where: { $0.canonical == "RouteIQ" && $0.sources.contains(.file) }),
+            "Word repository indexes distinctive folder and file terms from Mac snapshot"
+        )
+        assertTrue(
+            !macFolderRepo.entries.contains(where: {
+                let lower = $0.canonical.lowercased()
+                return lower == "utilities" || lower == "recovery" || lower == "about"
+                    || lower.contains("0ac2ecfe") || lower.contains("0hqdenlpxiq")
+                    || lower.contains("keesz") || lower.contains("segment")
+            }),
+            "Word repository rejects common English nouns, YouTube IDs, UUIDs, chunks, and KeeSZ files"
+        )
+
         // Remote desktop & Antigravity IDE detection policy
         assertTrue(RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: "com.apple.ScreenSharing"), "Screen Sharing detected")
         assertTrue(!RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.apple.ScreenSharing"), "Screen Sharing excluded from third-party RD")

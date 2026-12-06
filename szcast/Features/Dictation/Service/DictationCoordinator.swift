@@ -39,7 +39,7 @@ final class DictationCoordinator {
     let wordRepository: DictationWordRepository
     let voiceProfileStore = DictationVoiceProfileStore()
     private(set) var insightsRevealToken: Int = 0
-    let historyStore = DictationHistoryStore()
+    let historyStore: DictationHistoryStore
     let s1Downloader = DictationS1Downloader()
     private let s1Polisher = DictationS1Polisher()
     private let groqAudio = GroqAudioService()
@@ -130,6 +130,7 @@ final class DictationCoordinator {
         injector: TextInjector, audioDucker: DictationAudioDucker,
         dictionaryStore: DictationDictionaryStore? = nil,
         wordRepository: DictationWordRepository? = nil,
+        historyStore: DictationHistoryStore? = nil,
         confirmEnable: @escaping () async -> Bool,
         showMessage: @escaping (String, DialogTone) -> Void
     ) {
@@ -140,6 +141,7 @@ final class DictationCoordinator {
         self.audioDucker = audioDucker
         self.dictionaryStore = dictionaryStore ?? DictationDictionaryStore()
         self.wordRepository = wordRepository ?? DictationWordRepository()
+        self.historyStore = historyStore ?? DictationHistoryStore()
         self.confirmEnable = confirmEnable
         self.showMessage = showMessage
         self.dictionaryStore.selfLearningEnabled = settings.dictationAutoLearnDictionary
@@ -175,12 +177,12 @@ final class DictationCoordinator {
                 panel.updatePreviewText(preview)
             }
         }
-        self.lastDictation = historyStore.items.first?.text
-        self.voiceProfileStore.updateWordCount(historyStore.store.totalDictationWordCount())
+        self.lastDictation = self.historyStore.items.first?.text
+        self.voiceProfileStore.updateWordCount(self.historyStore.store.totalDictationWordCount())
         self.historyStore.onHistoryChanged = { [weak self] in
             self?.refreshVoiceProfileIfEligible()
         }
-        historyStore.skipAudioArchiveOnSuccess = (settings.dictationAudioRetentionDays == 0)
+        self.historyStore.skipAudioArchiveOnSuccess = (settings.dictationAudioRetentionDays == 0)
         syncCapturePreferences()
     }
 

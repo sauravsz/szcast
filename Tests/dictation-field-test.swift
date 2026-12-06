@@ -659,6 +659,13 @@ struct DictationFieldTest {
         lazy var isolatedWordRepository = DictationWordRepository(
             fileURL: isolatedDir.appendingPathComponent("word-repo.json")
         )
+        lazy var isolatedHistoryStore: DictationHistoryStore = {
+            try? FileManager.default.createDirectory(at: isolatedDir, withIntermediateDirectories: true)
+            return DictationHistoryStore(
+                fileURL: isolatedDir.appendingPathComponent("transcripts.sqlite3"),
+                audioDirectory: isolatedDir.appendingPathComponent("AudioRecordings", isDirectory: true)
+            )
+        }()
         lazy var coordinator = DictationCoordinator(
             settings: settings, hotKeys: hotKeys, models: models,
             injector: TextInjector(
@@ -666,6 +673,7 @@ struct DictationFieldTest {
             audioDucker: DictationAudioDucker(),
             dictionaryStore: isolatedDictionaryStore,
             wordRepository: isolatedWordRepository,
+            historyStore: isolatedHistoryStore,
             confirmEnable: { false },
             showMessage: { [weak self] message, _ in self?.messages.append(message) })
 

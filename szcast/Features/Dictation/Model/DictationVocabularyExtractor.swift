@@ -20,6 +20,7 @@ struct DictationScreenContext: Sendable, Equatable {
 
 enum DictationWordSource: String, Codable, CaseIterable, Sendable, Hashable {
     case app
+    case folder
     case file
     case note
     case history
@@ -30,6 +31,7 @@ enum DictationWordSource: String, Codable, CaseIterable, Sendable, Hashable {
     var displayTitle: String {
         switch self {
         case .app: return String(localized: "Apps")
+        case .folder: return String(localized: "Folders")
         case .file: return String(localized: "Files")
         case .note: return String(localized: "Notes")
         case .history: return String(localized: "Dictation")
@@ -64,7 +66,8 @@ struct DictationWordEntry: Codable, Identifiable, Sendable, Hashable {
             case .history, .note: return 2.2
             case .app: return 1.8
             case .chat: return 1.6
-            case .file: return 1.0
+            case .folder: return 1.5
+            case .file: return 1.1
             }
         }.max() ?? 1.0
 
@@ -98,7 +101,36 @@ enum DictationVocabularyExtractor {
         "txt", "md", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "csv",
         "json", "yaml", "yml", "xml", "plist", "html", "css", "js", "ts", "jsx",
         "tsx", "py", "swift", "rs", "go", "java", "kt", "c", "cpp", "h", "hpp",
-        "sh", "zsh", "sql", "sqlite", "sqlite3", "log", "tmp", "ds_store"
+        "sh", "zsh", "sql", "sqlite", "sqlite3", "log", "tmp", "ds_store",
+        "frag", "initfrag", "m3u8", "part", "crdownload", "download", "bak", "swp",
+        "localized", "xcodeproj", "xcworkspace", "framework", "bundle", "plugin",
+        "kext", "appex", "xpc", "photoslibrary", "sdr", "epub", "azw3", "mobi"
+    ]
+
+    private static let noisyChunkExtensions: Set<String> = [
+        "frag", "initfrag", "m3u8", "part", "crdownload", "download", "tmp", "swp", "ds_store"
+    ]
+
+    private static let uppercaseStopWords: Set<String> = [
+        "ABOUT", "ACCEPT", "ACROSS", "ACTUALLY", "ADMIT", "AFTER", "AGAIN", "ALLOW", "ALMOST",
+        "ALONE", "ALONG", "ALREADY", "ALSO", "ALWAYS", "AMONG", "AND", "ANOTHER", "ANY", "ARE",
+        "AROUND", "AWAY", "BACK", "BECAUSE", "BEEN", "BEFORE", "BEING", "BELOW", "BETWEEN", "BOTH",
+        "BUT", "CALL", "CAME", "CAN", "COULD", "DATA", "DOES", "DONE", "DOWN", "DURING", "EACH",
+        "EARLY", "ELSE", "EVEN", "EVER", "EVERY", "FIND", "FIRST", "FIXED", "FOR", "FROM", "FULL",
+        "GET", "GIVEN", "GOING", "GOOD", "GREAT", "HAD", "HAS", "HAVE", "HERE", "HER", "HIGH",
+        "HIM", "HIS", "HOW", "INTO", "ITS", "JUST", "KEEP", "KNOW", "LARGE", "LAST", "LATER",
+        "LEFT", "LESS", "LET", "LIKE", "LINE", "LIST", "LONG", "LOOK", "MADE", "MAIN", "MAKE",
+        "MANY", "MAY", "MORE", "MOST", "MUCH", "MUST", "NAME", "NEAR", "NEED", "NEVER", "NEW",
+        "NEXT", "NONE", "NOT", "NOTE", "NOTES", "NOW", "OFF", "OFTEN", "OLD", "ONCE", "ONE",
+        "ONLY", "OPEN", "ORDER", "OTHER", "OUR", "OUT", "OVER", "OWN", "PAGE", "PART", "PAST",
+        "PLACE", "PLAN", "PLEASE", "POINT", "RIGHT", "SAME", "SAVE", "SAID", "SEE", "SEEN",
+        "SEND", "SET", "SHALL", "SHE", "SHOULD", "SHOW", "SINCE", "SMALL", "SOME", "SOON",
+        "STILL", "SUCH", "SURE", "TAKE", "TELL", "TEST", "TEXT", "THAN", "THAT", "THE", "THEIR",
+        "THEM", "THEN", "THERE", "THESE", "THEY", "THING", "THINK", "THIS", "THOSE", "THOUGH",
+        "THREE", "THROUGH", "TIME", "TODAY", "TOO", "TWO", "UNDER", "UNTIL", "UPON", "USE",
+        "USED", "USING", "VERY", "WAIT", "WANT", "WAS", "WAY", "WELL", "WERE", "WHAT", "WHEN",
+        "WHERE", "WHICH", "WHILE", "WHO", "WHY", "WILL", "WITH", "WORD", "WORDS", "WORK",
+        "WOULD", "YEAR", "YES", "YET", "YOU", "YOUR"
     ]
 
     private static let stopWords: Set<String> = [
@@ -233,40 +265,101 @@ enum DictationVocabularyExtractor {
     }
 
     /// Extracts distinctive proper nouns, acronyms, identifiers, and phrases from screen/editor text.
-    static func extractScreenContextTerms(from text: String, maxTerms: Int = 28) -> [String] {
-        extractTerms(from: text, includePhrases: true, maxTerms: maxTerms)
+    static func extractScreenContextTerms(
+        from text: String,
+        maxTerms: Int = 28,
+        isCommonEnglishWord: (@Sendable (String) -> Bool)? = nil
+    ) -> [String] {
+        extractTerms(from: text, includePhrases: true, maxTerms: maxTerms, isCommonEnglishWord: isCommonEnglishWord)
     }
 
     /// Extracts distinctive domain vocabulary from notes, history, or chats without English stopwords.
-    static func extractDistinctiveTerms(from text: String, maxTerms: Int = 48) -> [String] {
-        extractTerms(from: text, includePhrases: false, maxTerms: maxTerms)
+    static func extractDistinctiveTerms(
+        from text: String,
+        maxTerms: Int = 48,
+        isCommonEnglishWord: (@Sendable (String) -> Bool)? = nil
+    ) -> [String] {
+        extractTerms(from: text, includePhrases: false, maxTerms: maxTerms, isCommonEnglishWord: isCommonEnglishWord)
     }
 
-    /// Distills clean project/topic words from a filename or folder name.
-    static func extractFilenameTerms(from fileName: String) -> [String] {
+    /// Rejects hex hashes, YouTube-style random IDs, bracket/route tokens, and digit-heavy filenames.
+    static func looksLikeNoiseOrHashToken(_ token: String) -> Bool {
+        let trimmed = token.trimmingCharacters(in: trimCharset)
+        guard trimmed.count >= 2, let first = trimmed.first, first.isLetter else { return true }
+        let noisyPunct = CharacterSet(charactersIn: "()[]{}@$=+~`#%^&*<>\\|/\"'")
+        guard trimmed.rangeOfCharacter(from: noisyPunct) == nil else { return true }
+        guard trimmed.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return true }
+
+        let digits = trimmed.filter(\.isNumber).count
+        let letters = trimmed.filter(\.isLetter)
+        guard letters.count >= 2, digits <= 2, digits * 2 < letters.count else { return true }
+        if trimmed.count >= 4, digits > 0, trimmed.allSatisfy(\.isHexDigit) { return true }
+        if trimmed.count >= 6, trimmed.allSatisfy(\.isHexDigit) { return true }
+        if digits > 0, letters.dropFirst().contains(where: \.isUppercase), letters.contains(where: \.isLowercase) {
+            return true
+        }
+        let vowels = letters.filter { "aeiouyAEIOUY".contains($0) }.count
+        if letters.count >= 6 && vowels == 0 { return true }
+        if letters.count >= 9 && Double(vowels) / Double(letters.count) < 0.15 { return true }
+        return false
+    }
+
+    private static func isGenericEnglishTerm(
+        _ token: String,
+        isCommonEnglishWord: (@Sendable (String) -> Bool)?
+    ) -> Bool {
+        let lower = token.lowercased()
+        if stopWords.contains(lower) { return true }
+        let hasInteriorUpper = token.dropFirst().contains(where: \.isUppercase)
+        if hasInteriorUpper { return false }
+        let isAllCaps = token.count >= 2 && token.allSatisfy { $0.isUppercase || $0.isNumber }
+        if isAllCaps {
+            if uppercaseStopWords.contains(token.uppercased()) { return true }
+            if token.count <= 4 { return false }
+            return isCommonEnglishWord?(lower) ?? false
+        }
+        return isCommonEnglishWord?(lower) ?? false
+    }
+
+    /// Distills clean project/topic words from a Mac folder name or file name.
+    static func extractFilenameTerms(
+        from fileName: String,
+        isDirectory: Bool = false,
+        isCommonEnglishWord: (@Sendable (String) -> Bool)? = nil
+    ) -> [String] {
         let trimmed = fileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               !trimmed.hasPrefix("."),
+              !trimmed.hasPrefix("$"),
               !isSensitiveTextOrPath(trimmed),
               !looksLikeSecretValue(trimmed)
         else { return [] }
 
         let stem: String = {
-            guard let dot = trimmed.lastIndex(of: "."), dot > trimmed.startIndex else { return trimmed }
+            guard !isDirectory, let dot = trimmed.lastIndex(of: "."), dot > trimmed.startIndex else {
+                if isDirectory, let dot = trimmed.lastIndex(of: "."), dot > trimmed.startIndex {
+                    let ext = String(trimmed[trimmed.index(after: dot)...]).lowercased()
+                    return ignoredExtensions.contains(ext) ? String(trimmed[..<dot]) : trimmed
+                }
+                return trimmed
+            }
             let ext = String(trimmed[trimmed.index(after: dot)...]).lowercased()
-            return ignoredExtensions.contains(ext) ? String(trimmed[..<dot]) : trimmed
+            if noisyChunkExtensions.contains(ext) { return "" }
+            if ignoredExtensions.contains(ext) || (ext.count <= 5 && ext.allSatisfy(\.isLetter)) {
+                return String(trimmed[..<dot])
+            }
+            return trimmed
         }()
-        guard !stem.isEmpty, stem.count <= 64 else { return [] }
+        guard !stem.isEmpty, stem.count <= 80 else { return [] }
 
         var results: [String] = []
         var seen = Set<String>()
         func appendIfValid(_ raw: String) {
             let clean = raw.trimmingCharacters(in: trimCharset)
             let key = clean.lowercased()
-            guard clean.count >= 3, clean.count <= 40,
-                  clean.rangeOfCharacter(from: .letters) != nil,
-                  !clean.allSatisfy(\.isNumber),
-                  !stopWords.contains(key),
+            guard clean.count >= 3, clean.count <= 36,
+                  !looksLikeNoiseOrHashToken(clean),
+                  !isGenericEnglishTerm(clean, isCommonEnglishWord: isCommonEnglishWord),
                   !isSensitiveTextOrPath(clean),
                   !looksLikeSecretValue(clean),
                   seen.insert(key).inserted
@@ -274,20 +367,45 @@ enum DictationVocabularyExtractor {
             results.append(clean)
         }
 
-        if stem.contains(where: { $0.isUppercase || $0 == "_" || $0 == "-" }) || stem.count >= 4 {
-            // Preserve hyphenated project names ("llama-server") and single clean stems ("szcast").
-            if !stem.contains(" ") { appendIfValid(stem) }
+        if !stem.contains(" ") {
+            appendIfValid(stem)
         }
-        for part in stem.split(whereSeparator: { $0 == " " || $0 == "_" || $0 == "-" || $0 == "." }) {
-            let str = String(part)
-            if str.rangeOfCharacter(from: .uppercaseLetters) != nil || str.count >= 5 {
+
+        let parts = stem.split(whereSeparator: { $0 == " " || $0 == "_" || $0 == "-" || $0 == "." })
+        var cleanWords: [String] = []
+        for rawPart in parts {
+            let str = String(rawPart).trimmingCharacters(in: trimCharset)
+            guard !str.isEmpty else { continue }
+            cleanWords.append(str)
+            if str.rangeOfCharacter(from: .uppercaseLetters) != nil
+                || (str.count >= 3 && !isGenericEnglishTerm(str, isCommonEnglishWord: isCommonEnglishWord))
+            {
                 appendIfValid(str)
+            }
+        }
+
+        // Preserve short 2-3 word capitalized folder/project titles containing at least one distinctive term.
+        if isDirectory, stem.contains(" "), (2...3).contains(cleanWords.count) {
+            let joined = cleanWords.joined(separator: " ")
+            if joined.count <= 36,
+               cleanWords.allSatisfy({ $0.count >= 2 && $0.allSatisfy({ $0.isLetter || $0.isNumber }) }),
+               cleanWords.contains(where: { !$0.isEmpty && $0.first?.isUppercase == true }),
+               cleanWords.contains(where: { !isGenericEnglishTerm($0, isCommonEnglishWord: isCommonEnglishWord) }),
+               !isSensitiveTextOrPath(joined),
+               seen.insert(joined.lowercased()).inserted
+            {
+                results.append(joined)
             }
         }
         return results
     }
 
-    private static func extractTerms(from text: String, includePhrases: Bool, maxTerms: Int) -> [String] {
+    private static func extractTerms(
+        from text: String,
+        includePhrases: Bool,
+        maxTerms: Int,
+        isCommonEnglishWord: (@Sendable (String) -> Bool)? = nil
+    ) -> [String] {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, maxTerms > 0 else { return [] }
 
@@ -298,16 +416,21 @@ enum DictationVocabularyExtractor {
         var out: [String] = []
         var seen = Set<String>()
 
-        func appendCandidate(_ candidate: String) -> Bool {
+        func appendCandidate(_ candidate: String, allowCommon: Bool = false) -> Bool {
             let clean = candidate.trimmingCharacters(in: trimCharset)
             let key = clean.lowercased()
             guard clean.count >= 2, clean.count <= 48,
                   clean.rangeOfCharacter(from: .letters) != nil,
                   !stopWords.contains(key),
                   !isSensitiveTextOrPath(clean),
-                  !looksLikeSecretValue(clean),
-                  seen.insert(key).inserted
+                  !looksLikeSecretValue(clean)
             else { return out.count < maxTerms }
+            if !allowCommon, !clean.contains(" "),
+               isGenericEnglishTerm(clean, isCommonEnglishWord: isCommonEnglishWord)
+            {
+                return out.count < maxTerms
+            }
+            guard seen.insert(key).inserted else { return out.count < maxTerms }
             out.append(clean)
             return out.count < maxTerms
         }
@@ -327,13 +450,15 @@ enum DictationVocabularyExtractor {
                 let phrase = ns.substring(with: match.range)
                     .split(whereSeparator: \.isWhitespace)
                     .joined(separator: " ")
-                let parts = phrase.split(separator: " ").map { String($0).lowercased() }
-                if parts.allSatisfy({ stopWords.contains($0) }) { continue }
-                if !appendCandidate(phrase) { return out }
+                let parts = phrase.split(separator: " ").map { String($0) }
+                if parts.allSatisfy({ isGenericEnglishTerm($0, isCommonEnglishWord: isCommonEnglishWord) }) {
+                    continue
+                }
+                if !appendCandidate(phrase, allowCommon: true) { return out }
             }
         }
 
-        // Priority 3: Capitalized proper nouns / brand names (skipped at start if generic stopword).
+        // Priority 3: Capitalized proper nouns / brand names (skipping sentence-opening common words).
         if let capitalizedWordRegex {
             for match in capitalizedWordRegex.matches(in: bounded, range: fullRange) {
                 let tok = ns.substring(with: match.range)

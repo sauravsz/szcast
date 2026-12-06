@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import os
 
 /// Single owner of every long-lived manager. Wired up once from the app delegate.
@@ -1645,39 +1646,271 @@ final class AppCore {
         var chatTexts = chatHistory.conversations.prefix(80).map(\.displayTitle)
         chatTexts.append(contentsOf: chatHistory.recentTextSnippets(limit: 100))
 
-        let fileSnapshot = fileIndexer.index.snapshot
-        let fileNames = await Task.detached(priority: .utility) { () -> [String] in
-            if let fileSnapshot, fileSnapshot.nameCount > 0 {
-                let total = fileSnapshot.nameCount
-                let limit = 4_000
-                let step = max(1, total / limit)
-                var sampled: [String] = []
-                sampled.reserveCapacity(min(total, limit))
-                var idx = 0
-                while idx < total && sampled.count < limit {
-                    sampled.append(String(decoding: fileSnapshot.name(id: idx), as: UTF8.self))
-                    idx += step
-                }
-                return sampled
-            }
-            return Self.recentSpotlightFilenames(limit: 300)
+        let vocabEntries = fileIndexer.index.vocabularyEntries()
+        let collected = await Task.detached(priority: .utility) {
+            Self.collectWholeMacFoldersAndFiles(from: vocabEntries)
         }.value
 
         return DictationWordRepository.MacVocabularySnapshot(
             appTitles: appTitles,
-            fileNames: fileNames,
+            folderNames: collected.folders,
+            fileNames: collected.files,
             noteTitlesAndSnippets: noteTitlesAndSnippets,
             dictationRecords: dictationRecords,
             chatTexts: chatTexts
         )
     }
 
-    private nonisolated static func recentSpotlightFilenames(limit: Int) -> [String] {
+    private nonisolated static let ignoredVocabularyDirs: Set<String> = [
+        "node_modules", ".git", ".build", "build", "dist", "target", "DerivedData", "Pods",
+        ".next", ".venv", "__pycache__", "site-packages", "AudioRecordings", "Caches",
+        "Cache", "Logs", "CrashReporter", "Trash", ".Trash", "CoreSimulator"
+    ]
+
+    private nonisolated static let sensitiveVocabularyExtensions: Set<String> = [
+        "kdbx", "kdb", "2fas", "1pux", "p12", "pfx", "pem", "key", "sealed"
+    ]
+
+    private nonisolated static let skipSystemVolumeNames: Set<String> = [
+        "Preboot", "Recovery", "VM", "Update", "Data", "Hardware", "xarts", "iSCPreboot"
+    ]
+
+    private nonisolated static func shouldSkipVocabularyEntry(name: String, isDirectory: Bool) -> Bool {
+        guard !name.isEmpty, !name.hasPrefix(".") else { return true }
+        let lower = name.lowercased()
+        if lower == "accounts.json" ||
+            lower.contains("keesz") ||
+            lower.contains("keepass") ||
+            lower.contains("1password") ||
+            lower.contains("bitwarden") ||
+            lower.contains("keychain") ||
+            lower.contains("totp") ||
+            lower.contains(".secrets.") {
+            return true
+        }
+        if isDirectory {
+            return ignoredVocabularyDirs.contains(name)
+        }
+        if let dot = lower.lastIndex(of: ".") {
+            let ext = String(lower[lower.index(after: dot)...])
+            if sensitiveVocabularyExtensions.contains(ext) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private nonisolated static func withoutDatalessMaterialization<T>(_ body: () -> T) -> T {
+        let policyType = IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES
+        let previous = getiopolicy_np(policyType, IOPOL_SCOPE_THREAD)
+        setiopolicy_np(policyType, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF)
+        defer {
+            if previous >= 0 {
+                setiopolicy_np(policyType, IOPOL_SCOPE_THREAD, previous)
+            }
+        }
+        return body()
+    }
+
+    private nonisolated static func collectWholeMacFoldersAndFiles(
+        from vocabEntries: (snapshot: FileIndexSnapshot?, addedFolders: [String], addedFiles: [String])
+    ) -> (folders: [String], files: [String]) {
+        var folders: [String] = []
+        var files: [String] = []
+        var seenFolders = Set<String>()
+        var seenFiles = Set<String>()
+
+        func appendFolder(_ name: String) {
+            guard !shouldSkipVocabularyEntry(name: name, isDirectory: true),
+                  seenFolders.insert(name).inserted else { return }
+            folders.append(name)
+        }
+
+        func appendFile(_ name: String) {
+            guard !shouldSkipVocabularyEntry(name: name, isDirectory: false),
+                  seenFiles.insert(name).inserted else { return }
+            files.append(name)
+        }
+
+        for folder in vocabEntries.addedFolders { appendFolder(folder) }
+        for file in vocabEntries.addedFiles { appendFile(file) }
+
+        let snapshot = vocabEntries.snapshot
+        let hasSnapshot = snapshot != nil && (snapshot?.entryCount ?? 0) > (snapshot?.rootCount ?? 0)
+
+        if let snapshot, snapshot.entryCount > snapshot.rootCount {
+            var p1Folders: [String] = []
+            var p1Files: [String] = []
+            var seenFolderIDs = Set<UInt32>()
+            var seenFileIDs = Set<UInt32>()
+            for idx in snapshot.rootCount..<snapshot.entryCount {
+                let entryPrior = snapshot.prior[idx]
+                guard entryPrior >= 1 else { continue }
+                let id = snapshot.nameID[idx]
+                if snapshot.isDirectory(idx) {
+                    guard seenFolderIDs.insert(id).inserted else { continue }
+                    let name = snapshot.nameString(idx)
+                    guard !shouldSkipVocabularyEntry(name: name, isDirectory: true) else { continue }
+                    if entryPrior >= 2 {
+                        appendFolder(name)
+                    } else if seenFolders.insert(name).inserted {
+                        p1Folders.append(name)
+                    }
+                } else {
+                    guard seenFileIDs.insert(id).inserted else { continue }
+                    let name = snapshot.nameString(idx)
+                    guard !shouldSkipVocabularyEntry(name: name, isDirectory: false) else { continue }
+                    if entryPrior >= 2 {
+                        appendFile(name)
+                    } else if seenFiles.insert(name).inserted {
+                        p1Files.append(name)
+                    }
+                }
+            }
+            folders.append(contentsOf: p1Folders)
+            files.append(contentsOf: p1Files)
+        }
+
+        let fm = FileManager.default
+        let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
+        let homePath = homeURL.path
+        var crawlRoots: [(url: URL, maxDepth: Int, budget: Int)] = [
+            (URL(fileURLWithPath: "/Applications", isDirectory: true), 3, 4_000),
+            (URL(fileURLWithPath: "/System/Applications", isDirectory: true), 2, 1_500),
+            (homeURL.appendingPathComponent("Applications", isDirectory: true), 3, 2_000),
+            (homeURL.appendingPathComponent("Library/CloudStorage", isDirectory: true), 8, 12_000),
+            (homeURL.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true), 8, 12_000)
+        ]
+
+        if let mounted = try? fm.contentsOfDirectory(
+            at: URL(fileURLWithPath: "/Volumes", isDirectory: true),
+            includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for volumeURL in mounted {
+                let volName = volumeURL.lastPathComponent
+                let resolvedPath = volumeURL.resolvingSymlinksInPath().path
+                if resolvedPath == "/" ||
+                    skipSystemVolumeNames.contains(volName) ||
+                    volName.lowercased().contains("timemachine") ||
+                    volName.hasPrefix("com.apple.") {
+                    continue
+                }
+                crawlRoots.append((volumeURL, 5, 8_000))
+            }
+        }
+
+        if let users = try? fm.contentsOfDirectory(
+            at: URL(fileURLWithPath: "/Users", isDirectory: true),
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            for userURL in users where userURL.standardizedFileURL.path != homePath && userURL.lastPathComponent != "Shared" {
+                crawlRoots.append((userURL, 3, 2_000))
+            }
+            let sharedURL = URL(fileURLWithPath: "/Users/Shared", isDirectory: true)
+            if fm.fileExists(atPath: sharedURL.path) {
+                crawlRoots.append((sharedURL, 3, 2_000))
+            }
+        }
+
+        if !hasSnapshot {
+            crawlRoots.insert((homeURL, 7, 30_000), at: 0)
+        }
+
+        let crawlDeadline = Date().addingTimeInterval(3.0)
+        withoutDatalessMaterialization {
+            for root in crawlRoots {
+                guard Date() < crawlDeadline else { break }
+                crawlDirectoryVocabulary(
+                    rootURL: root.url,
+                    maxDepth: root.maxDepth,
+                    maxItems: root.budget,
+                    deadline: crawlDeadline,
+                    homePath: homePath,
+                    appendFolder: appendFolder,
+                    appendFile: appendFile
+                )
+            }
+        }
+
+        if !hasSnapshot {
+            let spotlight = recentSpotlightEntries(limit: 4_000)
+            for name in spotlight.folders { appendFolder(name) }
+            for name in spotlight.files { appendFile(name) }
+        }
+
+        return (folders, files)
+    }
+
+    private nonisolated static func crawlDirectoryVocabulary(
+        rootURL: URL,
+        maxDepth: Int,
+        maxItems: Int,
+        deadline: Date,
+        homePath: String,
+        appendFolder: (String) -> Void,
+        appendFile: (String) -> Void
+    ) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: rootURL.path) else { return }
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
+        guard let enumerator = fm.enumerator(
+            at: rootURL,
+            includingPropertiesForKeys: keys,
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else { return }
+
+        let rootDepth = rootURL.pathComponents.count
+        var count = 0
+        let rootPath = rootURL.standardizedFileURL.path
+        let libraryRoot = homePath + "/Library"
+
+        while let url = enumerator.nextObject() as? URL {
+            if Date() >= deadline || count >= maxItems { break }
+            let vals = try? url.resourceValues(forKeys: Set(keys))
+            let isDir = vals?.isDirectory ?? false
+            let isSymlink = vals?.isSymbolicLink ?? false
+            let isPackage = vals?.isPackage ?? false
+            let name = url.lastPathComponent
+
+            if isSymlink {
+                enumerator.skipDescendants()
+            }
+
+            if isDir && !isPackage {
+                let path = url.standardizedFileURL.path
+                if rootPath == homePath && (path == libraryRoot || path == "/Volumes" || path == "/System") {
+                    // Home ~/Library/CloudStorage and iCloud are crawled via dedicated roots.
+                    enumerator.skipDescendants()
+                    continue
+                }
+                if shouldSkipVocabularyEntry(name: name, isDirectory: true) {
+                    enumerator.skipDescendants()
+                    continue
+                }
+                appendFolder(name)
+                count += 1
+                if (url.pathComponents.count - rootDepth) >= maxDepth {
+                    enumerator.skipDescendants()
+                }
+            } else {
+                if !shouldSkipVocabularyEntry(name: name, isDirectory: false) {
+                    appendFile(name)
+                    count += 1
+                }
+                if isPackage {
+                    enumerator.skipDescendants()
+                }
+            }
+        }
+    }
+
+    private nonisolated static func recentSpotlightEntries(limit: Int) -> (folders: [String], files: [String]) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
         process.arguments = [
-            "-onlyin", FileManager.default.homeDirectoryForCurrentUser.path,
-            "kMDItemLastUsedDate >= $time.today(-14)"
+            "kMDItemLastUsedDate >= $time.today(-90) || kMDItemContentType == 'public.folder'"
         ]
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -1685,19 +1918,34 @@ final class AppCore {
         do {
             try process.run()
         } catch {
-            return []
+            return ([], [])
         }
-        let deadline = Date().addingTimeInterval(1.5)
+        let deadline = Date().addingTimeInterval(2.0)
         while process.isRunning && Date() < deadline {
             Thread.sleep(forTimeInterval: 0.05)
         }
         if process.isRunning { process.terminate() }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        guard let output = String(bytes: data, encoding: .utf8) else { return [] }
-        return output
-            .split(whereSeparator: \.isNewline)
-            .prefix(limit)
-            .map { URL(fileURLWithPath: String($0)).lastPathComponent }
+        guard let output = String(bytes: data, encoding: .utf8) else { return ([], []) }
+
+        let fm = FileManager.default
+        var folders: [String] = []
+        var files: [String] = []
+        for rawPath in output.split(whereSeparator: \.isNewline).prefix(limit) {
+            let path = String(rawPath)
+            if path.contains("/Library/") && !path.contains("/Library/CloudStorage/") && !path.contains("/Mobile Documents/") {
+                continue
+            }
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: path, isDirectory: &isDir) else { continue }
+            let name = URL(fileURLWithPath: path).lastPathComponent
+            if isDir.boolValue && !path.hasSuffix(".app") {
+                folders.append(name)
+            } else {
+                files.append(name)
+            }
+        }
+        return (folders, files)
     }
 
     func configureSnippetFolder(

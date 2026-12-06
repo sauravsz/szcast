@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import OSLog
 
@@ -62,6 +63,8 @@ final class DictationDictionaryStore {
     @ObservationIgnored private var cachedCustomRules: CompiledRuleSet?
     @ObservationIgnored private var cachedPackRules: CompiledRuleSet?
     @ObservationIgnored private var cachedSnippetRules: CompiledRuleSet?
+    @ObservationIgnored private var englishWordCache: [String: Bool] = [:]
+    @ObservationIgnored private lazy var spellDocumentTag = NSSpellChecker.uniqueSpellDocumentTag()
     private static let correctionStatsDefaultsKey = "dictationCorrectionHitCounts"
     private(set) var correctionHitCounts: [String: Int] = [:]
 
@@ -261,6 +264,40 @@ final class DictationDictionaryStore {
         "a", "an", "and", "at", "by", "for", "from", "in", "into", "of", "off", "on", "or", "per",
         "the", "to", "with"
     ]
+
+    private static let nonMergeFunctionWords: Set<String> = [
+        "a", "an", "and", "are", "as", "at", "be", "by", "can", "did", "do", "for", "from",
+        "had", "has", "have", "he", "her", "his", "i", "if", "in", "into", "is", "it", "its",
+        "me", "my", "no", "not", "of", "off", "on", "or", "our", "out", "over", "per", "she",
+        "so", "than", "that", "the", "them", "then", "they", "this", "to", "up", "us", "was",
+        "we", "were", "what", "when", "who", "why", "will", "with", "you", "your"
+    ]
+
+    private func isProtectedEnglishWord(_ lowerWord: String, knownKeys: Set<String>) -> Bool {
+        guard !lowerWord.isEmpty else { return false }
+        if Self.commonWords.contains(lowerWord) || DictationCommonEnglishLexicon.isCommonWord(lowerWord) {
+            return true
+        }
+        if knownKeys.contains(lowerWord) {
+            return false
+        }
+        if let cached = englishWordCache[lowerWord] {
+            return cached
+        }
+        let known = NSSpellChecker.shared.checkSpelling(
+            of: lowerWord,
+            startingAt: 0,
+            language: "en",
+            wrap: false,
+            inSpellDocumentWithTag: spellDocumentTag,
+            wordCount: nil
+        ).location == NSNotFound
+        if englishWordCache.count > 4_000 {
+            englishWordCache.removeAll(keepingCapacity: true)
+        }
+        englishWordCache[lowerWord] = known
+        return known
+    }
 
     private static let commonWords: Set<String> = [
         "a", "an", "and", "are", "as", "at", "be", "by", "do", "for", "from", "go", "he", "her",
@@ -507,10 +544,14 @@ final class DictationDictionaryStore {
         for word in words {
             let canon = word.canonical.trimmingCharacters(in: .whitespacesAndNewlines)
             let norm = Self.normalizedAlphaNumeric(canon)
+            let hasLowercase = canon.unicodeScalars.contains { CharacterSet.lowercaseLetters.contains($0) }
             let upperAndDigitCount = canon.unicodeScalars.filter {
                 CharacterSet.uppercaseLetters.contains($0) || CharacterSet.decimalDigits.contains($0)
             }.count
-            let isShortAcronym = norm.count >= 2 && norm.count <= 3 && upperAndDigitCount >= 2 && !Self.commonWords.contains(norm)
+            let isShortAcronym = norm.count >= 2 && !Self.commonWords.contains(norm) && (
+                (norm.count <= 3 && upperAndDigitCount >= 2) ||
+                (!hasLowercase && upperAndDigitCount >= 2 && norm.count <= 6)
+            )
             guard (norm.count >= 4 || isShortAcronym), !seen.contains(norm) else { continue }
             seen.insert(norm)
             let skeleton = Self.phoneticSkeleton(norm)
@@ -560,7 +601,7 @@ final class DictationDictionaryStore {
                 let surface = (text as NSString).substring(with: combinedNSRange)
                 let lowerSurface = surface.lowercased()
 
-                if span == 1 && (Self.commonWords.contains(lowerSurface) || known.contains(lowerSurface)) {
+                if span == 1 && (isProtectedEnglishWord(lowerSurface, knownKeys: known) || known.contains(lowerSurface)) {
                     continue
                 }
                 if span > 1 {
@@ -650,7 +691,8 @@ final class DictationDictionaryStore {
     private static func bestPhoneticMatch(
         normalizedSurface: String,
         isMultiWord: Bool,
-        targets: [PhoneticTarget]
+        targets: [PhoneticTarget],
+        tightMultiWord: Bool = false
     ) -> String? {
         let surfaceSkel = phoneticSkeleton(normalizedSurface)
         guard let surfaceInit = surfaceSkel.first, !surfaceSkel.isEmpty else { return nil }
@@ -682,9 +724,16 @@ final class DictationDictionaryStore {
             let distance = acousticEditDistance(normalizedSurface, target.normalized)
             let maxLen = max(normalizedSurface.count, target.normalized.count)
             let similarity = 1.0 - distance / Double(max(1, maxLen))
-            let maxEdits: Double = isMultiWord ? (skelMatch ? 2.2 : 1.15) : (maxLen <= 5 ? 1.0 : (maxLen <= 9 ? 2.0 : 3.0))
-            let minSimilarity = isMultiWord ? 0.78 : (skelMatch ? 0.58 : 0.72)
+            let maxEdits: Double = isMultiWord
+                ? (tightMultiWord ? 1.0 : (skelMatch ? 2.2 : 1.15))
+                : (maxLen <= 5 ? 1.0 : (maxLen <= 9 ? 2.0 : 3.0))
+            let minSimilarity = isMultiWord
+                ? (tightMultiWord ? 0.85 : 0.78)
+                : (skelMatch ? 0.58 : 0.72)
 
+            if !isMultiWord && maxLen <= 5 && distance > 0.6 {
+                guard target.initialGroup == surfaceInit else { continue }
+            }
             guard target.initialGroup == surfaceInit || distance <= 1.0 else { continue }
             guard distance <= maxEdits, similarity >= minSimilarity else { continue }
             if !skelMatch {
@@ -731,11 +780,19 @@ final class DictationDictionaryStore {
             guard norm.count >= 3,
                   !protectedKeys.contains(norm),
                   !Self.commonWords.contains(norm),
+                  !DictationCommonEnglishLexicon.isCommonWord(norm),
                   targetSeen.insert(norm).inserted
             else { continue }
             let skel = Self.phoneticSkeleton(norm)
             guard let initial = skel.first else { continue }
-            let isAcronym = clean.count <= 5 && clean.allSatisfy(\.isUppercase)
+            let hasLowercase = clean.unicodeScalars.contains { CharacterSet.lowercaseLetters.contains($0) }
+            let upperAndDigitCount = clean.unicodeScalars.filter {
+                CharacterSet.uppercaseLetters.contains($0) || CharacterSet.decimalDigits.contains($0)
+            }.count
+            let isAcronym = norm.count >= 2 && (
+                (norm.count <= 3 && upperAndDigitCount >= 2) ||
+                (!hasLowercase && upperAndDigitCount >= 2 && norm.count <= 6)
+            )
             targets.append(
                 PhoneticTarget(
                     canonical: clean,
@@ -763,13 +820,14 @@ final class DictationDictionaryStore {
             if idx + 1 < tokens.count {
                 let n1 = tokens[idx].normalized
                 let n2 = tokens[idx + 1].normalized
-                if !Self.commonWords.contains(n1) || !Self.commonWords.contains(n2) {
+                if !Self.nonMergeFunctionWords.contains(n1) && !Self.nonMergeFunctionWords.contains(n2) {
                     let combined = n1 + n2
                     if combined.count >= 5,
                        let match = Self.bestPhoneticMatch(
                            normalizedSurface: combined,
                            isMultiWord: true,
-                           targets: targets
+                           targets: targets,
+                           tightMultiWord: true
                        ),
                        !match.contains(" ") || Self.normalizedAlphaNumeric(match) != combined
                     {
@@ -782,7 +840,7 @@ final class DictationDictionaryStore {
 
             let tok = tokens[idx]
             if tok.normalized.count >= 4,
-               !Self.commonWords.contains(tok.normalized),
+               !isProtectedEnglishWord(tok.normalized, knownKeys: protectedKeys),
                !protectedKeys.contains(tok.normalized),
                let match = Self.bestPhoneticMatch(
                    normalizedSurface: tok.normalized,
@@ -1044,7 +1102,17 @@ final class DictationDictionaryStore {
         if FileManager.default.fileExists(atPath: fileURL.path) {
             do {
                 let data = try Data(contentsOf: fileURL)
-                words = try JSONDecoder().decode([CustomWord].self, from: data)
+                let decoded = try JSONDecoder().decode([CustomWord].self, from: data)
+                let cleaned = decoded.filter { word in
+                    guard word.isAutoLearned else { return true }
+                    return word.aliases.contains {
+                        $0.caseInsensitiveCompare(word.canonical) != .orderedSame
+                    }
+                }
+                words = cleaned
+                if cleaned.count != decoded.count {
+                    save()
+                }
                 return
             } catch {
                 Self.logger.error("Failed to load custom words: \(error.localizedDescription)")
