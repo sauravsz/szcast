@@ -711,6 +711,32 @@ final class AppSettings {
         didSet { defaults.set(dictationMacWordRepoEnabled, forKey: Key.dictationMacWordRepoEnabled.rawValue) }
     }
 
+    var dictationWordRepoAutoScan: Bool {
+        didSet { defaults.set(dictationWordRepoAutoScan, forKey: Key.dictationWordRepoAutoScan.rawValue) }
+    }
+
+    var dictationWordRepoFolders: [DictationWordRepoFolderScope] {
+        didSet {
+            if let data = try? JSONEncoder().encode(dictationWordRepoFolders) {
+                defaults.set(data, forKey: Key.dictationWordRepoFolders.rawValue)
+            }
+        }
+    }
+
+    var dictationWordRepoMarkdownEnabled: Bool {
+        didSet { defaults.set(dictationWordRepoMarkdownEnabled, forKey: Key.dictationWordRepoMarkdownEnabled.rawValue) }
+    }
+
+    var dictationWordRepoIncludeObsidianVaults: Bool {
+        didSet {
+            defaults.set(dictationWordRepoIncludeObsidianVaults, forKey: Key.dictationWordRepoIncludeObsidianVaults.rawValue)
+        }
+    }
+
+    var dictationWordRepoMarkdownFolders: [String] {
+        didSet { defaults.set(dictationWordRepoMarkdownFolders, forKey: Key.dictationWordRepoMarkdownFolders.rawValue) }
+    }
+
     var dictationVoiceSubmit: Bool {
         didSet { defaults.set(dictationVoiceSubmit, forKey: Key.dictationVoiceSubmit.rawValue) }
     }
@@ -1581,6 +1607,21 @@ final class AppSettings {
         dictationScreenOCREnabled = defaults.bool(forKey: Key.dictationScreenOCREnabled.rawValue)
         dictationMacWordRepoEnabled = defaults.object(forKey: Key.dictationMacWordRepoEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.dictationMacWordRepoEnabled.rawValue)
+        dictationWordRepoAutoScan = defaults.object(forKey: Key.dictationWordRepoAutoScan.rawValue) == nil
+            || defaults.bool(forKey: Key.dictationWordRepoAutoScan.rawValue)
+        if let folderData = defaults.data(forKey: Key.dictationWordRepoFolders.rawValue),
+           let decodedFolders = try? JSONDecoder().decode([DictationWordRepoFolderScope].self, from: folderData) {
+            dictationWordRepoFolders = DictationWordRepoFolderScope.normalized(decodedFolders)
+        } else {
+            dictationWordRepoFolders = []
+        }
+        dictationWordRepoMarkdownEnabled = defaults.bool(forKey: Key.dictationWordRepoMarkdownEnabled.rawValue)
+        dictationWordRepoIncludeObsidianVaults =
+            defaults.object(forKey: Key.dictationWordRepoIncludeObsidianVaults.rawValue) == nil
+            || defaults.bool(forKey: Key.dictationWordRepoIncludeObsidianVaults.rawValue)
+        dictationWordRepoMarkdownFolders = DictationWordRepoFolderScope.normalizePaths(
+            defaults.stringArray(forKey: Key.dictationWordRepoMarkdownFolders.rawValue) ?? []
+        )
         dictationVoiceSubmit = defaults.object(forKey: Key.dictationVoiceSubmit.rawValue) == nil
             || defaults.bool(forKey: Key.dictationVoiceSubmit.rawValue)
         dictationCodeAndMarkdownSyntax = defaults.object(forKey: Key.dictationCodeAndMarkdownSyntax.rawValue) == nil

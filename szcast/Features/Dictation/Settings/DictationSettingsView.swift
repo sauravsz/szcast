@@ -198,7 +198,8 @@ struct DictationSettingsView: View {
                     "Auto-stop on prolonged silence", "Remote desktop paste":
                     selectedSection = .general
                 case "Self-Learning Dictionary", "Screen context awareness",
-                    "Screen OCR fallback", "Mac word repository", "Blocked words":
+                    "Screen OCR fallback", "Mac word repository", "Blocked words",
+                    "Automatic Mac scan", "Priority folders", "Learn from Markdown files":
                     selectedSection = .dictionary
                 case "Audio archive retention":
                     selectedSection = .history
@@ -1793,6 +1794,8 @@ struct DictationSettingsView: View {
             }
         }
 
+        WordRepositoryFoldersCard(settings: settings, coordinator: coordinator)
+
         wordRepositoryCard(settings: settings)
     }
 
@@ -1850,6 +1853,12 @@ struct DictationSettingsView: View {
             if !coordinator.wordRepository.entries.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
+                        if coordinator.wordRepository.focusedCount > 0 {
+                            DashboardStatusBadge(
+                                text: String(localized: "Focused \(coordinator.wordRepository.focusedCount)"),
+                                style: .rauschSoft
+                            )
+                        }
                         ForEach(DictationWordSource.allCases, id: \.self) { src in
                             let count = coordinator.wordRepository.count(for: src)
                             if count > 0 {
@@ -2471,6 +2480,9 @@ private struct WordRepositoryRowView: View {
                         .dashboardFont(size: titleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                         .lineLimit(1)
+                    if entry.isFocused {
+                        DashboardStatusBadge(text: String(localized: "Focused"), style: .rauschSoft)
+                    }
                     ForEach(entry.sources.sorted { $0.rawValue < $1.rawValue }.prefix(2), id: \.self) { src in
                         DashboardStatusBadge(text: src.displayTitle, style: .neutral)
                     }
@@ -2501,5 +2513,349 @@ private struct WordRepositoryRowView: View {
             .buttonStyle(.plain)
         }
         .padding(.vertical, 6)
+    }
+}
+
+private struct WordRepositoryFoldersCard: View {
+    let settings: AppSettings
+    let coordinator: DictationCoordinator
+
+    @State private var missingPaths: Set<String> = []
+    @State private var missingMarkdownPaths: Set<String> = []
+    @State private var detectedObsidianVaultCount: Int = 0
+    @State private var refreshDebounceTask: Task<Void, Never>?
+
+    private var focusedCount: Int {
+        settings.dictationWordRepoFolders.count { $0.mode == .focus }
+    }
+
+    var body: some View {
+        @Bindable var bSettings = settings
+
+        DashboardSettingsCard(
+            title: "Folder Focus",
+            trailingText: settings.dictationWordRepoFolders.isEmpty
+                ? nil : "\(settings.dictationWordRepoFolders.count)",
+            footer: """
+                Focus Most folders are indexed first with highest prompt priority for their folder \
+                and file names. Include folders guarantee paths are scanned alongside or instead of \
+                the automatic Mac scan.
+                """
+        ) {
+            DashboardLabeledRow {
+                SettingsRowTitle(.dictationOutput, "Automatic Mac scan")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Keep automatic whole-Mac folder and file name discovery running.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationWordRepoAutoScan)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
+            }
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.dictationOutput, "Priority folders")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Choose folders to include or focus on most (applied to folder and file names inside).")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                if focusedCount > 0 {
+                    DashboardStatusBadge(
+                        text: String(localized: "Focused \(focusedCount)"),
+                        style: .rauschSoft
+                    )
+                }
+            }
+
+            if !settings.dictationWordRepoFolders.isEmpty {
+                ForEach(settings.dictationWordRepoFolders) { scope in
+                    DashboardDivider()
+                    WordRepositoryFolderRowView(
+                        scope: scope,
+                        expandedPath: DictationWordRepoFolderScope.expand(scope.path).path,
+                        isMissing: missingPaths.contains(scope.path),
+                        titleFontSize: settings.settingsRowTitleFontSize,
+                        onModeChange: { newMode in
+                            updateMode(for: scope.path, mode: newMode)
+                        },
+                        onRemove: {
+                            settings.dictationWordRepoFolders.removeAll { $0.path == scope.path }
+                        }
+                    )
+                }
+            } else {
+                Text(
+                    settings.dictationWordRepoAutoScan
+                        ? "No specific folders selected. Automatic scan covers your whole Mac."
+                        : "Automatic scan is off. Add folders below to index their folder and file names."
+                )
+                .dashboardFont(size: 12)
+                .foregroundStyle(DashboardPalette.muted)
+            }
+
+            DashboardDivider()
+
+            HStack(spacing: 10) {
+                Button("Add Folder…", action: addFolders)
+                    .buttonStyle(.brandSecondary(compact: true))
+                    .help("Choose folders to include or focus on most in the Mac word repository.")
+
+                if !settings.dictationWordRepoFolders.isEmpty {
+                    Button("Clear Folders") {
+                        settings.dictationWordRepoFolders = []
+                    }
+                    .buttonStyle(.brandTertiaryLink)
+                }
+
+                Spacer()
+            }
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
+                SettingsRowTitle(.dictationOutput, "Learn from Markdown files")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Extract terms, headings, and [[wikilinks]] from .md notes in Obsidian vaults or chosen folders.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("", isOn: $bSettings.dictationWordRepoMarkdownEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
+            }
+
+            if settings.dictationWordRepoMarkdownEnabled {
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    Text("Include Obsidian vaults")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(
+                        detectedObsidianVaultCount > 0
+                            ? "Automatically reads .md files from your \(detectedObsidianVaultCount) Obsidian vault(s)."
+                            : "Automatically scans vaults configured in Obsidian when present."
+                    )
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $bSettings.dictationWordRepoIncludeObsidianVaults)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
+                }
+
+                if !settings.dictationWordRepoMarkdownFolders.isEmpty {
+                    ForEach(settings.dictationWordRepoMarkdownFolders, id: \.self) { mdPath in
+                        DashboardDivider()
+                        SettingsScopeRow(
+                            scope: mdPath,
+                            path: DictationWordRepoFolderScope.expand(mdPath).path,
+                            isMissing: missingMarkdownPaths.contains(mdPath)
+                        ) {
+                            settings.dictationWordRepoMarkdownFolders.removeAll { $0 == mdPath }
+                        }
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    Button("Add Markdown Folder…", action: addMarkdownFolders)
+                        .buttonStyle(.brandSecondary(compact: true))
+                        .help("Choose an Obsidian vault or Markdown notes folder.")
+
+                    if !settings.dictationWordRepoMarkdownFolders.isEmpty {
+                        Button("Clear") {
+                            settings.dictationWordRepoMarkdownFolders = []
+                        }
+                        .buttonStyle(.brandTertiaryLink)
+                    }
+
+                    Spacer()
+                }
+            }
+        }
+        .disabled(!settings.dictationMacWordRepoEnabled)
+        .opacity(settings.dictationMacWordRepoEnabled ? 1 : 0.6)
+        .onAppear {
+            refreshMissing()
+            refreshObsidianVaultCount()
+        }
+        .onDisappear {
+            refreshDebounceTask?.cancel()
+            refreshDebounceTask = nil
+        }
+        .onChange(of: settings.dictationWordRepoFolders) { _, _ in
+            refreshMissing()
+            scheduleRepositoryRefresh()
+        }
+        .onChange(of: settings.dictationWordRepoAutoScan) { _, _ in
+            scheduleRepositoryRefresh()
+        }
+        .onChange(of: settings.dictationWordRepoMarkdownEnabled) { _, _ in
+            scheduleRepositoryRefresh()
+        }
+        .onChange(of: settings.dictationWordRepoIncludeObsidianVaults) { _, _ in
+            scheduleRepositoryRefresh()
+        }
+        .onChange(of: settings.dictationWordRepoMarkdownFolders) { _, _ in
+            refreshMissing()
+            scheduleRepositoryRefresh()
+        }
+    }
+
+    private func refreshObsidianVaultCount() {
+        let configURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/obsidian/obsidian.json")
+        guard let data = try? Data(contentsOf: configURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let vaults = json["vaults"] as? [String: Any]
+        else {
+            detectedObsidianVaultCount = 0
+            return
+        }
+        detectedObsidianVaultCount = vaults.count
+    }
+
+    private func refreshMissing() {
+        let fm = FileManager.default
+        missingPaths = Set(
+            settings.dictationWordRepoFolders
+                .map(\.path)
+                .filter { !fm.fileExists(atPath: DictationWordRepoFolderScope.expand($0).path) }
+        )
+        missingMarkdownPaths = Set(
+            settings.dictationWordRepoMarkdownFolders
+                .filter { !fm.fileExists(atPath: DictationWordRepoFolderScope.expand($0).path) }
+        )
+    }
+
+    private func addMarkdownFolders() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = String(localized: "Add")
+        panel.message = String(localized: "Choose an Obsidian vault or folder containing Markdown (.md) notes.")
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK else { return }
+            let paths = panel.urls.map(\.path)
+            Task { @MainActor in
+                settings.dictationWordRepoMarkdownFolders = DictationWordRepoFolderScope.normalizePaths(
+                    settings.dictationWordRepoMarkdownFolders + paths
+                )
+            }
+        }
+    }
+
+    private func updateMode(for path: String, mode: DictationWordFolderFocus) {
+        var updated = settings.dictationWordRepoFolders
+        guard let idx = updated.firstIndex(where: { $0.path == path }) else { return }
+        updated[idx].mode = mode
+        settings.dictationWordRepoFolders = updated
+    }
+
+    private func addFolders() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = String(localized: "Add")
+        panel.message = String(localized: "Choose folders to include or focus on most in your Word Repository.")
+        NSApp.activate(ignoringOtherApps: true)
+        panel.begin { response in
+            guard response == .OK else { return }
+            let urls = panel.urls
+            Task { @MainActor in
+                let defaultMode: DictationWordFolderFocus = settings.dictationWordRepoAutoScan ? .focus : .include
+                let additions = urls.map {
+                    DictationWordRepoFolderScope(
+                        path: DictationWordRepoFolderScope.abbreviate($0.path),
+                        mode: defaultMode
+                    )
+                }
+                settings.dictationWordRepoFolders = DictationWordRepoFolderScope.normalized(
+                    settings.dictationWordRepoFolders + additions
+                )
+            }
+        }
+    }
+
+    private func scheduleRepositoryRefresh() {
+        guard settings.dictationMacWordRepoEnabled,
+              let provider = coordinator.macVocabularySourceProvider else { return }
+        refreshDebounceTask?.cancel()
+        refreshDebounceTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            coordinator.wordRepository.refreshNow(sourceProvider: provider)
+        }
+    }
+}
+
+private struct WordRepositoryFolderRowView: View {
+    let scope: DictationWordRepoFolderScope
+    let expandedPath: String
+    let isMissing: Bool
+    let titleFontSize: CGFloat
+    let onModeChange: (DictationWordFolderFocus) -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: IconCache.icon(forFile: expandedPath))
+                .resizable()
+                .renderingMode(.original)
+                .interpolation(.high)
+                .id(IconCache.style.generation)
+                .frame(width: SettingsListMetrics.iconSize - 2, height: SettingsListMetrics.iconSize - 1)
+                .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
+                .accessibilityHidden(true)
+
+            Text(scope.path)
+                .dashboardFont(size: titleFontSize, weight: .medium)
+                .foregroundStyle(isMissing ? DashboardPalette.muted : DashboardPalette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            if isMissing {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help("This folder no longer exists.")
+            }
+
+            Spacer(minLength: 8)
+
+            Picker(
+                "",
+                selection: Binding(
+                    get: { scope.mode },
+                    set: { onModeChange($0) }
+                )
+            ) {
+                Text("Include").tag(DictationWordFolderFocus.include)
+                Text("Focus Most").tag(DictationWordFolderFocus.focus)
+            }
+            .labelsHidden()
+            .pickerStyle(.segmented)
+            .frame(width: 176)
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.tertiary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(scope.path)")
+        }
+        .padding(.vertical, 2)
     }
 }

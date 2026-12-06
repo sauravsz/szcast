@@ -311,6 +311,16 @@ enum SettingsBackupCoverage {
             "Screen OCR dictation fallback preference stays local to this Mac.",
         AppSettingsKey.dictationMacWordRepoEnabled.rawValue:
             "Mac word repository indexing preference stays local to this Mac.",
+        AppSettingsKey.dictationWordRepoAutoScan.rawValue:
+            "Automatic Mac word repository scan preference stays local to this Mac.",
+        AppSettingsKey.dictationWordRepoFolders.rawValue:
+            "Selected word repository folder paths stay local to this Mac.",
+        AppSettingsKey.dictationWordRepoMarkdownEnabled.rawValue:
+            "Opt-in Markdown and Obsidian content learning preference stays local to this Mac.",
+        AppSettingsKey.dictationWordRepoIncludeObsidianVaults.rawValue:
+            "Obsidian vault auto-detection preference stays local to this Mac.",
+        AppSettingsKey.dictationWordRepoMarkdownFolders.rawValue:
+            "Selected Markdown and Obsidian vault paths stay local to this Mac.",
         AppSettingsKey.dictationVoiceSubmit.rawValue:
             "Voice submit command preference stays local to this Mac.",
         AppSettingsKey.dictationCodeAndMarkdownSyntax.rawValue:

@@ -67,15 +67,20 @@ nonisolated enum DictationCommonEnglishLexicon {
 final class DictationWordRepository {
     struct MacVocabularySnapshot: Sendable {
         var appTitles: [String] = []
+        var focusedFolderNames: [String] = []
+        var focusedFileNames: [String] = []
+        var focusedMarkdownTexts: [String] = []
         var folderNames: [String] = []
         var fileNames: [String] = []
+        var markdownTexts: [String] = []
         var noteTitlesAndSnippets: [String] = []
         var dictationRecords: [(text: String, bundleID: String?, date: Date)] = []
         var chatTexts: [String] = []
     }
 
     struct DistilledBatch: Sendable {
-        let items: [(canonical: String, source: DictationWordSource, bundleID: String?, seenAt: Date)]
+        let items: [(canonical: String, source: DictationWordSource, bundleID: String?, seenAt: Date, isFocused: Bool)]
+        let focusedKeys: Set<String>
         let scannedAt: Date
     }
 
@@ -89,6 +94,7 @@ final class DictationWordRepository {
 
     private(set) var entries: [DictationWordEntry] = []
     private(set) var sourceCounts: [DictationWordSource: Int] = [:]
+    private(set) var focusedCount: Int = 0
     private(set) var lastRefreshedAt: Date?
     private(set) var isRefreshing = false
 
@@ -364,8 +370,11 @@ final class DictationWordRepository {
                 let isDistinctiveFolder = entry.sources.contains(.folder)
                     && entry.seenCount >= 2
                     && (hasInteriorUpper || !DictationCommonEnglishLexicon.isCommonWord(entry.id))
+                let isFocusedDistinctive = entry.isFocused
+                    && (hasInteriorUpper || !DictationCommonEnglishLexicon.isCommonWord(entry.id))
 
-                guard isStrongLearned || isAffineHighSignal || isRepeatedAppOrNote || isDistinctiveFolder else { continue }
+                guard isStrongLearned || isAffineHighSignal || isRepeatedAppOrNote
+                        || isDistinctiveFolder || isFocusedDistinctive else { continue }
                 add(entry.canonical, aliases: entry.aliases, priority: entry.relevanceScore(activeBundleID: activeBundleID))
             }
         }
@@ -422,6 +431,12 @@ final class DictationWordRepository {
     func ingestDistilledBatch(_ batch: DistilledBatch) {
         guard isEnabled else { return }
         var changed = false
+        for idx in entries.indices where entries[idx].isFocused {
+            if !batch.focusedKeys.contains(entries[idx].id) {
+                entries[idx].isFocused = false
+                changed = true
+            }
+        }
         for item in batch.items where upsertTerm(
             canonical: item.canonical,
             source: item.source,
@@ -430,7 +445,8 @@ final class DictationWordRepository {
             incrementSeen: 1,
             incrementConfirm: 0,
             incrementEdit: 0,
-            seenAt: item.seenAt
+            seenAt: item.seenAt,
+            isFocused: item.isFocused || batch.focusedKeys.contains(item.canonical.lowercased())
         ) {
             changed = true
         }
@@ -445,10 +461,51 @@ final class DictationWordRepository {
         now: Date = Date(),
         isCommonEnglishWord: @escaping @Sendable (String) -> Bool = { DictationCommonEnglishLexicon.isCommonWord($0) }
     ) -> DistilledBatch {
-        var collected: [(canonical: String, source: DictationWordSource, bundleID: String?, seenAt: Date)] = []
+        var collected: [(canonical: String, source: DictationWordSource, bundleID: String?, seenAt: Date, isFocused: Bool)] = []
         collected.reserveCapacity(4_096)
+        var focusedKeys = Set<String>()
 
-        // 1. Installed Mac apps & tools.
+        // 1. User-focused folders and their contained filenames lead before general Mac caps.
+        var focusedFolderSeen = Set<String>()
+        var focusedFolderCount = 0
+        for folderName in snapshot.focusedFolderNames where focusedFolderCount < 10_000 {
+            for term in DictationVocabularyExtractor.extractFilenameTerms(
+                from: folderName, isDirectory: true, isCommonEnglishWord: isCommonEnglishWord
+            ) where focusedFolderSeen.insert(term.lowercased()).inserted {
+                focusedKeys.insert(term.lowercased())
+                collected.append((term, .folder, nil, now, true))
+                focusedFolderCount += 1
+                if focusedFolderCount >= 10_000 { break }
+            }
+        }
+
+        var focusedFileSeen = Set<String>()
+        var focusedFileCount = 0
+        for fileName in snapshot.focusedFileNames where focusedFileCount < 10_000 {
+            for term in DictationVocabularyExtractor.extractFilenameTerms(
+                from: fileName, isDirectory: false, isCommonEnglishWord: isCommonEnglishWord
+            ) where focusedFileSeen.insert(term.lowercased()).inserted {
+                focusedKeys.insert(term.lowercased())
+                collected.append((term, .file, nil, now, true))
+                focusedFileCount += 1
+                if focusedFileCount >= 10_000 { break }
+            }
+        }
+
+        // Focused Obsidian/Markdown file contents.
+        var focusedMarkdownCount = 0
+        for mdText in snapshot.focusedMarkdownTexts where focusedMarkdownCount < 6_000 {
+            for term in DictationVocabularyExtractor.extractMarkdownTerms(
+                from: mdText, maxTerms: 40, isCommonEnglishWord: isCommonEnglishWord
+            ) {
+                focusedKeys.insert(term.lowercased())
+                collected.append((term, .markdown, nil, now, true))
+                focusedMarkdownCount += 1
+                if focusedMarkdownCount >= 6_000 { break }
+            }
+        }
+
+        // 2. Installed Mac apps & tools.
         var appCount = 0
         for rawApp in snapshot.appTitles where appCount < 500 {
             let trimmed = rawApp.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -459,83 +516,95 @@ final class DictationWordRepository {
             if trimmed.count >= 2 && trimmed.count <= 40,
                !isCommonEnglishWord(trimmed.lowercased()) || trimmed.dropFirst().contains(where: \.isUppercase)
             {
-                collected.append((trimmed, .app, nil, now))
+                collected.append((trimmed, .app, nil, now, false))
                 appCount += 1
             }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: trimmed, maxTerms: 4, isCommonEnglishWord: isCommonEnglishWord
             ) {
-                collected.append((term, .app, nil, now))
+                collected.append((term, .app, nil, now, false))
                 appCount += 1
             }
         }
 
-        // 2. Mac folder names across the entire system (higher signal for projects, courses & topics).
-        var folderTermSeen = Set<String>()
+        // 3. Mac folder names across the entire system (higher signal for projects, courses & topics).
+        var folderTermSeen = focusedFolderSeen
         var folderCount = 0
         for folderName in snapshot.folderNames where folderCount < 15_000 {
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: folderName, isDirectory: true, isCommonEnglishWord: isCommonEnglishWord
             ) where folderTermSeen.insert(term.lowercased()).inserted {
-                collected.append((term, .folder, nil, now))
+                collected.append((term, .folder, nil, now, false))
                 folderCount += 1
                 if folderCount >= 15_000 { break }
             }
         }
 
-        // 3. Mac filenames across the entire system (metadata only — zero file contents touched).
-        var fileTermSeen = Set<String>()
+        // 4. Mac filenames across the entire system (metadata only — zero file contents touched).
+        var fileTermSeen = focusedFileSeen
         var fileCount = 0
         for fileName in snapshot.fileNames where fileCount < 15_000 {
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: fileName, isDirectory: false, isCommonEnglishWord: isCommonEnglishWord
             ) where fileTermSeen.insert(term.lowercased()).inserted {
-                collected.append((term, .file, nil, now))
+                collected.append((term, .file, nil, now, false))
                 fileCount += 1
                 if fileCount >= 15_000 { break }
             }
         }
 
-        // 4. In-app Notes & Snippets.
+        // 5. Obsidian / Markdown notes (metadata + content when enabled by user).
+        var markdownCount = 0
+        for mdText in snapshot.markdownTexts where markdownCount < 6_000 {
+            for term in DictationVocabularyExtractor.extractMarkdownTerms(
+                from: mdText, maxTerms: 40, isCommonEnglishWord: isCommonEnglishWord
+            ) {
+                collected.append((term, .markdown, nil, now, false))
+                markdownCount += 1
+                if markdownCount >= 6_000 { break }
+            }
+        }
+
+        // 6. In-app Notes & Snippets.
         var noteCount = 0
         for noteText in snapshot.noteTitlesAndSnippets where noteCount < 1_000 {
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(noteText) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: noteText, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
             ) {
-                collected.append((term, .note, nil, now))
+                collected.append((term, .note, nil, now, false))
                 noteCount += 1
                 if noteCount >= 1_000 { break }
             }
         }
 
-        // 5. Dictation & Meeting transcripts.
+        // 6. Dictation & Meeting transcripts.
         var historyCount = 0
         for record in snapshot.dictationRecords where historyCount < 1_200 {
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(record.text) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: record.text, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
             ) {
-                collected.append((term, .history, record.bundleID, record.date))
+                collected.append((term, .history, record.bundleID, record.date, false))
                 historyCount += 1
                 if historyCount >= 1_200 { break }
             }
         }
 
-        // 6. AI Chat titles & recent non-sensitive snippets.
+        // 7. AI Chat titles & recent non-sensitive snippets.
         var chatCount = 0
         for chatText in snapshot.chatTexts where chatCount < 1_000 {
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(chatText) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: chatText, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
             ) {
-                collected.append((term, .chat, nil, now))
+                collected.append((term, .chat, nil, now, false))
                 chatCount += 1
                 if chatCount >= 1_000 { break }
             }
         }
 
-        return DistilledBatch(items: collected, scannedAt: now)
+        return DistilledBatch(items: collected, focusedKeys: focusedKeys, scannedAt: now)
     }
 
     // MARK: - Inspection & Maintenance
@@ -572,7 +641,8 @@ final class DictationWordRepository {
         incrementSeen: Int,
         incrementConfirm: Int,
         incrementEdit: Int,
-        seenAt: Date
+        seenAt: Date,
+        isFocused: Bool = false
     ) -> Bool {
         let trimmed = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2, trimmed.count <= 48,
@@ -589,6 +659,7 @@ final class DictationWordRepository {
             entry.seenCount += incrementSeen
             entry.confirmationCount += incrementConfirm
             entry.editLearnCount += incrementEdit
+            if isFocused { entry.isFocused = true }
             if seenAt > entry.lastSeenAt { entry.lastSeenAt = seenAt }
             if let alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines),
                !alias.isEmpty,
@@ -621,7 +692,8 @@ final class DictationWordRepository {
             confirmationCount: max(0, incrementConfirm),
             editLearnCount: max(0, incrementEdit),
             appBundleIDs: bundles,
-            lastSeenAt: seenAt
+            lastSeenAt: seenAt,
+            isFocused: isFocused
         )
         entryIndexByID[key] = entries.count
         entries.append(created)
@@ -643,6 +715,7 @@ final class DictationWordRepository {
         rebuildIndexes()
         entries.sort { lhs, rhs in
             if lhs.editLearnCount != rhs.editLearnCount { return lhs.editLearnCount > rhs.editLearnCount }
+            if lhs.isFocused != rhs.isFocused { return lhs.isFocused }
             if lhs.confirmationCount != rhs.confirmationCount { return lhs.confirmationCount > rhs.confirmationCount }
             return lhs.lastSeenAt > rhs.lastSeenAt
         }
@@ -654,8 +727,8 @@ final class DictationWordRepository {
         guard entries.count > maxEntries else { return }
         let now = Date()
         entries.sort { lhs, rhs in
-            let lhsProtected = lhs.editLearnCount > 0 || lhs.sources.contains(.learned) || lhs.sources.contains(.screen)
-            let rhsProtected = rhs.editLearnCount > 0 || rhs.sources.contains(.learned) || rhs.sources.contains(.screen)
+            let lhsProtected = lhs.editLearnCount > 0 || lhs.isFocused || lhs.sources.contains(.learned) || lhs.sources.contains(.screen)
+            let rhsProtected = rhs.editLearnCount > 0 || rhs.isFocused || rhs.sources.contains(.learned) || rhs.sources.contains(.screen)
             if lhsProtected != rhsProtected { return lhsProtected }
             return lhs.relevanceScore(activeBundleID: nil, now: now) > rhs.relevanceScore(activeBundleID: nil, now: now)
         }
@@ -666,14 +739,17 @@ final class DictationWordRepository {
         var index: [String: Int] = [:]
         index.reserveCapacity(entries.count)
         var counts: [DictationWordSource: Int] = [:]
+        var focused = 0
         for (idx, entry) in entries.enumerated() {
             index[entry.id] = idx
+            if entry.isFocused { focused += 1 }
             for src in entry.sources {
                 counts[src, default: 0] += 1
             }
         }
         entryIndexByID = index
         sourceCounts = counts
+        focusedCount = focused
     }
 
     // MARK: - Persistence

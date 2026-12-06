@@ -1646,15 +1646,38 @@ final class AppCore {
         var chatTexts = chatHistory.conversations.prefix(80).map(\.displayTitle)
         chatTexts.append(contentsOf: chatHistory.recentTextSnippets(limit: 100))
 
-        let vocabEntries = fileIndexer.index.vocabularyEntries()
+        let autoScan = settings.dictationWordRepoAutoScan
+        let folderScopes = settings.dictationWordRepoFolders
+        let markdownEnabled = settings.dictationWordRepoMarkdownEnabled
+        let includeObsidianVaults = settings.dictationWordRepoIncludeObsidianVaults
+        let markdownFolders = settings.dictationWordRepoMarkdownFolders
+        let vocabEntries = autoScan
+            ? fileIndexer.index.vocabularyEntries()
+            : (snapshot: nil, addedFolders: [String](), addedFiles: [String]())
         let collected = await Task.detached(priority: .utility) {
-            Self.collectWholeMacFoldersAndFiles(from: vocabEntries)
+            let fs = Self.collectWholeMacFoldersAndFiles(
+                from: vocabEntries,
+                autoScan: autoScan,
+                folderScopes: folderScopes
+            )
+            let md = markdownEnabled
+                ? Self.collectMarkdownNotes(
+                    folderScopes: folderScopes,
+                    markdownFolders: markdownFolders,
+                    includeObsidianVaults: includeObsidianVaults
+                )
+                : (focused: [String](), regular: [String]())
+            return (fs: fs, md: md)
         }.value
 
         return DictationWordRepository.MacVocabularySnapshot(
             appTitles: appTitles,
-            folderNames: collected.folders,
-            fileNames: collected.files,
+            focusedFolderNames: collected.fs.focusedFolders,
+            focusedFileNames: collected.fs.focusedFiles,
+            focusedMarkdownTexts: collected.md.focused,
+            folderNames: collected.fs.folders,
+            fileNames: collected.fs.files,
+            markdownTexts: collected.md.regular,
             noteTitlesAndSnippets: noteTitlesAndSnippets,
             dictationRecords: dictationRecords,
             chatTexts: chatTexts
@@ -1713,12 +1736,30 @@ final class AppCore {
     }
 
     private nonisolated static func collectWholeMacFoldersAndFiles(
-        from vocabEntries: (snapshot: FileIndexSnapshot?, addedFolders: [String], addedFiles: [String])
-    ) -> (folders: [String], files: [String]) {
+        from vocabEntries: (snapshot: FileIndexSnapshot?, addedFolders: [String], addedFiles: [String]),
+        autoScan: Bool,
+        folderScopes: [DictationWordRepoFolderScope]
+    ) -> (focusedFolders: [String], focusedFiles: [String], folders: [String], files: [String]) {
+        var focusedFolders: [String] = []
+        var focusedFiles: [String] = []
         var folders: [String] = []
         var files: [String] = []
+        var seenFocusedFolders = Set<String>()
+        var seenFocusedFiles = Set<String>()
         var seenFolders = Set<String>()
         var seenFiles = Set<String>()
+
+        func appendFocusedFolder(_ name: String) {
+            guard !shouldSkipVocabularyEntry(name: name, isDirectory: true),
+                  seenFocusedFolders.insert(name).inserted else { return }
+            focusedFolders.append(name)
+        }
+
+        func appendFocusedFile(_ name: String) {
+            guard !shouldSkipVocabularyEntry(name: name, isDirectory: false),
+                  seenFocusedFiles.insert(name).inserted else { return }
+            focusedFiles.append(name)
+        }
 
         func appendFolder(_ name: String) {
             guard !shouldSkipVocabularyEntry(name: name, isDirectory: true),
@@ -1730,6 +1771,49 @@ final class AppCore {
             guard !shouldSkipVocabularyEntry(name: name, isDirectory: false),
                   seenFiles.insert(name).inserted else { return }
             files.append(name)
+        }
+
+        let fm = FileManager.default
+        let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
+        let homePath = homeURL.path
+
+        // 1. User-selected Focus Most and Include folders crawl first with dedicated depth & budget.
+        let folderGroups: [(
+            scopes: [DictationWordRepoFolderScope],
+            depth: Int,
+            budget: Int,
+            timeout: TimeInterval,
+            recordFolder: (String) -> Void,
+            recordFile: (String) -> Void
+        )] = [
+            (folderScopes.filter { $0.mode == .focus }, 10, 20_000, 3.0, appendFocusedFolder, appendFocusedFile),
+            (folderScopes.filter { $0.mode == .include }, 8, 15_000, 2.5, appendFolder, appendFile)
+        ]
+
+        withoutDatalessMaterialization {
+            for group in folderGroups where !group.scopes.isEmpty {
+                let deadline = Date().addingTimeInterval(group.timeout)
+                for scope in group.scopes {
+                    guard Date() < deadline else { break }
+                    let rawURL = DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL)
+                    group.recordFolder(rawURL.lastPathComponent)
+                    let resolvedURL = rawURL.resolvingSymlinksInPath()
+                    group.recordFolder(resolvedURL.lastPathComponent)
+                    crawlDirectoryVocabulary(
+                        rootURL: resolvedURL,
+                        maxDepth: group.depth,
+                        maxItems: group.budget,
+                        deadline: deadline,
+                        homePath: homePath,
+                        appendFolder: group.recordFolder,
+                        appendFile: group.recordFile
+                    )
+                }
+            }
+        }
+
+        guard autoScan else {
+            return (focusedFolders, focusedFiles, folders, files)
         }
 
         for folder in vocabEntries.addedFolders { appendFolder(folder) }
@@ -1771,9 +1855,6 @@ final class AppCore {
             files.append(contentsOf: p1Files)
         }
 
-        let fm = FileManager.default
-        let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
-        let homePath = homeURL.path
         var crawlRoots: [(url: URL, maxDepth: Int, budget: Int)] = [
             (URL(fileURLWithPath: "/Applications", isDirectory: true), 3, 4_000),
             (URL(fileURLWithPath: "/System/Applications", isDirectory: true), 2, 1_500),
@@ -1840,7 +1921,7 @@ final class AppCore {
             for name in spotlight.files { appendFile(name) }
         }
 
-        return (folders, files)
+        return (focusedFolders, focusedFiles, folders, files)
     }
 
     private nonisolated static func crawlDirectoryVocabulary(
@@ -1946,6 +2027,137 @@ final class AppCore {
             }
         }
         return (folders, files)
+    }
+
+    private nonisolated static func collectObsidianVaultURLs(homeURL: URL) -> [URL] {
+        let configURL = homeURL.appendingPathComponent("Library/Application Support/obsidian/obsidian.json")
+        guard let data = try? Data(contentsOf: configURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let vaults = json["vaults"] as? [String: [String: Any]]
+        else { return [] }
+        let fm = FileManager.default
+        return vaults.values.compactMap { entry in
+            guard let rawPath = entry["path"] as? String, !rawPath.isEmpty else { return nil }
+            let url = URL(fileURLWithPath: rawPath, isDirectory: true).standardizedFileURL
+            let name = url.lastPathComponent
+            guard !shouldSkipVocabularyEntry(name: name, isDirectory: true),
+                  !DictationVocabularyExtractor.isSensitiveTextOrPath(url.path),
+                  fm.fileExists(atPath: url.path) else { return nil }
+            return url
+        }
+    }
+
+    private nonisolated static func collectMarkdownNotes(
+        folderScopes: [DictationWordRepoFolderScope],
+        markdownFolders: [String],
+        includeObsidianVaults: Bool
+    ) -> (focused: [String], regular: [String]) {
+        let fm = FileManager.default
+        let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
+        let focusRootPaths = folderScopes
+            .filter { $0.mode == .focus }
+            .map { DictationWordRepoFolderScope.expand($0.path, homeDirectory: homeURL).resolvingSymlinksInPath().path }
+
+        func isUnderFocusRoot(_ path: String) -> Bool {
+            focusRootPaths.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+
+        var rootByPath: [String: Bool] = [:]
+        func addRoot(_ url: URL, focused: Bool) {
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            guard fm.fileExists(atPath: resolved.path),
+                  !shouldSkipVocabularyEntry(name: resolved.lastPathComponent, isDirectory: true),
+                  !DictationVocabularyExtractor.isSensitiveTextOrPath(resolved.path)
+            else { return }
+            let effectiveFocus = focused || isUnderFocusRoot(resolved.path)
+            rootByPath[resolved.path] = (rootByPath[resolved.path] ?? false) || effectiveFocus
+        }
+
+        for scope in folderScopes {
+            addRoot(DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL), focused: scope.mode == .focus)
+        }
+        for rawPath in markdownFolders {
+            addRoot(DictationWordRepoFolderScope.expand(rawPath, homeDirectory: homeURL), focused: false)
+        }
+        if includeObsidianVaults {
+            for vaultURL in collectObsidianVaultURLs(homeURL: homeURL) {
+                addRoot(vaultURL, focused: false)
+            }
+        }
+        guard !rootByPath.isEmpty else { return ([], []) }
+
+        let keys: [URLResourceKey] = [
+            .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey
+        ]
+        let overallDeadline = Date().addingTimeInterval(2.5)
+        let discoveryDeadline = Date().addingTimeInterval(1.4)
+        var candidates: [(url: URL, modifiedAt: Date, isFocused: Bool)] = []
+        candidates.reserveCapacity(512)
+        var seenFiles = Set<String>()
+
+        return withoutDatalessMaterialization {
+            for (rootPath, rootFocused) in rootByPath.sorted(by: { $0.value && !$1.value }) {
+                guard Date() < discoveryDeadline, candidates.count < 2_500 else { break }
+                let rootURL = URL(fileURLWithPath: rootPath, isDirectory: true)
+                guard let enumerator = fm.enumerator(
+                    at: rootURL,
+                    includingPropertiesForKeys: keys,
+                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                ) else { continue }
+                let rootDepth = rootURL.pathComponents.count
+
+                while let url = enumerator.nextObject() as? URL {
+                    if Date() >= discoveryDeadline || candidates.count >= 2_500 { break }
+                    let vals = try? url.resourceValues(forKeys: Set(keys))
+                    if vals?.isSymbolicLink == true {
+                        enumerator.skipDescendants()
+                        continue
+                    }
+                    let name = url.lastPathComponent
+                    if vals?.isDirectory == true {
+                        if shouldSkipVocabularyEntry(name: name, isDirectory: true)
+                            || (url.pathComponents.count - rootDepth) >= 10 {
+                            enumerator.skipDescendants()
+                        }
+                        continue
+                    }
+                    let ext = url.pathExtension.lowercased()
+                    guard (ext == "md" || ext == "markdown"),
+                          !shouldSkipVocabularyEntry(name: name, isDirectory: false),
+                          !DictationVocabularyExtractor.isSensitiveTextOrPath(url.path)
+                    else { continue }
+                    let size = vals?.fileSize ?? 0
+                    guard size > 0, size <= 262_144 else { continue }
+                    let canonicalPath = url.standardizedFileURL.path
+                    guard seenFiles.insert(canonicalPath).inserted else { continue }
+                    let modified = vals?.contentModificationDate ?? .distantPast
+                    let focused = rootFocused || isUnderFocusRoot(canonicalPath)
+                    candidates.append((url, modified, focused))
+                }
+            }
+
+            candidates.sort { lhs, rhs in
+                if lhs.isFocused != rhs.isFocused { return lhs.isFocused }
+                return lhs.modifiedAt > rhs.modifiedAt
+            }
+
+            var focusedTexts: [String] = []
+            var regularTexts: [String] = []
+            for item in candidates.prefix(350) {
+                guard Date() < overallDeadline else { break }
+                guard let data = try? Data(contentsOf: item.url, options: [.uncached]),
+                      let rawText = String(data: data, encoding: .utf8),
+                      !rawText.isEmpty
+                else { continue }
+                let clipped = rawText.count > 12_000 ? String(rawText.prefix(12_000)) : rawText
+                if item.isFocused {
+                    focusedTexts.append(clipped)
+                } else {
+                    regularTexts.append(clipped)
+                }
+            }
+            return (focusedTexts, regularTexts)
+        }
     }
 
     func configureSnippetFolder(

@@ -24437,6 +24437,58 @@
         }
       }
     },
+    "Add Markdown Folder…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown-Ordner hinzufügen…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir carpeta Markdown…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un dossier Markdown…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdownフォルダを追加…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown 폴더 추가…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar pasta Markdown…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить папку Markdown…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加 Markdown 文件夹…"
+          }
+        }
+      }
+    },
     "Add Quick Action": {
       "localizations": {
         "de": {
@@ -34721,6 +34773,58 @@
         }
       }
     },
+    "Automatic Mac scan": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatischer Mac-Scan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Análisis automático del Mac"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyse automatique du Mac"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Macを自動スキャン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 자동 스캔"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificação automática do Mac"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автосканирование Mac"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动扫描 Mac"
+          }
+        }
+      }
+    },
     "Automatic Symbol": {
       "localizations": {
         "de": {
@@ -34769,6 +34873,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动符号"
+          }
+        }
+      }
+    },
+    "Automatic scan is off. Add folders below to index their folder and file names.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der automatische Scan ist deaktiviert. Fügen Sie unten Ordner hinzu, um deren Ordner- und Dateinamen zu indizieren."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El análisis automático está desactivado. Añade carpetas abajo para indexar sus nombres de carpeta y archivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'analyse automatique est désactivée. Ajoutez des dossiers ci-dessous pour indexer leurs noms de dossiers et de fichiers."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動スキャンはオフです。フォルダ名とファイル名をインデックスするには下にフォルダを追加してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 스캔이 꺼져 있습니다. 폴더 및 파일 이름을 인덱싱하려면 아래에 폴더를 추가하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A verificação automática está desativada. Adicione pastas abaixo para indexar os nomes das pastas e ficheiros."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автосканирование отключено. Добавьте папки ниже для индексации имён папок и файлов."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动扫描已关闭。请在下方添加文件夹以索引其文件夹和文件名。"
           }
         }
       }
@@ -35082,6 +35238,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "从你在听写后的编辑内容中自动学习拼写纠正和词汇。"
+          }
+        }
+      }
+    },
+    "Automatically reads .md files from your %lld Obsidian vault(s).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liest automatisch .md-Dateien aus Ihren %lld Obsidian-Vault(s)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lee automáticamente archivos .md de tus %lld bóvedas de Obsidian."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lit automatiquement les fichiers .md de vos %lld coffres Obsidian."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld個のObsidian保管庫から.mdファイルを自動的に読み込みます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld개의 Obsidian 보관함에서 .md 파일을 자동으로 읽습니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê automaticamente arquivos .md dos seus %lld cofres do Obsidian."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически читает файлы .md из %lld хранилищ(а) Obsidian."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动从你的 %lld 个 Obsidian 仓库读取 .md 文件。"
+          }
+        }
+      }
+    },
+    "Automatically scans vaults configured in Obsidian when present.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durchsucht automatisch in Obsidian konfigurierte Vaults, sofern vorhanden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analiza automáticamente las bóvedas configuradas en Obsidian cuando están presentes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analyse automatiquement les coffres configurés dans Obsidian lorsqu'ils sont présents."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidianで設定されている保管庫がある場合に自動的にスキャンします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian에 설정된 보관함이 있는 경우 자동으로 스캔합니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verifica automaticamente os cofres configurados no Obsidian quando presentes."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически сканирует настроенные хранилища Obsidian при их наличии."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若存在已配置的 Obsidian 仓库，则自动扫描。"
           }
         }
       }
@@ -45118,6 +45378,110 @@
         }
       }
     },
+    "Choose an Obsidian vault or Markdown notes folder.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie einen Obsidian-Vault oder einen Ordner mit Markdown-Notizen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una bóveda de Obsidian o una carpeta de notas Markdown."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un coffre Obsidian ou un dossier de notes Markdown."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidianの保管庫またはMarkdownノートフォルダを選択します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian 보관함 또는 Markdown 노트 폴더를 선택하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um cofre do Obsidian ou pasta de notas Markdown."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите хранилище Obsidian или папку с заметками Markdown."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择一个 Obsidian 仓库或 Markdown 笔记文件夹。"
+          }
+        }
+      }
+    },
+    "Choose an Obsidian vault or folder containing Markdown (.md) notes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie einen Obsidian-Vault oder einen Ordner mit Markdown-Notizen (.md)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige una bóveda de Obsidian o una carpeta con notas Markdown (.md)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un coffre Obsidian ou un dossier contenant des notes Markdown (.md)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidianの保管庫またはMarkdown（.md）ノートを含むフォルダを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian 보관함 또는 Markdown(.md) 노트가 있는 폴더를 선택하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha um cofre do Obsidian ou pasta com notas Markdown (.md)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите хранилище Obsidian или папку с заметками Markdown (.md)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择 Obsidian 仓库或包含 Markdown (.md) 笔记的文件夹。"
+          }
+        }
+      }
+    },
     "Choose an icon": {
       "localizations": {
         "de": {
@@ -45322,6 +45686,162 @@
           "stringUnit": {
             "state": "translated",
             "value": "选取要包含在启动器中的文件夹或 App。"
+          }
+        }
+      }
+    },
+    "Choose folders to include or focus on most (applied to folder and file names inside).": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie Ordner zum Einbeziehen oder besonders Fokussieren (gilt für Ordner- und Dateinamen darin)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige qué carpetas incluir o priorizar más (se aplica a los nombres de carpetas y archivos internos)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez les dossiers à inclure ou à privilégier (appliqué aux noms de dossiers et de fichiers qu'ils contiennent)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "含めるフォルダや重点的に学習するフォルダを選択します（中のフォルダ名とファイル名に適用）。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "포함하거나 가장 집중할 폴더를 선택하세요(내부 폴더 및 파일 이름에 적용됨)."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha pastas para incluir ou focar mais (aplicado aos nomes de pastas e arquivos internos)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папки для включения или максимального приоритета (применяется к именам папок и файлов внутри)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择要包含或重点关注的文件夹（应用于其中的文件夹和文件名）。"
+          }
+        }
+      }
+    },
+    "Choose folders to include or focus on most in the Mac word repository.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie Ordner zum Einbeziehen oder besonders Fokussieren im Mac-Wortarchiv."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige carpetas para incluir o priorizar más en el repositorio de palabras del Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez les dossiers à inclure ou privilégier dans le répertoire de mots du Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac単語リポジトリで含める、または重点的に参照するフォルダを選択します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 단어 저장소에 포함하거나 가장 집중할 폴더를 선택하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha pastas para incluir ou focar mais no repositório de palavras do Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папки для включения или приоритета в словаре Mac."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择要在 Mac 词汇库中包含或重点关注的文件夹。"
+          }
+        }
+      }
+    },
+    "Choose folders to include or focus on most in your Word Repository.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie Ordner zum Einbeziehen oder besonders Fokussieren in Ihrem Wortarchiv."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige carpetas para incluir o priorizar más en tu repositorio de palabras."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez les dossiers à inclure ou à privilégier dans votre répertoire de mots."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単語リポジトリで含める、または重点的に参照するフォルダを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단어 저장소에 포함하거나 가장 집중할 폴더를 선택하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha pastas para incluir ou focar mais no seu Repositório de Palavras."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите папки для включения или приоритета в вашем хранилище слов."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择要在词汇库中包含或重点关注的文件夹。"
           }
         }
       }
@@ -47358,6 +47878,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "清除听写分析数据"
+          }
+        }
+      }
+    },
+    "Clear Folders": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner leeren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Borrar carpetas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Effacer les dossiers"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダをクリア"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더 지우기"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpar pastas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очистить папки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除文件夹"
           }
         }
       }
@@ -83036,6 +83608,58 @@
         }
       }
     },
+    "Extract terms, headings, and [[wikilinks]] from .md notes in Obsidian vaults or chosen folders.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrahiert Begriffe, Überschriften und [[Wikilinks]] aus .md-Notizen in Obsidian-Vaults oder gewählten Ordnern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrae términos, encabezados y [[wikienlaces]] de notas .md en bóvedas de Obsidian o carpetas elegidas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrait les termes, titres et [[liens wiki]] des notes .md dans les coffres Obsidian ou dossiers choisis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian保管庫や選択フォルダ内の.mdノートから用語・見出し・[[ウィキリンク]]を抽出します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian 보관함 또는 선택한 폴더의 .md 노트에서 용어, 제목 및 [[위키링크]]를 추출합니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Extrai termos, títulos e [[wikilinks]] de notas .md em cofres do Obsidian ou pastas escolhidas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Извлекает термины, заголовки и [[вики-ссылки]] из заметок .md в хранилищах Obsidian или выбранных папках."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 Obsidian 仓库或选定文件夹的 .md 笔记中提取术语、标题和 [[双链]]。"
+          }
+        }
+      }
+    },
     "Extracting summary, action items & decisions…": {
       "localizations": {
         "de": {
@@ -86902,6 +87526,110 @@
         }
       }
     },
+    "Focus Most": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stark fokussieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Priorizar más"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prioriser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最重点"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최대 집중"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focar mais"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Макс. фокус"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重点关注"
+          }
+        }
+      }
+    },
+    "Focus Most folders are indexed first with highest prompt priority for their folder and file names. Include folders guarantee paths are scanned alongside or instead of the automatic Mac scan.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stark fokussierte Ordner werden zuerst mit höchster Prompt-Priorität für ihre Ordner- und Dateinamen indiziert. Einbezogene Ordner stellen sicher, dass Pfade zusätzlich zum oder statt des automatischen Mac-Scans durchsucht werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las carpetas en Priorizar más se indexan primero con máxima prioridad de contexto para sus nombres de carpeta y archivo. Las carpetas incluidas garantizan el análisis junto con el escaneo automático o en su lugar."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les dossiers Prioriser sont indexés en premier avec la priorité la plus élevée pour leurs noms de dossiers et fichiers. Les dossiers Inclus garantissent l'analyse en complément ou à la place du scan automatique."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「最重点」フォルダはフォルダ名・ファイル名が最優先でインデックスされ、プロンプト順位が最も高くなります。「含める」フォルダは自動スキャンと併用または単独で確実にスキャンされます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "최대 집중 폴더는 폴더와 파일 이름이 최우선 순위로 먼저 인덱싱됩니다. 포함 폴더는 자동 Mac 스캔과 함께 또는 대신 경로가 반드시 스캔되도록 보장합니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastas em Focar mais são indexadas primeiro com prioridade máxima para seus nomes de pastas e arquivos. Pastas incluídas garantem que esses caminhos sejam verificados junto ou no lugar da busca automática."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Папки «Макс. фокус» индексируются первыми с наивысшим приоритетом для имён их папок и файлов. Включённые папки гарантируют сканирование вместе с автосканированием или вместо него."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“重点关注”文件夹会以最高提示优先级优先索引其文件夹和文件名。“包含”文件夹可确保这些路径与自动扫描同时扫描，或在关闭自动扫描时单独扫描。"
+          }
+        }
+      }
+    },
     "Focus Timer": {
       "localizations": {
         "de": {
@@ -87002,6 +87730,110 @@
           "stringUnit": {
             "state": "translated",
             "value": "布局完成后聚焦此窗口。每个布局只能有一个窗口。"
+          }
+        }
+      }
+    },
+    "Focused": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fokussiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prioritario"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prioritaire"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重点"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "집중"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фокус"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重点"
+          }
+        }
+      }
+    },
+    "Focused %lld": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fokussiert %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prioritarios %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prioritaires %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重点 %lld"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "집중 %lld"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Focados %lld"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "В фокусе %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重点 %lld"
           }
         }
       }
@@ -87159,6 +87991,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "已达到文件夹层级上限"
+          }
+        }
+      }
+    },
+    "Folder Focus": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner-Fokus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enfoque de carpetas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Priorité des dossiers"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フォルダフォーカス"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "폴더 집중"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Foco de pastas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фокус на папках"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹重点"
           }
         }
       }
@@ -99499,6 +100383,58 @@
         }
       }
     },
+    "Include": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einbeziehen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclure"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "含める"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "포함"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включить"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含"
+          }
+        }
+      }
+    },
     "Include %@ in meetings": {
       "localizations": {
         "de": {
@@ -99547,6 +100483,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "在会议中包含 %@"
+          }
+        }
+      }
+    },
+    "Include Obsidian vaults": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian-Vaults einbeziehen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir bóvedas de Obsidian"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inclure les coffres Obsidian"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian保管庫を含める"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsidian 보관함 포함"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incluir cofres do Obsidian"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включать хранилища Obsidian"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "包含 Obsidian 仓库"
           }
         }
       }
@@ -104347,6 +105335,58 @@
         }
       }
     },
+    "Keep automatic whole-Mac folder and file name discovery running.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatische Mac-weite Erkennung von Ordner- und Dateinamen aktiv lassen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantener activo el descubrimiento automático de nombres de carpetas y archivos en todo el Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maintenir la découverte automatique des noms de dossiers et fichiers sur tout le Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac全体のフォルダ名・ファイル名の自動検出を引き続き有効にします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mac 전체의 폴더 및 파일 이름 자동 검색을 계속 실행합니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manter a descoberta automática de nomes de pastas e arquivos em todo o Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Продолжать автоматический поиск имён папок и файлов по всему Mac."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保持自动发现整个 Mac 中的文件夹和文件名。"
+          }
+        }
+      }
+    },
     "Keep conversations": {
       "localizations": {
         "de": {
@@ -106693,6 +107733,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "学习来源…"
+          }
+        }
+      }
+    },
+    "Learn from Markdown files": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus Markdown-Dateien lernen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprender de archivos Markdown"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apprendre des fichiers Markdown"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdownファイルから学習"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown 파일에서 학습"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aprender com arquivos Markdown"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Изучать файлы Markdown"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从 Markdown 文件学习"
           }
         }
       }
@@ -111242,6 +112334,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "设为收藏"
+          }
+        }
+      }
+    },
+    "Markdown": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Markdown"
           }
         }
       }
@@ -126792,6 +127936,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "未检测到声音"
+          }
+        }
+      }
+    },
+    "No specific folders selected. Automatic scan covers your whole Mac.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine speziellen Ordner gewählt. Der automatische Scan deckt Ihren gesamten Mac ab."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay carpetas específicas seleccionadas. El análisis automático cubre todo tu Mac."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun dossier spécifique sélectionné. L'analyse automatique couvre tout votre Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "特定のフォルダは選択されていません。自動スキャンがMac全体を対象とします。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "특정 폴더가 선택되지 않았습니다. 자동 스캔이 Mac 전체를 다룹니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhuma pasta específica selecionada. A verificação automática cobre todo o seu Mac."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Особые папки не выбраны. Автосканирование охватывает весь Mac."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未选择特定文件夹。自动扫描会覆盖整个 Mac。"
           }
         }
       }
@@ -144742,6 +145938,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "质数"
+          }
+        }
+      }
+    },
+    "Priority folders": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prioritätsordner"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Carpetas prioritarias"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dossiers prioritaires"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "優先フォルダ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "우선 폴더"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pastas prioritárias"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приоритетные папки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "优先文件夹"
           }
         }
       }
@@ -191672,6 +192920,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "此文件不是 szcast 快速链接导出文件。"
+          }
+        }
+      }
+    },
+    "This folder no longer exists.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Ordner existiert nicht mehr."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta carpeta ya no existe."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce dossier n'existe plus."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このフォルダはもう存在しません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 폴더는 더 이상 존재하지 않습니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta pasta não existe mais."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта папка больше не существует."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件夹已不存在。"
           }
         }
       }

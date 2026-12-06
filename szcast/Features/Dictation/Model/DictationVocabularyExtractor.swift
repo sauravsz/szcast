@@ -22,6 +22,7 @@ enum DictationWordSource: String, Codable, CaseIterable, Sendable, Hashable {
     case app
     case folder
     case file
+    case markdown
     case note
     case history
     case chat
@@ -33,6 +34,7 @@ enum DictationWordSource: String, Codable, CaseIterable, Sendable, Hashable {
         case .app: return String(localized: "Apps")
         case .folder: return String(localized: "Folders")
         case .file: return String(localized: "Files")
+        case .markdown: return String(localized: "Markdown")
         case .note: return String(localized: "Notes")
         case .history: return String(localized: "Dictation")
         case .chat: return String(localized: "AI Chats")
@@ -47,6 +49,76 @@ struct LearnedWordCandidate: Sendable, Equatable, Hashable {
     let corrected: String
 }
 
+enum DictationWordFolderFocus: String, Codable, Sendable, CaseIterable, Hashable {
+    case include
+    case focus
+}
+
+struct DictationWordRepoFolderScope: Codable, Sendable, Equatable, Hashable, Identifiable {
+    var path: String
+    var mode: DictationWordFolderFocus
+
+    var id: String { path }
+
+    static func abbreviate(
+        _ rawPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> String {
+        let home = homeDirectory.standardizedFileURL.path
+        let clean = expand(rawPath, homeDirectory: homeDirectory).standardizedFileURL.path
+        if clean == home { return "~" }
+        if clean.hasPrefix(home + "/") {
+            return "~" + clean.dropFirst(home.count)
+        }
+        return clean
+    }
+
+    static func normalizePaths(
+        _ rawPaths: [String],
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> [String] {
+        var seen = Set<String>()
+        return rawPaths.compactMap { raw in
+            let abbr = abbreviate(raw, homeDirectory: homeDirectory)
+            guard !abbr.isEmpty, seen.insert(abbr).inserted else { return nil }
+            return abbr
+        }
+    }
+
+    static func expand(
+        _ storedPath: String,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL {
+        guard storedPath.hasPrefix("~") else {
+            return URL(filePath: storedPath, directoryHint: .isDirectory).standardizedFileURL
+        }
+        let rest = String(storedPath.dropFirst().drop(while: { $0 == "/" }))
+        if rest.isEmpty { return homeDirectory.standardizedFileURL }
+        return homeDirectory.appending(path: rest, directoryHint: .isDirectory).standardizedFileURL
+    }
+
+    static func normalized(
+        _ scopes: [DictationWordRepoFolderScope],
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> [DictationWordRepoFolderScope] {
+        var seen: [String: Int] = [:]
+        var result: [DictationWordRepoFolderScope] = []
+        for scope in scopes {
+            let abbr = abbreviate(scope.path, homeDirectory: homeDirectory)
+            guard !abbr.isEmpty else { continue }
+            if let existingIdx = seen[abbr] {
+                if scope.mode == .focus {
+                    result[existingIdx].mode = .focus
+                }
+            } else {
+                seen[abbr] = result.count
+                result.append(DictationWordRepoFolderScope(path: abbr, mode: scope.mode))
+            }
+        }
+        return result
+    }
+}
+
 struct DictationWordEntry: Codable, Identifiable, Sendable, Hashable {
     var id: String
     var canonical: String
@@ -57,12 +129,56 @@ struct DictationWordEntry: Codable, Identifiable, Sendable, Hashable {
     var editLearnCount: Int
     var appBundleIDs: [String]
     var lastSeenAt: Date
+    var isFocused: Bool = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, canonical, sources, aliases, seenCount, confirmationCount, editLearnCount, appBundleIDs, lastSeenAt, isFocused
+    }
+
+    init(
+        id: String,
+        canonical: String,
+        sources: Set<DictationWordSource>,
+        aliases: [String],
+        seenCount: Int,
+        confirmationCount: Int,
+        editLearnCount: Int,
+        appBundleIDs: [String],
+        lastSeenAt: Date,
+        isFocused: Bool = false
+    ) {
+        self.id = id
+        self.canonical = canonical
+        self.sources = sources
+        self.aliases = aliases
+        self.seenCount = seenCount
+        self.confirmationCount = confirmationCount
+        self.editLearnCount = editLearnCount
+        self.appBundleIDs = appBundleIDs
+        self.lastSeenAt = lastSeenAt
+        self.isFocused = isFocused
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        canonical = try container.decode(String.self, forKey: .canonical)
+        sources = try container.decode(Set<DictationWordSource>.self, forKey: .sources)
+        aliases = try container.decodeIfPresent([String].self, forKey: .aliases) ?? []
+        seenCount = try container.decode(Int.self, forKey: .seenCount)
+        confirmationCount = try container.decode(Int.self, forKey: .confirmationCount)
+        editLearnCount = try container.decode(Int.self, forKey: .editLearnCount)
+        appBundleIDs = try container.decodeIfPresent([String].self, forKey: .appBundleIDs) ?? []
+        lastSeenAt = try container.decode(Date.self, forKey: .lastSeenAt)
+        isFocused = try container.decodeIfPresent(Bool.self, forKey: .isFocused) ?? false
+    }
 
     func relevanceScore(activeBundleID: String?, now: Date = Date()) -> Double {
         let sourceWeight = sources.map { source -> Double in
             switch source {
             case .learned: return 4.5
             case .screen: return 3.4
+            case .markdown: return 2.4
             case .history, .note: return 2.2
             case .app: return 1.8
             case .chat: return 1.6
@@ -71,12 +187,13 @@ struct DictationWordEntry: Codable, Identifiable, Sendable, Hashable {
             }
         }.max() ?? 1.0
 
+        let focusBoost = isFocused ? 4.0 : 0.0
         let affinityBoost = (activeBundleID.map { appBundleIDs.contains($0) } ?? false) ? 3.5 : 0.0
         let confirmBoost = min(5.0, Double(confirmationCount) * 0.8 + Double(editLearnCount) * 1.6)
         let frequencyBoost = log2(1.0 + Double(max(1, seenCount))) * 0.9
         let ageDays = max(0.0, now.timeIntervalSince(lastSeenAt) / 86_400.0)
         let recency = 1.0 / (1.0 + ageDays / 14.0)
-        return (sourceWeight + affinityBoost + confirmBoost + frequencyBoost) * recency
+        return (sourceWeight + focusBoost + affinityBoost + confirmBoost + frequencyBoost) * recency
     }
 }
 
@@ -280,6 +397,148 @@ enum DictationVocabularyExtractor {
         isCommonEnglishWord: (@Sendable (String) -> Bool)? = nil
     ) -> [String] {
         extractTerms(from: text, includePhrases: false, maxTerms: maxTerms, isCommonEnglishWord: isCommonEnglishWord)
+    }
+
+    private static let wikiLinkRegex = try? NSRegularExpression(pattern: #"\[\[([^\[\]]+)\]\]"#)
+    private static let fencedCodeRegex = try? NSRegularExpression(
+        pattern: #"```[\s\S]*?```"#, options: []
+    )
+    private static let urlRegex = try? NSRegularExpression(pattern: #"https?://\S+"#, options: [.caseInsensitive])
+    private static let markdownHeadingRegex = try? NSRegularExpression(
+        pattern: #"(?m)^#{1,4}\s+(.+)$"#
+    )
+
+    /// Extracts wikilinks, headings, aliases, and domain terms from Obsidian/Markdown notes while skipping secrets.
+    static func extractMarkdownTerms(
+        from content: String,
+        maxTerms: Int = 40,
+        isCommonEnglishWord: (@Sendable (String) -> Bool)? = nil
+    ) -> [String] {
+        guard !content.isEmpty, maxTerms > 0 else { return [] }
+
+        var results: [String] = []
+        var seen = Set<String>()
+
+        func appendTerm(_ raw: String) {
+            let clean = raw.trimmingCharacters(in: trimCharset)
+            let key = clean.lowercased()
+            guard clean.count >= 2, clean.count <= 42,
+                  results.count < maxTerms,
+                  clean.rangeOfCharacter(from: .letters) != nil,
+                  !isSensitiveTextOrPath(clean),
+                  !looksLikeSecretValue(clean)
+            else { return }
+            let words = clean.split(whereSeparator: \.isWhitespace)
+            if words.count > 1 {
+                guard words.count <= 3,
+                      words.allSatisfy({ !looksLikeNoiseOrHashToken(String($0)) }),
+                      words.contains(where: { !isGenericEnglishTerm(String($0), isCommonEnglishWord: isCommonEnglishWord) })
+                else { return }
+            } else {
+                guard !looksLikeNoiseOrHashToken(clean),
+                      !isGenericEnglishTerm(clean, isCommonEnglishWord: isCommonEnglishWord)
+                else { return }
+            }
+            guard seen.insert(key).inserted else { return }
+            results.append(clean)
+        }
+
+        // Strip optional YAML frontmatter (harvesting safe aliases/tags) and drop sensitive body lines.
+        var bodyLines: [String] = []
+        let allLines = content.components(separatedBy: .newlines)
+        var startBodyIndex = 0
+        if (content.hasPrefix("---\n") || content.hasPrefix("---\r\n")),
+           let endIdx = allLines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
+        {
+            var inAliasOrTagList = false
+            for line in allLines[1..<endIdx] {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                let lower = trimmed.lowercased()
+                if isSensitiveTextOrPath(lower) || looksLikeSecretValue(trimmed) {
+                    inAliasOrTagList = false
+                    continue
+                }
+                if lower.hasPrefix("aliases:") || lower.hasPrefix("tags:") {
+                    inAliasOrTagList = true
+                    let remainder = trimmed.drop { $0 != ":" }.dropFirst()
+                        .trimmingCharacters(in: CharacterSet(charactersIn: " []\"'"))
+                    for part in remainder.split(separator: ",") {
+                        appendTerm(String(part))
+                    }
+                } else if inAliasOrTagList && trimmed.hasPrefix("- ") {
+                    appendTerm(String(trimmed.dropFirst(2)))
+                } else if trimmed.contains(":") {
+                    inAliasOrTagList = false
+                }
+            }
+            startBodyIndex = endIdx + 1
+        }
+        for line in allLines[startBodyIndex...] where !isSensitiveTextOrPath(line) {
+            bodyLines.append(line)
+        }
+        let body = bodyLines.joined(separator: "\n")
+
+        // Strip fenced code blocks and URLs to avoid noisy code syntax or tokens.
+        var cleaned = body
+        if let fencedCodeRegex {
+            let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+            cleaned = fencedCodeRegex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: " ")
+        }
+        if let urlRegex {
+            let range = NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned)
+            cleaned = urlRegex.stringByReplacingMatches(in: cleaned, range: range, withTemplate: " ")
+        }
+
+        let nsCleaned = cleaned as NSString
+        if let wikiLinkRegex {
+            let matches = wikiLinkRegex.matches(in: cleaned, range: NSRange(location: 0, length: nsCleaned.length))
+            for match in matches where results.count < maxTerms {
+                let inner = nsCleaned.substring(with: match.range(at: 1))
+                for pipePart in inner.split(separator: "|") {
+                    let target = String(pipePart.split(separator: "#").first ?? pipePart)
+                    let words = target.split(whereSeparator: \.isWhitespace)
+                    if words.count >= 2 && words.count <= 3 {
+                        let hasDistinctive = words.contains {
+                            !isGenericEnglishTerm(String($0), isCommonEnglishWord: isCommonEnglishWord)
+                        }
+                        if hasDistinctive {
+                            appendTerm(words.joined(separator: " "))
+                        }
+                    }
+                    for word in words {
+                        appendTerm(String(word))
+                    }
+                }
+            }
+        }
+
+        if let markdownHeadingRegex {
+            let matches = markdownHeadingRegex.matches(in: cleaned, range: NSRange(location: 0, length: nsCleaned.length))
+            for match in matches where results.count < maxTerms {
+                let heading = nsCleaned.substring(with: match.range(at: 1))
+                let headingWords = heading.split(whereSeparator: \.isWhitespace)
+                if headingWords.count >= 2 && headingWords.count <= 3,
+                   headingWords.allSatisfy({ $0.first?.isUppercase == true }) {
+                    appendTerm(headingWords.joined(separator: " "))
+                }
+                for term in extractScreenContextTerms(
+                    from: heading, maxTerms: 6, isCommonEnglishWord: isCommonEnglishWord
+                ) {
+                    appendTerm(term)
+                }
+            }
+        }
+
+        let remaining = maxTerms - results.count
+        if remaining > 0 {
+            for term in extractDistinctiveTerms(
+                from: cleaned, maxTerms: remaining, isCommonEnglishWord: isCommonEnglishWord
+            ) {
+                appendTerm(term)
+            }
+        }
+
+        return results
     }
 
     /// Rejects hex hashes, YouTube-style random IDs, bracket/route tokens, and digit-heavy filenames.

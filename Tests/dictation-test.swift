@@ -1360,6 +1360,124 @@ struct DictationTest {
             "Word repository rejects common English nouns, YouTube IDs, UUIDs, chunks, and KeeSZ files"
         )
 
+        // Regression: user-focused folder scopes normalize cleanly and prioritize terms over general scan
+        let testHome = URL(filePath: "/Users/example", directoryHint: .isDirectory)
+        let normalizedScopes = DictationWordRepoFolderScope.normalized([
+            DictationWordRepoFolderScope(path: "/Users/example/AIOS", mode: .include),
+            DictationWordRepoFolderScope(path: "~/AIOS", mode: .focus),
+            DictationWordRepoFolderScope(path: "/Volumes/External/Research", mode: .include)
+        ], homeDirectory: testHome)
+        assertTrue(
+            normalizedScopes.count == 2
+                && normalizedScopes[0] == DictationWordRepoFolderScope(path: "~/AIOS", mode: .focus)
+                && normalizedScopes[1] == DictationWordRepoFolderScope(
+                    path: "/Volumes/External/Research", mode: .include
+                ),
+            "Folder scope normalization abbreviates home paths and promotes duplicates to focus"
+        )
+        assertTrue(
+            DictationWordRepoFolderScope.expand("~/AIOS", homeDirectory: testHome).path == "/Users/example/AIOS",
+            "Folder scope expansion resolves abbreviated home paths"
+        )
+
+        let focusRepoURL = simpleWordTempDir.appendingPathComponent("focus-repo.json")
+        let fillerFolders = (0..<240).map { "UnfocusedProj\($0)" }
+        let focusRepo = DictationWordRepository(fileURL: focusRepoURL, maxEntries: 200)
+        focusRepo.ingestMacMetadataSnapshot(
+            DictationWordRepository.MacVocabularySnapshot(
+                focusedFolderNames: ["PriorityWorkspace"],
+                focusedFileNames: ["SovereignPlaybook.md"],
+                folderNames: fillerFolders,
+                fileNames: ["UnfocusedNotes.md"]
+            )
+        )
+        let focusedTerms = focusRepo.relevantTerms(maxTerms: 5)
+        assertTrue(
+            focusedTerms.contains("PriorityWorkspace") && focusedTerms.contains("SovereignPlaybook"),
+            "Focused folders and their files outrank general Mac entries and survive pruning"
+        )
+        assertTrue(
+            focusRepo.focusedCount >= 2 && focusRepo.entries.first(where: { $0.canonical == "PriorityWorkspace" })?.isFocused == true,
+            "Focused entries track isFocused count accurately"
+        )
+        // Switching folder off focus resets isFocused on subsequent refresh
+        focusRepo.ingestMacMetadataSnapshot(
+            DictationWordRepository.MacVocabularySnapshot(
+                focusedFolderNames: [],
+                focusedFileNames: [],
+                folderNames: ["PriorityWorkspace"],
+                fileNames: ["SovereignPlaybook.md"]
+            )
+        )
+        assertTrue(
+            focusRepo.focusedCount == 0 && focusRepo.entries.first(where: { $0.canonical == "PriorityWorkspace" })?.isFocused == false,
+            "Removing folder focus clears stale isFocused flags on refresh"
+        )
+
+        // Legacy DictationWordEntry JSON without isFocused decodes cleanly
+        let legacyEntryJSON = """
+        {"id":"aios","canonical":"AIOS","sources":["folder"],"aliases":[],"seenCount":2,"confirmationCount":0,"editLearnCount":0,"appBundleIDs":[],"lastSeenAt":0}
+        """
+        let decodedLegacy = try? JSONDecoder().decode(DictationWordEntry.self, from: Data(legacyEntryJSON.utf8))
+        assertTrue(
+            decodedLegacy?.canonical == "AIOS" && decodedLegacy?.isFocused == false,
+            "Legacy DictationWordEntry JSON decodes safely with isFocused defaulting to false"
+        )
+
+        // Regression: Markdown / Obsidian extractor captures wikilinks, headings, aliases while skipping secrets & common English
+        let obsidianSample = """
+        ---
+        aliases: [SzcastDocs, RouteIQ]
+        api_key: supersecretvalue123456
+        tags: [knowledge, LocalFirst]
+        ---
+        # Agentic Orchestration
+        Review [[Subramanian Architecture|Subramanian]] and [[KuzuDB]].
+        Remember to check session and everything today.
+        ```swift
+        let secretVariableToken = "ignoredCodeBlock"
+        ```
+        """
+        let mdTerms = DictationVocabularyExtractor.extractMarkdownTerms(
+            from: obsidianSample,
+            maxTerms: 20,
+            isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+        )
+        assertTrue(
+            mdTerms.contains("SzcastDocs")
+                && mdTerms.contains("RouteIQ")
+                && mdTerms.contains("LocalFirst")
+                && mdTerms.contains("Agentic Orchestration")
+                && mdTerms.contains("Subramanian")
+                && mdTerms.contains("KuzuDB"),
+            "Markdown extractor extracts YAML aliases/tags, headings, and Obsidian wikilinks"
+        )
+        assertTrue(
+            !mdTerms.contains(where: {
+                let lower = $0.lowercased()
+                return lower.contains("supersecretvalue") || lower.contains("api_key")
+                    || lower.contains("ignoredcodeblock") || lower == "session" || lower == "everything"
+            }),
+            "Markdown extractor filters secrets, fenced code blocks, and common English words"
+        )
+
+        let mdRepoURL = simpleWordTempDir.appendingPathComponent("md-repo.json")
+        let mdRepo = DictationWordRepository(fileURL: mdRepoURL, maxEntries: 300)
+        mdRepo.ingestMacMetadataSnapshot(
+            DictationWordRepository.MacVocabularySnapshot(
+                focusedMarkdownTexts: ["# Sovereign Graph\nDiscuss [[ObsidianMirrors]]."],
+                markdownTexts: [obsidianSample]
+            )
+        )
+        assertTrue(
+            mdRepo.entries.contains(where: {
+                $0.canonical == "ObsidianMirrors" && $0.sources.contains(.markdown) && $0.isFocused
+            }) && mdRepo.entries.contains(where: {
+                $0.canonical == "KuzuDB" && $0.sources.contains(.markdown) && !$0.isFocused
+            }),
+            "Word repository indexes focused and regular Markdown/Obsidian terms under .markdown source"
+        )
+
         // Remote desktop & Antigravity IDE detection policy
         assertTrue(RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: "com.apple.ScreenSharing"), "Screen Sharing detected")
         assertTrue(!RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.apple.ScreenSharing"), "Screen Sharing excluded from third-party RD")
