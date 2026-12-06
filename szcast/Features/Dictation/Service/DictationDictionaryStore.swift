@@ -124,31 +124,86 @@ final class DictationDictionaryStore {
         defaults.set(keys, forKey: Self.enabledPacksDefaultsKey)
     }
 
+    // MARK: - Sanitization
+
+    private static func sanitizeTerm(_ raw: String) -> String {
+        let hasControl = raw.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+        let stripped: String
+        if hasControl {
+            stripped = String(
+                String.UnicodeScalarView(
+                    raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }
+                )
+            )
+        } else {
+            stripped = raw
+        }
+        return stripped.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func stripControlCharactersPreservingNewlinesAndTabs(_ raw: String) -> String {
+        let hasDisallowed = raw.unicodeScalars.contains { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return false }
+            return scalar != "\n" && scalar != "\r" && scalar != "\t"
+        }
+        guard hasDisallowed else { return raw }
+        let filtered = raw.unicodeScalars.filter { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return true }
+            return scalar == "\n" || scalar == "\r" || scalar == "\t"
+        }
+        return String(String.UnicodeScalarView(filtered))
+    }
+
     // MARK: - Word Management
 
     func addWord(canonical: String, aliases: [String] = [], category: String = "general", isAutoLearned: Bool = false) {
-        let trimmed = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.sanitizeTerm(canonical)
         guard !trimmed.isEmpty else { return }
+        let rawCategory = Self.sanitizeTerm(category)
+        let cleanCategory = rawCategory.isEmpty ? "general" : rawCategory
         if let index = words.firstIndex(where: { $0.canonical.caseInsensitiveCompare(trimmed) == .orderedSame }) {
             var existing = words[index]
             var set = Set(existing.aliases.map { $0.lowercased() })
             for alias in aliases {
-                let clean = alias.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !clean.isEmpty && !set.contains(clean.lowercased()) {
+                let clean = Self.sanitizeTerm(alias)
+                guard !clean.isEmpty else { continue }
+                if isAutoLearned && clean.caseInsensitiveCompare(trimmed) == .orderedSame {
+                    continue
+                }
+                if !set.contains(clean.lowercased()) {
                     existing.aliases.append(clean)
                     set.insert(clean.lowercased())
                 }
             }
             if !isAutoLearned && existing.isAutoLearned {
                 existing.isAutoLearned = false
-                if existing.category == "learned" && category != "learned" {
-                    existing.category = category
+                if existing.category == "learned" && cleanCategory != "learned" {
+                    existing.category = cleanCategory
                 }
             }
             words[index] = existing
         } else {
-            let cleanAliases = aliases.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-            let newWord = CustomWord(canonical: trimmed, aliases: cleanAliases, category: category, isAutoLearned: isAutoLearned)
+            var seen = Set<String>()
+            var cleanAliases: [String] = []
+            for alias in aliases {
+                let clean = Self.sanitizeTerm(alias)
+                guard !clean.isEmpty else { continue }
+                if isAutoLearned && clean.caseInsensitiveCompare(trimmed) == .orderedSame {
+                    continue
+                }
+                if seen.insert(clean.lowercased()).inserted {
+                    cleanAliases.append(clean)
+                }
+            }
+            if isAutoLearned && cleanAliases.isEmpty {
+                return
+            }
+            let newWord = CustomWord(
+                canonical: trimmed,
+                aliases: cleanAliases,
+                category: cleanCategory,
+                isAutoLearned: isAutoLearned
+            )
             words.insert(newWord, at: 0)
         }
         save()
@@ -179,8 +234,8 @@ final class DictationDictionaryStore {
 
     func learnCorrection(original: String, corrected: String) {
         guard selfLearningEnabled else { return }
-        let origClean = original.trimmingCharacters(in: .whitespacesAndNewlines)
-        let corrClean = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
+        let origClean = Self.sanitizeTerm(original)
+        let corrClean = Self.sanitizeTerm(corrected)
         guard !origClean.isEmpty, !corrClean.isEmpty, origClean.caseInsensitiveCompare(corrClean) != .orderedSame else { return }
         guard !isBlockedPair(heard: origClean, canonical: corrClean) else { return }
         let statKey = "\(origClean.lowercased())→\(corrClean)"
@@ -1146,12 +1201,15 @@ final class DictationDictionaryStore {
     // MARK: - Import & Export
 
     func importFromText(_ content: String) -> Int {
+        let sanitizedContent = Self.stripControlCharactersPreservingNewlinesAndTabs(content)
         var count = 0
         // Check if JSON
-        if let data = content.data(using: .utf8) {
+        if let data = sanitizedContent.data(using: .utf8) {
             if let decoded = try? JSONDecoder().decode([CustomWord].self, from: data) {
                 for word in decoded {
-                    addWord(canonical: word.canonical, aliases: word.aliases, category: word.category)
+                    let cleanCanon = Self.sanitizeTerm(word.canonical)
+                    guard !cleanCanon.isEmpty else { continue }
+                    addWord(canonical: cleanCanon, aliases: word.aliases, category: word.category)
                     count += 1
                 }
                 return count
@@ -1167,7 +1225,9 @@ final class DictationDictionaryStore {
             }
             if let wrapper = try? JSONDecoder().decode(WordsFileWrapper.self, from: data) {
                 for w in wrapper.words {
-                    addWord(canonical: w.canonical, aliases: w.aliases ?? [], category: w.category ?? "general")
+                    let cleanCanon = Self.sanitizeTerm(w.canonical)
+                    guard !cleanCanon.isEmpty else { continue }
+                    addWord(canonical: cleanCanon, aliases: w.aliases ?? [], category: w.category ?? "general")
                     count += 1
                 }
                 return count
@@ -1175,41 +1235,56 @@ final class DictationDictionaryStore {
         }
 
         // Structured RFC-4180 CSV spreadsheet (preferred when structured header or CSV syntax matches)
-        if CustomWordsCSV.looksLikeStructuredCSV(content) || (content.contains("\"") && content.contains(",")) {
-            if let rows = try? CustomWordsCSV.parse(content), !rows.isEmpty {
+        if CustomWordsCSV.looksLikeStructuredCSV(sanitizedContent)
+            || (sanitizedContent.contains("\"") && sanitizedContent.contains(","))
+        {
+            if let rows = try? CustomWordsCSV.parse(sanitizedContent), !rows.isEmpty {
                 for row in rows {
-                    addWord(canonical: row.canonical, aliases: row.aliases, category: row.category)
+                    let cleanCanon = Self.sanitizeTerm(row.canonical)
+                    guard !cleanCanon.isEmpty else { continue }
+                    addWord(canonical: cleanCanon, aliases: row.aliases, category: row.category)
                     count += 1
                 }
                 return count
             }
         }
 
-        // Plain text or legacy list: one per line ("canonical -> alias1, alias2", "canonical: alias", or CSV "canonical,alias1,alias2")
-        let lines = content.components(separatedBy: .newlines)
+        // Plain text or legacy list: one per line
+        // ("canonical -> alias1, alias2", "canonical: alias", or CSV "canonical,alias1,alias2")
+        let lines = sanitizedContent.components(separatedBy: .newlines)
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
             if trimmed.contains("->") {
                 let parts = trimmed.components(separatedBy: "->")
-                let canonical = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
-                let aliases = parts.count > 1 ? parts[1].components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } : []
+                let canonical = Self.sanitizeTerm(parts[0])
+                guard !canonical.isEmpty else { continue }
+                let aliases = parts.count > 1
+                    ? parts[1].components(separatedBy: ",").map { Self.sanitizeTerm($0) }
+                    : []
                 addWord(canonical: canonical, aliases: aliases)
                 count += 1
             } else if trimmed.contains(":") {
                 let parts = trimmed.components(separatedBy: ":")
-                let canonical = parts[0].trimmingCharacters(in: .whitespacesAndNewlines)
-                let aliases = parts.count > 1 ? parts[1].components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } : []
+                let canonical = Self.sanitizeTerm(parts[0])
+                guard !canonical.isEmpty else { continue }
+                let aliases = parts.count > 1
+                    ? parts[1].components(separatedBy: ",").map { Self.sanitizeTerm($0) }
+                    : []
                 addWord(canonical: canonical, aliases: aliases)
                 count += 1
             } else if trimmed.contains(",") {
-                let parts = trimmed.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                let parts = trimmed.components(separatedBy: ",")
+                    .map { Self.sanitizeTerm($0) }
+                    .filter { !$0.isEmpty }
                 if let canonical = parts.first {
                     addWord(canonical: canonical, aliases: Array(parts.dropFirst()))
                     count += 1
                 }
             } else {
-                addWord(canonical: trimmed)
+                let canonical = Self.sanitizeTerm(trimmed)
+                guard !canonical.isEmpty else { continue }
+                addWord(canonical: canonical)
                 count += 1
             }
         }
@@ -1274,24 +1349,65 @@ final class DictationDictionaryStore {
     }
 
     private func loadWords() {
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            do {
-                let data = try Data(contentsOf: fileURL)
-                let decoded = try JSONDecoder().decode([CustomWord].self, from: data)
-                let cleaned = decoded.filter { word in
-                    guard word.isAutoLearned else { return true }
-                    return word.aliases.contains {
-                        $0.caseInsensitiveCompare(word.canonical) != .orderedSame
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        do {
+            let data = try Data(contentsOf: fileURL)
+            let decoded = try JSONDecoder().decode([CustomWord].self, from: data)
+            var didMutate = false
+            var cleaned: [CustomWord] = []
+            cleaned.reserveCapacity(decoded.count)
+
+            for var word in decoded {
+                let cleanCanonical = Self.sanitizeTerm(word.canonical)
+                guard !cleanCanonical.isEmpty else {
+                    didMutate = true
+                    continue
+                }
+
+                var seenAliases = Set<String>()
+                var cleanAliases: [String] = []
+                for alias in word.aliases {
+                    let cleanAlias = Self.sanitizeTerm(alias)
+                    guard !cleanAlias.isEmpty else {
+                        didMutate = true
+                        continue
+                    }
+                    if seenAliases.insert(cleanAlias.lowercased()).inserted {
+                        cleanAliases.append(cleanAlias)
+                    } else {
+                        didMutate = true
                     }
                 }
-                words = cleaned
-                if cleaned.count != decoded.count {
-                    save()
+
+                if word.isAutoLearned {
+                    let canonicalLower = cleanCanonical.lowercased()
+                    let hasDistinctAlias = cleanAliases.contains { $0.lowercased() != canonicalLower }
+                    if !hasDistinctAlias {
+                        didMutate = true
+                        continue
+                    }
                 }
-                return
-            } catch {
-                Self.logger.error("Failed to load custom words: \(error.localizedDescription)")
+
+                let rawCategory = Self.sanitizeTerm(word.category)
+                let cleanCategory = rawCategory.isEmpty ? "general" : rawCategory
+                if cleanCanonical != word.canonical
+                    || cleanAliases != word.aliases
+                    || cleanCategory != word.category
+                {
+                    didMutate = true
+                    word.canonical = cleanCanonical
+                    word.aliases = cleanAliases
+                    word.category = cleanCategory
+                }
+                cleaned.append(word)
             }
+
+            words = cleaned
+            if didMutate {
+                save()
+            }
+        } catch {
+            Self.logger.error("Failed to load custom words: \(error.localizedDescription)")
         }
     }
 

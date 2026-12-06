@@ -14,7 +14,9 @@ struct BackupSettingsView: View {
     @State private var exportSelection = BackupCategory.all
     @State private var importSelection: Set<BackupCategory> = []
     @State private var exporting = false
+    @State private var openingBackup = false
     @State private var importingBackup = false
+    @State private var isPresented = false
     @State private var backupStatus: Status?
     @State private var backupFile: URL?
     @State private var openedManifest: BackupManifest?
@@ -93,12 +95,14 @@ struct BackupSettingsView: View {
                 } control: {
                     Button("Choose…") { chooseBackupFile() }
                         .buttonStyle(.brandSecondary(compact: true))
+                        .disabled(openingBackup || importingBackup)
                 }
 
                 if let manifest = openedManifest {
                     DashboardDivider()
                     BackupCategorySelection(
                         selection: $importSelection, available: available(in: manifest))
+                        .disabled(importingBackup)
                     DashboardDivider()
                     DashboardLabeledRow {
                         Text("Import selected items")
@@ -127,6 +131,7 @@ struct BackupSettingsView: View {
                 } control: {
                     Button("Choose…") { chooseRaycastFile() }
                         .buttonStyle(.brandSecondary(compact: true))
+                        .disabled(importing)
                 }
 
                 DashboardDivider()
@@ -205,7 +210,11 @@ struct BackupSettingsView: View {
                 }
             }
         }
-        .onDisappear { if !importingBackup { discardStagedBackup() } }
+        .onAppear { isPresented = true }
+        .onDisappear {
+            isPresented = false
+            if !importingBackup { discardStagedBackup() }
+        }
     }
 
     @ViewBuilder
@@ -280,13 +289,20 @@ struct BackupSettingsView: View {
     }
 
     private func chooseBackupFile() {
+        guard !openingBackup, !importingBackup else { return }
+        openingBackup = true
+        backupStatus = nil
         Task {
-            guard let url = await BackupActions.chooseBackupFile() else { return }
+            defer { openingBackup = false }
+            guard let url = await BackupActions.chooseBackupFile(), isPresented else { return }
             discardStagedBackup()
             backupFile = url
-            backupStatus = nil
             do {
                 let (staging, manifest) = try await BackupActions.openBackup(at: url)
+                guard isPresented else {
+                    staging.discard()
+                    return
+                }
                 openedStaging = staging
                 openedManifest = manifest
                 importSelection = manifest.categories
@@ -297,19 +313,27 @@ struct BackupSettingsView: View {
     }
 
     private func runBackupImport() {
-        guard let staging = openedStaging, !importingBackup, !importSelection.isEmpty else {
+        guard let staging = openedStaging, !openingBackup, !importingBackup,
+            !importSelection.isEmpty
+        else {
             return
         }
         importingBackup = true
+        backupStatus = nil
         let categories = importSelection
         Task {
             defer { importingBackup = false }
             let summary = await BackupActions.applyBackup(
                 categories, from: staging, to: core)
+            guard let summary else {
+                if !isPresented { discardStagedBackup() }
+                return
+            }
             // Staged files are adopted by the stores during apply, so the tree goes either way.
             discardStagedBackup()
             backupFile = nil
-            if let summary { backupStatus = .success(BackupActions.summaryText(summary)) }
+            let text = BackupActions.summaryText(summary)
+            backupStatus = summary.problems.isEmpty ? .success(text) : .failure(text)
         }
     }
 
@@ -318,11 +342,13 @@ struct BackupSettingsView: View {
         openedStaging?.discard()
         openedStaging = nil
         openedManifest = nil
+        importSelection = []
     }
 
     private func chooseRaycastFile() {
+        guard !importing else { return }
         Task {
-            guard let url = await BackupActions.pickRaycastFile() else { return }
+            guard let url = await BackupActions.pickRaycastFile(), isPresented else { return }
             raycastFile = url
             isRaycastExport = BackupActions.isRaycastExport(url)
             status = nil
@@ -340,7 +366,9 @@ struct BackupSettingsView: View {
             do {
                 let outcome = try await BackupActions.importRaycast(
                     core: core, file: file, passphrase: passphrase, options: selection)
-                status = .success(BackupActions.raycastText(outcome))
+                let text = BackupActions.raycastText(outcome)
+                let hasError = outcome.snippetsError != nil || outcome.quicklinksError != nil
+                status = hasError ? .failure(text) : .success(text)
                 passphrase = ""
             } catch {
                 status = .failure(error.localizedDescription)

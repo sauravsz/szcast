@@ -23,6 +23,7 @@ struct SystemsReaderTests {
         await testPartialBatchAndInvalidDraftKey()
         await testRateLimitAndAuthFailure()
         await testYouTubeExtractionCascadeAndSync()
+        await testSubtitlePriorityTTMLAndGuardrails()
 
         print("SystemsReaderTests: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -469,6 +470,135 @@ struct SystemsReaderTests {
         } else {
             expect(false, "Expected valid PATCH body with transcriptSegments and chapters")
         }
+    }
+
+    static func testSubtitlePriorityTTMLAndGuardrails() async {
+        // 1. VTT must be chosen before TTML when both appear in the language map.
+        let pickedTrackBox = LockedBox<String?>(nil)
+        let mixedMeta = """
+        {
+          "subtitles": {
+            "en": [
+              {"ext": "ttml", "url": "https://sub.example.com/caption.ttml"},
+              {"ext": "vtt", "url": "https://sub.example.com/caption.vtt"}
+            ]
+          }
+        }
+        """
+        let vttPayload = Data("WEBVTT\n\n00:00:01.000 --> 00:00:04.000\nPrefer WebVTT first\n".utf8)
+        let vttResult = await SystemsReaderYouTubeExtractor.extract(
+            for: "https://www.youtube.com/watch?v=c20j229cDGg",
+            gistlyAPIKey: nil,
+            transport: { request in
+                guard let url = request.url else { throw SystemsReaderService.ServiceError.decodingError }
+                let ok200 = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if url.host == "sub.example.com" {
+                    pickedTrackBox.replace(url.path)
+                    return (vttPayload, ok200)
+                }
+                throw SystemsReaderService.ServiceError.decodingError
+            },
+            ytDlpRunner: { _, _ in mixedMeta }
+        )
+        expect(pickedTrackBox.value == "/caption.vtt", "Prefers VTT subtitle track over TTML")
+        expect(vttResult?.segments.first?.text == "Prefer WebVTT first", "Parses preferred VTT track")
+
+        // 2. TTML <p begin="HH:MM:SS.mmm"> cues parse when only TTML is available.
+        let ttmlOnlyMeta = """
+        {
+          "subtitles": {
+            "en": [{"ext": "ttml", "url": "https://sub.example.com/only.ttml"}]
+          }
+        }
+        """
+        let ttmlPayload = Data(
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <tt xml:lang="en"><body><div>
+              <p begin="00:00:05.000" end="00:00:08.000">TTML cue parsed cleanly</p>
+            </div></body></tt>
+            """.utf8
+        )
+        let ttmlResult = await SystemsReaderYouTubeExtractor.extract(
+            for: "https://www.youtube.com/watch?v=c20j229cDGg",
+            gistlyAPIKey: nil,
+            transport: { request in
+                guard let url = request.url else { throw SystemsReaderService.ServiceError.decodingError }
+                let ok200 = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if url.host == "sub.example.com" {
+                    return (ttmlPayload, ok200)
+                }
+                throw SystemsReaderService.ServiceError.decodingError
+            },
+            ytDlpRunner: { _, _ in ttmlOnlyMeta }
+        )
+        expect(
+            ttmlResult?.segments.first?.startSec == 5 && ttmlResult?.segments.first?.text == "TTML cue parsed cleanly",
+            "Parses TTML timestamped cues when only TTML is returned"
+        )
+
+        // 3. Note-only draft save clears stale detectedTitle & selectionQuote instead of uploading stale page context.
+        let keychain = KeychainSecretStore(scope: "test.systemsreader.noteonly.\(UUID().uuidString)")
+        let suiteName = "test.systemsreader.noteonly.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let noteBodyBox = LockedBox<Data?>(nil)
+        let patchedPathsBox = LockedBox<[String]>([])
+        let noteService = SystemsReaderService(
+            keychain: keychain,
+            defaults: defaults,
+            transport: { request in
+                guard let url = request.url else { throw SystemsReaderService.ServiceError.decodingError }
+                let ok200 = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if url.path == "/api/save" {
+                    noteBodyBox.replace(request.httpBody)
+                    return (Data(#"{"ok":true,"id":"note-1","title":"Pure Note","location":"inbox"}"#.utf8), ok200)
+                }
+                if url.path == "/api/documents" && request.httpMethod == "GET" {
+                    let unsafeDocs = Data(
+                        """
+                        {"ok":true,"documents":[
+                          {"id":"../escape","url":"https://www.youtube.com/watch?v=c20j229cDGg","title":"Bad 1","youtube_video_id":"c20j229cDGg","chapters_json":[]},
+                          {"id":"dir/nested","url":"https://www.youtube.com/watch?v=c20j229cDGg","title":"Bad 2","youtube_video_id":"c20j229cDGg","chapters_json":[]}
+                        ]}
+                        """.replacingOccurrences(of: "\n", with: "").utf8
+                    )
+                    return (unsafeDocs, ok200)
+                }
+                if request.httpMethod == "PATCH" {
+                    patchedPathsBox.append(url.path)
+                    return (Data(#"{"ok":true}"#.utf8), ok200)
+                }
+                throw SystemsReaderService.ServiceError.decodingError
+            },
+            ytDlpRunner: { _, _ in mixedMeta }
+        )
+        noteService.apiKey = "sr_live_note_only"
+        let draft = SystemsReaderDraft(
+            urlsText: "",
+            detectedSource: .browserTab(appName: "Safari"),
+            detectedTitle: "Stale Tab Title",
+            selectionQuote: "Stale selected text",
+            location: .inbox
+        )
+        draft.noteText = "Pure note content"
+        noteService.activeDraft = draft
+        _ = await withCheckedContinuation { continuation in
+            noteService.onDraftSubmitted = { outcome in continuation.resume(returning: outcome) }
+            noteService.submitActiveDraft()
+        }
+        expect(draft.detectedTitle == nil && draft.selectionQuote == nil, "Note-only save clears stale title and selection quote")
+        if let rawNoteBody = noteBodyBox.value,
+           let json = try? JSONSerialization.jsonObject(with: rawNoteBody) as? [String: Any] {
+            expect(json["title"] == nil && json["selection"] == nil, "Note-only payload omits stale title and selection")
+        } else {
+            expect(false, "Expected JSON body for note-only save")
+        }
+
+        // 4. Unsafe document IDs must never trigger PATCH requests.
+        let unsafeSynced = await noteService.syncMissingYouTubeTranscripts(force: true)
+        expect(unsafeSynced == 0 && patchedPathsBox.snapshot().isEmpty, "Skips path-traversal document IDs before PATCH")
     }
 }
 

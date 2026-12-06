@@ -49,6 +49,7 @@ final class MeetingNotetakerCoordinator {
     }
 
     private(set) var phase: Phase = .idle
+    private(set) var isStartingRecording = false
     private(set) var notes: [MeetingNote] = []
     private(set) var isMuted = false
     private(set) var activeTitle: String = "Meeting"
@@ -79,6 +80,8 @@ final class MeetingNotetakerCoordinator {
     private let dictionaryStore: DictationDictionaryStore
     private let showMessage: (String, DialogTone) -> Void
 
+    @ObservationIgnored private var startTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionToken = UUID()
     @ObservationIgnored private var liveLoopTask: Task<Void, Never>?
     @ObservationIgnored private var timerTask: Task<Void, Never>?
     @ObservationIgnored private var hadActiveCallDuringSession = false
@@ -108,6 +111,7 @@ final class MeetingNotetakerCoordinator {
     }
 
     var isRecording: Bool {
+        if isStartingRecording { return true }
         if case .recording = phase { return true }
         return false
     }
@@ -172,7 +176,19 @@ final class MeetingNotetakerCoordinator {
         capture.onSamples = { samples in bufferRef.appendMic(samples) }
         systemAudioCapture.onSamples = { samples in bufferRef.appendSystem(samples) }
 
-        Task {
+        let token = UUID()
+        sessionToken = token
+        isStartingRecording = true
+        recordingElapsed = 0
+
+        startTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer {
+                if self.sessionToken == token {
+                    self.isStartingRecording = false
+                    self.startTask = nil
+                }
+            }
             do {
                 if settings.dictationMeetingCapturesSystemAudio {
                     do {
@@ -181,6 +197,10 @@ final class MeetingNotetakerCoordinator {
                         Self.logger.warning("System audio tap unavailable: \(error.localizedDescription)")
                     }
                 }
+                guard !Task.isCancelled, self.sessionToken == token else {
+                    _ = systemAudioCapture.stop()
+                    return
+                }
                 try await capture.start(
                     microphoneID: settings.dictationMicrophone,
                     whisperMode: false,
@@ -188,8 +208,14 @@ final class MeetingNotetakerCoordinator {
                     startMuted: mutedStart,
                     autoStopSilenceSeconds: settings.dictationAutoStopSilenceSeconds
                 )
+                guard !Task.isCancelled, self.sessionToken == token else {
+                    _ = await capture.stop()
+                    _ = systemAudioCapture.stop()
+                    return
+                }
                 let started = Date()
                 recordingElapsed = 0
+                isStartingRecording = false
                 phase = .recording(startedAt: started)
                 startLiveLoops(startedAt: started)
                 showMessage(
@@ -199,8 +225,10 @@ final class MeetingNotetakerCoordinator {
                     .neutral
                 )
             } catch {
+                guard self.sessionToken == token else { return }
                 capture.onSamples = nil
                 systemAudioCapture.onSamples = nil
+                _ = await capture.stop()
                 _ = systemAudioCapture.stop()
                 phase = .failed(error.localizedDescription)
                 showMessage(error.localizedDescription, .danger)
@@ -209,7 +237,28 @@ final class MeetingNotetakerCoordinator {
     }
 
     func stopRecording() {
+        if isStartingRecording {
+            let pendingStart = startTask
+            startTask = nil
+            isStartingRecording = false
+            sessionToken = UUID()
+            pendingStart?.cancel()
+            capture.onSamples = nil
+            systemAudioCapture.onSamples = nil
+            phase = .idle
+            Task { @MainActor [weak self] in
+                await pendingStart?.value
+                guard let self else { return }
+                _ = await self.capture.stop()
+                _ = self.systemAudioCapture.stop()
+                self.liveBuffer.clear()
+                self.isMuted = false
+                self.recordingElapsed = 0
+            }
+            return
+        }
         guard case .recording(let startedAt) = phase else { return }
+        let inFlightLiveLoop = liveLoopTask
         stopLiveLoops()
         capture.onSamples = nil
         systemAudioCapture.onSamples = nil
@@ -217,9 +266,11 @@ final class MeetingNotetakerCoordinator {
         let capturedUserNotes = liveUserNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         phase = .processing(progress: String(localized: "Processing meeting audio…"))
 
-        Task {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             let micSamples = await capture.stop()
             let systemSamples = systemAudioCapture.stop()
+            await inFlightLiveLoop?.value
             liveBuffer.clear()
             isMuted = false
 
@@ -241,17 +292,26 @@ final class MeetingNotetakerCoordinator {
 
     func cancelRecording() {
         guard isRecording else { return }
+        let pendingStart = startTask
+        startTask = nil
+        isStartingRecording = false
+        sessionToken = UUID()
+        pendingStart?.cancel()
+        let inFlightLiveLoop = liveLoopTask
         stopLiveLoops()
         capture.onSamples = nil
         systemAudioCapture.onSamples = nil
-        Task {
-            _ = await capture.stop()
-            _ = systemAudioCapture.stop()
-            liveBuffer.clear()
-            isMuted = false
-            recordingElapsed = 0
-            phase = .idle
-            showMessage(String(localized: "Meeting recording cancelled"), .neutral)
+        phase = .idle
+        Task { @MainActor [weak self] in
+            await pendingStart?.value
+            guard let self else { return }
+            _ = await self.capture.stop()
+            _ = self.systemAudioCapture.stop()
+            await inFlightLiveLoop?.value
+            self.liveBuffer.clear()
+            self.isMuted = false
+            self.recordingElapsed = 0
+            self.showMessage(String(localized: "Meeting recording cancelled"), .neutral)
         }
     }
 
@@ -439,7 +499,7 @@ final class MeetingNotetakerCoordinator {
         guard hasMic || hasSystem else { return }
 
         var newSegments = [TranscriptSegment]()
-        if hasMic, let micText = try? await transcribeQuickChunk(drained.mic), !micText.isEmpty {
+        if hasMic, !Task.isCancelled, let micText = try? await transcribeQuickChunk(drained.mic), !micText.isEmpty {
             newSegments.append(
                 TranscriptSegment(
                     speaker: "Me",
@@ -449,7 +509,7 @@ final class MeetingNotetakerCoordinator {
                 )
             )
         }
-        if hasSystem, let sysText = try? await transcribeQuickChunk(drained.system), !sysText.isEmpty {
+        if hasSystem, !Task.isCancelled, let sysText = try? await transcribeQuickChunk(drained.system), !sysText.isEmpty {
             newSegments.append(
                 TranscriptSegment(
                     speaker: "Others",
@@ -459,7 +519,7 @@ final class MeetingNotetakerCoordinator {
                 )
             )
         }
-        if !newSegments.isEmpty {
+        if !Task.isCancelled, !newSegments.isEmpty {
             liveSegments.append(contentsOf: newSegments)
         }
     }

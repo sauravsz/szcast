@@ -51,18 +51,25 @@ struct LearningContext: Hashable, Sendable {
     let isWeekend: Bool
 
     init(frontmostBundleID: String? = nil, hourBucket: Int = 0, isWeekend: Bool = false) {
-        self.frontmostBundleID = frontmostBundleID
+        let normalized = frontmostBundleID?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        self.frontmostBundleID = normalized?.isEmpty == false ? normalized : nil
         self.hourBucket = min(max(hourBucket, 0), 5)
         self.isWeekend = isWeekend
     }
 
-    static func capture(frontmostBundleID: String?, date: Date = Date(), calendar: Calendar = .current) -> Self {
+    static func capture(
+        frontmostBundleID: String?,
+        date: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Self {
         let components = calendar.dateComponents([.hour, .weekday], from: date)
-        let hour = components.hour ?? 12
+        let hour = min(max(components.hour ?? 12, 0), 23)
         let weekday = components.weekday ?? 2
         let isWeekend = weekday == 1 || weekday == 7
         return Self(
-            frontmostBundleID: frontmostBundleID?.lowercased(),
+            frontmostBundleID: frontmostBundleID,
             hourBucket: hour / 4,
             isWeekend: isWeekend)
     }
@@ -101,7 +108,7 @@ enum LearningRedaction {
             }
         }
         if let path {
-            let expanded = (path as NSString).expandingTildeInPath
+            let expanded = ((path as NSString).expandingTildeInPath as NSString).standardizingPath
             let lowerPath = expanded.lowercased()
             if containsSensitiveToken(lowerPath) { return true }
             let ext = (expanded as NSString).pathExtension.lowercased()
@@ -109,8 +116,13 @@ enum LearningRedaction {
             let fileName = (expanded as NSString).lastPathComponent.lowercased()
             if blockedFileNames.contains(fileName) { return true }
             for prefix in excludedPathPrefixes where !prefix.isEmpty {
-                let normPrefix = (prefix as NSString).expandingTildeInPath.lowercased()
-                if lowerPath == normPrefix || lowerPath.hasPrefix(normPrefix.hasSuffix("/") ? normPrefix : normPrefix + "/") {
+                let rawPrefix = ((prefix as NSString).expandingTildeInPath as NSString)
+                    .standardizingPath.lowercased()
+                let cleanPrefix =
+                    rawPrefix.count > 1 && rawPrefix.hasSuffix("/")
+                    ? String(rawPrefix.dropLast()) : rawPrefix
+                let boundary = cleanPrefix == "/" ? "/" : cleanPrefix + "/"
+                if lowerPath == cleanPrefix || lowerPath.hasPrefix(boundary) {
                     return true
                 }
             }
@@ -135,21 +147,27 @@ struct LearnedItemRecord: Equatable, Sendable {
 
     /// Projects decayed frecency forward to `now` using dual short/long half-lives without erasing lifetime hits.
     func effectiveFrecency(at now: Double) -> Double {
-        let elapsed = max(0, now - frecencyAnchor)
+        let safeDecayed = (decayedFrecency.isFinite && decayedFrecency >= 0) ? decayedFrecency : 0
+        let safeCount = max(0, interactionCount)
+        let elapsed = (now.isFinite && frecencyAnchor.isFinite) ? max(0, now - frecencyAnchor) : 0
         let recentDecay = exp(-elapsed / 604_800.0)
-        let decayed = decayedFrecency * recentDecay
-        let lifetimeFloor = log1p(Double(interactionCount)) * 0.35
-        return max(decayed, lifetimeFloor)
+        let decayed = safeDecayed * recentDecay
+        let lifetimeFloor = log1p(Double(safeCount)) * 0.35
+        let result = max(decayed, lifetimeFloor)
+        return result.isFinite ? result : 0
     }
 
     mutating func record(weight: Double, at now: Double) {
-        let elapsed = max(0, now - frecencyAnchor)
+        guard weight.isFinite, weight > 0, now.isFinite else { return }
+        let safeDecayed = (decayedFrecency.isFinite && decayedFrecency >= 0) ? decayedFrecency : 0
+        let elapsed = frecencyAnchor.isFinite ? max(0, now - frecencyAnchor) : 0
         let recentDecay = exp(-elapsed / 604_800.0)
-        decayedFrecency = decayedFrecency * recentDecay + weight
-        frecencyAnchor = now
-        totalWeight += weight
-        interactionCount += 1
-        lastUsedAt = max(lastUsedAt, now)
+        decayedFrecency = safeDecayed * recentDecay + weight
+        frecencyAnchor = frecencyAnchor.isFinite ? max(frecencyAnchor, now) : now
+        let safeTotal = (totalWeight.isFinite && totalWeight >= 0) ? totalWeight : 0
+        totalWeight = safeTotal + weight
+        interactionCount = max(0, interactionCount) + 1
+        lastUsedAt = lastUsedAt.isFinite ? max(lastUsedAt, now) : now
     }
 }
 
@@ -163,9 +181,11 @@ struct LearnedQueryPairRecord: Equatable, Sendable {
     var lastUsedAt: Double
 
     func effectiveAffinity(at now: Double) -> Double {
-        let elapsed = max(0, now - lastUsedAt)
+        guard score.isFinite, score > 0 else { return 0 }
+        let elapsed = (now.isFinite && lastUsedAt.isFinite) ? max(0, now - lastUsedAt) : 0
         let recencyMultiplier = 0.55 + 0.45 * exp(-elapsed / 1_209_600.0)
-        return score * recencyMultiplier
+        let result = score * recencyMultiplier
+        return result.isFinite ? result : 0
     }
 }
 
@@ -178,9 +198,11 @@ struct LearnedSkipPenaltyRecord: Equatable, Sendable {
     var lastSkippedAt: Double
 
     func activePenalty(at now: Double) -> Double {
-        let elapsed = max(0, now - lastSkippedAt)
+        guard skipCount.isFinite, skipCount > 0 else { return 0 }
+        let elapsed = (now.isFinite && lastSkippedAt.isFinite) ? max(0, now - lastSkippedAt) : 0
         let decay = exp(-elapsed / 2_592_000.0)
-        return skipCount * decay
+        let result = skipCount * decay
+        return result.isFinite ? result : 0
     }
 }
 

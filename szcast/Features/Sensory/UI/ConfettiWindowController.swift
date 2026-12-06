@@ -62,9 +62,10 @@ final class ConfettiWindowController {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.35
                 overlayWindow.animator().alphaValue = 0.0
-            } completionHandler: { [weak self] in
-                Task { @MainActor [weak self] in
-                    self?.close()
+            } completionHandler: { [weak self, weak overlayWindow] in
+                Task { @MainActor [weak self, weak overlayWindow] in
+                    guard let self, let overlayWindow, self.window === overlayWindow else { return }
+                    self.close()
                 }
             }
         }

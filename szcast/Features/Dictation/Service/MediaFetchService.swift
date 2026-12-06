@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 struct PodcastEpisodeResult: Identifiable, Hashable, Sendable {
     var id: String
@@ -109,22 +110,18 @@ enum MediaFetchService {
     }
 
     private static func runBrewInstall(packages: [String], brewURL: URL) async throws {
-        let process = Process()
-        process.executableURL = brewURL
-        process.arguments = ["install", "--quiet"] + packages
         var env = ExecutableLocator.environment(running: brewURL)
         env["HOMEBREW_NO_AUTO_UPDATE"] = "1"
         env["HOMEBREW_NO_INSTALL_CLEANUP"] = "1"
-        process.environment = env
-        let errPipe = Pipe()
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = errPipe
-
-        let handle = try process.runObservingExit()
-        await Task.detached(priority: .utility) { handle.wait() }.value
-        guard process.terminationStatus == 0 else {
-            let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
-            let errText = String(data: errData, encoding: .utf8) ?? "Exit \(process.terminationStatus)"
+        let result = try await runProcessDrainingPipes(
+            executableURL: brewURL,
+            arguments: ["install", "--quiet"] + packages,
+            environment: env,
+            captureStdout: false,
+            captureStderr: true
+        )
+        guard result.status == 0 else {
+            let errText = String(data: result.stderr, encoding: .utf8) ?? "Exit \(result.status)"
             throw FetchError.toolInstallFailed(errText.trimmingCharacters(in: .whitespacesAndNewlines))
         }
     }
@@ -276,34 +273,30 @@ enum MediaFetchService {
         let title = (try? await fetchYtdlpTitle(url: url, ytdlp: tools.ytdlp)) ?? (url.host ?? "Media")
         let outputTemplate = tempDir.appendingPathComponent("audio.%(ext)s").path
 
-        let process = Process()
-        process.executableURL = tools.ytdlp
-        process.arguments = [
-            "--no-playlist",
-            "--no-warnings",
-            "--ffmpeg-location", tools.ffmpeg.deletingLastPathComponent().path,
-            "--extract-audio",
-            "--audio-format", "wav",
-            "--postprocessor-args", "ffmpeg:-ar 16000 -ac 1",
-            "-o", outputTemplate,
-            url.absoluteString
-        ]
-        process.environment = ExecutableLocator.environment(running: tools.ytdlp)
-        let errPipe = Pipe()
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = errPipe
-
-        let handle = try process.runObservingExit()
-        await Task.detached(priority: .utility) { handle.wait() }.value
+        let result = try await runProcessDrainingPipes(
+            executableURL: tools.ytdlp,
+            arguments: [
+                "--no-playlist",
+                "--no-warnings",
+                "--ffmpeg-location", tools.ffmpeg.deletingLastPathComponent().path,
+                "--extract-audio",
+                "--audio-format", "wav",
+                "--postprocessor-args", "ffmpeg:-ar 16000 -ac 1",
+                "-o", outputTemplate,
+                url.absoluteString
+            ],
+            environment: ExecutableLocator.environment(running: tools.ytdlp),
+            captureStdout: false,
+            captureStderr: true
+        )
 
         let files = (try? FileManager.default.contentsOfDirectory(
             at: tempDir, includingPropertiesForKeys: nil
         )) ?? []
-        guard process.terminationStatus == 0,
+        guard result.status == 0,
             let audioFile = files.first(where: { $0.pathExtension.lowercased() == "wav" }) ?? files.first
         else {
-            let errText = String(data: errPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
-                ?? "Exit \(process.terminationStatus)"
+            let errText = String(data: result.stderr, encoding: .utf8) ?? "Exit \(result.status)"
             throw FetchError.toolExecutionFailed(errText.trimmingCharacters(in: .whitespacesAndNewlines))
         }
 
@@ -317,25 +310,112 @@ enum MediaFetchService {
             .appendingPathComponent("szcast-podcast-\(UUID().uuidString).\(ext)")
         defer { try? FileManager.default.removeItem(at: tempFile) }
 
-        let data = try await fetchDataEphemeral(from: url)
-        try data.write(to: tempFile, options: .atomic)
+        try await downloadFileEphemeral(from: url, to: tempFile)
         return try await DictationFileTranscriber.extractSamples(from: tempFile)
     }
 
     private static func fetchYtdlpTitle(url: URL, ytdlp: URL) async throws -> String? {
-        let process = Process()
-        process.executableURL = ytdlp
-        process.arguments = ["--no-playlist", "--no-warnings", "--print", "%(title)s", url.absoluteString]
-        process.environment = ExecutableLocator.environment(running: ytdlp)
-        let outPipe = Pipe()
-        process.standardOutput = outPipe
-        process.standardError = FileHandle.nullDevice
-        let handle = try process.runObservingExit()
-        await Task.detached(priority: .utility) { handle.wait() }.value
-        guard process.terminationStatus == 0 else { return nil }
-        let raw = String(data: outPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
+        let result = try await runProcessDrainingPipes(
+            executableURL: ytdlp,
+            arguments: ["--no-playlist", "--no-warnings", "--print", "%(title)s", url.absoluteString],
+            environment: ExecutableLocator.environment(running: ytdlp),
+            captureStdout: true,
+            captureStderr: false
+        )
+        guard result.status == 0 else { return nil }
+        let raw = String(data: result.stdout, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return (raw?.isEmpty == false) ? raw : nil
+    }
+
+    private static func runProcessDrainingPipes(
+        executableURL: URL,
+        arguments: [String],
+        environment: [String: String],
+        captureStdout: Bool,
+        captureStderr: Bool
+    ) async throws -> (status: Int32, stdout: Data, stderr: Data) {
+        try await Task.detached(priority: .utility) {
+            try runProcessDrainingPipesSync(
+                executableURL: executableURL,
+                arguments: arguments,
+                environment: environment,
+                captureStdout: captureStdout,
+                captureStderr: captureStderr
+            )
+        }.value
+    }
+
+    private static func runProcessDrainingPipesSync(
+        executableURL: URL,
+        arguments: [String],
+        environment: [String: String],
+        captureStdout: Bool,
+        captureStderr: Bool
+    ) throws -> (status: Int32, stdout: Data, stderr: Data) {
+        let process = Process()
+        process.executableURL = executableURL
+        process.arguments = arguments
+        process.environment = environment
+
+        let outPipe: Pipe? = captureStdout ? Pipe() : nil
+        let errPipe: Pipe? = captureStderr ? Pipe() : nil
+        process.standardOutput = outPipe ?? FileHandle.nullDevice
+        process.standardError = errPipe ?? FileHandle.nullDevice
+
+        let handle = try process.runObservingExit()
+
+        let outDataLock = OSAllocatedUnfairLock(initialState: Data())
+        let errDataLock = OSAllocatedUnfairLock(initialState: Data())
+        let group = DispatchGroup()
+
+        if let outPipe {
+            let outReader = outPipe.fileHandleForReading
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                let data = outReader.readDataToEndOfFile()
+                outDataLock.withLock { $0 = data }
+                group.leave()
+            }
+        }
+        if let errPipe {
+            let errReader = errPipe.fileHandleForReading
+            group.enter()
+            DispatchQueue.global(qos: .utility).async {
+                let data = errReader.readDataToEndOfFile()
+                errDataLock.withLock { $0 = data }
+                group.leave()
+            }
+        }
+
+        handle.wait()
+        group.wait()
+
+        return (
+            process.terminationStatus,
+            outDataLock.withLock { $0 },
+            errDataLock.withLock { $0 }
+        )
+    }
+
+    private static func downloadFileEphemeral(from url: URL, to destination: URL) async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 1_800
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        var req = URLRequest(url: url)
+        req.setValue("szcast/1.0", forHTTPHeaderField: "User-Agent")
+        let (downloadedURL, response) = try await session.download(for: req)
+        defer { try? FileManager.default.removeItem(at: downloadedURL) }
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw URLError(.badServerResponse)
+        }
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.moveItem(at: downloadedURL, to: destination)
     }
 
     private static func fetchDataEphemeral(from url: URL) async throws -> Data {

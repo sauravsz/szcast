@@ -35,9 +35,17 @@ struct HTTPAIProvider: AIProvider {
                     var decoder = AIStreamDecoder(shape: configuration.shape, secrets: secrets)
                     var chunk = Data()
                     chunk.reserveCapacity(2_048)
+                    var rawPrefix = Data()
+                    rawPrefix.reserveCapacity(min(AIProviderFailure.bodyLimit, 2_048))
                     // Per line, not per 2 KB: a short reply must show before the stream closes.
                     for try await byte in bytes {
                         try Task.checkCancellation()
+                        if rawPrefix.count < AIProviderFailure.bodyLimit {
+                            rawPrefix.append(byte)
+                        }
+                        if chunk.count >= Self.maxLineBytes {
+                            throw AIProviderError.malformedResponse
+                        }
                         chunk.append(byte)
                         if byte == 0x0A {
                             for event in try decoder.feed(chunk) { continuation.yield(event) }
@@ -52,6 +60,14 @@ struct HTTPAIProvider: AIProvider {
                         for event in try decoder.finish() { continuation.yield(event) }
                     }
                     guard decoder.isTerminal else {
+                        if !decoder.hasDecodedPayload,
+                            let message = Self.nonSSEErrorMessage(
+                                in: rawPrefix,
+                                contentType: response.value(forHTTPHeaderField: "Content-Type"),
+                                secrets: secrets)
+                        {
+                            throw AIProviderError.responseFailed(message)
+                        }
                         throw AIProviderError.responseFailed(
                             String(localized: "The connection closed before the response completed."))
                     }
@@ -112,6 +128,51 @@ struct HTTPAIProvider: AIProvider {
 
     /// A refusal's body comes with its headers; the status is never held longer than this for one.
     private static let bodyWait: Duration = .seconds(5)
+    private static let maxLineBytes = 4 * 1_048_576
+
+    private static func nonSSEErrorMessage(
+        in prefix: Data, contentType: String?, secrets: [String]
+    ) -> String? {
+        let raw = decodeBoundedUTF8(prefix)
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let isJSONType = contentType?.localizedCaseInsensitiveContains("json") == true
+        let looksLikeJSON = text.hasPrefix("{") || text.hasPrefix("[")
+        guard isJSONType || looksLikeJSON else { return nil }
+        let data = Data(text.utf8)
+        if let json = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) {
+            let said: String?
+            if let dict = json as? [String: Any],
+                dict["error"] == nil,
+                dict["message"] == nil,
+                dict["detail"] == nil,
+                dict["msg"] == nil,
+                dict["error_message"] == nil
+            {
+                said = nil
+            } else {
+                said = AIProviderFailure.providerMessage(in: data)
+            }
+            return AIProviderFailure.described(
+                AIProviderFailure.stopped, said: said, secrets: secrets)
+        }
+        if looksLikeJSON {
+            let said = AIProviderFailure.providerMessage(in: data)
+            return AIProviderFailure.described(
+                AIProviderFailure.stopped, said: said, secrets: secrets)
+        }
+        return nil
+    }
+
+    private static func decodeBoundedUTF8(_ data: Data) -> String {
+        if let text = String(bytes: data, encoding: .utf8) { return text }
+        for drop in 1...min(3, data.count) {
+            if let text = String(bytes: data.dropLast(drop), encoding: .utf8) {
+                return text
+            }
+        }
+        return String(bytes: data, encoding: .isoLatin1) ?? ""
+    }
 
     /// What arrived by the end, the cap or the wait; a broken-off body still leaves the status.
     private static func body(of bytes: URLSession.AsyncBytes) async -> Data {

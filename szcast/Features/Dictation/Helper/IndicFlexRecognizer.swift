@@ -99,8 +99,15 @@ final class IndicFlexRecognizer {
             throw DictationInferenceError.invalidAudio
         }
 
-        let chunkSamples = Int((metadata.chunkSeconds ?? 30.0) * Double(DictationWire.sampleRate))
+        let rawChunkSeconds = metadata.chunkSeconds ?? 30.0
+        guard rawChunkSeconds.isFinite, rawChunkSeconds > 0 else {
+            throw DictationInferenceError.incompatibleModel
+        }
+        let chunkSamples = Int(rawChunkSeconds * Double(DictationWire.sampleRate))
         let maxDecode = metadata.maxCacheSeqLen ?? 320
+        guard chunkSamples > 0, maxDecode > 0 else {
+            throw DictationInferenceError.incompatibleModel
+        }
         let prompt = Self.romanizedPrompt(
             language: language,
             promptIdsByLang: tokenizerConfig.promptIdsByLang,
@@ -132,13 +139,15 @@ final class IndicFlexRecognizer {
                 )
                 let features = try DictationTensor.array("features", from: prepOut)
                 let featLens = try DictationTensor.array("feat_lens", from: prepOut)
-                let validFeatFrames = featLens[0].intValue
+                guard featLens.count > 0 else { throw DictationInferenceError.incompatibleModel }
+                let validFeatFrames = max(0, featLens[0].intValue)
                 let melFrames = features.shape.last?.intValue ?? validFeatFrames
+                guard melFrames > 0 else { throw DictationInferenceError.incompatibleModel }
 
                 let attnMask = try DictationTensor.zeros([1, melFrames], type: .int32)
                 attnMask.withUnsafeMutableBufferPointer(ofType: Int32.self) { dst, _ in
                     dst.initialize(repeating: 0)
-                    for i in 0..<min(validFeatFrames, melFrames) { dst[i] = 1 }
+                    for i in 0..<min(validFeatFrames, min(melFrames, dst.count)) { dst[i] = 1 }
                 }
                 let encOut = try DictationTensor.predict(
                     encoder,
@@ -146,12 +155,14 @@ final class IndicFlexRecognizer {
                 )
                 let encStates = try DictationTensor.array("encoder_states", from: encOut)
                 let encLens = try DictationTensor.array("encoder_lengths", from: encOut)
-                let encLen = encLens[0].intValue
+                guard encLens.count > 0 else { throw DictationInferenceError.incompatibleModel }
+                let encLen = max(0, encLens[0].intValue)
                 let encTime = encStates.shape.count >= 2 ? encStates.shape[1].intValue : encLen
+                guard encTime > 0 else { throw DictationInferenceError.incompatibleModel }
 
                 let crossMask = try DictationTensor.zeros([1, 1, 1, encTime])
                 crossMask.withUnsafeMutableBufferPointer(ofType: Float.self) { dst, _ in
-                    for i in 0..<encTime { dst[i] = i < encLen ? 0 : -10_000 }
+                    for i in 0..<min(encTime, dst.count) { dst[i] = i < encLen ? 0 : -10_000 }
                 }
 
                 let state = decoder.makeState()

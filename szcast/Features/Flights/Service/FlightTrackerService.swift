@@ -10,6 +10,7 @@ public final class FlightTrackerService {
 
     private var cache: [String: (result: FlightResult, timestamp: Date)] = [:]
     private var inFlightQueries: Set<String> = []
+    private var latestKey: String?
     private let cacheTTL: TimeInterval = 600 // 10 minutes
 
     public func parseFlightCode(from rawQuery: String) -> String? {
@@ -54,11 +55,13 @@ public final class FlightTrackerService {
 
     public func resolveFlight(query: String) -> FlightResult? {
         guard let flightCode = parseFlightCode(from: query) else {
+            latestKey = nil
             activeResult = nil
             return nil
         }
 
         let key = flightCode.uppercased()
+        latestKey = key
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             activeResult = cached.result
             return cached.result
@@ -77,8 +80,12 @@ public final class FlightTrackerService {
     private func fetchFlight(code: String, key: String) async {
         defer { inFlightQueries.remove(key) }
 
-        // Mode A: Public FlightRadar24 search endpoint
-        guard let url = URL(string: "https://www.flightradar24.com/v1/search/web/find?query=\(code)&limit=1") else {
+        var components = URLComponents(string: "https://www.flightradar24.com/v1/search/web/find")
+        components?.queryItems = [
+            URLQueryItem(name: "query", value: code),
+            URLQueryItem(name: "limit", value: "1")
+        ]
+        guard let url = components?.url else {
             return
         }
 
@@ -87,8 +94,10 @@ public final class FlightTrackerService {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         do {
-            let (data, _) = try await URLSession.shared.data(for: request)
-            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let results = json["results"] as? [[String: Any]],
                   let first = results.first else {
                 return
@@ -146,7 +155,9 @@ public final class FlightTrackerService {
                 }
             }
             cache[key] = (result, Date())
-            activeResult = result
+            if latestKey == key {
+                activeResult = result
+            }
         } catch {
             // Flight lookup failed or offline; gracefully no-op
         }

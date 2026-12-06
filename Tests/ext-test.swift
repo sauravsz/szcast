@@ -197,6 +197,7 @@ struct ExtensionTests {
         actionIconChecks()
         deepLinkChecks()
         nodeShimChecks()
+        catalogAndNodeShimHardeningChecks()
         await runtimeChecks()
         await bundledModuleChecks()
         await navigationSearchRuntimeChecks()
@@ -324,6 +325,116 @@ struct ExtensionTests {
         check(
             "os.networkInterfaces gives a scope ID to IPv6 addresses only",
             interfaces.allSatisfy { ($0["scopeid"] is NSNumber) == ($0["family"] as? String == "IPv6") })
+    }
+
+    static func catalogAndNodeShimHardeningChecks() {
+        check(
+            "ExtensionCatalog rejects path traversal and invalid segment names",
+            !ExtensionCatalog.isValidManifestName("../evil")
+                && !ExtensionCatalog.isValidManifestName("foo/bar")
+                && !ExtensionCatalog.isValidManifestName("@scope/..")
+                && !ExtensionCatalog.isValidManifestName("@@")
+                && !ExtensionCatalog.isValidCommandName("../cmd")
+                && !ExtensionCatalog.isValidCommandName("a:b")
+                && ExtensionCatalog.isValidManifestName("@scope/pkg")
+                && ExtensionCatalog.isValidCommandName("cmd-1"))
+
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("ext-hardening-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let source = root.appendingPathComponent("src", isDirectory: true)
+        let installDir = root.appendingPathComponent("installed", isDirectory: true)
+        let outside = root.appendingPathComponent("outside.js")
+        do {
+            try fm.createDirectory(at: source, withIntermediateDirectories: true)
+            try Data("module.exports = {};".utf8).write(to: outside)
+            let badManifest =
+                #"{"name":"../escape","title":"Bad","commands":[{"name":"main","title":"Main","mode":"view"}]}"#
+            try Data(badManifest.utf8).write(to: source.appendingPathComponent("package.json"))
+            try Data("module.exports = {};".utf8).write(to: source.appendingPathComponent("main.js"))
+            var rejectedBadManifest = false
+            do {
+                _ = try ExtensionCatalog.install(from: source, in: installDir)
+            } catch {
+                rejectedBadManifest = true
+            }
+            check("ExtensionCatalog.install rejects traversal manifest name", rejectedBadManifest)
+
+            let symlinkManifest =
+                #"{"name":"good","title":"Good","commands":[{"name":"cmd","title":"Cmd","mode":"view"}]}"#
+            try Data(symlinkManifest.utf8).write(to: source.appendingPathComponent("package.json"))
+            try fm.createSymbolicLink(
+                at: source.appendingPathComponent("cmd.js"), withDestinationURL: outside)
+            var rejectedSymlinkBundle = false
+            do {
+                _ = try ExtensionCatalog.install(from: source, in: installDir)
+            } catch {
+                rejectedSymlinkBundle = true
+            }
+            check("ExtensionCatalog.install rejects symlinked bundle escaping source", rejectedSymlinkBundle)
+
+            let extRoot = root.appendingPathComponent("installed-ext", isDirectory: true)
+            let assets = extRoot.appendingPathComponent("assets", isDirectory: true)
+            try fm.createDirectory(at: assets, withIntermediateDirectories: true)
+            let iconManifest =
+                #"{"name":"good","title":"Good","icon":"icon.png","commands":[{"name":"cmd","title":"Cmd","mode":"view"}]}"#
+            try Data(iconManifest.utf8).write(to: extRoot.appendingPathComponent("package.json"))
+            try fm.createSymbolicLink(
+                at: assets.appendingPathComponent("icon.png"), withDestinationURL: outside)
+            let loaded = try ExtensionManifest.load(directory: extRoot)
+            let traversalManifest = ExtensionManifest(json: [
+                "name": "good", "title": "Good", "icon": "../outside.js",
+                "commands": [["name": "../outside", "title": "Bad", "mode": "view"]]
+            ])
+            check(
+                "InstalledExtension rejects iconPath and bundleURL outside root",
+                traversalManifest != nil
+                    && traversalManifest.map {
+                        InstalledExtension(manifest: $0, directory: extRoot).iconPath == nil
+                            && InstalledExtension(manifest: $0, directory: extRoot)
+                                .bundleURL(for: $0.commands[0]) == nil
+                    } == true)
+            check(
+                "InstalledExtension rejects symlinked icon escaping root",
+                InstalledExtension(manifest: loaded, directory: extRoot).iconPath == nil)
+        } catch {
+            check("ExtensionCatalog hardening fixture setup succeeds", false, "\(error)")
+        }
+
+        // ExtensionNodeShims: case-only APFS rename, copyFile same-identity guard, bounded counts.
+        let shim = ExtensionNodeShims()
+        func runShim(_ api: String, _ method: String, _ args: [Any]) -> [String: Any] {
+            let data = (try? JSONSerialization.data(withJSONObject: args)) ?? Data("[]".utf8)
+            let json = String(bytes: data, encoding: .utf8) ?? "[]"
+            let raw = shim.perform(api: api, method: method, argsJSON: json)
+            return (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]) ?? [:]
+        }
+        let lower = root.appendingPathComponent("sample.txt").path
+        let upper = root.appendingPathComponent("SAMPLE.txt").path
+        try? Data("keep-me".utf8).write(to: URL(fileURLWithPath: lower))
+        let renameResp = runShim("fs", "rename", [lower, upper])
+        check(
+            "fs.rename case-only preserves file contents on APFS",
+            renameResp["ok"] as? Bool == true
+                && (try? String(contentsOfFile: upper, encoding: .utf8)) == "keep-me")
+        let copySameResp = runShim("fs", "copyFile", [upper, upper])
+        check(
+            "fs.copyFile refuses copying onto same file identity with EINVAL",
+            copySameResp["ok"] as? Bool == false && copySameResp["code"] as? String == "EINVAL"
+                && (try? String(contentsOfFile: upper, encoding: .utf8)) == "keep-me")
+        let fdResp = runShim("fs", "open", [upper, 0, 0o644])
+        let fd = fdResp["value"] as? Int32 ?? -1
+        let hugeRead = runShim("fs", "read", [fd, 128 * 1024 * 1024])
+        if fd >= 0 { _ = runShim("fs", "close", [fd]) }
+        let hugeRange = runShim("fs", "readRange", [upper, 0, 128 * 1024 * 1024])
+        let hugeRand = runShim("crypto", "random", [128 * 1024 * 1024])
+        check(
+            "ExtensionNodeShims rejects oversized byte allocations with ERR_OUT_OF_RANGE",
+            fd >= 0
+                && hugeRead["code"] as? String == "ERR_OUT_OF_RANGE"
+                && hugeRange["code"] as? String == "ERR_OUT_OF_RANGE"
+                && hugeRand["code"] as? String == "ERR_OUT_OF_RANGE")
     }
 
     @MainActor

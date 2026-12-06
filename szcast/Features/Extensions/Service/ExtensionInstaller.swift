@@ -95,19 +95,26 @@ struct ExtensionInstaller: Sendable {
         return try locateManifestRoot(in: expanded)
     }
 
-    /// The store's zip wraps the extension in a directory; a local build may not. Accept either.
     private func locateManifestRoot(in directory: URL) throws -> URL {
         let fileManager = FileManager.default
-        if fileManager.fileExists(atPath: directory.appendingPathComponent("package.json").path) {
+        let rootManifest = directory.appendingPathComponent("package.json")
+        if fileManager.fileExists(atPath: rootManifest.path),
+            ExtensionCatalog.isResolvedStrictlyInside(rootManifest, parent: directory)
+        {
             return directory
         }
         let children =
             (try? fileManager.contentsOfDirectory(
                 at: directory, includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles])) ?? []
-        for child in children
-        where fileManager.fileExists(atPath: child.appendingPathComponent("package.json").path) {
-            return child
+        for child in children {
+            let manifest = child.appendingPathComponent("package.json")
+            if ExtensionCatalog.isResolvedStrictlyInside(child, parent: directory),
+                ExtensionCatalog.isResolvedStrictlyInside(manifest, parent: directory),
+                fileManager.fileExists(atPath: manifest.path)
+            {
+                return child
+            }
         }
         throw ExtensionStoreError.notAnExtension
     }
@@ -233,16 +240,23 @@ struct ExtensionInstaller: Sendable {
 
         // Closing the install stops the child, so a cancelled build can't outlive its workspace.
         var timeout: Task<Void, Never>?
-        defer { timeout?.cancel() }
+        defer {
+            timeout?.cancel()
+            pipe.fileHandleForReading.readabilityHandler = nil
+        }
         let result = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 // One resume, whichever of termination and timeout arrives first.
                 let state = ResumeGuard()
                 process.terminationHandler = { finished in
-                    let text = output.text()
-                    guard state.claim() else { return }
-                    continuation.resume(
-                        returning: CommandResult(status: finished.terminationStatus, output: text))
+                    let status = finished.terminationStatus
+                    DispatchQueue.global(qos: .utility).async {
+                        let text = output.text(timeout: 0.5)
+                        pipe.fileHandleForReading.readabilityHandler = nil
+                        guard state.claim() else { return }
+                        continuation.resume(
+                            returning: CommandResult(status: status, output: text))
+                    }
                 }
                 do {
                     try process.run()
@@ -273,8 +287,17 @@ struct ExtensionInstaller: Sendable {
 
     /// `Process` makes the child a group leader, so this reaches what the package manager spawned.
     private static func stop(_ process: Process) {
-        guard process.isRunning else { return }
-        kill(-process.processIdentifier, SIGTERM)
+        let pid = process.processIdentifier
+        guard pid > 0, process.isRunning else { return }
+        if kill(-pid, SIGTERM) != 0, errno == ESRCH {
+            _ = kill(pid, SIGTERM)
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .seconds(1)) {
+            guard process.isRunning, process.processIdentifier == pid else { return }
+            if kill(-pid, SIGKILL) != 0, errno == ESRCH {
+                _ = kill(pid, SIGKILL)
+            }
+        }
     }
 }
 
@@ -295,25 +318,35 @@ private final class ResumeGuard: @unchecked Sendable {
 /// Drained as it arrives, so a verbose child never blocks on a full pipe; only the end is kept.
 private final class OutputTail: @unchecked Sendable {
     private static let limit = 64 * 1024
-    private let lock = NSLock()
-    private let ended = DispatchSemaphore(value: 0)
+    private let condition = NSCondition()
     private var data = Data()
+    private var finished = false
 
     func append(_ chunk: Data) {
-        lock.lock()
-        defer { lock.unlock() }
+        condition.lock()
+        defer { condition.unlock() }
         data.append(chunk)
-        if data.count > Self.limit { data.removeSubrange(data.startIndex..<(data.endIndex - Self.limit)) }
+        if data.count > Self.limit {
+            data.removeSubrange(data.startIndex..<(data.endIndex - Self.limit))
+        }
     }
 
     func finish() {
-        ended.signal()
+        condition.lock()
+        finished = true
+        condition.broadcast()
+        condition.unlock()
     }
 
-    func text() -> String {
-        ended.wait()
-        lock.lock()
-        defer { lock.unlock() }
-        return String(decoding: data, as: UTF8.self)
+    func text(timeout: TimeInterval = 0.5) -> String {
+        let deadline = Date().addingTimeInterval(timeout)
+        condition.lock()
+        while !finished {
+            if !condition.wait(until: deadline) { break }
+        }
+        let snapshot = data
+        condition.unlock()
+        return String(bytes: snapshot, encoding: .utf8)
+            ?? String(bytes: snapshot, encoding: .isoLatin1) ?? ""
     }
 }

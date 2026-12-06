@@ -15,6 +15,7 @@ struct DisplayTweaksSettingsView: View {
     @State private var displays: [DisplayTweaksService.DisplayChoice] = []
     @State private var gammaTab: GammaControlTab = .black
     @State private var gammaSet = DisplayTweaksService.GammaSetData()
+    @State private var sliderSuppressionCount = 0
 
     var body: some View {
         @Bindable var bSettings = settings
@@ -268,18 +269,29 @@ struct DisplayTweaksSettingsView: View {
                 settings.displayTweaksDisplayID = first.id
             }
 
-            gammaSet = settings.displayTweaksGammaSet
-            gammaSet.updateResolvedPoints()
+            withSuppressedSliderCallbacks {
+                gammaSet = settings.displayTweaksGammaSet
+                gammaSet.updateResolvedPoints()
+            }
 
             if settings.displayTweaksEnabled {
                 service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
-            } else {
+            } else if service.hasAppliedTweaks {
                 service.restoreGamma()
             }
         }
     }
 
+    private func withSuppressedSliderCallbacks(_ update: () -> Void) {
+        sliderSuppressionCount += 1
+        update()
+        Task { @MainActor in
+            sliderSuppressionCount = max(0, sliderSuppressionCount - 1)
+        }
+    }
+
     private func onGammaSetChanged() {
+        guard sliderSuppressionCount == 0 else { return }
         gammaSet.updateResolvedPoints()
         settings.displayTweaksPreset = "Custom"
         if !settings.displayTweaksEnabled {
@@ -290,11 +302,13 @@ struct DisplayTweaksSettingsView: View {
     }
 
     private func resetToDefaults() {
-        gammaSet = DisplayTweaksService.GammaSetData.make(for: .neutral)
-        settings.displayTweaksPreset = "Default"
-        settings.displayTweaksEnabled = false
-        settings.displayTweaksGammaSet = gammaSet
-        service.restoreGamma()
+        withSuppressedSliderCallbacks {
+            gammaSet = DisplayTweaksService.GammaSetData.make(for: .neutral)
+            settings.displayTweaksPreset = "Default"
+            settings.displayTweaksEnabled = false
+            settings.displayTweaksGammaSet = gammaSet
+            service.restoreGamma()
+        }
     }
 
     private func applyPreset(_ preset: DisplayTweaksPreset) {
@@ -303,11 +317,13 @@ struct DisplayTweaksSettingsView: View {
             return
         }
 
-        gammaSet = DisplayTweaksService.GammaSetData.make(for: preset)
-        settings.displayTweaksPreset = preset.rawValue
-        settings.displayTweaksEnabled = true
-        settings.displayTweaksGammaSet = gammaSet
-        service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
+        withSuppressedSliderCallbacks {
+            gammaSet = DisplayTweaksService.GammaSetData.make(for: preset)
+            settings.displayTweaksPreset = preset.rawValue
+            settings.displayTweaksEnabled = true
+            settings.displayTweaksGammaSet = gammaSet
+            service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
+        }
     }
 
     private func importGammaSetFile() {
@@ -323,12 +339,14 @@ struct DisplayTweaksSettingsView: View {
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in
                 if let data = DisplayTweaksService.GammaSetData.parse(from: url) {
-                    gammaSet = data
-                    gammaSet.updateResolvedPoints()
-                    settings.displayTweaksPreset = "Gamma Control"
-                    settings.displayTweaksEnabled = true
-                    settings.displayTweaksGammaSet = gammaSet
-                    service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
+                    withSuppressedSliderCallbacks {
+                        gammaSet = data
+                        gammaSet.updateResolvedPoints()
+                        settings.displayTweaksPreset = "Gamma Control"
+                        settings.displayTweaksEnabled = true
+                        settings.displayTweaksGammaSet = gammaSet
+                        service.applyGammaSet(gammaSet, displayID: settings.displayTweaksDisplayID)
+                    }
                 }
             }
         }
@@ -344,6 +362,17 @@ struct GammaControlSliderRow: View {
     var range: ClosedRange<Double>
     var onChanged: () -> Void
 
+    private var interactiveValue: Binding<Double> {
+        Binding(
+            get: { value },
+            set: { newValue in
+                guard newValue != value else { return }
+                value = newValue
+                onChanged()
+            }
+        )
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             Text(title)
@@ -351,8 +380,7 @@ struct GammaControlSliderRow: View {
                 .foregroundColor(titleColor == .primary ? DashboardPalette.ink : titleColor)
                 .frame(width: 170, alignment: .leading)
 
-            Slider(value: $value, in: range, step: 0.01)
-                .onChange(of: value) { _, _ in onChanged() }
+            Slider(value: interactiveValue, in: range, step: 0.01)
 
             Text(String(format: "%.2f", value))
                 .font(.system(size: 12, design: .monospaced))

@@ -63,9 +63,10 @@ final class TranscriptPlaybackCoordinator {
         let box = self.box
         let bridge = PlaybackDelegateBridge { [weak self] in
             Task { @MainActor [weak self] in
-                self?.isPlaying = false
-                self?.currentTime = 0
-                self?.stopTimer()
+                guard let self, self.loadGeneration == gen else { return }
+                self.isPlaying = false
+                self.currentTime = 0
+                self.stopTimer()
             }
         }
 
@@ -181,9 +182,10 @@ final class TranscriptPlaybackCoordinator {
     private func startTimer() {
         stopTimer()
         let box = self.box
+        let gen = loadGeneration
         timerTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                guard let self, self.isPlaying else { break }
+                guard let self, self.isPlaying, self.loadGeneration == gen else { break }
                 let sampledTime: TimeInterval? = await withCheckedContinuation { continuation in
                     Self.audioQueue.async {
                         guard let player = box.player, player.isPlaying else {
@@ -193,7 +195,7 @@ final class TranscriptPlaybackCoordinator {
                         continuation.resume(returning: player.currentTime)
                     }
                 }
-                guard !Task.isCancelled, self.isPlaying else { break }
+                guard !Task.isCancelled, self.isPlaying, self.loadGeneration == gen else { break }
                 if let sampledTime {
                     self.currentTime = sampledTime
                 }

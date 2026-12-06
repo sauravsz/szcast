@@ -14,7 +14,9 @@ final class AgenticToolService: Sendable {
         [
             AITool(
                 name: "read_active_window",
-                description: "Inspects the currently active macOS application and frontmost window, returning the application name, bundle identifier, window title, and visible/selected text if accessible.",
+                description:
+                    "Inspects the currently active macOS application and frontmost window, returning the "
+                    + "application name, bundle identifier, window title, and visible/selected text if accessible.",
                 parameters: JSONValue([
                     "type": "object",
                     "properties": [:] as [String: Any],
@@ -24,7 +26,9 @@ final class AgenticToolService: Sendable {
             ),
             AITool(
                 name: "read_screen_ocr",
-                description: "Captures a screenshot of the main display and runs Apple Vision neural OCR to recognize and extract all text currently displayed on screen.",
+                description:
+                    "Captures a screenshot of the main display and runs Apple Vision neural OCR to "
+                    + "recognize and extract all text currently displayed on screen.",
                 parameters: JSONValue([
                     "type": "object",
                     "properties": [:] as [String: Any],
@@ -187,23 +191,30 @@ final class AgenticToolService: Sendable {
     }
 
     private func readScreenOCR(callID: String) async -> AIToolResult {
-        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("szcast_ocr_\(UUID().uuidString).png")
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast_ocr_\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: tempURL) }
 
-        let success = await Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-            process.arguments = ["-x", tempURL.path]
-            do {
-                try process.run()
-                process.waitUntilExit()
-                return process.terminationStatus == 0
-            } catch {
-                return false
-            }
-        }.value
+        let outcome: ProcessOutcome
+        do {
+            outcome = try await Self.runBoundedProcess(
+                executable: URL(fileURLWithPath: "/usr/sbin/screencapture"),
+                arguments: ["-x", tempURL.path],
+                timeout: 15,
+                outLimit: 16_384,
+                errLimit: 16_384
+            )
+        } catch {
+            return .failure(callID, "Unable to capture screen display image.")
+        }
+        if outcome.cancelled {
+            return .failure(callID, "Screen capture cancelled.")
+        }
+        if outcome.timedOut {
+            return .failure(callID, "Screen capture timed out.")
+        }
 
-        guard success,
+        guard outcome.status == 0,
               let image = NSImage(contentsOf: tempURL),
               let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
         else {
@@ -211,6 +222,7 @@ final class AgenticToolService: Sendable {
         }
 
         do {
+            guard !Task.isCancelled else { return .failure(callID, "Screen capture cancelled.") }
             guard let result = try await ScreenCaptureService.processImage(cgImage, mode: .textOCR) else {
                 return AIToolResult(callID: callID, content: "No readable text detected on screen.", isError: false)
             }
@@ -241,12 +253,18 @@ final class AgenticToolService: Sendable {
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
+                + "(KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            forHTTPHeaderField: "User-Agent")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-                return .failure(call.id, "HTTP request failed with status code \((response as? HTTPURLResponse)?.statusCode ?? 0)")
+            guard let httpResponse = response as? HTTPURLResponse,
+                (200...299).contains(httpResponse.statusCode)
+            else {
+                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+                return .failure(call.id, "HTTP request failed with status code \(code)")
             }
             guard let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
                 return .failure(call.id, "Unable to decode webpage response as text.")
@@ -290,43 +308,381 @@ final class AgenticToolService: Sendable {
     private func searchFiles(call: AIToolCall) async -> AIToolResult {
         guard let data = call.arguments.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let query = json["query"] as? String, !query.isEmpty
+              let rawQuery = json["query"] as? String
         else {
             return .failure(call.id, "Missing search query argument.")
         }
+        let query = rawQuery
+            .replacingOccurrences(of: #"[\r\n\0]"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            return .failure(call.id, "Missing search query argument.")
+        }
 
-        return await Task.detached {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
-            process.arguments = ["-name", query]
+        let arguments: [String]
+        if query.hasPrefix("-") {
+            let escaped = query
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "'", with: "\\'")
+            arguments = ["kMDItemFSName == '*\(escaped)*'cd"]
+        } else {
+            arguments = ["-name", query]
+        }
 
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = Pipe()
-
-            do {
-                try process.run()
-                process.waitUntilExit()
-
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                guard let output = String(data: data, encoding: .utf8) else {
-                    return AIToolResult(callID: call.id, content: "No files found.", isError: false)
-                }
-
-                let lines = output.components(separatedBy: .newlines)
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-
-                if lines.isEmpty {
-                    return AIToolResult(callID: call.id, content: "No files found matching '\(query)'.", isError: false)
-                }
-
-                let top = lines.prefix(15).joined(separator: "\n")
-                return AIToolResult(callID: call.id, content: "Found files:\n\(top)", isError: false)
-            } catch {
-                return AIToolResult.failure(call.id, "File search failed: \(error.localizedDescription)")
+        do {
+            let outcome = try await Self.runBoundedProcess(
+                executable: URL(fileURLWithPath: "/usr/bin/mdfind"),
+                arguments: arguments,
+                timeout: 15,
+                outLimit: 65_536,
+                errLimit: 16_384
+            )
+            if outcome.cancelled {
+                return .failure(call.id, "File search cancelled.")
             }
-        }.value
+            if outcome.timedOut {
+                return .failure(call.id, "File search timed out.")
+            }
+            let output = Self.decodeBoundedUTF8(outcome.stdout)
+            guard !output.isEmpty else {
+                return AIToolResult(callID: call.id, content: "No files found.", isError: false)
+            }
+
+            let lines = output.components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !AgentPathSafety.isForbiddenSensitivePath($0) }
+
+            if lines.isEmpty {
+                return AIToolResult(callID: call.id, content: "No files found matching '\(query)'.", isError: false)
+            }
+
+            let top = lines.prefix(15).joined(separator: "\n")
+            return AIToolResult(callID: call.id, content: "Found files:\n\(top)", isError: false)
+        } catch {
+            return .failure(call.id, "File search failed: \(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - Bounded Process Runner
+
+    private struct ProcessOutcome: Sendable {
+        let status: Int32
+        let stdout: Data
+        let stderr: Data
+        let timedOut: Bool
+        let cancelled: Bool
+    }
+
+    private static func runBoundedProcess(
+        executable: URL,
+        arguments: [String],
+        timeout: Int,
+        outLimit: Int,
+        errLimit: Int
+    ) async throws -> ProcessOutcome {
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        process.standardOutput = outPipe
+        process.standardError = errPipe
+
+        let session = BoundedProcessSession(
+            process: process,
+            outPipe: outPipe,
+            errPipe: errPipe,
+            outLimit: outLimit,
+            errLimit: errLimit
+        )
+        return try await withTaskCancellationHandler {
+            try await session.run(timeout: timeout)
+        } onCancel: {
+            session.cancel()
+        }
+    }
+
+    private final class BoundedPipeBuffer: @unchecked Sendable {
+        private let lock = NSLock()
+        private let limit: Int
+        private var data = Data()
+
+        init(limit: Int) { self.limit = limit }
+
+        func append(_ chunk: Data) {
+            guard !chunk.isEmpty else { return }
+            lock.lock()
+            if data.count < limit {
+                data.append(contentsOf: chunk.prefix(limit - data.count))
+            }
+            lock.unlock()
+        }
+
+        var contents: Data {
+            lock.lock()
+            defer { lock.unlock() }
+            return data
+        }
+    }
+
+    private final class BoundedProcessSession: @unchecked Sendable {
+        private struct State {
+            var starting = false
+            var started = false
+            var terminated = false
+            var outEOF = false
+            var errEOF = false
+            var cancelled = false
+            var timedOut = false
+            var status: Int32 = 0
+            var escalationScheduled = false
+            var escalationWorkItem: DispatchWorkItem?
+            var eofGraceWorkItem: DispatchWorkItem?
+            var timeoutTask: Task<Void, Never>?
+            var continuation: CheckedContinuation<ProcessOutcome, any Error>?
+        }
+
+        private let process: Process
+        private let outPipe: Pipe
+        private let errPipe: Pipe
+        private let outBuffer: BoundedPipeBuffer
+        private let errBuffer: BoundedPipeBuffer
+        private let lock = NSLock()
+        private var state = State()
+
+        init(process: Process, outPipe: Pipe, errPipe: Pipe, outLimit: Int, errLimit: Int) {
+            self.process = process
+            self.outPipe = outPipe
+            self.errPipe = errPipe
+            outBuffer = BoundedPipeBuffer(limit: outLimit)
+            errBuffer = BoundedPipeBuffer(limit: errLimit)
+        }
+
+        func run(timeout: Int) async throws -> ProcessOutcome {
+            try await withCheckedThrowingContinuation { continuation in
+                outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                    let data = handle.availableData
+                    if data.isEmpty {
+                        handle.readabilityHandler = nil
+                        self?.markOutEOF()
+                    } else {
+                        self?.outBuffer.append(data)
+                    }
+                }
+                errPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+                    let data = handle.availableData
+                    if data.isEmpty {
+                        handle.readabilityHandler = nil
+                        self?.markErrEOF()
+                    } else {
+                        self?.errBuffer.append(data)
+                    }
+                }
+                process.terminationHandler = { [weak self] finished in
+                    self?.markTerminated(status: finished.terminationStatus)
+                }
+
+                lock.lock()
+                if state.cancelled || Task.isCancelled {
+                    state.cancelled = true
+                    lock.unlock()
+                    clearHandlers()
+                    continuation.resume(
+                        returning: ProcessOutcome(
+                            status: -1, stdout: Data(), stderr: Data(),
+                            timedOut: false, cancelled: true))
+                    return
+                }
+                state.starting = true
+                state.continuation = continuation
+                lock.unlock()
+
+                do {
+                    try process.run()
+                } catch {
+                    clearHandlers()
+                    lock.lock()
+                    state.starting = false
+                    let cont = takeContinuationLocked()
+                    lock.unlock()
+                    cont?.resume(throwing: error)
+                    return
+                }
+
+                lock.lock()
+                state.starting = false
+                state.started = true
+                let shouldTerminate = (state.cancelled || Task.isCancelled) && !state.terminated
+                if shouldTerminate {
+                    state.cancelled = true
+                } else if !state.terminated {
+                    state.timeoutTask = Task.detached { [weak self] in
+                        try? await Task.sleep(for: .seconds(timeout))
+                        self?.markTimedOut()
+                    }
+                }
+                lock.unlock()
+
+                if shouldTerminate { terminateWithEscalation() }
+            }
+        }
+
+        func cancel() {
+            lock.lock()
+            state.cancelled = true
+            state.timeoutTask?.cancel()
+            state.timeoutTask = nil
+            let shouldTerminate = state.started && !state.terminated
+            let ready = !state.starting && !state.started
+            let cont = ready ? takeContinuationLocked() : nil
+            lock.unlock()
+
+            if shouldTerminate { terminateWithEscalation() }
+            if let cont {
+                clearHandlers()
+                cont.resume(
+                    returning: ProcessOutcome(
+                        status: -1, stdout: Data(), stderr: Data(),
+                        timedOut: false, cancelled: true))
+            }
+        }
+
+        private func markTimedOut() {
+            lock.lock()
+            guard state.started, !state.terminated, !state.cancelled else {
+                lock.unlock()
+                return
+            }
+            state.timedOut = true
+            lock.unlock()
+            terminateWithEscalation()
+        }
+
+        private func terminateWithEscalation() {
+            lock.lock()
+            guard state.started, !state.terminated, !state.escalationScheduled else {
+                lock.unlock()
+                return
+            }
+            state.escalationScheduled = true
+            let pid = process.processIdentifier
+            let work = DispatchWorkItem { [weak self] in
+                self?.escalateKill(pid: pid)
+            }
+            state.escalationWorkItem = work
+            lock.unlock()
+
+            if process.isRunning { process.terminate() }
+            DispatchQueue.global(qos: .utility).asyncAfter(
+                deadline: .now() + .milliseconds(300), execute: work)
+        }
+
+        private func escalateKill(pid: pid_t) {
+            lock.lock()
+            let shouldKill = !state.terminated && process.isRunning && pid > 0
+            lock.unlock()
+            if shouldKill { _ = kill(pid, SIGKILL) }
+        }
+
+        private func markTerminated(status: Int32) {
+            lock.lock()
+            state.terminated = true
+            state.status = status
+            state.timeoutTask?.cancel()
+            state.timeoutTask = nil
+            state.escalationWorkItem?.cancel()
+            state.escalationWorkItem = nil
+            let done = state.outEOF && state.errEOF
+            let cont = done ? takeContinuationLocked() : nil
+            if !done && state.eofGraceWorkItem == nil && state.continuation != nil {
+                let work = DispatchWorkItem { [weak self] in self?.finishOnEOFGrace() }
+                state.eofGraceWorkItem = work
+                DispatchQueue.global(qos: .utility).asyncAfter(
+                    deadline: .now() + .milliseconds(150), execute: work)
+            }
+            let outcome = snapshotOutcomeLocked()
+            lock.unlock()
+            if let cont {
+                clearHandlers()
+                cont.resume(returning: outcome)
+            }
+        }
+
+        private func markOutEOF() {
+            lock.lock()
+            state.outEOF = true
+            finishIfReadyLocked()
+        }
+
+        private func markErrEOF() {
+            lock.lock()
+            state.errEOF = true
+            finishIfReadyLocked()
+        }
+
+        private func finishIfReadyLocked() {
+            guard state.terminated, state.outEOF, state.errEOF else {
+                lock.unlock()
+                return
+            }
+            state.eofGraceWorkItem?.cancel()
+            state.eofGraceWorkItem = nil
+            let cont = takeContinuationLocked()
+            let outcome = snapshotOutcomeLocked()
+            lock.unlock()
+            if let cont {
+                clearHandlers()
+                cont.resume(returning: outcome)
+            }
+        }
+
+        private func finishOnEOFGrace() {
+            lock.lock()
+            state.eofGraceWorkItem = nil
+            let cont = takeContinuationLocked()
+            let outcome = snapshotOutcomeLocked()
+            lock.unlock()
+            if let cont {
+                clearHandlers()
+                try? outPipe.fileHandleForReading.close()
+                try? errPipe.fileHandleForReading.close()
+                cont.resume(returning: outcome)
+            }
+        }
+
+        private func takeContinuationLocked() -> CheckedContinuation<ProcessOutcome, any Error>? {
+            let cont = state.continuation
+            state.continuation = nil
+            return cont
+        }
+
+        private func snapshotOutcomeLocked() -> ProcessOutcome {
+            ProcessOutcome(
+                status: state.status,
+                stdout: outBuffer.contents,
+                stderr: errBuffer.contents,
+                timedOut: state.timedOut,
+                cancelled: state.cancelled
+            )
+        }
+
+        private func clearHandlers() {
+            outPipe.fileHandleForReading.readabilityHandler = nil
+            errPipe.fileHandleForReading.readabilityHandler = nil
+            process.terminationHandler = nil
+        }
+    }
+
+    private static func decodeBoundedUTF8(_ data: Data) -> String {
+        if let text = String(bytes: data, encoding: .utf8) { return text }
+        for drop in 1...min(3, data.count) {
+            if let text = String(bytes: data.dropLast(drop), encoding: .utf8) {
+                return text
+            }
+        }
+        return String(bytes: data, encoding: .isoLatin1) ?? ""
     }
 
     // MARK: - HTML Cleaner

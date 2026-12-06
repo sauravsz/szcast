@@ -10,6 +10,110 @@ enum DictationInsertionContext {
         let caretRect: CGRect?
     }
 
+    private static let terminalEmulatorBundleIDs: Set<String> = [
+        "com.googlecode.iterm2",
+        "com.apple.terminal",
+        "com.mitchellh.ghostty",
+        "dev.warp.warp-stable",
+        "org.alacritty",
+        "co.zeit.hyper",
+        "net.kovidgoyal.kitty",
+        "com.github.wez.wezterm"
+    ]
+
+    private static let editableAXRoles: Set<String> = [
+        "AXTextArea",
+        "AXTextField",
+        "AXSearchField",
+        "AXComboBox"
+    ]
+
+    /// Strips control characters (including NUL `\0`) while optionally keeping `\n`, `\r`, and `\t`.
+    static func stripControlCharacters(_ text: String, preserveNewlinesAndTabs: Bool = true) -> String {
+        let hasDisallowed = text.unicodeScalars.contains { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return false }
+            if preserveNewlinesAndTabs, scalar == "\n" || scalar == "\r" || scalar == "\t" {
+                return false
+            }
+            return true
+        }
+        guard hasDisallowed else { return text }
+        let filtered = text.unicodeScalars.filter { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return true }
+            return preserveNewlinesAndTabs && (scalar == "\n" || scalar == "\r" || scalar == "\t")
+        }
+        return String(String.UnicodeScalarView(filtered))
+    }
+
+    /// True for terminal emulators where scrollback selections are non-editable and must not trigger Command Mode.
+    static func isTerminalEmulator(_ bundleID: String?) -> Bool {
+        guard let lower = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+              !lower.isEmpty
+        else { return false }
+        return terminalEmulatorBundleIDs.contains(lower)
+    }
+
+    /// True only when an external AX element represents an editable text control rather than read-only or web content.
+    static func isCommandModeEditableElement(_ element: AXUIElement) -> Bool {
+        if isSecureAXElement(element) {
+            return false
+        }
+
+        var enabledRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXEnabledAttribute as CFString, &enabledRef) == .success,
+           let enabled = (enabledRef as? NSNumber)?.boolValue,
+           !enabled {
+            return false
+        }
+
+        var editableAttrRef: CFTypeRef?
+        let hasEditable = AXUIElementCopyAttributeValue(
+            element,
+            "AXEditable" as CFString,
+            &editableAttrRef
+        ) == .success
+        let explicitEditable = hasEditable ? (editableAttrRef as? NSNumber)?.boolValue : nil
+        if explicitEditable == false {
+            return false
+        }
+
+        var roleRef: CFTypeRef?
+        let role = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success
+            ? (roleRef as? String)
+            : nil
+        if role == "AXStaticText" {
+            return false
+        }
+
+        var selectedSettable = DarwinBoolean(false)
+        let selectedStatus = AXUIElementIsAttributeSettable(
+            element,
+            kAXSelectedTextAttribute as CFString,
+            &selectedSettable
+        )
+        var valueSettable = DarwinBoolean(false)
+        let valueStatus = AXUIElementIsAttributeSettable(
+            element,
+            kAXValueAttribute as CFString,
+            &valueSettable
+        )
+        let canSetSelected = selectedStatus == .success && selectedSettable.boolValue
+        let canSetValue = valueStatus == .success && valueSettable.boolValue
+
+        if role == "AXWebArea" {
+            return canSetSelected || canSetValue || explicitEditable == true
+        }
+        if canSetSelected || canSetValue || explicitEditable == true {
+            return true
+        }
+        if let role, editableAXRoles.contains(role) {
+            let explicitlyReadOnly = (valueStatus == .success && !valueSettable.boolValue)
+                || (selectedStatus == .success && !selectedSettable.boolValue)
+            return !explicitlyReadOnly
+        }
+        return false
+    }
+
     /// Reads security, optional Command Mode selection, and optional caret bounds in a single focused-element IPC lookup.
     static func readWakeSnapshot(
         in target: InjectionTarget?,
@@ -17,7 +121,7 @@ enum DictationInsertionContext {
         includeCaretRect: Bool
     ) -> WakeSnapshot {
         if let editor = target?.ownEditor {
-            let selected = includeSelectedText ? readSelectedText(from: editor) : nil
+            let selected = (includeSelectedText && editor.isEditable) ? readSelectedText(from: editor) : nil
             return WakeSnapshot(isSecure: false, selectedText: selected, caretRect: nil)
         }
         if IsSecureEventInputEnabled() {
@@ -51,12 +155,17 @@ enum DictationInsertionContext {
             return hasValidRange ? selectedRangeCache.range : nil
         }
 
+        let allowCommandModeSelection = includeSelectedText
+            && !isTerminalEmulator(app.bundleIdentifier)
+            && !isTerminalEmulator(NSWorkspace.shared.frontmostApplication?.bundleIdentifier)
+            && isCommandModeEditableElement(element)
+
         var selectedText: String?
-        if includeSelectedText {
+        if allowCommandModeSelection {
             var selectedVal: CFTypeRef?
             if AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedVal) == .success,
                let text = selectedVal as? String {
-                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmed = stripControlCharacters(text).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty { selectedText = trimmed }
             }
             if selectedText == nil, let cfRange = resolveSelectedRange(), cfRange.length > 0 {
@@ -64,7 +173,8 @@ enum DictationInsertionContext {
                 if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
                    let fullText = valueRef as? String,
                    let subrange = Range(NSRange(location: cfRange.location, length: cfRange.length), in: fullText) {
-                    let trimmed = String(fullText[subrange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    let trimmed = stripControlCharacters(String(fullText[subrange]))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     if !trimmed.isEmpty { selectedText = trimmed }
                 }
             }
@@ -87,7 +197,7 @@ enum DictationInsertionContext {
     private static func readSelectedText(from editor: any InjectableTextView) -> String? {
         let range = editor.selectedRange()
         guard range.length > 0, let str = Range(range, in: editor.string) else { return nil }
-        let sel = String(editor.string[str]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let sel = stripControlCharacters(String(editor.string[str])).trimmingCharacters(in: .whitespacesAndNewlines)
         return sel.isEmpty ? nil : sel
     }
 
@@ -146,10 +256,7 @@ enum DictationInsertionContext {
     /// Reads currently selected text in the focused element or editor for Command Mode rewrite.
     static func readSelectedText(in target: InjectionTarget?) -> String? {
         if let editor = target?.ownEditor {
-            let range = editor.selectedRange()
-            guard range.length > 0, let str = Range(range, in: editor.string) else { return nil }
-            let sel = String(editor.string[str]).trimmingCharacters(in: .whitespacesAndNewlines)
-            return sel.isEmpty ? nil : sel
+            return readSelectedText(from: editor)
         }
         guard let app = target?.externalApp else { return nil }
         guard let element = AccessibilityText.focusedElement(in: app) else { return nil }
@@ -158,7 +265,7 @@ enum DictationInsertionContext {
         var selectedVal: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedVal) == .success,
            let text = selectedVal as? String {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = stripControlCharacters(text).trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { return trimmed }
         }
 
@@ -174,14 +281,14 @@ enum DictationInsertionContext {
         guard AXValueGetValue(unsafeDowncast(selected, to: AXValue.self), .cfRange, &range), range.length > 0,
             let subrange = Range(NSRange(location: range.location, length: range.length), in: text)
         else { return nil }
-        let trimmed = String(text[subrange]).trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = stripControlCharacters(String(text[subrange])).trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 
     /// Safely reads non-sensitive full field text from an app or internal editor for post-dictation auto-learn diffing.
     static func readFieldText(in target: InjectionTarget?) -> String? {
         if let editor = target?.ownEditor {
-            return editor.string
+            return stripControlCharacters(editor.string)
         }
         guard let app = target?.externalApp,
               let element = AccessibilityText.focusedElement(in: app) else { return nil }
@@ -193,7 +300,7 @@ enum DictationInsertionContext {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &value) == .success,
               let text = value as? String else { return nil }
-        return text
+        return stripControlCharacters(text)
     }
 
     /// Safely reads focused window title and document/URL string while strictly redacting credential/2FA apps.
@@ -276,12 +383,13 @@ enum DictationInsertionContext {
               let swiftRange = Range(NSRange(location: originalRange.location, length: originalRange.length), in: originalValue)
         else { return false }
 
-        autoLearnBaseline = originalValue
+        let cleanText = stripControlCharacters(text)
+        autoLearnBaseline = stripControlCharacters(originalValue)
 
         var expected = originalValue
-        expected.replaceSubrange(swiftRange, with: text)
+        expected.replaceSubrange(swiftRange, with: cleanText)
 
-        let setterStatus = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFString)
+        let setterStatus = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, cleanText as CFString)
         guard setterStatus != .cannotComplete, setterStatus != .invalidUIElement else { return false }
 
         var observedRef: CFTypeRef?
@@ -296,8 +404,8 @@ enum DictationInsertionContext {
             return false
         }
 
-        let tailTrim = min(max(cursorOffsetFromEnd ?? 0, 0), text.count)
-        let utf16Advance = text[..<text.index(text.endIndex, offsetBy: -tailTrim)].utf16.count
+        let tailTrim = min(max(cursorOffsetFromEnd ?? 0, 0), cleanText.count)
+        let utf16Advance = cleanText[..<cleanText.index(cleanText.endIndex, offsetBy: -tailTrim)].utf16.count
         var finalRange = CFRange(location: originalRange.location + utf16Advance, length: 0)
         if let finalVal = AXValueCreate(.cfRange, &finalRange) {
             _ = AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, finalVal)
@@ -331,8 +439,10 @@ enum DictationInsertionContext {
 
     private static func context(_ text: String, range: NSRange) -> DictationTextFormatter.Context? {
         guard let selected = Range(range, in: text) else { return nil }
+        let before = stripControlCharacters(String(text[..<selected.lowerBound]))
+        let after = stripControlCharacters(String(text[selected.upperBound...]))
         return .init(
-            before: text[..<selected.lowerBound],
-            after: text[selected.upperBound...])
+            before: before[...],
+            after: after[...])
     }
 }

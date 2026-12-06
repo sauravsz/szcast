@@ -102,6 +102,14 @@ struct MCPTests {
         expect(
             MCPSlug.make(from: "github", existing: ["github", "github-2"]) == "github-3",
             "and keeps counting past the first collision")
+        expect(
+            MCPSlug.normalize("Café — Tools!!") == "cafe-tools",
+            "diacritics fold to ASCII and punctuation collapses cleanly")
+        let boundary = String(repeating: "a", count: MCPSlug.maxLength - 1) + " b"
+        expect(
+            !MCPSlug.normalize(boundary).hasSuffix("-")
+                && MCPSlug.normalize(boundary).count <= MCPSlug.maxLength,
+            "normalization never leaves a trailing separator at maxLength")
     }
 
     static func toolNamesRouteBackToTheirServer() {
@@ -143,6 +151,21 @@ struct MCPTests {
         expect(
             ai?.origin == "Files" && ai?.title == "read_file",
             "the transcript pair travels with the tool, so the AI layer never parses a wire name")
+
+        let colliding = JSONValue([
+            "tools": [
+                ["name": "foo/bar"],
+                ["name": "foo:bar"],
+                ["name": "foo/bar"]
+            ]
+        ])
+        let disambiguated = MCPTool.list(
+            colliding, serverID: id, serverSlug: "fs", serverTitle: "Files")
+        expect(
+            disambiguated.count == 2
+                && Set(disambiguated.map(\.wireName)).count == 2
+                && disambiguated.allSatisfy { $0.wireName.count <= MCPToolName.maxLength },
+            "distinct canonical tools with colliding wire names are disambiguated while duplicates drop")
     }
 
     static func outputFlattensToWhatAModelCanRead() {

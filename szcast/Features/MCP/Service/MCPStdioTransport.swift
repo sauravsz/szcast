@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// A local server over its own stdin/stdout, one newline-delimited JSON-RPC message per line.
@@ -8,6 +9,82 @@ final class MCPStdioTransport: MCPTransport {
         let timeout: Task<Void, Never>
     }
 
+    /// Serializes pipe writes/closes and buffers stderr off `@MainActor`.
+    private nonisolated final class StdioIO: @unchecked Sendable {
+        private static let stderrLimit = 8_192
+
+        private let writeQueue = DispatchQueue(
+            label: "com.sauravsz.szcast.mcp.stdio.io", qos: .userInitiated)
+        private let stderrCondition = NSCondition()
+        private var writer: FileHandle?
+        private var writerClosed = false
+        private var stderrBuffer = Data()
+        private var stderrEOF = false
+
+        init(writer: FileHandle) {
+            self.writer = writer
+        }
+
+        func write(_ data: Data, onFailure: @escaping @Sendable (Error) -> Void) {
+            writeQueue.async {
+                guard !self.writerClosed, let writer = self.writer else { return }
+                do {
+                    try writer.write(contentsOf: data)
+                } catch {
+                    onFailure(error)
+                }
+            }
+        }
+
+        func closeInput() {
+            writeQueue.async {
+                guard !self.writerClosed else { return }
+                self.writerClosed = true
+                try? self.writer?.close()
+                self.writer = nil
+            }
+        }
+
+        func appendStderr(_ data: Data) {
+            guard !data.isEmpty else { return }
+            stderrCondition.lock()
+            stderrBuffer.append(data)
+            if stderrBuffer.count > Self.stderrLimit {
+                stderrBuffer.removeFirst(stderrBuffer.count - Self.stderrLimit)
+            }
+            stderrCondition.unlock()
+        }
+
+        func markStderrEOF() {
+            stderrCondition.lock()
+            stderrEOF = true
+            stderrCondition.broadcast()
+            stderrCondition.unlock()
+        }
+
+        func awaitStderrDetail(timeout: TimeInterval) -> String {
+            let deadline = Date().addingTimeInterval(timeout)
+            stderrCondition.lock()
+            while !stderrEOF {
+                if !stderrCondition.wait(until: deadline) { break }
+            }
+            let raw = String(bytes: stderrBuffer, encoding: .utf8)
+                ?? String(bytes: stderrBuffer, encoding: .isoLatin1) ?? ""
+            let detail = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            stderrBuffer.removeAll(keepingCapacity: false)
+            stderrCondition.unlock()
+            return detail
+        }
+
+        func clearStderr() {
+            stderrCondition.lock()
+            stderrEOF = true
+            stderrBuffer.removeAll(keepingCapacity: false)
+            stderrCondition.broadcast()
+            stderrCondition.unlock()
+        }
+    }
+
     var onNotification: ((String, JSONValue) -> Void)?
     var onExit: ((String) -> Void)?
 
@@ -15,15 +92,14 @@ final class MCPStdioTransport: MCPTransport {
     private let arguments: [String]
     private let environment: [String: String]
     private var process: Process?
-    private var input: FileHandle?
+    private var io: StdioIO?
     private var outputBuffer = Data()
-    private var stderrBuffer = Data()
+    private var generation = UUID()
     private var nextID = 1
     private var pending: [Int: PendingRequest] = [:]
 
     /// An unterminated line this long means whatever is talking is not an MCP server.
     private static let outputLimit = 8 * 1_048_576
-    private static let stderrLimit = 8_192
 
     init(command: String, arguments: [String], environment: [String: String]) {
         self.command = command
@@ -52,40 +128,72 @@ final class MCPStdioTransport: MCPTransport {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = stderr
-        stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
+
+        let expectedGeneration = UUID()
+        generation = expectedGeneration
+        let channel = StdioIO(writer: stdin.fileHandleForWriting)
+        let stdoutHandle = stdout.fileHandleForReading
+        let stderrHandle = stderr.fileHandleForReading
+
+        stdoutHandle.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
-            Task { @MainActor in self?.consumeOutput(data) }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
+            Task { @MainActor in
+                guard self?.generation == expectedGeneration else { return }
+                self?.consumeOutput(data)
+            }
         }
-        stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
+        stderrHandle.readabilityHandler = { handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
-            Task { @MainActor in self?.consumeStderr(data) }
+            if data.isEmpty {
+                handle.readabilityHandler = nil
+                channel.markStderrEOF()
+            } else {
+                channel.appendStderr(data)
+            }
         }
-        process.terminationHandler = { [weak self] process in
-            let status = process.terminationStatus
-            Task { @MainActor in self?.didExit(status: status) }
+        process.terminationHandler = { [weak self] finished in
+            let status = finished.terminationStatus
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let detail = channel.awaitStderrDetail(timeout: 0.25)
+                stdoutHandle.readabilityHandler = nil
+                stderrHandle.readabilityHandler = nil
+                Task { @MainActor in
+                    self?.didExit(
+                        status: status, detail: detail, expectedGeneration: expectedGeneration)
+                }
+            }
         }
         do {
             try process.run()
         } catch {
-            stdout.fileHandleForReading.readabilityHandler = nil
-            stderr.fileHandleForReading.readabilityHandler = nil
+            stdoutHandle.readabilityHandler = nil
+            stderrHandle.readabilityHandler = nil
+            channel.clearStderr()
+            channel.closeInput()
             throw MCPTransportError.launchFailed(error.localizedDescription)
         }
         self.process = process
         // A server that dies mid-write must fail the write, not SIGPIPE szcast.
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
-        input = stdin.fileHandleForWriting
+        io = channel
     }
 
     func request(_ method: String, _ params: [String: Any]?) async throws -> JSONValue {
+        try Task.checkCancellation()
         guard isRunning else { throw MCPTransportError.notRunning }
         let id = nextID
         nextID += 1
         let timeout: Duration = method == "tools/call" ? .seconds(60) : .seconds(15)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
                 let watchdog = Task { [weak self] in
                     try? await Task.sleep(for: timeout)
                     guard !Task.isCancelled else { return }
@@ -95,7 +203,8 @@ final class MCPStdioTransport: MCPTransport {
                 do {
                     try send(
                         MCPProtocol.request(
-                            id: id, method: method, params: params, newlineTerminated: true))
+                            id: id, method: method, params: params, newlineTerminated: true),
+                        requestID: id)
                 } catch {
                     finish(id, with: .failure(error))
                 }
@@ -113,20 +222,36 @@ final class MCPStdioTransport: MCPTransport {
         stop(error: MCPTransportError.notRunning)
     }
 
-    /// Closing stdin is the clean exit — the server leaves on EOF — and SIGTERM is the backstop.
+    /// Closing stdin is the clean exit; `SIGTERM` then `SIGKILL` backstop any wedged server.
     private func stop(error: Error) {
         guard let process else { return }
+        let pid = process.processIdentifier
         process.terminationHandler = nil
         cleanup(error: error)
-        Task.detached {
+        Task.detached(priority: .utility) {
             try? await Task.sleep(for: .seconds(1))
-            if process.isRunning { process.terminate() }
+            guard pid > 0, process.isRunning, process.processIdentifier == pid else { return }
+            if Darwin.kill(-pid, SIGTERM) != 0, errno == ESRCH {
+                _ = Darwin.kill(pid, SIGTERM)
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard process.isRunning, process.processIdentifier == pid else { return }
+            if Darwin.kill(-pid, SIGKILL) != 0, errno == ESRCH {
+                _ = Darwin.kill(pid, SIGKILL)
+            }
         }
     }
 
-    private func send(_ data: Data) throws {
-        guard let input else { throw MCPTransportError.notRunning }
-        try input.write(contentsOf: data)
+    private func send(_ data: Data, requestID: Int? = nil) throws {
+        guard isRunning, let io else { throw MCPTransportError.notRunning }
+        let expectedGeneration = generation
+        io.write(data) { [weak self] error in
+            guard let requestID else { return }
+            Task { @MainActor [weak self] in
+                guard self?.generation == expectedGeneration else { return }
+                self?.finish(requestID, with: .failure(error))
+            }
+        }
     }
 
     private func consumeOutput(_ data: Data) {
@@ -159,30 +284,14 @@ final class MCPStdioTransport: MCPTransport {
         }
     }
 
-    /// Termination can beat the last read, and what a server printed on its way out is the reason.
-    private func drainStderr() {
-        guard let handle = (process?.standardError as? Pipe)?.fileHandleForReading else { return }
-        handle.readabilityHandler = nil
-        consumeStderr(handle.readDataToEndOfFile())
-    }
-
-    private func consumeStderr(_ data: Data) {
-        guard !data.isEmpty else { return }
-        stderrBuffer.append(data)
-        guard stderrBuffer.count > Self.stderrLimit else { return }
-        stderrBuffer.removeFirst(stderrBuffer.count - Self.stderrLimit)
-    }
-
     private func finish(_ id: Int, with result: Result<JSONValue, Error>) {
         guard let request = pending.removeValue(forKey: id) else { return }
         request.timeout.cancel()
         request.continuation.resume(with: result)
     }
 
-    private func didExit(status: Int32) {
-        drainStderr()
-        let detail = String(decoding: stderrBuffer, as: UTF8.self)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    private func didExit(status: Int32, detail: String, expectedGeneration: UUID) {
+        guard generation == expectedGeneration else { return }
         let message =
             detail.isEmpty ? String(localized: "The server exited with status \(status).") : detail
         // Pending calls are failed before the owner hears, or closing would overwrite the reason.
@@ -191,14 +300,15 @@ final class MCPStdioTransport: MCPTransport {
     }
 
     private func cleanup(error: Error) {
+        generation = UUID()
         process?.terminationHandler = nil
         (process?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
         (process?.standardError as? Pipe)?.fileHandleForReading.readabilityHandler = nil
-        try? input?.close()
+        io?.clearStderr()
+        io?.closeInput()
+        io = nil
         process = nil
-        input = nil
         outputBuffer.removeAll(keepingCapacity: false)
-        stderrBuffer.removeAll(keepingCapacity: false)
         let requests = pending
         pending.removeAll()
         for request in requests.values {

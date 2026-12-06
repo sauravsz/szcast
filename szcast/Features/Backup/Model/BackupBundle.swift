@@ -80,7 +80,8 @@ struct BackupBundle: Sendable {
         private let encoder: JSONEncoder
 
         init(url: URL) throws {
-            FileManager.default.createFile(atPath: url.path, contents: nil)
+            FileManager.default.createFile(
+                atPath: url.path, contents: nil, attributes: [.posixPermissions: 0o600])
             handle = try FileHandle(forWritingTo: url)
             encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
@@ -103,25 +104,75 @@ struct BackupBundle: Sendable {
     /// Mapped and decoded lazily, so a gigabyte of history costs one clip of resident memory.
     func clipboardItems() -> some Sequence<BackupClipboardItem> {
         let data = (try? Data(contentsOf: clipboardItemsURL, options: .mappedIfSafe)) ?? Data()
+        return Self.lazyClipboardItems(from: data, onLineError: nil)
+    }
+
+    /// Streams clipboard entries while surfacing unreadable files and corrupt lines.
+    func streamClipboardItems(
+        onLineError: (@Sendable (Error?) -> Void)?
+    ) throws -> AnySequence<BackupClipboardItem> {
+        guard FileManager.default.fileExists(atPath: clipboardItemsURL.path) else {
+            return AnySequence([])
+        }
+        let values = try clipboardItemsURL.resourceValues(
+            forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isSymbolicLink != true, values.isRegularFile != false else {
+            throw BackupFormatError.unreadable
+        }
+        let data = try Data(contentsOf: clipboardItemsURL, options: .mappedIfSafe)
+        return AnySequence(Self.lazyClipboardItems(from: data, onLineError: onLineError))
+    }
+
+    private static func lazyClipboardItems(
+        from data: Data,
+        onLineError: (@Sendable (Error?) -> Void)?
+    ) -> AnySequence<BackupClipboardItem> {
         let lines = sequence(state: data.startIndex) { start -> Data? in
             while start < data.endIndex {
                 let end = data[start...].firstIndex(of: 0x0A) ?? data.endIndex
                 let line = data[start..<end]
-                start = end + 1
+                start = end < data.endIndex ? end + 1 : data.endIndex
                 if !line.isEmpty { return line }
             }
             return nil
         }
-        return lines.lazy
-            .compactMap { try? Self.decoder.decode(BackupClipboardItem.self, from: Data($0)) }
+        return AnySequence(lines.lazy.compactMap { line in
+            do {
+                let item = try Self.decoder.decode(BackupClipboardItem.self, from: Data(line))
+                guard Self.isValidClipboardItem(item) else {
+                    onLineError?(nil)
+                    return nil
+                }
+                return item
+            } catch {
+                onLineError?(error)
+                return nil
+            }
+        })
+    }
+
+    static func isValidClipboardItem(_ item: BackupClipboardItem) -> Bool {
+        switch item.kind {
+        case .text:
+            return item.text != nil
+        case .image:
+            return item.imageName.map(Self.isSafeName) == true
+        case .file:
+            guard let path = item.text, !path.isEmpty, !path.contains("\0") else { return false }
+            return true
+        }
     }
 
     // MARK: - Reading
 
     func readManifest() throws(BackupFormatError) -> BackupManifest {
-        guard let data = try? Data(contentsOf: manifestURL),
+        let values = try? manifestURL.resourceValues(
+            forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values?.isSymbolicLink != true, values?.isRegularFile != false,
+            let data = try? Data(contentsOf: manifestURL),
             let manifest = try? Self.decoder.decode(BackupManifest.self, from: data)
         else { throw .unreadable }
+        guard !manifest.counts.values.contains(where: { $0 < 0 }) else { throw .unreadable }
         guard manifest.format == BackupManifest.currentFormat else {
             throw .unsupportedFormat(found: manifest.format)
         }
@@ -132,23 +183,60 @@ struct BackupBundle: Sendable {
     func clipboardImageURL(named name: String) -> URL? {
         guard Self.isSafeName(name) else { return nil }
         let url = clipboardImagesDirectory.appendingPathComponent(name)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values?.isSymbolicLink != true, values?.isRegularFile == true else { return nil }
+        return url
     }
 
     func documents(in directory: URL, extension ext: String) -> [(name: String, contents: String)] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-        return names.sorted().compactMap { name in
-            guard Self.isSafeName(name), (name as NSString).pathExtension == ext,
-                let contents = try? String(
-                    contentsOf: directory.appendingPathComponent(name), encoding: .utf8)
-            else { return nil }
-            return (name, contents)
+        readDocuments(in: directory, extension: ext).documents
+    }
+
+    func readDocuments(
+        in directory: URL, extension ext: String
+    ) -> (documents: [(name: String, contents: String)], errors: [String]) {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return ([], []) }
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        } catch {
+            return ([], [error.localizedDescription])
         }
+        var docs: [(name: String, contents: String)] = []
+        var errors: [String] = []
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
+        for name in names.sorted() {
+            guard Self.isSafeName(name),
+                (name as NSString).pathExtension.caseInsensitiveCompare(ext) == .orderedSame
+            else { continue }
+            let url = directory.appendingPathComponent(name)
+            let values = try? url.resourceValues(forKeys: keys)
+            guard values?.isSymbolicLink != true, values?.isRegularFile == true else { continue }
+            do {
+                let contents = try String(contentsOf: url, encoding: .utf8)
+                docs.append((name, contents))
+            } catch {
+                errors.append(error.localizedDescription)
+            }
+        }
+        return (docs, errors)
     }
 
     func decodeLearning<Value: Decodable>(_ part: LearningPart, as type: Value.Type) -> Value? {
-        guard let data = try? Data(contentsOf: learningURL(part)) else { return nil }
-        return try? Self.decoder.decode(Value.self, from: data)
+        try? decodeLearningIfPresent(part, as: type)
+    }
+
+    func decodeLearningIfPresent<Value: Decodable>(
+        _ part: LearningPart, as type: Value.Type
+    ) throws -> Value? {
+        let url = learningURL(part)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values.isSymbolicLink != true, values.isRegularFile == true else {
+            throw BackupFormatError.unreadable
+        }
+        let data = try Data(contentsOf: url)
+        return try Self.decoder.decode(Value.self, from: data)
     }
 
     // MARK: - Coding
@@ -174,12 +262,14 @@ struct BackupBundle: Sendable {
         let cleaned = title.components(separatedBy: Self.forbidden).joined(separator: "-")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         // Leading dots hide the file and spell `..`; an empty result still needs a name.
-        let trimmed = String(cleaned.drop { $0 == "." }.prefix(120))
+        let withoutDots = String(cleaned.drop { $0 == "." })
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = String(withoutDots.prefix(120))
         return trimmed.isEmpty ? "Untitled" : trimmed
     }
 
     static func isSafeName(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".."
+        !name.isEmpty && name != "." && name != ".." && !name.hasPrefix(".")
             && name.rangeOfCharacter(from: Self.forbidden) == nil
     }
 

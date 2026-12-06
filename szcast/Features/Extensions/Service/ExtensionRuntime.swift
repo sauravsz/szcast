@@ -202,11 +202,17 @@ final class ExtensionRuntime: @unchecked Sendable {
     }
 
     func stop(session: String) async {
-        await onQueue { context in
-            _ = context.objectForKeyedSubscript("__szcast")?
-                .invokeMethod("stop", withArguments: [session])
+        await withCheckedContinuation { continuation in
+            queue.async {
+                if let context = self.context {
+                    _ = context.objectForKeyedSubscript("__szcast")?
+                        .invokeMethod("stop", withArguments: [session])
+                }
+                self.nodeShims.closeFiles()
+                self.nodeShims.terminateProcesses()
+                continuation.resume()
+            }
         }
-        queue.async { self.nodeShims.closeFiles() }
     }
 
     private func onQueue(_ body: @escaping @Sendable (JSContext) -> Void) async {
@@ -386,6 +392,7 @@ final class ExtensionRuntime: @unchecked Sendable {
     func shutdown() {
         let hostAPI = self.hostAPI
         Task { @MainActor in hostAPI.sessionEnded() }
+        nodeShims.terminateProcesses(shuttingDown: true)
         queue.async {
             for timer in self.timers.values { timer.cancel() }
             self.timers.removeAll()
@@ -395,6 +402,7 @@ final class ExtensionRuntime: @unchecked Sendable {
             self.generation = UUID()
             self.context = nil
             self.nodeShims.closeFiles()
+            self.nodeShims.terminateProcesses(shuttingDown: true)
         }
     }
 

@@ -384,11 +384,14 @@ final class QuicklinkCoordinator {
 
     func fetchFavicon(for id: UUID) {
         guard let quicklink = store.quicklink(id: id) else { return }
+        let targetID = quicklink.id
+        let targetLink = quicklink.link
         Task {
-            if let path = await QuicklinkFaviconService.fetchFavicon(for: quicklink.link, quicklinkID: quicklink.id) {
-                var updated = quicklink
-                updated.iconPath = path
-                try? store.update(updated)
+            if let path = await QuicklinkFaviconService.fetchFavicon(for: targetLink, quicklinkID: targetID),
+               var latest = store.quicklink(id: targetID)
+            {
+                latest.iconPath = path
+                try? store.update(latest)
             }
         }
     }
@@ -401,15 +404,17 @@ final class QuicklinkCoordinator {
     }
 
     func fetchAllFavicons() {
-        let targets = store.quicklinks.filter {
-            QuicklinkFaviconService.extractHost(from: $0.link) != nil
+        let targets = store.quicklinks.compactMap { q -> (UUID, String)? in
+            guard QuicklinkFaviconService.extractHost(from: q.link) != nil else { return nil }
+            return (q.id, q.link)
         }
         Task {
-            for quicklink in targets {
-                if let path = await QuicklinkFaviconService.fetchFavicon(for: quicklink.link, quicklinkID: quicklink.id) {
-                    var updated = quicklink
-                    updated.iconPath = path
-                    try? store.update(updated)
+            for (targetID, targetLink) in targets {
+                if let path = await QuicklinkFaviconService.fetchFavicon(for: targetLink, quicklinkID: targetID),
+                   var latest = store.quicklink(id: targetID)
+                {
+                    latest.iconPath = path
+                    try? store.update(latest)
                 }
             }
         }

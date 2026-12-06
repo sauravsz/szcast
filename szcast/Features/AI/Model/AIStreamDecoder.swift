@@ -65,6 +65,9 @@ struct AIStreamDecoder: Sendable {
     private var responses: AIResponsesDecoder
     private var usage = AIUsage()
     private var partialToolCalls: [Int: PartialToolCall] = [:]
+    private var sawStopReason = false
+    private var sawToolStopReason = false
+    private(set) var hasDecodedPayload = false
     private(set) var isTerminal = false
 
     init(shape: AIHTTPConfiguration.APIShape, secrets: [String] = []) {
@@ -93,11 +96,21 @@ struct AIStreamDecoder: Sendable {
 
     mutating func finish() throws -> [AIStreamEvent] {
         var events = try decode(parser.finish())
-        if shape == .openAICompatible, !isTerminal { events += thinkTags.finish() }
+        guard !isTerminal else { return events }
+        if shape == .openAICompatible { events += thinkTags.finish() }
+        if sawStopReason {
+            let pendingTools = flushToolCalls()
+            events.append(contentsOf: pendingTools)
+            isTerminal = true
+            if !sawToolStopReason && pendingTools.isEmpty {
+                events.append(.finished)
+            }
+        }
         return events
     }
 
     private mutating func decode(_ payloads: [String]) throws -> [AIStreamEvent] {
+        if !payloads.isEmpty { hasDecodedPayload = true }
         var events: [AIStreamEvent] = []
         for payload in payloads where !isTerminal {
             if payload == "[DONE]", shape != .openAIResponses {
@@ -142,13 +155,20 @@ struct AIStreamDecoder: Sendable {
         }
         var events: [AIStreamEvent] = []
         if let choice = chunk.choices?.first {
-            if let content = choice.delta?.content, !content.isEmpty {
-                events += thinkTags.feed(content)
-            } else if let reasoning = choice.delta?.reasoningText {
+            if let reasoning = choice.delta?.reasoningText {
                 events += [.thinking, .reasoning(reasoning)]
             }
+            if let content = choice.delta?.content, !content.isEmpty {
+                events += thinkTags.feed(content)
+            }
             for fragment in choice.delta?.toolCalls ?? [] { absorb(fragment) }
-            if choice.finishReason == "tool_calls" { events.append(contentsOf: flushToolCalls()) }
+            if let finishReason = choice.finishReason, !finishReason.isEmpty {
+                sawStopReason = true
+                if finishReason == "tool_calls" {
+                    sawToolStopReason = true
+                    events.append(contentsOf: flushToolCalls())
+                }
+            }
         }
         if let reported = chunk.usage {
             usage.inputTokens = reported.promptTokens ?? usage.inputTokens
@@ -209,8 +229,14 @@ struct AIStreamDecoder: Sendable {
         case "message_delta":
             usage.outputTokens = event.usage?.outputTokens ?? usage.outputTokens
             // The calls are complete here, and `message_stop` may never arrive on a tool turn.
-            guard event.delta?.stopReason == "tool_use" else { return [.usage(usage)] }
-            return [.usage(usage)] + flushToolCalls()
+            if let stopReason = event.delta?.stopReason, !stopReason.isEmpty {
+                sawStopReason = true
+                if stopReason == "tool_use" {
+                    sawToolStopReason = true
+                    return [.usage(usage)] + flushToolCalls()
+                }
+            }
+            return [.usage(usage)]
         case "message_stop":
             isTerminal = true
             return flushToolCalls() + [.finished]

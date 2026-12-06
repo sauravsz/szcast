@@ -19,6 +19,7 @@ final class UpdateCoordinator {
     /// For other features only — never for state this type owns.
     private unowned let core: AppCore
     @ObservationIgnored private var installTask: Task<Void, Never>?
+    @ObservationIgnored private var installGeneration = 0
     @ObservationIgnored private var staged: UpdateInstaller.Staged?
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "Updates")
 
@@ -76,25 +77,36 @@ final class UpdateCoordinator {
 
     func install() {
         guard let release = pendingRelease else { return }
+        installTask?.cancel()
+        installGeneration += 1
+        let generation = installGeneration
+        discardStagedBundle()
         stage = .installing(release, .downloading(received: 0, expected: release.assetSize))
-        staged = nil
         let installer = self.installer
         // Hoisted: nesting the hop inside the task body would re-capture its weak `self`.
         let onProgress: @Sendable (UpdateInstaller.Phase) -> Void = { [weak self] phase in
-            Task { @MainActor in self?.report(phase, for: release) }
+            Task { @MainActor in self?.report(phase, for: release, generation: generation) }
         }
         installTask = Task { [weak self] in
             do {
-                let staged = try await installer.prepare(release, onProgress: onProgress)
-                self?.staged = staged
-                self?.store.recordInstall(of: release.version)
-                self?.stage = .readyToRelaunch
+                let prepared = try await installer.prepare(release, onProgress: onProgress)
+                guard let self, !Task.isCancelled, self.installGeneration == generation else {
+                    try? FileManager.default.removeItem(
+                        at: prepared.app.deletingLastPathComponent())
+                    return
+                }
+                self.staged = prepared
+                self.store.recordInstall(of: release.version)
+                self.stage = .readyToRelaunch
             } catch is CancellationError {
-                self?.stage = .available(release)
+                guard let self, self.installGeneration == generation else { return }
+                self.stage = .idle
             } catch let failure as UpdateFailure {
-                self?.stage = .failed(failure)
+                guard let self, !Task.isCancelled, self.installGeneration == generation else { return }
+                self.stage = .failed(failure)
             } catch {
-                self?.stage = .failed(.downloadFailed(error.localizedDescription))
+                guard let self, !Task.isCancelled, self.installGeneration == generation else { return }
+                self.stage = .failed(.downloadFailed(error.localizedDescription))
             }
         }
     }
@@ -102,13 +114,24 @@ final class UpdateCoordinator {
     func dismiss() {
         switch stage {
         case .installing:
+            installGeneration += 1
             installTask?.cancel()
             installTask = nil
-        case .available, .readyToRelaunch, .failed:
+            stage = .idle
+        case .readyToRelaunch:
+            discardStagedBundle()
+            stage = .idle
+        case .available, .failed:
             stage = .idle
         case .idle, .checking:
             break
         }
+    }
+
+    private func discardStagedBundle() {
+        guard let discarded = staged else { return }
+        staged = nil
+        try? FileManager.default.removeItem(at: discarded.app.deletingLastPathComponent())
     }
 
     func showFailure() {
@@ -169,8 +192,10 @@ final class UpdateCoordinator {
         core.paletteCoordinator.showPalette(mode: .launcher, restoreAnyMode: true)
     }
 
-    private func report(_ phase: UpdateInstaller.Phase, for release: AvailableRelease) {
-        guard case .installing = stage else { return }
+    private func report(
+        _ phase: UpdateInstaller.Phase, for release: AvailableRelease, generation: Int
+    ) {
+        guard installGeneration == generation, case .installing = stage else { return }
         stage = .installing(release, phase)
     }
 

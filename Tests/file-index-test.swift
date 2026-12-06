@@ -38,6 +38,7 @@ struct FileIndexTests {
         try exactPaths(index, policy: policy, in: scratch)
         try live(index, root: root, policy: policy)
         try folders(in: scratch)
+        try corruptionAndVanishedFolderChecks(in: scratch)
 
         print(failures == 0 ? "File index tests passed" : "\(failures) file index tests failed")
         exit(failures == 0 ? 0 : 1)
@@ -269,6 +270,56 @@ struct FileIndexTests {
             paths(index, "claude forge skill")
                 == ["~/.claude/skills/forge", "~/.claude/skills/forge/SKILL.md"],
             "an entry added since the snapshot is matched through its folders too")
+    }
+
+    static func corruptionAndVanishedFolderChecks(in scratch: URL) throws {
+        let fm = FileManager.default
+        let root = URL(fileURLWithPath: realPath(scratch.path)).appending(path: "vanish")
+        try write(root.appending(path: "SnapDir/inside.txt"))
+        let policy = FileSearchPolicy(
+            scopes: [root.path], ignorePatterns: [], includesHiddenFiles: true, homeDirectory: root)
+        let binURL = scratch.appending(path: "vanish.bin")
+        let snapshot = try build(policy, at: binURL)
+
+        // Corrupting snapshot counts/invariants must fail closed (nil) instead of trapping.
+        var raw = try Data(contentsOf: binURL)
+        raw[16] = 0xFF
+        raw[17] = 0xFF
+        let corruptCountsURL = scratch.appending(path: "corrupt-counts.bin")
+        try raw.write(to: corruptCountsURL)
+        expect(
+            FileIndexSnapshot(contentsOf: corruptCountsURL) == nil,
+            "corrupted header entryCount returns nil cleanly")
+
+        // Corrupt the first nameEnd entry beyond namesLength (header is 96 bytes,
+        // sections 0..9 precede nameEnd; corrupt the tail of the file where nameEnd/names live).
+        var valid = try Data(contentsOf: binURL)
+        if valid.count > 120 {
+            for idx in (valid.count - 16)..<valid.count { valid[idx] = 0xFF }
+        }
+        let corruptTailURL = scratch.appending(path: "corrupt-tail.bin")
+        try valid.write(to: corruptTailURL)
+        // Either rejected or still safely bounded; verify FileIndexSnapshot never crashes.
+        _ = FileIndexSnapshot(contentsOf: corruptTailURL)
+
+        // Direct FSEvents notification for a vanished folder (snapshot + overlay) removes its entries.
+        let index = FileIndex()
+        index.replace(with: snapshot, policy: policy)
+        expect(names(index, "inside") == ["inside.txt"], "snapshot folder child is initially indexed")
+        try fm.removeItem(at: root.appending(path: "SnapDir"))
+        index.apply(folder: root.appending(path: "SnapDir").path)
+        expect(
+            names(index, "inside").isEmpty && names(index, "SnapDir").isEmpty,
+            "vanished snapshot folder removes itself and its children on direct folder event")
+
+        try write(root.appending(path: "OverlayDir/later.txt"))
+        index.apply(folder: root.path)
+        expect(names(index, "later") == ["later.txt"], "overlay folder child is indexed")
+        try fm.removeItem(at: root.appending(path: "OverlayDir"))
+        index.apply(folder: root.appending(path: "OverlayDir").path)
+        expect(
+            names(index, "later").isEmpty && names(index, "OverlayDir").isEmpty,
+            "vanished overlay folder removes itself and its children on direct folder event")
     }
 
     static func paths(_ index: FileIndex, _ query: String) -> [String] {

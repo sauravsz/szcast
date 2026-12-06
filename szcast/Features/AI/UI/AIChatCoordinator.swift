@@ -127,7 +127,7 @@ final class AIChatCoordinator {
         captureSelectionByDefault(
             into: chats.window,
             from: targetApp,
-            allowCopyFallback: true,
+            allowCopyFallback: false,
             fallbackSelection: launcherSelection
         ) { [weak self] in
             self?.presentOrFocusWindow()
@@ -594,14 +594,14 @@ final class AIChatCoordinator {
     /// Pre-captures external selected text automatically when Launcher opens on external apps.
     func prepareSelectionForLauncher(from preferredApp: NSRunningApplication? = nil) {
         guard settings.aiEnabled else { return }
-        captureSelectionByDefault(into: chats.quickAI, from: preferredApp, allowCopyFallback: true)
+        captureSelectionByDefault(into: chats.quickAI, from: preferredApp, allowCopyFallback: false)
     }
 
-    /// Captures highlighted text unconditionally as default context, warming Chromium AX + fast peek if needed.
+    /// Captures highlighted text via Accessibility without synthesizing ⌘C unless `allowCopyFallback` is enabled.
     func captureSelectionByDefault(
         into chat: AIChatState,
         from preferredApp: NSRunningApplication? = nil,
-        allowCopyFallback: Bool = true,
+        allowCopyFallback: Bool = false,
         fallbackSelection: ChatAttachment? = nil,
         onReady: (@MainActor () -> Void)? = nil
     ) {
@@ -929,6 +929,8 @@ final class AIChatCoordinator {
                 model: model(for: chat))
         }
         guard chat.agentConfig.isEnabled,
+              model(for: chat)?.runsItsOwnTools == false,
+              capabilities(for: chat).tools,
               let agentSection = agentInstructions(for: chat)
         else { return base }
         if let base, !base.isEmpty {
@@ -1544,11 +1546,15 @@ final class AIChatCoordinator {
 
     /// The chat keeps the pick; the default follows it, so the next new chat starts there too.
     func selectModel(_ option: AIModelOption, in chat: AIChatState) {
+        let previous = model(for: chat)
         let selection = AIModelOption.withDefaultEffort(
             option.selection, settings: core.aiSettings,
             subscription: core.chatGPTSubscription, installedAI: core.installedAI)
         chat.setModel(selection)
         core.aiSettings.select(selection)
+        if previous?.runsItsOwnTools == true, !selection.runsItsOwnTools {
+            core.mcpCoordinator.warmUp()
+        }
     }
 
     func reasoningEfforts(for chat: AIChatState) -> [ChatGPTSubscription.Effort] {

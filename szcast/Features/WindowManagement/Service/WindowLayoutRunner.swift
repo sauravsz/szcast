@@ -186,7 +186,8 @@ enum WindowLayoutRunner {
                 else { return true }
                 let restore = AXWindowAccess.suppressEnhancedUserInterface(on: application)
                 defer { restore() }
-                if place(placement, on: window) { outcome.placed += 1 }
+                guard place(placement, on: window) else { return true }
+                outcome.placed += 1
                 bound[placement.entryID] = WindowInventory.Element(
                     bundleID: placement.bundleID, app: app, application: application,
                     window: window)

@@ -432,7 +432,8 @@ final class LauncherCoordinator {
         case .cleanKeyboard:
             guard core.settings.cleanKeyboardEnabled else { return }
             dismissPalette()
-            core.cleanKeyboardService.startCleaning(duration: 60)
+            let stored = UserDefaults.standard.integer(forKey: "cleanKeyboard.defaultDuration")
+            core.cleanKeyboardService.startCleaning(duration: stored > 0 ? stored : 60)
         case .keesz:
             guard core.settings.keeszEnabled else { return }
             paletteCoordinator.togglePalette(mode: .keesz, seeding: searchQuery)

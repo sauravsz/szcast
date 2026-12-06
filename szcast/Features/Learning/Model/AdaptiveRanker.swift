@@ -23,10 +23,18 @@ enum AdaptiveRanker {
         contextScale: Double = 320,
         skipScale: Double = 1_450
     ) -> ScoreBreakdown {
+        let safeNow = now.isFinite ? now : Date().timeIntervalSinceReferenceDate
+        let safeQueryBoost = queryMatchBoost.isFinite ? queryMatchBoost : 0
+        let safeFrecencyScale = frecencyScale.isFinite ? frecencyScale : 0
+        let safeContextScale = contextScale.isFinite ? contextScale : 0
+        let safeSkipScale = skipScale.isFinite ? skipScale : 0
+
         let normQuery = SuffixQueryMatcher.normalize(query)
         let frecencyScore: Double
         if let item = snapshot.items[itemKey] {
-            frecencyScore = log1p(item.effectiveFrecency(at: now)) * frecencyScale
+            let eff = item.effectiveFrecency(at: safeNow)
+            let raw = (eff.isFinite && eff > 0) ? log1p(eff) * safeFrecencyScale : 0
+            frecencyScore = raw.isFinite ? raw : 0
         } else {
             frecencyScore = 0
         }
@@ -35,37 +43,57 @@ enum AdaptiveRanker {
         var skipScore = 0.0
         if !normQuery.isEmpty {
             let matches = snapshot.queryMatcher.match(normQuery)
-            for match in matches {
-                if let pair = snapshot.queryPairs[match.query]?.first(where: { $0.itemKey == itemKey }) {
-                    let strength = log1p(pair.effectiveAffinity(at: now)) * match.strength * queryMatchBoost
-                    queryScore = max(queryScore, strength)
+            for match in matches where match.strength.isFinite && match.strength > 0 {
+                for pair in snapshot.queryPairs[match.query] ?? [] where pair.itemKey == itemKey {
+                    let aff = pair.effectiveAffinity(at: safeNow)
+                    guard aff.isFinite, aff > 0 else { continue }
+                    let strength = log1p(aff) * match.strength * safeQueryBoost
+                    if strength.isFinite {
+                        queryScore = max(queryScore, strength)
+                    }
                 }
             }
             if let exactPenalty = snapshot.skipPenalties[normQuery]?[itemKey] {
-                skipScore = exactPenalty.activePenalty(at: now) * skipScale
+                let penalty = exactPenalty.activePenalty(at: safeNow) * safeSkipScale
+                if penalty.isFinite, penalty > 0 { skipScore = penalty }
             }
-            for match in matches where match.query != normQuery && match.strength >= 0.72 {
+            for match in matches
+            where match.query != normQuery && match.strength.isFinite && match.strength >= 0.72 {
                 if let prefixPenalty = snapshot.skipPenalties[match.query]?[itemKey] {
-                    skipScore = max(skipScore, prefixPenalty.activePenalty(at: now) * match.strength * skipScale * 0.65)
+                    let penalty =
+                        prefixPenalty.activePenalty(at: safeNow) * match.strength * safeSkipScale
+                        * 0.65
+                    if penalty.isFinite {
+                        skipScore = max(skipScore, penalty)
+                    }
                 }
             }
         }
 
         var contextScore = 0.0
         if let context, let aff = snapshot.contextAffinities[itemKey] {
-            if let bundleID = context.frontmostBundleID, let bundleHits = aff.bundleHits[bundleID] {
-                contextScore += min(1.0, log1p(bundleHits) / 3.0) * contextScale
+            if let bundleID = context.frontmostBundleID,
+                let bundleHits = aff.bundleHits[bundleID],
+                bundleHits.isFinite, bundleHits > 0
+            {
+                let delta = min(1.0, log1p(bundleHits) / 3.0) * safeContextScale
+                if delta.isFinite { contextScore += delta }
             }
-            if let hourHits = aff.hourBucketHits[context.hourBucket] {
-                contextScore += min(0.5, log1p(hourHits) / 4.0) * contextScale * 0.5
+            if let hourHits = aff.hourBucketHits[context.hourBucket],
+                hourHits.isFinite, hourHits > 0
+            {
+                let delta = min(0.5, log1p(hourHits) / 4.0) * safeContextScale * 0.5
+                if delta.isFinite { contextScore += delta }
             }
             let dayHits = context.isWeekend ? aff.weekendHits : aff.weekdayHits
-            if dayHits > 0 {
-                contextScore += min(0.3, log1p(dayHits) / 5.0) * contextScale * 0.3
+            if dayHits.isFinite, dayHits > 0 {
+                let delta = min(0.3, log1p(dayHits) / 5.0) * safeContextScale * 0.3
+                if delta.isFinite { contextScore += delta }
             }
         }
 
-        let total = queryScore + frecencyScore + contextScore - skipScore
+        let rawTotal = queryScore + frecencyScore + contextScore - skipScore
+        let total = rawTotal.isFinite ? rawTotal : 0
         return ScoreBreakdown(
             lexical: 0,
             queryAffinity: queryScore,
@@ -83,12 +111,20 @@ enum AdaptiveRanker {
         now: Double = Date().timeIntervalSinceReferenceDate
     ) -> Double {
         guard let item = snapshot.items[itemKey] else { return 0 }
-        let recencyAge = max(0, now - item.lastUsedAt)
-        let recency = exp(-recencyAge / 172_800.0) * 1_000.0
-        let frecency = log1p(item.effectiveFrecency(at: now)) * 420.0
+        let safeNow = now.isFinite ? now : Date().timeIntervalSinceReferenceDate
+        let recency: Double
+        if item.lastUsedAt.isFinite {
+            let recencyAge = max(0, safeNow - item.lastUsedAt)
+            recency = exp(-recencyAge / 172_800.0) * 1_000.0
+        } else {
+            recency = 0
+        }
+        let eff = item.effectiveFrecency(at: safeNow)
+        let frecency = (eff.isFinite && eff > 0) ? log1p(eff) * 420.0 : 0
         let ctx = boost(
-            for: itemKey, query: "", snapshot: snapshot, context: context, now: now,
+            for: itemKey, query: "", snapshot: snapshot, context: context, now: safeNow,
             frecencyScale: 0, contextScale: 240).contextBoost
-        return recency + frecency + ctx
+        let total = recency + frecency + ctx
+        return total.isFinite ? total : 0
     }
 }

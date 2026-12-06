@@ -57,7 +57,7 @@ final class QuickAICoordinator {
                 _ = chat.attach(existingSelection)
             }
         } else if chat.stagedSelection == nil || !cameFromLauncher {
-            chatCoordinator.captureSelectionByDefault(into: chat, from: target)
+            chatCoordinator.captureSelectionByDefault(into: chat, from: target, allowCopyFallback: false)
         }
     }
 
@@ -80,7 +80,7 @@ final class QuickAICoordinator {
                 _ = chat.attach(preservedSelection)
             }
         } else {
-            chatCoordinator.captureSelectionByDefault(into: chat, from: target)
+            chatCoordinator.captureSelectionByDefault(into: chat, from: target, allowCopyFallback: false)
         }
         paletteCoordinator.showPalette(mode: .ai)
         send(prompt)

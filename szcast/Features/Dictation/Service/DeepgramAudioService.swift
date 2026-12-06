@@ -167,6 +167,8 @@ actor DeepgramStreamingSession {
     private var transcripts: [String] = []
     private var failed = false
     private var started = false
+    private var closed = false
+    private var isFinishing = false
     private var pendingFrames: [Data] = []
     private var pendingBytes = 0
     private var droppedEarlyAudio = false
@@ -177,6 +179,7 @@ actor DeepgramStreamingSession {
         language: String?,
         keyterms: [String]
     ) {
+        guard !closed else { return }
         receiveTask?.cancel()
         receiveTask = nil
         task?.cancel(with: .normalClosure, reason: nil)
@@ -197,6 +200,7 @@ actor DeepgramStreamingSession {
         self.task = ws
         self.failed = false
         self.started = true
+        self.isFinishing = false
         self.transcripts = []
         ws.resume()
 
@@ -225,7 +229,7 @@ actor DeepgramStreamingSession {
                         break
                     }
                 } catch {
-                    await self.markFailed()
+                    await self.handleReceiveCompletion()
                     break
                 }
             }
@@ -243,7 +247,7 @@ actor DeepgramStreamingSession {
     }
 
     func sendPCM(_ samples: [Float]) {
-        guard !failed, !samples.isEmpty else { return }
+        guard !closed, !failed, !samples.isEmpty else { return }
         let data = Self.pcm16Data(from: samples)
         if !started {
             guard !droppedEarlyAudio else { return }
@@ -269,10 +273,11 @@ actor DeepgramStreamingSession {
     }
 
     func finish() async -> String? {
-        guard !failed, !droppedEarlyAudio, let ws = task else {
+        guard !closed, !failed, !droppedEarlyAudio, let ws = task else {
             cancel()
             return nil
         }
+        isFinishing = true
         do {
             try await ws.send(.string("{\"type\":\"CloseStream\"}"))
         } catch {
@@ -281,15 +286,23 @@ actor DeepgramStreamingSession {
         }
 
         let reader = receiveTask
-        await withTaskGroup(of: Void.self) { group in
+        let completed = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
                 await reader?.value
+                return true
             }
             group.addTask {
                 try? await Task.sleep(for: .milliseconds(1_500))
+                return false
             }
-            _ = await group.next()
+            let first = await group.next() ?? false
             group.cancelAll()
+            return first
+        }
+
+        guard completed, !closed else {
+            cancel()
+            return nil
         }
 
         let out = transcripts
@@ -301,6 +314,8 @@ actor DeepgramStreamingSession {
     }
 
     func cancel() {
+        closed = true
+        isFinishing = false
         receiveTask?.cancel()
         receiveTask = nil
         task?.cancel(with: .normalClosure, reason: nil)
@@ -309,6 +324,12 @@ actor DeepgramStreamingSession {
         droppedEarlyAudio = false
         pendingFrames.removeAll(keepingCapacity: false)
         pendingBytes = 0
+    }
+
+    private func handleReceiveCompletion() {
+        if !isFinishing {
+            failed = true
+        }
     }
 
     private func markFailed() {

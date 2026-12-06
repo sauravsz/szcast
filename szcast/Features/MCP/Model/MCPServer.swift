@@ -114,17 +114,26 @@ enum MCPSlug {
     }
 
     static func normalize(_ name: String) -> String {
+        let folded = name.folding(
+            options: .diacriticInsensitive, locale: Locale(identifier: "en_US_POSIX"))
         var slug = ""
         var pendingSeparator = false
-        for character in name.lowercased() {
-            if character.isLetter || character.isNumber {
-                if pendingSeparator, !slug.isEmpty { slug.append("-") }
+        for scalar in folded.lowercased().unicodeScalars {
+            let isASCIIAlphaNum =
+                (scalar.value >= 0x61 && scalar.value <= 0x7A)
+                || (scalar.value >= 0x30 && scalar.value <= 0x39)
+            if isASCIIAlphaNum {
+                if pendingSeparator, !slug.isEmpty {
+                    guard slug.count + 2 <= maxLength else { break }
+                    slug.append("-")
+                } else if slug.count >= maxLength {
+                    break
+                }
                 pendingSeparator = false
-                slug.append(character)
+                slug.unicodeScalars.append(scalar)
             } else {
                 pendingSeparator = true
             }
-            if slug.count >= maxLength { break }
         }
         return slug.isEmpty ? "server" : slug
     }

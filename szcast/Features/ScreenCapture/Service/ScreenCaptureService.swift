@@ -22,15 +22,25 @@ final class ScreenCaptureService {
     ) {
         guard !isCapturing else { return }
         isCapturing = true
+        let initialChangeCount = NSPasteboard.general.changeCount
 
         Task.detached { [weak self] in
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             process.arguments = ["-i", "-c"] // interactive selection straight to clipboard
 
+            let timeoutTask = Task.detached {
+                try? await Task.sleep(for: .seconds(120))
+                if process.isRunning {
+                    process.terminate()
+                }
+            }
+            defer { timeoutTask.cancel() }
+
             do {
                 try process.run()
                 process.waitUntilExit()
+                timeoutTask.cancel()
 
                 guard process.terminationStatus == 0 else {
                     await MainActor.run {
@@ -40,9 +50,10 @@ final class ScreenCaptureService {
                     return
                 }
 
-                // Read image from pasteboard
+                // Require an actual clipboard write from screencapture; cancel keeps the old board.
                 let imageResult = await MainActor.run { () -> CGImage? in
-                    guard let image = NSImage(pasteboard: .general) else { return nil }
+                    guard NSPasteboard.general.changeCount != initialChangeCount,
+                          let image = NSImage(pasteboard: .general) else { return nil }
                     return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 }
 

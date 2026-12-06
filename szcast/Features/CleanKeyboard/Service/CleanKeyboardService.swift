@@ -15,7 +15,7 @@ protocol CleanKeyboardPresenter: AnyObject {
 }
 
 @MainActor
-final class CleanKeyboardService: Observable {
+final class CleanKeyboardService {
     static let shared = CleanKeyboardService()
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "CleanKeyboard")
 

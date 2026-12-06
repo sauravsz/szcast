@@ -2,22 +2,38 @@ import CommonCrypto
 import CryptoKit
 import Darwin
 import Foundation
+import Synchronization
 
 /// Answered inline on the JS queue, so a blocking answer can never deadlock the UI.
 final class ExtensionNodeShims: @unchecked Sendable {
     private let fileManager = FileManager.default
+    private let ownerID = UUID()
+    private let shutDown = Mutex(false)
     private var fileHandles: [Int32: FileHandle] = [:]
 
     /// A lock flag like `O_EXLOCK` would block the JS queue with no way back.
     private static let openableFlags =
         O_RDONLY | O_WRONLY | O_RDWR | O_APPEND | O_CREAT | O_TRUNC | O_EXCL | O_NOFOLLOW
     private static let openFileLimit = 256
+    private static let maxAllocationBytes = 64 * 1024 * 1024
     /// Non-blocking, so probing a FIFO for its errno cannot hang the JS queue waiting on a writer.
     private static let probeFlags = O_RDONLY | O_NONBLOCK | O_CLOEXEC
+
+    deinit {
+        terminateProcesses(shuttingDown: true)
+        closeFiles()
+    }
 
     func closeFiles() {
         for handle in fileHandles.values { try? handle.close() }
         fileHandles.removeAll()
+    }
+
+    func terminateProcesses(shuttingDown: Bool = false) {
+        if shuttingDown {
+            shutDown.withLock { $0 = true }
+        }
+        ExtensionAsyncProcess.terminateAll(owner: ownerID)
     }
 
     /// Returns the JSON envelope `{ok, value}` / `{ok:false, error, code}` the JS side unwraps.
@@ -264,12 +280,13 @@ final class ExtensionNodeShims: @unchecked Sendable {
         case "readRange":
             let target = try path(0)
             let offset = max(0, (arguments[safe: 1] as? NSNumber)?.intValue ?? 0)
-            let count = max(0, (arguments[safe: 2] as? NSNumber)?.intValue ?? 0)
+            let count = try Self.boundedByteCount(arguments[safe: 2], api: "fs.readRange")
             guard let handle = FileHandle(forReadingAtPath: target) else {
                 throw readError("open", target)
             }
             defer { try? handle.close() }
             try handle.seek(toOffset: UInt64(offset))
+            guard count > 0 else { return "" }
             return (try handle.read(upToCount: count) ?? Data()).base64EncodedString()
 
         case "exists":
@@ -341,14 +358,68 @@ final class ExtensionNodeShims: @unchecked Sendable {
         case "rename":
             let from = try path(0)
             let to = try path(1)
-            if fileManager.fileExists(atPath: to) { try fileManager.removeItem(atPath: to) }
+            if from == to {
+                guard Self.fileIdentity(from, followLinks: false) != nil else {
+                    throw pathError("rename", from)
+                }
+                return nil
+            }
+            if Self.sameFileIdentity(from, to, followLinks: false) {
+                guard Darwin.rename(from, to) == 0 else { throw pathError("rename", from) }
+                return nil
+            }
+            if Darwin.rename(from, to) == 0 {
+                return nil
+            }
+            guard errno == EXDEV else { throw pathError("rename", from) }
+            var fromStat = Darwin.stat()
+            guard Darwin.lstat(from, &fromStat) == 0 else { throw pathError("rename", from) }
+            var toStat = Darwin.stat()
+            if Darwin.lstat(to, &toStat) == 0 {
+                let fromIsDir = (fromStat.st_mode & S_IFMT) == S_IFDIR
+                let toIsDir = (toStat.st_mode & S_IFMT) == S_IFDIR
+                if !fromIsDir, toIsDir {
+                    throw ShimError.failed(
+                        "EISDIR: illegal operation on a directory, rename '\(to)'", "EISDIR")
+                }
+                if fromIsDir, !toIsDir {
+                    throw ShimError.failed(
+                        "ENOTDIR: not a directory, rename '\(to)'", "ENOTDIR")
+                }
+                if fromIsDir, toIsDir {
+                    guard Darwin.rmdir(to) == 0 else { throw pathError("rename", to) }
+                } else {
+                    try fileManager.removeItem(atPath: to)
+                }
+            }
             try fileManager.moveItem(atPath: from, toPath: to)
             return nil
 
         case "copyFile":
             let from = try path(0)
             let to = try path(1)
-            if fileManager.fileExists(atPath: to) { try fileManager.removeItem(atPath: to) }
+            guard let fromStat = Self.statStatus(from, followLinks: true) else {
+                throw pathError("copyfile", from)
+            }
+            guard (fromStat.st_mode & S_IFMT) != S_IFDIR else {
+                throw ShimError.failed(
+                    "EISDIR: illegal operation on a directory, copyfile '\(from)'", "EISDIR")
+            }
+            if Self.sameFileIdentity(from, to, followLinks: true)
+                || Self.sameFileIdentity(from, to, followLinks: false)
+            {
+                throw ShimError.failed(
+                    "EINVAL: invalid argument, copyfile '\(from)' -> '\(to)'", "EINVAL")
+            }
+            if let toStat = Self.statStatus(to, followLinks: true),
+                (toStat.st_mode & S_IFMT) == S_IFDIR
+            {
+                throw ShimError.failed(
+                    "EISDIR: illegal operation on a directory, copyfile '\(to)'", "EISDIR")
+            }
+            if Self.statStatus(to, followLinks: false) != nil {
+                try fileManager.removeItem(atPath: to)
+            }
             try fileManager.copyItem(atPath: from, toPath: to)
             return nil
 
@@ -401,7 +472,8 @@ final class ExtensionNodeShims: @unchecked Sendable {
             do { try handle.close() } catch { throw fileError("close") }
             return nil
         case "read":
-            let count = max(0, (arguments[safe: 1] as? NSNumber)?.intValue ?? 0)
+            let count = try Self.boundedByteCount(arguments[safe: 1], api: "fs.read")
+            guard count > 0 else { return "" }
             let position = (arguments[safe: 2] as? NSNumber)?.int64Value
             var data = Data(count: count)
             let read = data.withUnsafeMutableBytes { bytes in
@@ -483,9 +555,38 @@ final class ExtensionNodeShims: @unchecked Sendable {
 
     private static let errorNames: [Int32: String] = [
         EACCES: "EACCES", EBADF: "EBADF", EEXIST: "EEXIST", EISDIR: "EISDIR", EMFILE: "EMFILE",
-        EINVAL: "EINVAL", ENOENT: "ENOENT", ENOSPC: "ENOSPC", ENOTDIR: "ENOTDIR", EPERM: "EPERM",
-        ESRCH: "ESRCH"
+        EINVAL: "EINVAL", ENOENT: "ENOENT", ENOSPC: "ENOSPC", ENOTDIR: "ENOTDIR",
+        ENOTEMPTY: "ENOTEMPTY", EPERM: "EPERM", ESRCH: "ESRCH", EXDEV: "EXDEV"
     ]
+
+    private static func statStatus(_ path: String, followLinks: Bool) -> Darwin.stat? {
+        var status = Darwin.stat()
+        let flags = followLinks ? 0 : AT_SYMLINK_NOFOLLOW
+        guard fstatat(AT_FDCWD, path, &status, flags) == 0 else { return nil }
+        return status
+    }
+
+    private static func fileIdentity(_ path: String, followLinks: Bool) -> (dev_t, UInt64)? {
+        guard let status = statStatus(path, followLinks: followLinks) else { return nil }
+        return (status.st_dev, status.st_ino)
+    }
+
+    private static func sameFileIdentity(_ first: String, _ second: String, followLinks: Bool) -> Bool {
+        guard let a = fileIdentity(first, followLinks: followLinks),
+            let b = fileIdentity(second, followLinks: followLinks)
+        else { return false }
+        return a.0 == b.0 && a.1 == b.1
+    }
+
+    private static func boundedByteCount(_ value: Any?, api: String) throws -> Int {
+        guard let number = value as? NSNumber else { return 0 }
+        let raw = number.doubleValue
+        guard raw.isFinite, raw >= 0, raw <= Double(maxAllocationBytes) else {
+            throw ShimError.failed(
+                #"The value of "count" is out of range for \#(api)."#, "ERR_OUT_OF_RANGE")
+        }
+        return Int(raw)
+    }
 
     private func stat(path: String, followLinks: Bool) throws -> [String: Any] {
         var status = Darwin.stat()
@@ -523,12 +624,24 @@ final class ExtensionNodeShims: @unchecked Sendable {
         switch method {
         case "run":
             // This runs on the JS queue, so a child that never exits would freeze the whole runtime.
-            return try launch(spec).collect(timeout: timeout)
+            guard !shutDown.withLock({ $0 }) else {
+                throw ShimError.failed("Runtime is shutting down.", "ESHUTDOWN")
+            }
+            let child = try launch(spec)
+            return ExtensionAsyncProcess.run(child, owner: ownerID, timeout: timeout) {
+                shutDown.withLock { $0 }
+            }
         case "start":
+            guard !shutDown.withLock({ $0 }) else {
+                throw ShimError.failed("Runtime is shutting down.", "ESHUTDOWN")
+            }
             let child = try launch(spec)
             // A detached child outlives its caller, so nothing ever waits on it.
             if spec["detached"] as? Bool != true {
-                ExtensionAsyncProcess.enqueue(child, timeout: timeout)
+                ExtensionAsyncProcess.enqueue(child, owner: ownerID, timeout: timeout)
+                if shutDown.withLock({ $0 }) {
+                    ExtensionAsyncProcess.terminateAll(owner: ownerID)
+                }
             }
             return Int(child.task.processIdentifier)
         default:
@@ -628,9 +741,14 @@ final class ExtensionNodeShims: @unchecked Sendable {
             return UUID().uuidString.lowercased()
 
         case "random":
-            let count = max(0, (arguments.first as? NSNumber)?.intValue ?? 0)
+            let count = try Self.boundedByteCount(arguments.first, api: "crypto.randomBytes")
+            guard count > 0 else { return "" }
             var bytes = [UInt8](repeating: 0, count: count)
-            for index in 0..<count { bytes[index] = UInt8.random(in: 0...255) }
+            bytes.withUnsafeMutableBytes { buffer in
+                if let base = buffer.baseAddress {
+                    Darwin.arc4random_buf(base, count)
+                }
+            }
             return Data(bytes).base64EncodedString()
 
         case "hash":
@@ -731,7 +849,7 @@ final class ExtensionNodeShims: @unchecked Sendable {
         guard (1...Int(Int32.max)).contains(iterations) else {
             throw ShimError.failed(#"The value of "iterations" is out of range."#, "ERR_OUT_OF_RANGE")
         }
-        guard (0...Int(Int32.max)).contains(length) else {
+        guard (0...Self.maxAllocationBytes).contains(length) else {
             throw ShimError.failed(#"The value of "keylen" is out of range."#, "ERR_OUT_OF_RANGE")
         }
         guard length > 0 else { return Data() }

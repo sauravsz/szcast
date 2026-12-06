@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import Synchronization
 
 /// `AVCaptureSession` is not `Sendable`, so the blocking calls go off main behind a box.
 @MainActor
@@ -30,6 +31,8 @@ final class CameraSession {
     private var photoOutput: AVCapturePhotoOutput?
     private var device: AVCaptureDevice?
     private var pendingPhoto: PhotoCapture?
+    private var stopTask: Task<Void, Never>?
+    private var stopGeneration = 0
 
     init(_ purpose: Purpose = .preview) {
         self.purpose = purpose
@@ -37,17 +40,29 @@ final class CameraSession {
 
     /// Blocking on `startRunning` is the point: the first frame is video, not black.
     func start() async -> Feed {
+        while let pendingStop = stopTask {
+            await pendingStop.value
+        }
         var access = Permissions.cameraAccess()
         if access == .notDetermined {
             _ = await Permissions.requestCameraAccess()
             access = Permissions.cameraAccess()
         }
         guard access == .granted else { return .denied }
+        while let pendingStop = stopTask {
+            await pendingStop.value
+        }
         guard let capture = capture ?? configure() else { return .noCamera }
         self.capture = capture
         guard !capture.isRunning else { return .live(capture) }
         let box = CaptureBox(session: capture)
         await Task.detached { box.session.startRunning() }.value
+        guard self.capture === capture else {
+            if capture.isRunning {
+                await Task.detached { box.session.stopRunning() }.value
+            }
+            return .noCamera
+        }
         return .live(capture)
     }
 
@@ -59,7 +74,17 @@ final class CameraSession {
         guard capture.isRunning else { return }
         // The camera light must go out with the panel, so this is never left to deallocation.
         let box = CaptureBox(session: capture)
-        Task.detached { box.session.stopRunning() }
+        let previousStop = stopTask
+        stopGeneration += 1
+        let generation = stopGeneration
+        stopTask = Task.detached { [weak self] in
+            await previousStop?.value
+            box.session.stopRunning()
+            await MainActor.run {
+                guard let self, self.stopGeneration == generation else { return }
+                self.stopTask = nil
+            }
+        }
     }
 
     var hasMultipleDevices: Bool { Self.devices.count > 1 }
@@ -86,7 +111,7 @@ final class CameraSession {
 
     /// PNG rather than the camera's own encoding, so the clipboard history records it as an image.
     func capturePhoto(mirrored: Bool) async -> Data? {
-        guard let photoOutput, capture?.isRunning == true else { return nil }
+        guard pendingPhoto == nil, let photoOutput, capture?.isRunning == true else { return nil }
         if let connection = photoOutput.connection(with: .video),
             connection.isVideoMirroringSupported
         {
@@ -127,14 +152,14 @@ private struct CaptureBox: @unchecked Sendable {
     var input: AVCaptureDeviceInput?
 }
 
-/// Unchecked because the continuation is written on main and read once on AVFoundation's queue.
+/// Synchronized via `Mutex` because `NSObject` lacks `Sendable` conformance.
 private final class PhotoCapture: NSObject, AVCapturePhotoCaptureDelegate, @unchecked Sendable {
-    private var continuation: CheckedContinuation<Data?, Never>?
+    private let continuation = Mutex<CheckedContinuation<Data?, Never>?>(nil)
 
     @MainActor
     func take(from output: AVCapturePhotoOutput) async -> Data? {
         await withCheckedContinuation { continuation in
-            self.continuation = continuation
+            self.continuation.withLock { $0 = continuation }
             output.capturePhoto(with: AVCapturePhotoSettings(), delegate: self)
         }
     }
@@ -143,7 +168,11 @@ private final class PhotoCapture: NSObject, AVCapturePhotoCaptureDelegate, @unch
         _ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
-        continuation?.resume(returning: error == nil ? photo.fileDataRepresentation() : nil)
-        continuation = nil
+        let pending = continuation.withLock { storage -> CheckedContinuation<Data?, Never>? in
+            let current = storage
+            storage = nil
+            return current
+        }
+        pending?.resume(returning: error == nil ? photo.fileDataRepresentation() : nil)
     }
 }

@@ -65,6 +65,9 @@ struct StatsScreen: PaletteScreen {
                 }
                 .onDisappear {
                     monitor.isDashboardActive = false
+                    if !core.settings.statsEnabled {
+                        monitor.stop()
+                    }
                 }
         )
     }

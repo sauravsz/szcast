@@ -69,8 +69,15 @@ enum RoomWindowSweep {
     ) -> [AXUIElement] {
         let windows = AXWindowAccess.windows(in: application)
         guard windows.isEmpty, !app.isHidden else { return windows }
-        AXWindowAccess.setManualAccessibility(true, application: application)
-        defer { AXWindowAccess.setManualAccessibility(false, application: application) }
+        let wasManual = AXWindowAccess.bool(application, "AXManualAccessibility") == true
+        if !wasManual {
+            AXWindowAccess.setManualAccessibility(true, application: application)
+        }
+        defer {
+            if !wasManual {
+                AXWindowAccess.setManualAccessibility(false, application: application)
+            }
+        }
         return AXWindowAccess.windows(in: application)
     }
 

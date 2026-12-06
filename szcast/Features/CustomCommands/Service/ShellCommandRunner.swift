@@ -160,19 +160,22 @@ enum ShellCommandRunner {
         }
 
         let stopped = StopFlag()
+        let exited = StopFlag()
         let events = AsyncStream<ShellCommandEvent> { continuation in
             queue.async {
-                drain(terminal, stopped: stopped, into: continuation)
+                drain(terminal, stopped: stopped, exited: exited, into: continuation)
                 launch.removeScript()
             }
         }
         return ShellCommandSession(
             events: events,
-            stop: { [weak stopFlag = stopped] in
+            stop: { [weak stopFlag = stopped, weak exitFlag = exited] in
                 stopFlag?.mark()
+                guard exitFlag?.isSet != true else { return }
                 terminal.signalSession(SIGTERM)
                 // The backstop, for a command that ignores a polite ask.
                 queue.asyncAfter(deadline: .now() + stopGrace) {
+                    guard exitFlag?.isSet != true else { return }
                     terminal.signalSession(SIGKILL)
                 }
             })
@@ -189,7 +192,7 @@ enum ShellCommandRunner {
 
     /// One queue, one reader: the decode buffer is touched from here alone, so it needs no lock.
     nonisolated private static func drain(
-        _ terminal: PseudoTerminal, stopped: StopFlag,
+        _ terminal: PseudoTerminal, stopped: StopFlag, exited: StopFlag,
         into continuation: AsyncStream<ShellCommandEvent>.Continuation
     ) {
         var decoder = TerminalTextDecoder()
@@ -219,6 +222,7 @@ enum ShellCommandRunner {
         if let text = decoder.takeTruncated() { continuation.yield(.output(text)) }
 
         let status = terminal.wait()
+        exited.mark()
         terminal.close()
         continuation.yield(
             .finished(

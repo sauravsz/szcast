@@ -52,6 +52,7 @@ final class CleanKeyboardWindowController: NSWindowController, CleanKeyboardPres
 
     func closeWindow() {
         window?.orderOut(nil)
+        window?.contentView = nil
     }
 }
 
@@ -101,7 +102,6 @@ struct CleanKeyboardOverlayView: View {
             HStack(spacing: 12) {
                 Button {
                     service.addTime(seconds: 30)
-                    remainingSeconds += 30
                 } label: {
                     Label(String(localized: "+30s"), systemImage: "plus")
                         .font(.body.weight(.medium))

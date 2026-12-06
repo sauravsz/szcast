@@ -358,7 +358,10 @@ final class WindowMover {
             guard await confirm(request, on: surface, isFullScreen: false) else { return }
             do { try await Task.sleep(for: Self.fullScreenSettleDelay) } catch { return }
             place()
-            if reentering { _ = requestFullScreen(true, on: surface) }
+            if reentering {
+                do { try await Task.sleep(for: Self.fullScreenSettleDelay) } catch { return }
+                _ = requestFullScreen(true, on: surface)
+            }
         }
         return true
     }

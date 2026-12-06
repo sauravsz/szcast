@@ -43,8 +43,12 @@ final class SpeakerDiarizer {
             let batchCount = batchEnd - batchStart
 
             let audioTensor = try DictationTensor.zeros([batchCount, 1, Self.chunkSamples])
+            guard DictationTensor.isContiguous(audioTensor) else {
+                throw DictationInferenceError.incompatibleModel
+            }
             audioTensor.withUnsafeMutableBufferPointer(ofType: Float.self) { target, _ in
                 target.initialize(repeating: 0)
+                guard target.count >= batchCount * Self.chunkSamples else { return }
                 for b in 0..<batchCount {
                     let start = chunkStarts[batchStart + b]
                     let copyCount = min(Self.chunkSamples, samples.count - start)
@@ -62,12 +66,17 @@ final class SpeakerDiarizer {
 
             let logProbs = try DictationTensor.floatValues(from: logProbsArray)
             let fbankValues = try DictationTensor.floatValues(from: fbankArray)
+            let frameStride = Self.segmentationFrames * Self.powersetClasses
             let fbankStride = 80 * 998
+            guard logProbs.count >= batchCount * frameStride,
+                  fbankValues.count >= batchCount * fbankStride
+            else {
+                throw DictationInferenceError.incompatibleModel
+            }
 
             for b in 0..<batchCount {
                 let chunkIndex = batchStart + b
                 let chunkStartTime = Double(chunkStarts[chunkIndex]) / Double(DictationWire.sampleRate)
-                let frameStride = Self.segmentationFrames * Self.powersetClasses
                 let chunkLogBase = b * frameStride
 
                 var singleWeights = [[Float]](repeating: [Float](repeating: 0, count: Self.segmentationFrames), count: 3)
@@ -92,7 +101,11 @@ final class SpeakerDiarizer {
                 chunkSpeakerWeights[chunkIndex] = totalWeights
 
                 let chunkFbankTensor = try DictationTensor.zeros([1, 1, 80, 998])
+                guard DictationTensor.isContiguous(chunkFbankTensor) else {
+                    throw DictationInferenceError.incompatibleModel
+                }
                 chunkFbankTensor.withUnsafeMutableBufferPointer(ofType: Float.self) { dst, _ in
+                    guard dst.count >= fbankStride else { return }
                     let srcBase = b * fbankStride
                     for idx in 0..<fbankStride {
                         dst[idx] = fbankValues[srcBase + idx]
@@ -103,7 +116,11 @@ final class SpeakerDiarizer {
                     let activeSum = singleWeights[spk].reduce(0, +)
                     guard activeSum >= 12.0 else { continue }
                     let weightTensor = try DictationTensor.zeros([1, Self.segmentationFrames])
+                    guard DictationTensor.isContiguous(weightTensor) else {
+                        throw DictationInferenceError.incompatibleModel
+                    }
                     weightTensor.withUnsafeMutableBufferPointer(ofType: Float.self) { dst, _ in
+                        guard dst.count >= Self.segmentationFrames else { return }
                         for f in 0..<Self.segmentationFrames { dst[f] = singleWeights[spk][f] }
                     }
                     let embOut = try DictationTensor.predict(

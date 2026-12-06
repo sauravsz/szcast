@@ -21,12 +21,14 @@ final class BehaviorLearningStore: @unchecked Sendable {
     }
 
     private let dbURL: URL
+    private let logger = Logger(subsystem: "com.sauravsz.szcast", category: "learning")
     private let state = OSAllocatedUnfairLock(initialState: State())
     private let ioQueue = DispatchQueue(label: "com.sauravsz.szcast.learning.io", qos: .utility)
     private var db: OpaquePointer?
     private var isStarted = false
     private let maxQueriesPerItem = 64
     private let maxBundlesPerItem = 24
+    private static let busyTimeoutMs: Int32 = 5_000
 
     init(databaseURL: URL? = nil) {
         self.dbURL = databaseURL ?? Self.defaultDatabaseURL()
@@ -192,7 +194,10 @@ final class BehaviorLearningStore: @unchecked Sendable {
                 {
                     aff.bundleHits[bundle, default: 0] += weight
                     if aff.bundleHits.count > maxBundlesPerItem,
-                        let dropKey = aff.bundleHits.min(by: { $0.value < $1.value })?.key
+                        let dropKey = aff.bundleHits.min(by: { lhs, rhs in
+                            if lhs.value != rhs.value { return lhs.value < rhs.value }
+                            return lhs.key < rhs.key
+                        })?.key
                     {
                         aff.bundleHits.removeValue(forKey: dropKey)
                     }
@@ -301,12 +306,18 @@ final class BehaviorLearningStore: @unchecked Sendable {
     }
 
     func recentItemKeys(scope: LearningScope, limit: Int = 20) -> [String] {
-        state.withLock { s in
+        guard limit > 0 else { return [] }
+        return state.withLock { s in
             guard s.isEnabled, let items = s.items[scope] else { return [] }
             return items.values
                 .sorted { lhs, rhs in
-                    if lhs.lastUsedAt != rhs.lastUsedAt { return lhs.lastUsedAt > rhs.lastUsedAt }
-                    return lhs.totalWeight > rhs.totalWeight
+                    let lUsed = lhs.lastUsedAt.isFinite ? lhs.lastUsedAt : -.greatestFiniteMagnitude
+                    let rUsed = rhs.lastUsedAt.isFinite ? rhs.lastUsedAt : -.greatestFiniteMagnitude
+                    if lUsed != rUsed { return lUsed > rUsed }
+                    let lWeight = lhs.totalWeight.isFinite ? lhs.totalWeight : -.greatestFiniteMagnitude
+                    let rWeight = rhs.totalWeight.isFinite ? rhs.totalWeight : -.greatestFiniteMagnitude
+                    if lWeight != rWeight { return lWeight > rWeight }
+                    return lhs.itemKey < rhs.itemKey
                 }
                 .prefix(limit)
                 .map(\.itemKey)
@@ -363,8 +374,13 @@ final class BehaviorLearningStore: @unchecked Sendable {
         }
         guard occurrences.count > maxPerItem,
             let victim = occurrences.min(by: { lhs, rhs in
-                if lhs.score != rhs.score { return lhs.score < rhs.score }
-                return lhs.lastUsed < rhs.lastUsed
+                let lScore = lhs.score.isFinite ? lhs.score : -.greatestFiniteMagnitude
+                let rScore = rhs.score.isFinite ? rhs.score : -.greatestFiniteMagnitude
+                if lScore != rScore { return lScore < rScore }
+                let lUsed = lhs.lastUsed.isFinite ? lhs.lastUsed : -.greatestFiniteMagnitude
+                let rUsed = rhs.lastUsed.isFinite ? rhs.lastUsed : -.greatestFiniteMagnitude
+                if lUsed != rUsed { return lUsed < rUsed }
+                return lhs.query < rhs.query
             })
         else { return nil }
         if var list = queryMap[victim.query] {
@@ -380,58 +396,9 @@ final class BehaviorLearningStore: @unchecked Sendable {
         migratingLauncherURL: URL?,
         migratingEmojiRecords: [LegacyEmojiSeed]
     ) {
+        guard !isStarted else { return }
         if db == nil {
-            let folder = dbURL.deletingLastPathComponent()
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            var handle: OpaquePointer?
-            let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
-            if sqlite3_open_v2(dbURL.path, &handle, flags, nil) == SQLITE_OK, let handle {
-                db = handle
-                chmod(dbURL.path, 0o600)
-                exec("PRAGMA journal_mode = WAL;")
-                exec("PRAGMA synchronous = NORMAL;")
-                exec("""
-                    CREATE TABLE IF NOT EXISTS items(
-                        scope TEXT NOT NULL,
-                        item_key TEXT NOT NULL,
-                        total_weight REAL NOT NULL,
-                        interaction_count INTEGER NOT NULL,
-                        last_used_at REAL NOT NULL,
-                        decayed_frecency REAL NOT NULL,
-                        frecency_anchor REAL NOT NULL,
-                        PRIMARY KEY(scope, item_key)
-                    );
-                    CREATE TABLE IF NOT EXISTS query_pairs(
-                        scope TEXT NOT NULL,
-                        normalized_query TEXT NOT NULL,
-                        item_key TEXT NOT NULL,
-                        score REAL NOT NULL,
-                        count INTEGER NOT NULL,
-                        last_used_at REAL NOT NULL,
-                        PRIMARY KEY(scope, normalized_query, item_key)
-                    );
-                    CREATE TABLE IF NOT EXISTS skip_penalties(
-                        scope TEXT NOT NULL,
-                        normalized_query TEXT NOT NULL,
-                        skipped_item_key TEXT NOT NULL,
-                        skip_count REAL NOT NULL,
-                        last_skipped_at REAL NOT NULL,
-                        PRIMARY KEY(scope, normalized_query, skipped_item_key)
-                    );
-                    CREATE TABLE IF NOT EXISTS context_affinity(
-                        scope TEXT NOT NULL,
-                        item_key TEXT NOT NULL,
-                        ctx_type TEXT NOT NULL,
-                        ctx_key TEXT NOT NULL,
-                        weight REAL NOT NULL,
-                        PRIMARY KEY(scope, item_key, ctx_type, ctx_key)
-                    );
-                    """)
-            } else {
-                if let handle { sqlite3_close_v2(handle) }
-                db = nil
-                return
-            }
+            db = openDatabase(allowRecovery: true)
         }
 
         var loadedItems: [LearningScope: [String: LearnedItemRecord]] = [:]
@@ -439,10 +406,24 @@ final class BehaviorLearningStore: @unchecked Sendable {
         var loadedSkips: [LearningScope: [String: [String: LearnedSkipPenaltyRecord]]] = [:]
         var loadedContext: [LearningScope: [String: LearnedContextAffinityRecord]] = [:]
 
-        loadItems(into: &loadedItems)
-        loadPairs(into: &loadedPairs)
-        loadSkips(into: &loadedSkips)
-        loadContext(into: &loadedContext)
+        if db != nil {
+            let loadCodes = [
+                loadItems(into: &loadedItems),
+                loadPairs(into: &loadedPairs),
+                loadSkips(into: &loadedSkips),
+                loadContext(into: &loadedContext)
+            ]
+            if loadCodes.contains(where: Self.isCorruptionCode) {
+                logger.error("Corrupt learning database detected during load; resetting store.")
+                closeDatabase()
+                removeDatabaseFiles()
+                loadedItems.removeAll()
+                loadedPairs.removeAll()
+                loadedSkips.removeAll()
+                loadedContext.removeAll()
+                db = openDatabase(allowRecovery: false)
+            }
+        }
 
         if loadedItems.isEmpty {
             seedLegacyData(
@@ -477,6 +458,101 @@ final class BehaviorLearningStore: @unchecked Sendable {
         isStarted = true
     }
 
+    private func openDatabase(allowRecovery: Bool) -> OpaquePointer? {
+        let folder = dbURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var handle: OpaquePointer?
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
+        let openRC = sqlite3_open_v2(dbURL.path, &handle, flags, nil)
+        guard openRC == SQLITE_OK, let opened = handle else {
+            if let handle {
+                let message = String(cString: sqlite3_errmsg(handle))
+                logger.error("Failed opening learning SQLite (\(openRC)): \(message)")
+                sqlite3_close_v2(handle)
+            } else {
+                logger.error("Failed opening learning SQLite (\(openRC))")
+            }
+            if allowRecovery && Self.isCorruptionCode(openRC) {
+                removeDatabaseFiles()
+                return openDatabase(allowRecovery: false)
+            }
+            return nil
+        }
+
+        sqlite3_busy_timeout(opened, Self.busyTimeoutMs)
+        chmod(dbURL.path, 0o600)
+
+        let schemaSQL = """
+            PRAGMA journal_mode = WAL;
+            PRAGMA synchronous = NORMAL;
+            CREATE TABLE IF NOT EXISTS items(
+                scope TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                total_weight REAL NOT NULL,
+                interaction_count INTEGER NOT NULL,
+                last_used_at REAL NOT NULL,
+                decayed_frecency REAL NOT NULL,
+                frecency_anchor REAL NOT NULL,
+                PRIMARY KEY(scope, item_key)
+            );
+            CREATE TABLE IF NOT EXISTS query_pairs(
+                scope TEXT NOT NULL,
+                normalized_query TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                score REAL NOT NULL,
+                count INTEGER NOT NULL,
+                last_used_at REAL NOT NULL,
+                PRIMARY KEY(scope, normalized_query, item_key)
+            );
+            CREATE TABLE IF NOT EXISTS skip_penalties(
+                scope TEXT NOT NULL,
+                normalized_query TEXT NOT NULL,
+                skipped_item_key TEXT NOT NULL,
+                skip_count REAL NOT NULL,
+                last_skipped_at REAL NOT NULL,
+                PRIMARY KEY(scope, normalized_query, skipped_item_key)
+            );
+            CREATE TABLE IF NOT EXISTS context_affinity(
+                scope TEXT NOT NULL,
+                item_key TEXT NOT NULL,
+                ctx_type TEXT NOT NULL,
+                ctx_key TEXT NOT NULL,
+                weight REAL NOT NULL,
+                PRIMARY KEY(scope, item_key, ctx_type, ctx_key)
+            );
+            """
+        let setupRC = exec(schemaSQL, on: opened)
+        if setupRC != SQLITE_OK {
+            let message = String(cString: sqlite3_errmsg(opened))
+            logger.error("Failed initializing learning SQLite schema (\(setupRC)): \(message)")
+            sqlite3_close_v2(opened)
+            if allowRecovery && Self.isCorruptionCode(setupRC) {
+                removeDatabaseFiles()
+                return openDatabase(allowRecovery: false)
+            }
+            return nil
+        }
+        return opened
+    }
+
+    private func closeDatabase() {
+        if let db {
+            sqlite3_close_v2(db)
+            self.db = nil
+        }
+    }
+
+    private func removeDatabaseFiles() {
+        let fm = FileManager.default
+        for suffix in ["", "-wal", "-shm"] {
+            try? fm.removeItem(atPath: dbURL.path + suffix)
+        }
+    }
+
+    private static func isCorruptionCode(_ code: Int32) -> Bool {
+        code == SQLITE_CORRUPT || code == SQLITE_NOTADB
+    }
+
     private func seedLegacyData(
         launcherURL: URL?,
         emojiRecords: [LegacyEmojiSeed],
@@ -485,12 +561,18 @@ final class BehaviorLearningStore: @unchecked Sendable {
     ) {
         let now = Date().timeIntervalSinceReferenceDate
         let decay = log(2.0) / (10.0 * 86_400.0)
+        var pendingItems: [LearnedItemRecord] = []
+        var pendingPairs: [LearnedQueryPairRecord] = []
+
         if let launcherURL, let data = try? Data(contentsOf: launcherURL),
             let decoded = try? JSONDecoder().decode([String: LegacyLauncherVisit].self, from: data)
         {
-            for (itemKey, visit) in decoded where !LearningRedaction.isExcluded(scope: .launcher, itemKey: itemKey) {
+            for (itemKey, visit) in decoded
+            where !itemKey.isEmpty && !LearningRedaction.isExcluded(scope: .launcher, itemKey: itemKey) {
                 let ts = visit.openedAt.timeIntervalSinceReferenceDate
-                let raw = max(1.0, exp(min(decay * visit.anchor.timeIntervalSince(visit.openedAt), 709.78)))
+                let delta = visit.anchor.timeIntervalSince(visit.openedAt)
+                guard ts.isFinite, delta.isFinite else { continue }
+                let raw = max(1.0, exp(min(decay * delta, 709.78)))
                 let estCount = max(1, Int((raw / 100.0).rounded()))
                 let decayed = max(1.0, raw / 100.0)
                 let record = LearnedItemRecord(
@@ -498,7 +580,7 @@ final class BehaviorLearningStore: @unchecked Sendable {
                     interactionCount: estCount, lastUsedAt: ts,
                     decayedFrecency: decayed, frecencyAnchor: ts)
                 items[.launcher, default: [:]][itemKey] = record
-                persistItem(record)
+                pendingItems.append(record)
                 for (offset, term) in visit.searchTerms.enumerated() {
                     let norm = SuffixQueryMatcher.normalize(term)
                     guard !norm.isEmpty,
@@ -508,107 +590,168 @@ final class BehaviorLearningStore: @unchecked Sendable {
                         scope: .launcher, normalizedQuery: norm, itemKey: itemKey,
                         score: 1.0 + Double(offset) * 0.25, count: 1, lastUsedAt: ts)
                     pairs[.launcher, default: [:]][norm, default: []].append(pair)
-                    persistPair(pair)
+                    pendingPairs.append(pair)
                 }
             }
         }
-        for emoji in emojiRecords where !emoji.glyph.isEmpty {
+        for emoji in emojiRecords where !emoji.glyph.isEmpty && emoji.count > 0 {
             let ts = emoji.lastUsed.timeIntervalSinceReferenceDate
+            guard ts.isFinite else { continue }
             let record = LearnedItemRecord(
                 scope: .emoji, itemKey: emoji.glyph, totalWeight: Double(emoji.count),
                 interactionCount: emoji.count, lastUsedAt: ts,
                 decayedFrecency: Double(emoji.count), frecencyAnchor: min(now, ts))
             items[.emoji, default: [:]][emoji.glyph] = record
-            persistItem(record)
+            pendingItems.append(record)
+        }
+
+        guard !pendingItems.isEmpty || !pendingPairs.isEmpty else { return }
+        runInTransaction {
+            for record in pendingItems where !persistItem(record) { return false }
+            for pair in pendingPairs where !persistPair(pair) { return false }
+            return true
         }
     }
 
-    private func loadItems(into target: inout [LearningScope: [String: LearnedItemRecord]]) {
-        guard let db else { return }
+    private func loadItems(into target: inout [LearningScope: [String: LearnedItemRecord]]) -> Int32 {
+        guard let db else { return SQLITE_ERROR }
         var stmt: OpaquePointer?
         let sql =
             "SELECT scope, item_key, total_weight, interaction_count, "
             + "last_used_at, decayed_frecency, frecency_anchor FROM items;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepRC == SQLITE_OK, let stmt else { return prepRC }
         defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
-                let key = columnText(stmt, 1),
+        var stepRC = sqlite3_step(stmt)
+        while stepRC == SQLITE_ROW {
+            if let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
+                let key = columnText(stmt, 1), !key.isEmpty,
                 !LearningRedaction.isExcluded(scope: scope, itemKey: key)
-            else { continue }
-            let rec = LearnedItemRecord(
-                scope: scope, itemKey: key,
-                totalWeight: sqlite3_column_double(stmt, 2),
-                interactionCount: Int(sqlite3_column_int64(stmt, 3)),
-                lastUsedAt: sqlite3_column_double(stmt, 4),
-                decayedFrecency: sqlite3_column_double(stmt, 5),
-                frecencyAnchor: sqlite3_column_double(stmt, 6))
-            target[scope, default: [:]][key] = rec
+            {
+                let totalWeight = sqlite3_column_double(stmt, 2)
+                let count = Int(sqlite3_column_int64(stmt, 3))
+                let lastUsedAt = sqlite3_column_double(stmt, 4)
+                let decayedFrecency = sqlite3_column_double(stmt, 5)
+                let frecencyAnchor = sqlite3_column_double(stmt, 6)
+                if totalWeight.isFinite, totalWeight >= 0, count >= 0,
+                    lastUsedAt.isFinite, decayedFrecency.isFinite, decayedFrecency >= 0,
+                    frecencyAnchor.isFinite
+                {
+                    target[scope, default: [:]][key] = LearnedItemRecord(
+                        scope: scope, itemKey: key,
+                        totalWeight: totalWeight, interactionCount: count,
+                        lastUsedAt: lastUsedAt, decayedFrecency: decayedFrecency,
+                        frecencyAnchor: frecencyAnchor)
+                }
+            }
+            stepRC = sqlite3_step(stmt)
         }
+        return stepRC
     }
 
-    private func loadPairs(into target: inout [LearningScope: [String: [LearnedQueryPairRecord]]]) {
-        guard let db else { return }
+    private func loadPairs(
+        into target: inout [LearningScope: [String: [LearnedQueryPairRecord]]]
+    ) -> Int32 {
+        guard let db else { return SQLITE_ERROR }
         var stmt: OpaquePointer?
-        let sql = "SELECT scope, normalized_query, item_key, score, count, last_used_at FROM query_pairs;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        let sql =
+            "SELECT scope, normalized_query, item_key, score, count, last_used_at FROM query_pairs;"
+        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepRC == SQLITE_OK, let stmt else { return prepRC }
         defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
-                let query = columnText(stmt, 1), let key = columnText(stmt, 2),
+        var stepRC = sqlite3_step(stmt)
+        while stepRC == SQLITE_ROW {
+            if let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
+                let query = columnText(stmt, 1), !query.isEmpty,
+                let key = columnText(stmt, 2), !key.isEmpty,
                 !LearningRedaction.isExcluded(scope: scope, itemKey: key, query: query)
-            else { continue }
-            let rec = LearnedQueryPairRecord(
-                scope: scope, normalizedQuery: query, itemKey: key,
-                score: sqlite3_column_double(stmt, 3),
-                count: Int(sqlite3_column_int64(stmt, 4)),
-                lastUsedAt: sqlite3_column_double(stmt, 5))
-            target[scope, default: [:]][query, default: []].append(rec)
+            {
+                let score = sqlite3_column_double(stmt, 3)
+                let count = Int(sqlite3_column_int64(stmt, 4))
+                let lastUsedAt = sqlite3_column_double(stmt, 5)
+                if score.isFinite, score >= 0, count >= 0, lastUsedAt.isFinite {
+                    let rec = LearnedQueryPairRecord(
+                        scope: scope, normalizedQuery: query, itemKey: key,
+                        score: score, count: count, lastUsedAt: lastUsedAt)
+                    target[scope, default: [:]][query, default: []].append(rec)
+                }
+            }
+            stepRC = sqlite3_step(stmt)
         }
+        return stepRC
     }
 
-    private func loadSkips(into target: inout [LearningScope: [String: [String: LearnedSkipPenaltyRecord]]]) {
-        guard let db else { return }
+    private func loadSkips(
+        into target: inout [LearningScope: [String: [String: LearnedSkipPenaltyRecord]]]
+    ) -> Int32 {
+        guard let db else { return SQLITE_ERROR }
         var stmt: OpaquePointer?
-        let sql = "SELECT scope, normalized_query, skipped_item_key, skip_count, last_skipped_at FROM skip_penalties;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        let sql =
+            "SELECT scope, normalized_query, skipped_item_key, skip_count, "
+            + "last_skipped_at FROM skip_penalties;"
+        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepRC == SQLITE_OK, let stmt else { return prepRC }
         defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
-                let query = columnText(stmt, 1), let key = columnText(stmt, 2),
+        var stepRC = sqlite3_step(stmt)
+        while stepRC == SQLITE_ROW {
+            if let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
+                let query = columnText(stmt, 1), !query.isEmpty,
+                let key = columnText(stmt, 2), !key.isEmpty,
                 !LearningRedaction.isExcluded(scope: scope, itemKey: key, query: query)
-            else { continue }
-            let rec = LearnedSkipPenaltyRecord(
-                scope: scope, normalizedQuery: query, skippedItemKey: key,
-                skipCount: sqlite3_column_double(stmt, 3),
-                lastSkippedAt: sqlite3_column_double(stmt, 4))
-            target[scope, default: [:]][query, default: [:]][key] = rec
+            {
+                let skipCount = sqlite3_column_double(stmt, 3)
+                let lastSkippedAt = sqlite3_column_double(stmt, 4)
+                if skipCount.isFinite, skipCount >= 0, lastSkippedAt.isFinite {
+                    target[scope, default: [:]][query, default: [:]][key] =
+                        LearnedSkipPenaltyRecord(
+                            scope: scope, normalizedQuery: query, skippedItemKey: key,
+                            skipCount: skipCount, lastSkippedAt: lastSkippedAt)
+                }
+            }
+            stepRC = sqlite3_step(stmt)
         }
+        return stepRC
     }
 
-    private func loadContext(into target: inout [LearningScope: [String: LearnedContextAffinityRecord]]) {
-        guard let db else { return }
+    private func loadContext(
+        into target: inout [LearningScope: [String: LearnedContextAffinityRecord]]
+    ) -> Int32 {
+        guard let db else { return SQLITE_ERROR }
         var stmt: OpaquePointer?
         let sql = "SELECT scope, item_key, ctx_type, ctx_key, weight FROM context_affinity;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        let prepRC = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepRC == SQLITE_OK, let stmt else { return prepRC }
         defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            guard let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
-                let itemKey = columnText(stmt, 1), let ctype = columnText(stmt, 2),
-                let ckey = columnText(stmt, 3),
-                !LearningRedaction.isExcluded(scope: scope, itemKey: itemKey, bundleID: ctype == "bundle" ? ckey : nil)
-            else { continue }
-            let weight = sqlite3_column_double(stmt, 4)
-            var aff = target[scope]?[itemKey] ?? LearnedContextAffinityRecord()
-            switch ctype {
-            case "bundle": aff.bundleHits[ckey] = weight
-            case "hour": if let h = Int(ckey) { aff.hourBucketHits[h] = weight }
-            case "day":
-                if ckey == "weekend" { aff.weekendHits = weight } else { aff.weekdayHits = weight }
-            default: break
+        var stepRC = sqlite3_step(stmt)
+        while stepRC == SQLITE_ROW {
+            if let rawScope = columnText(stmt, 0), let scope = LearningScope(rawValue: rawScope),
+                let itemKey = columnText(stmt, 1), !itemKey.isEmpty,
+                let ctype = columnText(stmt, 2), let ckey = columnText(stmt, 3),
+                !LearningRedaction.isExcluded(
+                    scope: scope, itemKey: itemKey, bundleID: ctype == "bundle" ? ckey : nil)
+            {
+                let weight = sqlite3_column_double(stmt, 4)
+                if weight.isFinite, weight > 0 {
+                    var aff = target[scope]?[itemKey] ?? LearnedContextAffinityRecord()
+                    switch ctype {
+                    case "bundle":
+                        if !ckey.isEmpty { aff.bundleHits[ckey] = weight }
+                    case "hour":
+                        if let h = Int(ckey), (0...5).contains(h) { aff.hourBucketHits[h] = weight }
+                    case "day":
+                        if ckey == "weekend" {
+                            aff.weekendHits = weight
+                        } else if ckey == "weekday" {
+                            aff.weekdayHits = weight
+                        }
+                    default: break
+                    }
+                    target[scope, default: [:]][itemKey] = aff
+                }
             }
-            target[scope, default: [:]][itemKey] = aff
+            stepRC = sqlite3_step(stmt)
         }
+        return stepRC
     }
 
     private func persistInteraction(
@@ -620,29 +763,44 @@ final class BehaviorLearningStore: @unchecked Sendable {
         context: LearningContext?,
         weight: Double
     ) {
-        exec("BEGIN IMMEDIATE;")
-        persistItem(item)
-        if let pair { persistPair(pair) }
-        if let clearedSkipQuery {
-            deleteSkip(scope: scope, query: clearedSkipQuery, itemKey: item.itemKey)
-        }
-        if let prunedQuery {
-            deletePair(scope: scope, query: prunedQuery, itemKey: item.itemKey)
-        }
-        if let context {
-            if let bundle = context.frontmostBundleID {
-                upsertContext(scope: scope, itemKey: item.itemKey, type: "bundle", key: bundle, delta: weight)
+        guard db != nil else { return }
+        runInTransaction {
+            guard persistItem(item) else { return false }
+            if let pair, !persistPair(pair) { return false }
+            if let clearedSkipQuery,
+                !deleteSkip(scope: scope, query: clearedSkipQuery, itemKey: item.itemKey)
+            {
+                return false
             }
-            upsertContext(scope: scope, itemKey: item.itemKey, type: "hour", key: String(context.hourBucket), delta: weight)
-            upsertContext(
-                scope: scope, itemKey: item.itemKey, type: "day",
-                key: context.isWeekend ? "weekend" : "weekday", delta: weight)
+            if let prunedQuery,
+                !deletePair(scope: scope, query: prunedQuery, itemKey: item.itemKey)
+            {
+                return false
+            }
+            if let context {
+                if let bundle = context.frontmostBundleID,
+                    !upsertContext(
+                        scope: scope, itemKey: item.itemKey,
+                        type: "bundle", key: bundle, delta: weight)
+                {
+                    return false
+                }
+                guard upsertContext(
+                    scope: scope, itemKey: item.itemKey,
+                    type: "hour", key: String(context.hourBucket), delta: weight)
+                else { return false }
+                guard upsertContext(
+                    scope: scope, itemKey: item.itemKey, type: "day",
+                    key: context.isWeekend ? "weekend" : "weekday", delta: weight)
+                else { return false }
+            }
+            return true
         }
-        exec("COMMIT;")
     }
 
-    private func persistItem(_ item: LearnedItemRecord) {
-        guard let db else { return }
+    @discardableResult
+    private func persistItem(_ item: LearnedItemRecord) -> Bool {
+        guard let db else { return false }
         var stmt: OpaquePointer?
         let sql = """
             INSERT INTO items(scope, item_key, total_weight, interaction_count, last_used_at, decayed_frecency, frecency_anchor)
@@ -654,20 +812,22 @@ final class BehaviorLearningStore: @unchecked Sendable {
                 decayed_frecency=excluded.decayed_frecency,
                 frecency_anchor=excluded.frecency_anchor;
             """
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, item.scope.rawValue, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 2, item.itemKey, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_double(stmt, 3, item.totalWeight)
-        sqlite3_bind_int64(stmt, 4, Int64(item.interactionCount))
-        sqlite3_bind_double(stmt, 5, item.lastUsedAt)
-        sqlite3_bind_double(stmt, 6, item.decayedFrecency)
-        sqlite3_bind_double(stmt, 7, item.frecencyAnchor)
-        sqlite3_step(stmt)
+        guard bindText(stmt, 1, item.scope.rawValue),
+            bindText(stmt, 2, item.itemKey),
+            sqlite3_bind_double(stmt, 3, item.totalWeight) == SQLITE_OK,
+            sqlite3_bind_int64(stmt, 4, Int64(item.interactionCount)) == SQLITE_OK,
+            sqlite3_bind_double(stmt, 5, item.lastUsedAt) == SQLITE_OK,
+            sqlite3_bind_double(stmt, 6, item.decayedFrecency) == SQLITE_OK,
+            sqlite3_bind_double(stmt, 7, item.frecencyAnchor) == SQLITE_OK
+        else { return false }
+        return stepDone(stmt)
     }
 
-    private func persistPair(_ pair: LearnedQueryPairRecord) {
-        guard let db else { return }
+    @discardableResult
+    private func persistPair(_ pair: LearnedQueryPairRecord) -> Bool {
+        guard let db else { return false }
         var stmt: OpaquePointer?
         let sql = """
             INSERT INTO query_pairs(scope, normalized_query, item_key, score, count, last_used_at)
@@ -677,20 +837,20 @@ final class BehaviorLearningStore: @unchecked Sendable {
                 count=excluded.count,
                 last_used_at=excluded.last_used_at;
             """
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, pair.scope.rawValue, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 2, pair.normalizedQuery, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 3, pair.itemKey, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_double(stmt, 4, pair.score)
-        sqlite3_bind_int64(stmt, 5, Int64(pair.count))
-        sqlite3_bind_double(stmt, 6, pair.lastUsedAt)
-        sqlite3_step(stmt)
+        guard bindText(stmt, 1, pair.scope.rawValue),
+            bindText(stmt, 2, pair.normalizedQuery),
+            bindText(stmt, 3, pair.itemKey),
+            sqlite3_bind_double(stmt, 4, pair.score) == SQLITE_OK,
+            sqlite3_bind_int64(stmt, 5, Int64(pair.count)) == SQLITE_OK,
+            sqlite3_bind_double(stmt, 6, pair.lastUsedAt) == SQLITE_OK
+        else { return false }
+        return stepDone(stmt)
     }
 
     private func persistSkips(_ skips: [LearnedSkipPenaltyRecord]) {
         guard let db else { return }
-        exec("BEGIN IMMEDIATE;")
         let sql = """
             INSERT INTO skip_penalties(scope, normalized_query, skipped_item_key, skip_count, last_skipped_at)
             VALUES(?, ?, ?, ?, ?)
@@ -698,24 +858,32 @@ final class BehaviorLearningStore: @unchecked Sendable {
                 skip_count=excluded.skip_count,
                 last_skipped_at=excluded.last_skipped_at;
             """
-        for rec in skips {
+        runInTransaction {
             var stmt: OpaquePointer?
-            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { continue }
-            sqlite3_bind_text(stmt, 1, rec.scope.rawValue, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(stmt, 2, rec.normalizedQuery, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(stmt, 3, rec.skippedItemKey, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_double(stmt, 4, rec.skipCount)
-            sqlite3_bind_double(stmt, 5, rec.lastSkippedAt)
-            sqlite3_step(stmt)
-            sqlite3_finalize(stmt)
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+                return false
+            }
+            defer { sqlite3_finalize(stmt) }
+            for rec in skips {
+                sqlite3_reset(stmt)
+                sqlite3_clear_bindings(stmt)
+                guard bindText(stmt, 1, rec.scope.rawValue),
+                    bindText(stmt, 2, rec.normalizedQuery),
+                    bindText(stmt, 3, rec.skippedItemKey),
+                    sqlite3_bind_double(stmt, 4, rec.skipCount) == SQLITE_OK,
+                    sqlite3_bind_double(stmt, 5, rec.lastSkippedAt) == SQLITE_OK,
+                    stepDone(stmt)
+                else { return false }
+            }
+            return true
         }
-        exec("COMMIT;")
     }
 
+    @discardableResult
     private func upsertContext(
         scope: LearningScope, itemKey: String, type: String, key: String, delta: Double
-    ) {
-        guard let db else { return }
+    ) -> Bool {
+        guard let db else { return false }
         var stmt: OpaquePointer?
         let sql = """
             INSERT INTO context_affinity(scope, item_key, ctx_type, ctx_key, weight)
@@ -723,87 +891,137 @@ final class BehaviorLearningStore: @unchecked Sendable {
             ON CONFLICT(scope, item_key, ctx_type, ctx_key) DO UPDATE SET
                 weight=weight + excluded.weight;
             """
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, scope.rawValue, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 2, itemKey, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 3, type, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 4, key, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_double(stmt, 5, delta)
-        sqlite3_step(stmt)
+        guard bindText(stmt, 1, scope.rawValue),
+            bindText(stmt, 2, itemKey),
+            bindText(stmt, 3, type),
+            bindText(stmt, 4, key),
+            sqlite3_bind_double(stmt, 5, delta) == SQLITE_OK
+        else { return false }
+        return stepDone(stmt)
     }
 
-    private func deletePair(scope: LearningScope, query: String, itemKey: String) {
-        guard let db else { return }
+    @discardableResult
+    private func deletePair(scope: LearningScope, query: String, itemKey: String) -> Bool {
+        guard let db else { return false }
         var stmt: OpaquePointer?
         let sql = "DELETE FROM query_pairs WHERE scope=? AND normalized_query=? AND item_key=?;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, scope.rawValue, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 2, query, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 3, itemKey, -1, SQLITE_TRANSIENT)
-        sqlite3_step(stmt)
+        guard bindText(stmt, 1, scope.rawValue),
+            bindText(stmt, 2, query),
+            bindText(stmt, 3, itemKey)
+        else { return false }
+        return stepDone(stmt)
     }
 
-    private func deleteSkip(scope: LearningScope, query: String, itemKey: String) {
-        guard let db else { return }
+    @discardableResult
+    private func deleteSkip(scope: LearningScope, query: String, itemKey: String) -> Bool {
+        guard let db else { return false }
         var stmt: OpaquePointer?
-        let sql = "DELETE FROM skip_penalties WHERE scope=? AND normalized_query=? AND skipped_item_key=?;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        let sql =
+            "DELETE FROM skip_penalties WHERE scope=? AND normalized_query=? AND skipped_item_key=?;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_text(stmt, 1, scope.rawValue, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 2, query, -1, SQLITE_TRANSIENT)
-        sqlite3_bind_text(stmt, 3, itemKey, -1, SQLITE_TRANSIENT)
-        sqlite3_step(stmt)
+        guard bindText(stmt, 1, scope.rawValue),
+            bindText(stmt, 2, query),
+            bindText(stmt, 3, itemKey)
+        else { return false }
+        return stepDone(stmt)
     }
 
     private func deleteItemRows(scope: LearningScope, itemKey: String) {
         guard let db else { return }
-        exec("BEGIN IMMEDIATE;")
-        for table in ["items", "query_pairs", "context_affinity"] {
-            var stmt: OpaquePointer?
-            let sql = "DELETE FROM \(table) WHERE scope=? AND item_key=?;"
-            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
-                sqlite3_bind_text(stmt, 1, scope.rawValue, -1, SQLITE_TRANSIENT)
-                sqlite3_bind_text(stmt, 2, itemKey, -1, SQLITE_TRANSIENT)
-                sqlite3_step(stmt)
-                sqlite3_finalize(stmt)
+        runInTransaction {
+            for table in ["items", "query_pairs", "context_affinity"] {
+                var stmt: OpaquePointer?
+                let sql = "DELETE FROM \(table) WHERE scope=? AND item_key=?;"
+                guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+                    return false
+                }
+                defer { sqlite3_finalize(stmt) }
+                guard bindText(stmt, 1, scope.rawValue),
+                    bindText(stmt, 2, itemKey),
+                    stepDone(stmt)
+                else { return false }
             }
+            let delSQL = "DELETE FROM skip_penalties WHERE scope=? AND skipped_item_key=?;"
+            var skipStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, delSQL, -1, &skipStmt, nil) == SQLITE_OK,
+                let skipStmt
+            else { return false }
+            defer { sqlite3_finalize(skipStmt) }
+            guard bindText(skipStmt, 1, scope.rawValue),
+                bindText(skipStmt, 2, itemKey),
+                stepDone(skipStmt)
+            else { return false }
+            return true
         }
-        let delSQL = "DELETE FROM skip_penalties WHERE scope=? AND skipped_item_key=?;"
-        var skipStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, delSQL, -1, &skipStmt, nil) == SQLITE_OK {
-            sqlite3_bind_text(skipStmt, 1, scope.rawValue, -1, SQLITE_TRANSIENT)
-            sqlite3_bind_text(skipStmt, 2, itemKey, -1, SQLITE_TRANSIENT)
-            sqlite3_step(skipStmt)
-            sqlite3_finalize(skipStmt)
-        }
-        exec("COMMIT;")
     }
 
     private func deleteScopeRows(_ scope: LearningScope?) {
         guard let db else { return }
-        if let scope {
-            exec("BEGIN IMMEDIATE;")
-            for table in ["items", "query_pairs", "skip_penalties", "context_affinity"] {
-                var stmt: OpaquePointer?
-                if sqlite3_prepare_v2(db, "DELETE FROM \(table) WHERE scope=?;", -1, &stmt, nil) == SQLITE_OK {
-                    sqlite3_bind_text(stmt, 1, scope.rawValue, -1, SQLITE_TRANSIENT)
-                    sqlite3_step(stmt)
-                    sqlite3_finalize(stmt)
+        let tables = ["items", "query_pairs", "skip_penalties", "context_affinity"]
+        runInTransaction {
+            for table in tables {
+                if let scope {
+                    var stmt: OpaquePointer?
+                    let sql = "DELETE FROM \(table) WHERE scope=?;"
+                    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK,
+                        let stmt
+                    else { return false }
+                    defer { sqlite3_finalize(stmt) }
+                    guard bindText(stmt, 1, scope.rawValue), stepDone(stmt) else { return false }
+                } else {
+                    guard exec("DELETE FROM \(table);") == SQLITE_OK else { return false }
                 }
             }
-            exec("COMMIT;")
-        } else {
-            exec(
-                "BEGIN IMMEDIATE; DELETE FROM items; DELETE FROM query_pairs; "
-                    + "DELETE FROM skip_penalties; DELETE FROM context_affinity; COMMIT;")
+            return true
         }
     }
 
-    private func exec(_ sql: String) {
-        guard let db else { return }
-        sqlite3_exec(db, sql, nil, nil, nil)
+    @discardableResult
+    private func runInTransaction(_ operations: () -> Bool) -> Bool {
+        guard db != nil else { return false }
+        guard exec("BEGIN IMMEDIATE;") == SQLITE_OK else { return false }
+        if operations() {
+            if exec("COMMIT;") == SQLITE_OK { return true }
+            _ = exec("ROLLBACK;")
+            return false
+        }
+        _ = exec("ROLLBACK;")
+        return false
+    }
+
+    @discardableResult
+    private func exec(_ sql: String) -> Int32 {
+        guard let db else { return SQLITE_ERROR }
+        return exec(sql, on: db)
+    }
+
+    private func exec(_ sql: String, on handle: OpaquePointer) -> Int32 {
+        var errorMessage: UnsafeMutablePointer<CChar>?
+        let rc = sqlite3_exec(handle, sql, nil, nil, &errorMessage)
+        if rc != SQLITE_OK {
+            let detail = errorMessage.map { String(cString: $0) } ?? "SQLite error \(rc)"
+            logger.error("Learning SQLite exec failed (\(rc)): \(detail)")
+            if let errorMessage { sqlite3_free(errorMessage) }
+        }
+        return rc
+    }
+
+    private func bindText(_ stmt: OpaquePointer, _ index: Int32, _ value: String) -> Bool {
+        sqlite3_bind_text(stmt, index, value, -1, SQLITE_TRANSIENT) == SQLITE_OK
+    }
+
+    private func stepDone(_ stmt: OpaquePointer) -> Bool {
+        let rc = sqlite3_step(stmt)
+        if rc != SQLITE_DONE, let db {
+            let detail = String(cString: sqlite3_errmsg(db))
+            logger.error("Learning SQLite step failed (\(rc)): \(detail)")
+        }
+        return rc == SQLITE_DONE
     }
 
     private func columnText(_ stmt: OpaquePointer?, _ idx: Int32) -> String? {

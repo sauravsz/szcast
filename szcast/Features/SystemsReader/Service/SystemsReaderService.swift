@@ -218,8 +218,12 @@ final class SystemsReaderService {
         let urls = draft.parsedURLs
         let tags = SystemsReaderURLParser.parseTags(draft.tagsText)
         let note = draft.noteText.trimmingCharacters(in: .whitespacesAndNewlines)
-        let quote = draft.selectionQuote?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let title = draft.detectedTitle
+        if urls.isEmpty {
+            draft.detectedTitle = nil
+            draft.selectionQuote = nil
+        }
+        let quote = urls.isEmpty ? nil : draft.selectionQuote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = urls.isEmpty ? nil : draft.detectedTitle
         let location = draft.location
 
         Task { [weak self] in
@@ -248,9 +252,9 @@ final class SystemsReaderService {
                     let response = try await self.savePayload(
                         SystemsReaderSavePayload(
                             url: nil,
-                            title: title,
+                            title: nil,
                             text: note,
-                            selection: quote,
+                            selection: nil,
                             note: nil,
                             location: location.rawValue,
                             tags: tags.isEmpty ? nil : tags
@@ -535,6 +539,10 @@ final class SystemsReaderService {
         var syncedCount = 0
 
         for doc in docs {
+            guard Self.isValidDocumentID(doc.id) else {
+                Self.logger.warning("Skipping Systems Reader transcript sync for invalid document id")
+                continue
+            }
             if !force, let retryAfter = failedSyncCooldowns[doc.id], retryAfter > now {
                 continue
             }
@@ -561,7 +569,10 @@ final class SystemsReaderService {
                 continue
             }
 
-            let patchURL = origin.appendingPathComponent("api/documents/\(doc.id)")
+            let patchURL = origin
+                .appendingPathComponent("api", isDirectory: true)
+                .appendingPathComponent("documents", isDirectory: true)
+                .appendingPathComponent(doc.id, isDirectory: false)
             var patchRequest = URLRequest(url: patchURL)
             patchRequest.httpMethod = "PATCH"
             patchRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -591,6 +602,20 @@ final class SystemsReaderService {
             Self.logger.info("Background synced \(syncedCount) YouTube transcript(s)")
         }
         return syncedCount
+    }
+
+    private static func isValidDocumentID(_ id: String) -> Bool {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed == id,
+              !id.contains("/"),
+              !id.contains("\\"),
+              !id.contains(".."),
+              !id.contains("?"),
+              !id.contains("#") else {
+            return false
+        }
+        return true
     }
 
     private func recordSyncFailureCooldown(docID: String, now: Date) {

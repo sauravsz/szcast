@@ -531,18 +531,29 @@ struct SnippetRepository: Sendable {
         return url
     }
 
-    private func collectMarkdownFilesRecursively(in directory: URL) -> [URL] {
+    private func collectMarkdownFilesRecursively(
+        in directory: URL,
+        depth: Int = 0,
+        visited: Set<String> = []
+    ) -> [URL] {
+        guard depth < 16 else { return [] }
+        let canonicalDir = directory.resolvingSymlinksInPath().path
+        var nextVisited = visited
+        guard nextVisited.insert(canonicalDir).inserted else { return [] }
+
         var urls: [URL] = []
         guard let items = try? FileManager.default.contentsOfDirectory(
             at: directory,
-            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey],
             options: [.skipsHiddenFiles]
         ) else { return [] }
         for item in items {
+            let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            if values?.isSymbolicLink == true { continue }
             let child = directory.appendingPathComponent(item.lastPathComponent)
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: child.path, isDirectory: &isDir), isDir.boolValue {
-                urls.append(contentsOf: collectMarkdownFilesRecursively(in: child))
+            if values?.isDirectory == true {
+                urls.append(contentsOf: collectMarkdownFilesRecursively(
+                    in: child, depth: depth + 1, visited: nextVisited))
             } else if child.pathExtension.lowercased() == "md", Self.isLoadableFile(child) {
                 urls.append(child)
             }

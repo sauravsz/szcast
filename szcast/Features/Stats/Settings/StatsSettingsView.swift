@@ -184,6 +184,7 @@ struct StatsSettingsView: View {
             StatsMenuBarManager.shared.syncWithSettings()
         }
         .onChange(of: settings.statsRefreshInterval) { _, newInterval in
+            guard settings.statsEnabled else { return }
             StatsMonitor.shared.start(interval: newInterval)
         }
     }

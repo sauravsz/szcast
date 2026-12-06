@@ -25,6 +25,7 @@ struct DisplayTweaksTests {
         testExtremeValuesClamp()
         testGammaSetParsing()
         testGammaSetCodableAndPresets()
+        testHasAppliedTweaksGuard()
 
         print("DisplayTweaksTests: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -159,5 +160,13 @@ struct DisplayTweaksTests {
             }
         }
         expect(allClamped, "all transfer table entries strictly clamped to [0.0, 1.0]")
+    }
+
+    static func testHasAppliedTweaksGuard() {
+        let service = DisplayTweaksService()
+        expect(!service.hasAppliedTweaks, "hasAppliedTweaks starts false")
+        expect(!service.isApplied, "isApplied starts false")
+        service.restoreGamma()
+        expect(!service.hasAppliedTweaks && !service.isApplied, "restoreGamma() stays clean when no tweaks were applied")
     }
 }

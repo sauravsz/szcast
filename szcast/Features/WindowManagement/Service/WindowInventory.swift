@@ -73,7 +73,7 @@ enum WindowInventory {
     static func application(for bundleID: String) -> (AXUIElement, NSRunningApplication)? {
         guard
             let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
-                .first(where: { !$0.isTerminated })
+                .first(where: { $0.activationPolicy == .regular && !$0.isTerminated })
         else { return nil }
         return (AXWindowAccess.application(for: app.processIdentifier), app)
     }

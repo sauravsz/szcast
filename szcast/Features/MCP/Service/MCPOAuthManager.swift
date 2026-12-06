@@ -25,7 +25,7 @@ final class MCPOAuthManager {
     private(set) var statuses: [UUID: Status] = [:]
     @ObservationIgnored private let secrets: MCPSecretStore
     @ObservationIgnored private var revisions: [UUID: UUID] = [:]
-    @ObservationIgnored private var refreshes: [UUID: Task<String, Error>] = [:]
+    @ObservationIgnored private var refreshes: [UUID: (id: UUID, task: Task<String, Error>)] = [:]
     @ObservationIgnored private var listener: MCPOAuthListener?
     @ObservationIgnored private var signingIn: UUID?
 
@@ -46,7 +46,7 @@ final class MCPOAuthManager {
         guard case .http(let url, _) = server.transport else { throw MCPOAuth.Failure.invalidMetadata }
         let revision = UUID()
         revisions[server.id] = revision
-        refreshes.removeValue(forKey: server.id)?.cancel()
+        refreshes.removeValue(forKey: server.id)?.task.cancel()
         signingIn = server.id
         statuses[server.id] = .signingIn
         let callback = MCPOAuthListener()
@@ -94,7 +94,7 @@ final class MCPOAuthManager {
     func signOut(_ id: UUID) throws {
         cancelSignIn(id)
         revisions[id] = UUID()
-        refreshes.removeValue(forKey: id)?.cancel()
+        refreshes.removeValue(forKey: id)?.task.cancel()
         var stored = secrets.secrets(for: id)
         stored.oauth?.token = nil
         try secrets.save(stored, for: id)
@@ -117,6 +117,8 @@ final class MCPOAuthManager {
     func lentToken(for server: MCPServer) async throws -> String {
         do {
             return try await accessToken(for: server, lasting: 600)
+        } catch is CancellationError {
+            throw CancellationError()
         } catch let failure as MCPOAuth.Failure where failure == .signInRequired {
             throw failure
         } catch {
@@ -136,7 +138,7 @@ final class MCPOAuthManager {
             requireSignIn(server, stored: credentials)
             throw MCPOAuth.Failure.signInRequired
         }
-        if let pending = refreshes[server.id] { return try await pending.value }
+        if let pending = refreshes[server.id] { return try await pending.task.value }
         // Without a refresh token nothing can extend it, and asking for one would end the session.
         let within = token.refreshToken == nil ? 60 : margin
         if rejectedToken != token.accessToken, !token.needsRefresh(now: Date(), within: within) {
@@ -144,7 +146,9 @@ final class MCPOAuthManager {
         }
         let revision = revisions[server.id] ?? UUID()
         revisions[server.id] = revision
+        let refreshID = UUID()
         let task = Task { [weak self] in
+            defer { self?.clearRefresh(serverID: server.id, refreshID: refreshID) }
             let refreshed = try await MCPOAuthService.token(registration: registration, previous: token)
             guard let self else { throw CancellationError() }
             try self.checkRevision(server.id, revision)
@@ -154,8 +158,7 @@ final class MCPOAuthManager {
             try self.secrets.save(stored, for: server.id)
             return refreshed.accessToken
         }
-        refreshes[server.id] = task
-        defer { if refreshes[server.id] == task { refreshes[server.id] = nil } }
+        refreshes[server.id] = (id: refreshID, task: task)
         do {
             let value = try await task.value
             try checkRevision(server.id, revision)
@@ -165,6 +168,12 @@ final class MCPOAuthManager {
             // Only a rejected grant ends the session; an offline refresh is retried next request.
             if revisions[server.id] == revision { statuses[server.id] = .required }
             throw MCPOAuth.Failure.signInRequired
+        }
+    }
+
+    private func clearRefresh(serverID: UUID, refreshID: UUID) {
+        if refreshes[serverID]?.id == refreshID {
+            refreshes[serverID] = nil
         }
     }
 

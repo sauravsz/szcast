@@ -110,17 +110,18 @@ final class MCPCoordinator {
     func invoke(_ call: AIToolCall, in chat: UUID) async -> AIToolResult {
         guard let route = MCPToolName.parse(call.name),
             let server = server(slug: route.slug),
-            let connection = manager.connection(slug: route.slug)
+            let connection = manager.connection(slug: route.slug),
+            let tool = connection.tool(forWireName: call.name)
         else {
             return .failure(call.id, "That tool is no longer connected.")
         }
-        guard await isPermitted(server, tool: route.tool, in: chat) else {
+        guard await isPermitted(server, tool: tool.name, in: chat) else {
             return .failure(call.id, "The user declined this tool call.")
         }
         manager.markUsed()
         do {
             let (content, isError) = try await connection.call(
-                route.tool, arguments: JSONValue(data: Data(call.arguments.utf8)) ?? .object([:]))
+                tool.name, arguments: JSONValue(data: Data(call.arguments.utf8)) ?? .object([:]))
             return AIToolResult(callID: call.id, content: content, isError: isError)
         } catch {
             return .failure(call.id, error.localizedDescription)

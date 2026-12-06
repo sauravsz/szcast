@@ -493,6 +493,7 @@ enum NotetakerAIService {
     ) async throws -> (String, String) {
         var lastError = ""
         for candidate in candidates {
+            try Task.checkCancellation()
             do {
                 let text: String
                 switch candidate.target {
@@ -524,7 +525,12 @@ enum NotetakerAIService {
                     return (cleaned, candidate.label)
                 }
                 lastError = "\(candidate.label) returned an empty response."
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch let urlError as URLError where urlError.code == .cancelled && Task.isCancelled {
+                throw CancellationError()
             } catch {
+                if Task.isCancelled { throw CancellationError() }
                 lastError = "\(candidate.label): \(error.localizedDescription)"
                 logger.warning("Notetaker AI route failed (\(candidate.label)): \(error.localizedDescription)")
             }

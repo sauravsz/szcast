@@ -332,9 +332,9 @@ final class DictationHistoryStore {
             interleaved: false
         ) else { return nil }
 
+        guard file.length > 0 else { return nil }
         let totalFrames = AVAudioFrameCount(min(Int64(AVAudioFrameCount.max), file.length))
-        guard totalFrames > 0,
-              let srcBuffer = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: totalFrames)
+        guard let srcBuffer = AVAudioPCMBuffer(pcmFormat: srcFormat, frameCapacity: totalFrames)
         else { return nil }
         do {
             try file.read(into: srcBuffer)

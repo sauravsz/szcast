@@ -69,6 +69,7 @@ final class TranscriptStore {
     let databaseURL: URL
     let audioDirectory: URL
     private(set) var records: [TranscriptRecord] = []
+    private(set) var mutationCount: Int = 0
 
     @ObservationIgnored private var db: OpaquePointer?
 
@@ -122,7 +123,7 @@ final class TranscriptStore {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [] }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int(stmt, 1, Int32(limit))
+        sqlite3_bind_int(stmt, 1, Int32(clamping: limit))
 
         var samples: [DictationAnalyticsSample] = []
         samples.reserveCapacity(min(limit, 512))
@@ -156,8 +157,8 @@ final class TranscriptStore {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return [] }
         defer { sqlite3_finalize(stmt) }
-        sqlite3_bind_int(stmt, 1, Int32(max(1, limit)))
-        sqlite3_bind_int(stmt, 2, Int32(max(0, offset)))
+        sqlite3_bind_int(stmt, 1, Int32(clamping: max(1, limit)))
+        sqlite3_bind_int(stmt, 2, Int32(clamping: max(0, offset)))
         return Self.readRows(stmt)
     }
 
@@ -196,7 +197,7 @@ final class TranscriptStore {
                     sqlite3_bind_text(stmt, nextBind, kind.rawValue, -1, sqliteTransient)
                     nextBind += 1
                 }
-                sqlite3_bind_int(stmt, nextBind, Int32(max(1, limit)))
+                sqlite3_bind_int(stmt, nextBind, Int32(clamping: max(1, limit)))
                 let matches = Self.readRows(stmt)
                 if !matches.isEmpty { return matches }
             }
@@ -257,10 +258,6 @@ final class TranscriptStore {
               completed_actions_json=excluded.completed_actions_json,
               open_questions_json=excluded.open_questions_json;
             """
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
-        defer { sqlite3_finalize(stmt) }
-
         let encoder = JSONEncoder()
         let actionsJSON = (try? String(data: encoder.encode(record.actionItems), encoding: .utf8)) ?? "[]"
         let decisionsJSON = (try? String(data: encoder.encode(record.decisions), encoding: .utf8)) ?? "[]"
@@ -269,31 +266,39 @@ final class TranscriptStore {
             data: encoder.encode(Array(record.completedActionIndices).sorted()), encoding: .utf8)) ?? "[]"
         let questionsJSON = (try? String(data: encoder.encode(record.openQuestions), encoding: .utf8)) ?? "[]"
 
-        sqlite3_bind_text(stmt, 1, record.id.uuidString, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 2, record.kind.rawValue, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 3, record.title, -1, sqliteTransient)
-        sqlite3_bind_double(stmt, 4, record.createdAt.timeIntervalSince1970)
-        sqlite3_bind_double(stmt, 5, record.duration)
-        sqlite3_bind_text(stmt, 6, record.text, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 7, record.rawText, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 8, record.summary, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 9, actionsJSON, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 10, decisionsJSON, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 11, segmentsJSON, -1, sqliteTransient)
-        bindOptionalText(stmt, index: 12, value: record.sourceURL)
-        bindOptionalText(stmt, index: 13, value: record.audioFilename)
-        bindOptionalText(stmt, index: 14, value: record.appName)
-        bindOptionalText(stmt, index: 15, value: record.appBundleID)
-        bindOptionalText(stmt, index: 16, value: record.modelID)
-        sqlite3_bind_int(stmt, 17, Int32(record.wordCount))
-        sqlite3_bind_double(stmt, 18, record.updatedAt.timeIntervalSince1970)
-        sqlite3_bind_text(stmt, 19, record.userNotes, -1, sqliteTransient)
-        bindOptionalText(stmt, index: 20, value: record.templateID)
-        sqlite3_bind_text(stmt, 21, completedJSON, -1, sqliteTransient)
-        sqlite3_bind_text(stmt, 22, questionsJSON, -1, sqliteTransient)
+        let committed = withTransaction {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
+            defer { sqlite3_finalize(stmt) }
 
-        guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
-        syncFTS(for: record)
+            sqlite3_bind_text(stmt, 1, record.id.uuidString, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 2, record.kind.rawValue, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 3, record.title, -1, sqliteTransient)
+            sqlite3_bind_double(stmt, 4, record.createdAt.timeIntervalSince1970)
+            sqlite3_bind_double(stmt, 5, record.duration)
+            sqlite3_bind_text(stmt, 6, record.text, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 7, record.rawText, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 8, record.summary, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 9, actionsJSON, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 10, decisionsJSON, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 11, segmentsJSON, -1, sqliteTransient)
+            bindOptionalText(stmt, index: 12, value: record.sourceURL)
+            bindOptionalText(stmt, index: 13, value: record.audioFilename)
+            bindOptionalText(stmt, index: 14, value: record.appName)
+            bindOptionalText(stmt, index: 15, value: record.appBundleID)
+            bindOptionalText(stmt, index: 16, value: record.modelID)
+            sqlite3_bind_int(stmt, 17, Int32(clamping: max(0, record.wordCount)))
+            sqlite3_bind_double(stmt, 18, record.updatedAt.timeIntervalSince1970)
+            sqlite3_bind_text(stmt, 19, record.userNotes, -1, sqliteTransient)
+            bindOptionalText(stmt, index: 20, value: record.templateID)
+            sqlite3_bind_text(stmt, 21, completedJSON, -1, sqliteTransient)
+            sqlite3_bind_text(stmt, 22, questionsJSON, -1, sqliteTransient)
+
+            guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
+            return syncFTS(for: record)
+        }
+        guard committed else { return false }
+        mutationCount &+= 1
         if refreshCache {
             if let existing = records.firstIndex(where: { $0.id == record.id }) {
                 records[existing] = record
@@ -309,8 +314,12 @@ final class TranscriptStore {
     func delete(id: UUID) {
         let existingAudio = record(id: id)?.audioFilename
         guard let db else { return }
-        deleteSQL(db, sql: "DELETE FROM transcripts WHERE id = ?;", id: id.uuidString)
-        deleteSQL(db, sql: "DELETE FROM transcripts_fts WHERE id = ?;", id: id.uuidString)
+        let committed = withTransaction {
+            deleteSQL(db, sql: "DELETE FROM transcripts WHERE id = ?;", id: id.uuidString)
+                && deleteSQL(db, sql: "DELETE FROM transcripts_fts WHERE id = ?;", id: id.uuidString)
+        }
+        guard committed else { return }
+        mutationCount &+= 1
         if let existingAudio {
             let url = audioDirectory.appendingPathComponent(existingAudio)
             try? FileManager.default.removeItem(at: url)
@@ -321,26 +330,43 @@ final class TranscriptStore {
     func clearAll(kind: TranscriptRecordKind? = nil) {
         guard let db else { return }
         if let kind {
-            let toRemove = all(kind: kind, limit: 10_000)
-            for item in toRemove {
-                if let audio = item.audioFilename {
-                    try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(audio))
+            var audioFiles = [String]()
+            var audioStmt: OpaquePointer?
+            let audioSQL = "SELECT audio_filename FROM transcripts WHERE kind = ? AND audio_filename IS NOT NULL;"
+            if sqlite3_prepare_v2(db, audioSQL, -1, &audioStmt, nil) == SQLITE_OK, let audioStmt {
+                defer { sqlite3_finalize(audioStmt) }
+                sqlite3_bind_text(audioStmt, 1, kind.rawValue, -1, sqliteTransient)
+                while sqlite3_step(audioStmt) == SQLITE_ROW {
+                    if let name = Self.optionalString(audioStmt, 0) {
+                        audioFiles.append(name)
+                    }
                 }
             }
-            var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(db, "DELETE FROM transcripts WHERE kind = ?;", -1, &stmt, nil) == SQLITE_OK,
-                let stmt
-            {
+
+            let committed = withTransaction {
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, "DELETE FROM transcripts WHERE kind = ?;", -1, &stmt, nil) == SQLITE_OK,
+                    let stmt
+                else { return false }
+                defer { sqlite3_finalize(stmt) }
                 sqlite3_bind_text(stmt, 1, kind.rawValue, -1, sqliteTransient)
-                sqlite3_step(stmt)
-                sqlite3_finalize(stmt)
+                guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
+                return exec("DELETE FROM transcripts_fts WHERE id NOT IN (SELECT id FROM transcripts);")
             }
-            exec("DELETE FROM transcripts_fts WHERE id NOT IN (SELECT id FROM transcripts);")
+            guard committed else { return }
+            for audio in audioFiles {
+                try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(audio))
+            }
+            mutationCount &+= 1
             records.removeAll { $0.kind == kind }
         } else {
-            exec("DELETE FROM transcripts; DELETE FROM transcripts_fts;")
+            let committed = withTransaction {
+                exec("DELETE FROM transcripts;") && exec("DELETE FROM transcripts_fts;")
+            }
+            guard committed else { return }
             try? FileManager.default.removeItem(at: audioDirectory)
             prepareDirectories()
+            mutationCount &+= 1
             records = []
         }
     }
@@ -357,27 +383,34 @@ final class TranscriptStore {
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, kind.rawValue, -1, sqliteTransient)
         sqlite3_bind_double(stmt, 2, cutoff)
-        var cleared = [String]()
+        var cleared = [(id: String, file: String?)]()
         while sqlite3_step(stmt) == SQLITE_ROW {
             let id = Self.string(stmt, 0)
-            if let file = Self.optionalString(stmt, 1) {
-                try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(file))
-            }
-            cleared.append(id)
+            let file = Self.optionalString(stmt, 1)
+            cleared.append((id, file))
         }
         guard !cleared.isEmpty else { return }
-        var clearStmt: OpaquePointer?
-        if sqlite3_prepare_v2(db, "UPDATE transcripts SET audio_filename = NULL WHERE id = ?;", -1, &clearStmt, nil) == SQLITE_OK,
-            let clearStmt
-        {
-            for id in cleared {
+        let committed = withTransaction {
+            var clearStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(
+                db, "UPDATE transcripts SET audio_filename = NULL WHERE id = ?;", -1, &clearStmt, nil
+            ) == SQLITE_OK, let clearStmt else { return false }
+            defer { sqlite3_finalize(clearStmt) }
+            for entry in cleared {
                 sqlite3_reset(clearStmt)
                 sqlite3_clear_bindings(clearStmt)
-                sqlite3_bind_text(clearStmt, 1, id, -1, sqliteTransient)
-                sqlite3_step(clearStmt)
+                sqlite3_bind_text(clearStmt, 1, entry.id, -1, sqliteTransient)
+                guard sqlite3_step(clearStmt) == SQLITE_DONE else { return false }
             }
-            sqlite3_finalize(clearStmt)
+            return true
         }
+        guard committed else { return }
+        for entry in cleared {
+            if let file = entry.file {
+                try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(file))
+            }
+        }
+        mutationCount &+= 1
         reload()
     }
 
@@ -506,15 +539,18 @@ final class TranscriptStore {
         }
     }
 
-    private func syncFTS(for record: TranscriptRecord) {
-        guard let db else { return }
-        deleteSQL(db, sql: "DELETE FROM transcripts_fts WHERE id = ?;", id: record.id.uuidString)
+    @discardableResult
+    private func syncFTS(for record: TranscriptRecord) -> Bool {
+        guard let db else { return false }
+        guard deleteSQL(db, sql: "DELETE FROM transcripts_fts WHERE id = ?;", id: record.id.uuidString) else {
+            return false
+        }
         let sql = """
             INSERT INTO transcripts_fts(id, title, text, summary, speaker_names, source_url)
             VALUES(?,?,?,?,?,?);
             """
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
         let segmentText = record.segments.map(\.text).joined(separator: "\n")
         let fullSearchText = segmentText.isEmpty ? record.text : "\(record.text)\n\(segmentText)"
@@ -527,7 +563,7 @@ final class TranscriptStore {
         sqlite3_bind_text(stmt, 4, notesSearchText, -1, sqliteTransient)
         sqlite3_bind_text(stmt, 5, record.speakerNames.joined(separator: " "), -1, sqliteTransient)
         sqlite3_bind_text(stmt, 6, record.sourceURL ?? "", -1, sqliteTransient)
-        sqlite3_step(stmt)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     private func fetchAll(kind: TranscriptRecordKind?, limit: Int, offset: Int = 0) -> [TranscriptRecord] {
@@ -547,8 +583,8 @@ final class TranscriptStore {
             sqlite3_bind_text(stmt, bind, kind.rawValue, -1, sqliteTransient)
             bind += 1
         }
-        sqlite3_bind_int(stmt, bind, Int32(max(1, limit)))
-        sqlite3_bind_int(stmt, bind + 1, Int32(max(0, offset)))
+        sqlite3_bind_int(stmt, bind, Int32(clamping: max(1, limit)))
+        sqlite3_bind_int(stmt, bind + 1, Int32(clamping: max(0, offset)))
         return Self.readRows(stmt)
     }
 
@@ -576,7 +612,7 @@ final class TranscriptStore {
             sqlite3_bind_text(stmt, bind, kind.rawValue, -1, sqliteTransient)
             bind += 1
         }
-        sqlite3_bind_int(stmt, bind, Int32(max(1, limit)))
+        sqlite3_bind_int(stmt, bind, Int32(clamping: max(1, limit)))
         return Self.readRows(stmt)
     }
 
@@ -590,27 +626,39 @@ final class TranscriptStore {
         return sqlite3_step(stmt) == SQLITE_ROW
     }
 
-    private func setMigrationFlag(_ key: String) {
-        guard let db else { return }
+    @discardableResult
+    private func setMigrationFlag(_ key: String) -> Bool {
+        guard let db else { return false }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO transcripts_meta(key, value) VALUES(?, '1');", -1, &stmt, nil)
-            == SQLITE_OK, let stmt else { return }
+            == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, key, -1, sqliteTransient)
-        sqlite3_step(stmt)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
-    private func exec(_ sql: String) {
-        guard let db else { return }
-        sqlite3_exec(db, sql, nil, nil, nil)
+    @discardableResult
+    private func exec(_ sql: String) -> Bool {
+        guard let db else { return false }
+        return sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK
     }
 
-    private func deleteSQL(_ db: OpaquePointer, sql: String, id: String) {
+    private func withTransaction(_ body: () -> Bool) -> Bool {
+        guard exec("BEGIN IMMEDIATE TRANSACTION;") else { return false }
+        if body(), exec("COMMIT TRANSACTION;") {
+            return true
+        }
+        _ = exec("ROLLBACK TRANSACTION;")
+        return false
+    }
+
+    @discardableResult
+    private func deleteSQL(_ db: OpaquePointer, sql: String, id: String) -> Bool {
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return false }
         defer { sqlite3_finalize(stmt) }
         sqlite3_bind_text(stmt, 1, id, -1, sqliteTransient)
-        sqlite3_step(stmt)
+        return sqlite3_step(stmt) == SQLITE_DONE
     }
 
     private func bindOptionalText(_ stmt: OpaquePointer, index: Int32, value: String?) {

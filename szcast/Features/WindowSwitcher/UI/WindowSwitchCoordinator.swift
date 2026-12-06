@@ -28,6 +28,7 @@ final class WindowSwitchCoordinator {
         appIndex.setCommandsVisible(
             [.switchWindows, .switchWindowsBackwards], settings.navigationEnabled)
         guard !settings.navigationEnabled else { return }
+        disarmSwitchOnRelease()
         session.reset()
         if palette.mode == .switchWindows { palette.prepare(mode: .launcher) }
     }

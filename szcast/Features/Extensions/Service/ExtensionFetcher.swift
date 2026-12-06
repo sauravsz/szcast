@@ -164,41 +164,68 @@ enum ExtensionAsyncProcess {
     }
 
     struct Child: Sendable {
+        private static let maxPipeBytes = 16 * 1024 * 1024
+
         let task: Process
         let exit: ProcessExit
         let stdout: Pipe?
         let stderr: Pipe?
 
-        /// A child filling the 64 KB pipe blocks before it can exit, so the drain comes first.
+        /// Drains `stdout` and `stderr` concurrently with a size cap before waiting on exit,
+        /// so filling >64 KB stderr never deadlocks.
         func collect(timeout: Double?) -> [String: Any] {
+            let group = DispatchGroup()
+            let outDrain = PipeAccumulator(limit: Self.maxPipeBytes, group: group)
+            let errDrain = PipeAccumulator(limit: Self.maxPipeBytes, group: group)
+            outDrain.attach(stdout)
+            errDrain.attach(stderr)
+
             var watchdog: DispatchSourceTimer?
             if let timeout, timeout > 0 { watchdog = terminationWatchdog(after: timeout / 1000) }
-            let outData = stdout?.fileHandleForReading.readDataToEndOfFile() ?? Data()
-            let errData = stderr?.fileHandleForReading.readDataToEndOfFile() ?? Data()
             exit.wait()
             watchdog?.cancel()
+            // Bound post-exit drain so an escaped grandchild holding pipe FDs cannot hang forever.
+            _ = group.wait(timeout: .now() + .seconds(2))
+            outDrain.detach(stdout)
+            errDrain.detach(stderr)
 
+            let signalName: Any
+            if task.terminationReason == .uncaughtSignal {
+                signalName = task.terminationStatus == SIGKILL ? "SIGKILL" : "SIGTERM"
+            } else {
+                signalName = NSNull()
+            }
             return [
-                "stdout": outData.base64EncodedString(),
-                "stderr": errData.base64EncodedString(),
+                "stdout": outDrain.data.base64EncodedString(),
+                "stderr": errDrain.data.base64EncodedString(),
                 "status": Int(task.terminationStatus),
-                "signal": task.terminationReason == .uncaughtSignal ? "SIGTERM" : NSNull()
+                "signal": signalName
             ]
         }
 
-        /// Signals the pid rather than the `Process`, which a `@Sendable` timer handler cannot capture.
+        /// Signals the process group on timeout and escalates `SIGTERM` to `SIGKILL`.
         fileprivate func terminationWatchdog(after seconds: Double) -> DispatchSourceTimer {
             let pid = task.processIdentifier
+            let task = self.task
             let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
             timer.schedule(deadline: .now() + seconds)
-            timer.setEventHandler { kill(pid, SIGTERM) }
+            timer.setEventHandler {
+                ExtensionAsyncProcess.terminateProcess(task, expectedPID: pid)
+            }
             timer.resume()
             return timer
         }
     }
 
-    /// Started by `enqueue` and not yet claimed by `wait`, keyed by pid.
-    private static let uncollected = Mutex<[Int32: (child: Child, watchdog: DispatchSourceTimer?)]>([:])
+    private struct TrackedChild {
+        let child: Child
+        let owner: UUID
+        var watchdog: DispatchSourceTimer?
+        var isCollected = false
+    }
+
+    /// Active children keyed by pid so uncollected or in-flight children are terminated on shutdown.
+    private static let tracked = Mutex<[Int32: TrackedChild]>([:])
 
     /// An app bundle inherits no login shell, so a bare `brew` would otherwise fail.
     static func resolveExecutable(_ command: String) -> URL? {
@@ -223,16 +250,36 @@ enum ExtensionAsyncProcess {
         return nil
     }
 
-    static func enqueue(_ child: Child, timeout: Double?) {
+    static func run(
+        _ child: Child, owner: UUID, timeout: Double?, isShutDown: () -> Bool
+    ) -> [String: Any] {
+        let pid = child.task.processIdentifier
+        tracked.withLock {
+            $0[pid] = TrackedChild(child: child, owner: owner, watchdog: nil, isCollected: true)
+        }
+        defer { _ = tracked.withLock { $0.removeValue(forKey: pid) } }
+        if isShutDown() {
+            terminateProcess(child.task, expectedPID: pid)
+        }
+        return child.collect(timeout: timeout)
+    }
+
+    static func enqueue(_ child: Child, owner: UUID = UUID(), timeout: Double?) {
         // Armed at launch: `wait` only starts once streaming output has ended.
         let watchdog = timeout.flatMap { $0 > 0 ? child.terminationWatchdog(after: $0 / 1000) : nil }
-        uncollected.withLock { $0[child.task.processIdentifier] = (child, watchdog) }
+        tracked.withLock {
+            $0[child.task.processIdentifier] = TrackedChild(
+                child: child, owner: owner, watchdog: watchdog, isCollected: false)
+        }
     }
 
     /// Next chunk of fd 1 or 2, nil at EOF; `wait` then finds both pipes drained.
     static func read(_ arguments: [RenderValue]) async throws -> String? {
         guard let pid = arguments.first?.doubleValue.flatMap({ Int32(exactly: $0) }),
-            let child = uncollected.withLock({ $0[pid]?.child })
+            let child = tracked.withLock({ map -> Child? in
+                guard let entry = map[pid], !entry.isCollected else { return nil }
+                return entry.child
+            })
         else { throw ProcessError.notStarted }
         guard let pipe = arguments[safe: 1]?.doubleValue == 2 ? child.stderr : child.stdout else {
             return nil
@@ -247,23 +294,124 @@ enum ExtensionAsyncProcess {
 
     static func wait(_ pid: RenderValue?) async throws -> [String: Any] {
         guard let pid = pid?.doubleValue.flatMap({ Int32(exactly: $0) }),
-            let entry = uncollected.withLock({ $0.removeValue(forKey: pid) })
+            let child = tracked.withLock({ map -> Child? in
+                guard var entry = map[pid], !entry.isCollected else { return nil }
+                entry.isCollected = true
+                map[pid] = entry
+                return entry.child
+            })
         else { throw ProcessError.notStarted }
+        defer {
+            let entry = tracked.withLock { $0.removeValue(forKey: pid) }
+            entry?.watchdog?.cancel()
+        }
 
-        let child = entry.child
-        let result = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             // The drain blocks until the child closes its output, which can be minutes away.
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(returning: child.collect(timeout: nil))
             }
         }
-        entry.watchdog?.cancel()
-        return result
+    }
+
+    static func terminateAll(owner: UUID) {
+        let entries: [(pid: Int32, entry: TrackedChild)] = tracked.withLock { map in
+            var matched: [(Int32, TrackedChild)] = []
+            for (pid, entry) in map where entry.owner == owner {
+                matched.append((pid, entry))
+                if !entry.isCollected {
+                    map.removeValue(forKey: pid)
+                }
+            }
+            return matched
+        }
+        for (pid, entry) in entries {
+            entry.watchdog?.cancel()
+            terminateProcess(entry.child.task, expectedPID: pid)
+            if !entry.isCollected {
+                let child = entry.child
+                DispatchQueue.global(qos: .utility).async {
+                    child.exit.wait()
+                }
+            }
+        }
+    }
+
+    static func terminateProcess(_ task: Process, expectedPID pid: Int32) {
+        guard pid > 0, task.isRunning, task.processIdentifier == pid else { return }
+        if Darwin.kill(-pid, SIGTERM) != 0, errno == ESRCH {
+            _ = Darwin.kill(pid, SIGTERM)
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + .milliseconds(500)) {
+            guard task.isRunning, task.processIdentifier == pid else { return }
+            if Darwin.kill(-pid, SIGKILL) != 0, errno == ESRCH {
+                _ = Darwin.kill(pid, SIGKILL)
+            }
+        }
     }
 
     /// True only for a process this app started. `kill` uses it to refuse every other target,
     /// so an extension cannot signal another app, a system agent, or a process group.
     static func isTracked(_ pid: Int32) -> Bool {
-        uncollected.withLock { $0[pid] != nil }
+        tracked.withLock { $0[pid] != nil }
+    }
+}
+
+private final class PipeAccumulator: @unchecked Sendable {
+    private let lock = NSLock()
+    private var buffer = Data()
+    private var entered = false
+    private var finished = false
+    private let limit: Int
+    private let group: DispatchGroup
+
+    init(limit: Int, group: DispatchGroup) {
+        self.limit = limit
+        self.group = group
+    }
+
+    func attach(_ pipe: Pipe?) {
+        guard let handle = pipe?.fileHandleForReading else { return }
+        lock.lock()
+        entered = true
+        group.enter()
+        lock.unlock()
+        handle.readabilityHandler = { [weak self] readable in
+            let chunk = readable.availableData
+            if chunk.isEmpty {
+                readable.readabilityHandler = nil
+                self?.finish()
+            } else {
+                self?.append(chunk)
+            }
+        }
+    }
+
+    func detach(_ pipe: Pipe?) {
+        pipe?.fileHandleForReading.readabilityHandler = nil
+        finish()
+    }
+
+    var data: Data {
+        lock.lock()
+        defer { lock.unlock() }
+        return buffer
+    }
+
+    private func append(_ chunk: Data) {
+        lock.lock()
+        let remaining = limit - buffer.count
+        if remaining > 0 {
+            buffer.append(chunk.prefix(remaining))
+        }
+        lock.unlock()
+    }
+
+    private func finish() {
+        lock.lock()
+        let shouldLeave = entered && !finished
+        finished = true
+        lock.unlock()
+        if shouldLeave { group.leave() }
     }
 }

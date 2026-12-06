@@ -38,6 +38,7 @@ struct NotesEditorTests {
         testTextHeight(rendersMarkdown: true)
         testHeightBeforeDraw()
         testObsidianLivePreviewAndFontSize()
+        testNoteCompletionUTF16Offsets()
         print(failures == 0 ? "Notes editor tests passed" : "\(failures) tests failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -1290,6 +1291,25 @@ struct NotesEditorTests {
         let cmdK = editor.textView.performKeyEquivalent(
             with: keyDown("k", keyCode: 0x28, modifiers: [.command], in: editor.window))
         check("Cmd-K is left free for window-level Action Panel", !cmdK)
+    }
+
+    private static func testNoteCompletionUTF16Offsets() {
+        let wikiSource = "🚀 [[Pl"
+        let wikiEditor = makeEditor(input: NoteEditorInput(id: NoteID(rawValue: "Completion.md"), source: wikiSource, epoch: 4))
+        wikiEditor.textView.setSelectedRange(NSRange(location: (wikiSource as NSString).length, length: 0))
+        let wikiMatch = NoteCompletionController.detectTrigger(in: wikiEditor.textView, availableTitles: ["Plan", "Other"])
+        check(
+            "wikilink trigger after 2-UTF16-unit emoji starts at UTF-16 offset 3",
+            wikiMatch?.range == NSRange(location: 3, length: 4))
+
+        let slashSource = "🚀 /he"
+        let slashEditor = makeEditor(
+            input: NoteEditorInput(id: NoteID(rawValue: "Slash.md"), source: slashSource, epoch: 5))
+        slashEditor.textView.setSelectedRange(NSRange(location: (slashSource as NSString).length, length: 0))
+        let slashMatch = NoteCompletionController.detectTrigger(in: slashEditor.textView, availableTitles: [])
+        check(
+            "slash trigger after 2-UTF16-unit emoji starts at UTF-16 offset 3",
+            slashMatch?.range == NSRange(location: 3, length: 3))
     }
 }
 

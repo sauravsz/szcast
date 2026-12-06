@@ -71,6 +71,13 @@ enum NetworkTelemetryService {
             var buffer = [UInt8](repeating: 0, count: 256)
             let received = recv(sock, &buffer, buffer.count, 0)
             guard received >= 28 else { return nil }
+            let ipVersion = buffer[0] >> 4
+            let ipHeaderLen = ipVersion == 4 ? Int(buffer[0] & 0x0F) * 4 : 0
+            guard received >= ipHeaderLen + 8 else { return nil }
+            let icmpType = buffer[ipHeaderLen]
+            let replyIdent = (UInt16(buffer[ipHeaderLen + 4]) << 8) | UInt16(buffer[ipHeaderLen + 5])
+            let replySeq = (UInt16(buffer[ipHeaderLen + 6]) << 8) | UInt16(buffer[ipHeaderLen + 7])
+            guard icmpType == 0, replyIdent == ident, replySeq == 1 else { return nil }
             let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
             return elapsedMs
         }.value
@@ -79,7 +86,8 @@ enum NetworkTelemetryService {
     nonisolated static func fetchPublicIP() async -> PublicIPInfo? {
         if let url = URL(string: "https://ipinfo.io/json"),
            let (data, response) = try? await ephemeralSession.data(from: url),
-           (response as? HTTPURLResponse)?.statusCode == 200,
+           let http = response as? HTTPURLResponse,
+           (200...299).contains(http.statusCode),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let ip = json["ip"] as? String, !ip.isEmpty
         {
@@ -89,7 +97,8 @@ enum NetworkTelemetryService {
 
         if let url = URL(string: "https://api.ipify.org?format=json"),
            let (data, response) = try? await ephemeralSession.data(from: url),
-           (response as? HTTPURLResponse)?.statusCode == 200,
+           let http = response as? HTTPURLResponse,
+           (200...299).contains(http.statusCode),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let ip = json["ip"] as? String, !ip.isEmpty
         {
@@ -105,7 +114,7 @@ enum NetworkTelemetryService {
             task.arguments = ["-P", "-L", "1", "-n", "-J", "bytes_in,bytes_out", "-t", "external"]
             let outPipe = Pipe()
             task.standardOutput = outPipe
-            task.standardError = Pipe()
+            task.standardError = FileHandle.nullDevice
 
             do {
                 let exit = try task.runObservingExit()

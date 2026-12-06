@@ -205,7 +205,7 @@ final class DictationModelStore {
         guard !transcribing, removing == nil, downloading != model else { throw Failure.busy }
         removing = model
         defer { removing = nil }
-        if loadedModel == model { await release() }
+        if loadedModel == model || isPrewarming { await release() }
         if customDirectories[model] != nil {
             setCustomDirectory(nil, for: model)
         }
@@ -231,13 +231,13 @@ final class DictationModelStore {
         guard isInstalled(model) else { throw Failure.notInstalled }
         releaseTask?.cancel()
         releaseTask = nil
+        transcribing = true
+        defer { transcribing = false; scheduleRelease() }
 
         if let task = prewarmTask {
             await task.value
         }
 
-        transcribing = true
-        defer { transcribing = false; scheduleRelease() }
         do {
             if loadedModel != model || worker?.isRunning != true {
                 await release()

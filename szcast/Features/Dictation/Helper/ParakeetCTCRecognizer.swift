@@ -64,13 +64,16 @@ final class ParakeetCTCRecognizer {
             ? [1, Self.windowSamples] : [Self.windowSamples]
 
         let audio = try DictationTensor.zeros(shape, type: dataType)
+        guard DictationTensor.isContiguous(audio) else {
+            throw DictationInferenceError.incompatibleModel
+        }
         if dataType == .float16 {
             audio.withUnsafeMutableBufferPointer(ofType: Float16.self) { buffer, _ in
-                for (idx, sample) in samples.enumerated() { buffer[idx] = Float16(sample) }
+                for (idx, sample) in samples.enumerated() where idx < buffer.count { buffer[idx] = Float16(sample) }
             }
         } else {
             audio.withUnsafeMutableBufferPointer(ofType: Float.self) { buffer, _ in
-                for (idx, sample) in samples.enumerated() { buffer[idx] = sample }
+                for (idx, sample) in samples.enumerated() where idx < buffer.count { buffer[idx] = sample }
             }
         }
 
@@ -86,7 +89,8 @@ final class ParakeetCTCRecognizer {
         var encInputs: [String: MLFeatureValue] = ["melspectrogram_features": MLFeatureValue(multiArray: melFeatures)]
         let encDescriptions = encoder.modelDescription.inputDescriptionsByName
         if encDescriptions["mel_length"] != nil {
-            let melLen = melOut.featureValue(for: "mel_length")?.multiArrayValue?[0].intValue
+            let melLen = melOut.featureValue(for: "mel_length")?.multiArrayValue
+                .flatMap { $0.count > 0 ? $0[0].intValue : nil }
                 ?? melFeatures.shape.last?.intValue
                 ?? 1501
             encInputs["mel_length"] = MLFeatureValue(multiArray: try DictationTensor.integer(melLen))
@@ -114,19 +118,30 @@ final class ParakeetCTCRecognizer {
             throw DictationInferenceError.incompatibleModel
         }
 
-        let encLen = encOut.featureValue(for: "encoder_length")?.multiArrayValue?[0].intValue
+        let encLen = encOut.featureValue(for: "encoder_length")?.multiArrayValue
+            .flatMap { $0.count > 0 ? $0[0].intValue : nil }
             ?? max(1, Int(ceil(Double(samples.count) / Double(Self.windowSamples) * Double(totalFrames))))
         let activeFrames = min(totalFrames, max(1, encLen))
         let timeStride = logits.strides[timeAxis].intValue
         let vocabStride = logits.strides[vocabAxis].intValue
+        guard timeStride >= 0, vocabStride >= 0 else {
+            throw DictationInferenceError.incompatibleModel
+        }
         let frameSeconds = (Double(samples.count) / Double(DictationWire.sampleRate)) / Double(activeFrames)
 
         var pieces = [(piece: String, start: TimeInterval, end: TimeInterval)]()
         var previous = -1
 
-        func decodeFrames<Scalar>(as _: Scalar.Type, value: (Scalar) -> Float) {
-            logits.withUnsafeBytes { raw in
-                guard let base = raw.baseAddress?.assumingMemoryBound(to: Scalar.self) else { return }
+        func decodeFrames<Scalar>(as _: Scalar.Type, value: (Scalar) -> Float) throws {
+            try logits.withUnsafeBytes { raw in
+                let scalarCount = raw.count / MemoryLayout<Scalar>.stride
+                let maxRequiredIndex = (activeFrames - 1) * timeStride + (vocabCount - 1) * vocabStride
+                guard maxRequiredIndex >= 0,
+                      maxRequiredIndex < scalarCount,
+                      let base = raw.baseAddress?.assumingMemoryBound(to: Scalar.self)
+                else {
+                    throw DictationInferenceError.incompatibleModel
+                }
                 for frameIdx in 0..<activeFrames {
                     let rowBase = frameIdx * timeStride
                     var bestID = Self.blankID
@@ -155,10 +170,13 @@ final class ParakeetCTCRecognizer {
             }
         }
 
-        if logits.dataType == .float16 {
-            decodeFrames(as: Float16.self) { Float($0) }
-        } else {
-            decodeFrames(as: Float.self) { $0 }
+        switch logits.dataType {
+        case .float16:
+            try decodeFrames(as: Float16.self) { Float($0) }
+        case .float32:
+            try decodeFrames(as: Float.self) { $0 }
+        default:
+            throw DictationInferenceError.incompatibleModel
         }
         return pieces
     }

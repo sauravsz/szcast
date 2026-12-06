@@ -39,10 +39,12 @@ final class StatsMonitor {
     @ObservationIgnored private let reader = SystemTelemetryReader.shared
     @ObservationIgnored private var lastInterval: Double = 1.0
     @ObservationIgnored private var processTask: Task<Void, Never>?
+    @ObservationIgnored private var diskTask: Task<Void, Never>?
     @ObservationIgnored private var netProcessTask: Task<Void, Never>?
     @ObservationIgnored private var pingTask: Task<Void, Never>?
     @ObservationIgnored private var publicIPTask: Task<Void, Never>?
 
+    @ObservationIgnored private var cachedDisk: DiskStats = .empty
     @ObservationIgnored private var cachedProcesses: (byCPU: [SystemProcessInfo], byRAM: [SystemProcessInfo]) = ([], [])
     @ObservationIgnored private var cachedNetProcesses: [NetworkProcessInfo] = []
     @ObservationIgnored private var prevNetProcessCounters: (
@@ -92,10 +94,12 @@ final class StatsMonitor {
         timer?.invalidate()
         timer = nil
         processTask?.cancel()
+        diskTask?.cancel()
         netProcessTask?.cancel()
         pingTask?.cancel()
         publicIPTask?.cancel()
         processTask = nil
+        diskTask = nil
         netProcessTask = nil
         pingTask = nil
         publicIPTask = nil
@@ -131,8 +135,9 @@ final class StatsMonitor {
     private func update() {
         let cpu = reader.readCPU()
         let ram = reader.readRAM()
-        let disk = reader.readDisk()
+        let disk = cachedDisk
         let battery = reader.readBattery()
+        scheduleDiskIfNeeded()
         let network = reader.readNetwork(
             isInternetUp: isInternetUp,
             latencyMs: latencyMs,
@@ -188,6 +193,17 @@ final class StatsMonitor {
         array.append(value)
         if array.count > limit {
             array.removeFirst(array.count - limit)
+        }
+    }
+
+    private func scheduleDiskIfNeeded() {
+        guard diskTask == nil else { return }
+        diskTask = Task { [weak self] in
+            let raw = await SystemTelemetryReader.sampleDiskAsync()
+            guard !Task.isCancelled, let self else { return }
+            self.cachedDisk = self.reader.assembleDiskStats(from: raw)
+            self.diskTask = nil
+            self.projectCachedProcesses()
         }
     }
 
@@ -317,7 +333,7 @@ final class StatsMonitor {
             timestamp: cur.timestamp,
             cpu: cur.cpu,
             ram: cur.ram,
-            disk: cur.disk,
+            disk: cachedDisk,
             battery: cur.battery,
             network: net,
             topProcessesByCPU: cachedProcesses.byCPU,

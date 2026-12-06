@@ -569,12 +569,12 @@ final class FileIndex: Sendable {
                         if !state.isDead(matched) {
                             if hasChanged(matched, to: entry) {
                                 kill(matched)
-                                add(entry, named: String(decoding: entryName, as: UTF8.self))
+                                add(entry, named: Self.decodeUTF8(entryName))
                             }
                             continue
                         }
                     }
-                    let text = String(decoding: entryName, as: UTF8.self)
+                    let text = Self.decodeUTF8(entryName)
                     guard overlayNames.contains(text) else {
                         add(entry, named: text)
                         continue
@@ -587,26 +587,48 @@ final class FileIndex: Sendable {
                     row += 1
                 }
                 guard overlaySeen < overlayNames.count else { return }
-                let onDisk = Set(order.map { String(decoding: name(entries[$0]), as: UTF8.self) })
+                let onDisk = Set(order.map { Self.decodeUTF8(name(entries[$0])) })
                 for gone in overlayNames where !onDisk.contains(gone) { removeAdded(gone) }
             }
-            guard listed != nil else { return false }
+            guard listed != nil else {
+                killVanishedFolder(base: base)
+                return true
+            }
             walkNewFolders(using: lister)
             return true
         }
 
         /// For an event that lost its detail: everything beneath the folder is listed afresh.
         mutating func rescan(base: Int?, prior: Int8, using lister: FileIndexCrawler.Lister) -> Bool {
-            if let base {
-                for row in snapshot.children(of: base) { killIfAlive(row) }
-            }
-            for name in state.addedChildren[folder] ?? [] { removeAdded(name) }
             let listed: Void? = lister.list(folder, prior: prior, policy: policy) { entries, _, name in
-                for entry in entries { add(entry, named: String(decoding: name(entry), as: UTF8.self)) }
+                if let base {
+                    for row in snapshot.children(of: base) { killIfAlive(row) }
+                }
+                for name in state.addedChildren[folder] ?? [] { removeAdded(name) }
+                for entry in entries { add(entry, named: Self.decodeUTF8(name(entry))) }
             }
-            guard listed != nil else { return false }
+            guard listed != nil else {
+                killVanishedFolder(base: base)
+                return true
+            }
             walkNewFolders(using: lister)
             return true
+        }
+
+        private mutating func killVanishedFolder(base: Int?) {
+            changes = Changes()
+            if let base {
+                if base >= snapshot.rootCount {
+                    if !state.isDead(base) { changes.kills.append(base) }
+                } else {
+                    for row in snapshot.children(of: base) where !state.isDead(row) {
+                        changes.kills.append(row)
+                    }
+                }
+            }
+            if state.added[folder] != nil || state.addedChildren[folder] != nil || base != nil {
+                changes.removals.append((folder, true))
+            }
         }
 
         /// Only Recent reads a date, and it lists home files alone, so other churn is ignored.
@@ -657,6 +679,10 @@ final class FileIndex: Sendable {
                 changes.additions += lister.walk(path, prior: prior, policy: policy)
             }
             newFolders = []
+        }
+
+        private static func decodeUTF8(_ bytes: UnsafeBufferPointer<UInt8>) -> String {
+            String(bytes: bytes, encoding: .utf8) ?? String(bytes: bytes, encoding: .isoLatin1) ?? ""
         }
     }
 }
@@ -756,7 +782,9 @@ private struct TypeFilter {
         if filter == .folders && !isDirectory { return false }
         var pathExtension = ""
         if let dot = name.lastIndex(of: 0x2E), dot > 0 {
-            pathExtension = String(decoding: name[(dot + 1)...], as: UTF8.self).lowercased()
+            let extBytes = name[(dot + 1)...]
+            pathExtension = (String(bytes: extBytes, encoding: .utf8)
+                ?? String(bytes: extBytes, encoding: .isoLatin1) ?? "").lowercased()
         }
         let key = isDirectory ? "/" + pathExtension : pathExtension
         if let known = cache[key] { return known }

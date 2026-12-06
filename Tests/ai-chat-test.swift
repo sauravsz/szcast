@@ -2168,6 +2168,48 @@ extension AIChatTests {
         expect(
             exploreToolNames == ["Read", "ListFiles"],
             "explore subagent exposes only read-only workspace tools without skills or nesting")
+
+        // Symlink escape (existing and dangling targets) must be blocked by Write and Edit.
+        let outsideFile = root.appendingPathComponent("secret-outside.txt")
+        try? Data("outside".utf8).write(to: outsideFile)
+        let existingEscapeLink = workDir.appendingPathComponent("escape-existing.txt")
+        let danglingEscapeLink = workDir.appendingPathComponent("escape-dangling.txt")
+        let danglingOutside = root.appendingPathComponent("does-not-exist/escaped.txt")
+        try? FileManager.default.createSymbolicLink(at: existingEscapeLink, withDestinationURL: outsideFile)
+        try? FileManager.default.createSymbolicLink(at: danglingEscapeLink, withDestinationURL: danglingOutside)
+        let writeExistingLinkRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(
+                id: "w-sym1", name: "Write",
+                arguments: #"{"file_path":"escape-existing.txt","content":"overwrite"}"#),
+            context: context
+        )
+        let writeDanglingLinkRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(
+                id: "w-sym2", name: "Write",
+                arguments: #"{"file_path":"escape-dangling.txt","content":"overwrite"}"#),
+            context: context
+        )
+        let editExistingLinkRes = await AgentWorkspaceToolService.invoke(
+            AIToolCall(
+                id: "e-sym1", name: "Edit",
+                arguments: #"{"file_path":"escape-existing.txt","old_string":"outside","new_string":"x"}"#),
+            context: context
+        )
+        expect(
+            writeExistingLinkRes.isError && writeDanglingLinkRes.isError && editExistingLinkRes.isError
+                && (try? String(contentsOf: outsideFile, encoding: .utf8)) == "outside",
+            "Write and Edit block symlink escapes including dangling symlinks")
+
+        // Bash stdout truncation past 65,536 bytes of multi-byte UTF-8 decodes cleanly without dropping output.
+        let bashUTF8Res = await AgentWorkspaceToolService.invoke(
+            AIToolCall(
+                id: "b1", name: "Bash",
+                arguments: #"{"command":"python3 -c 'print(\"é\" * 40000)'"}"#),
+            context: context
+        )
+        expect(
+            !bashUTF8Res.isError && bashUTF8Res.content.contains("ééé"),
+            "Bash bounded pipe buffer decodes oversized multi-byte UTF-8 stdout cleanly")
     }
 
     /// Replies stream on a task; a few turns of the main actor let the scripted events land.

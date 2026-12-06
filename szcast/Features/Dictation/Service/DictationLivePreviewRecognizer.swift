@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import os
 import Speech
 
 /// On-device real-time speech preview recognizer for the floating dictation pill.
@@ -16,6 +17,7 @@ actor DictationLivePreviewRecognizer {
     private var cachedRequestedLocaleID: String?
     private var cachedEffectiveLocale: Locale?
     private var isSessionActive = false
+    private var sessionGeneration: UInt64 = 0
     private var committedText = ""
     private var inFlightText = ""
 
@@ -91,25 +93,43 @@ actor DictationLivePreviewRecognizer {
 
     func start(
         locale: Locale = .current,
+        shouldContinue: (@Sendable () -> Bool)? = nil,
         onText: @escaping @Sendable (String) -> Void
     ) async {
         stop()
+        sessionGeneration &+= 1
+        let gen = sessionGeneration
         isSessionActive = true
         committedText = ""
         inFlightText = ""
+
+        func stillValid() -> Bool {
+            isSessionActive && sessionGeneration == gen && (shouldContinue?() ?? true)
+        }
 
         if cachedRequestedLocaleID != locale.identifier {
             resetAudioPreparationCache()
         }
 
-        guard let source = sourceFormat else { return }
+        guard let source = sourceFormat else {
+            isSessionActive = false
+            return
+        }
         do {
             let effectiveLocale: Locale
             if let cached = cachedEffectiveLocale {
                 effectiveLocale = cached
             } else {
                 effectiveLocale = await resolveEffectiveLocale(locale)
+                guard stillValid() else {
+                    isSessionActive = false
+                    return
+                }
                 await claimLocaleIfNeeded(effectiveLocale)
+                guard stillValid() else {
+                    isSessionActive = false
+                    return
+                }
                 cachedEffectiveLocale = effectiveLocale
                 cachedRequestedLocaleID = locale.identifier
             }
@@ -124,7 +144,15 @@ actor DictationLivePreviewRecognizer {
                     compatibleWith: [module],
                     considering: source
                 ) else {
+                    guard stillValid() else {
+                        isSessionActive = false
+                        return
+                    }
                     startSFSpeechFallback(locale: effectiveLocale, onText: onText)
+                    return
+                }
+                guard stillValid() else {
+                    isSessionActive = false
                     return
                 }
                 targetFormat = resolvedTarget
@@ -139,20 +167,31 @@ actor DictationLivePreviewRecognizer {
 
             let analyzer = SpeechAnalyzer(modules: [module])
             try await analyzer.prepareToAnalyze(in: target)
-            guard isSessionActive else {
+            guard stillValid() else {
+                self.streamContinuation?.finish()
+                self.streamContinuation = nil
+                self.isSessionActive = false
                 await analyzer.cancelAndFinishNow()
                 return
             }
             try await analyzer.start(inputSequence: stream)
+            guard stillValid() else {
+                self.streamContinuation?.finish()
+                self.streamContinuation = nil
+                self.isSessionActive = false
+                await analyzer.cancelAndFinishNow()
+                return
+            }
             self.analyzer = analyzer
 
             self.collectorTask = Task { [weak self] in
                 do {
                     for try await result in module.results {
-                        guard let self, await self.isActive() else { break }
+                        guard let self, await self.isActive(generation: gen) else { break }
                         let text = String(result.text.characters)
                         let isFinal = result.isFinal
                         let current = await self.updateText(piece: text, isFinal: isFinal)
+                        guard await self.isActive(generation: gen) else { break }
                         onText(current)
                     }
                 } catch {
@@ -164,13 +203,18 @@ actor DictationLivePreviewRecognizer {
             resetAudioPreparationCache()
             await sweepUnkeptLocaleClaims(keeping: nil)
             self.analyzer = nil
+            self.streamContinuation?.finish()
             self.streamContinuation = nil
+            guard stillValid() else {
+                self.isSessionActive = false
+                return
+            }
             startSFSpeechFallback(locale: locale, onText: onText)
         }
     }
 
-    private func isActive() -> Bool {
-        isSessionActive
+    private func isActive(generation: UInt64) -> Bool {
+        isSessionActive && sessionGeneration == generation
     }
 
     private func resolveEffectiveLocale(_ locale: Locale) async -> Locale {
@@ -328,6 +372,7 @@ actor DictationLivePreviewRecognizer {
     }
 
     func stop() {
+        sessionGeneration &+= 1
         guard isSessionActive else { return }
         isSessionActive = false
         sfTask?.cancel()
@@ -340,19 +385,39 @@ actor DictationLivePreviewRecognizer {
         streamContinuation?.finish()
         streamContinuation = nil
         if let analyzer {
+            let gen = sessionGeneration
             Task { [weak self] in
                 await analyzer.cancelAndFinishNow()
-                await self?.sweepUnkeptLocaleClaims(keeping: self?.cachedEffectiveLocale)
+                guard let self else { return }
+                let stillSameGen = await self.isCurrentGeneration(gen)
+                if stillSameGen {
+                    await self.sweepUnkeptLocaleClaims(keeping: self.cachedEffectiveLocale)
+                }
             }
         }
         analyzer = nil
+    }
+
+    private func isCurrentGeneration(_ gen: UInt64) -> Bool {
+        sessionGeneration == gen
     }
 }
 
 /// Coordinator bridging audio recording with the live preview recognizer.
 final class DictationLivePreviewCoordinator: @unchecked Sendable {
+    private struct CoordinatorState: @unchecked Sendable {
+        var generation: UInt64 = 0
+        var lastTask: Task<Void, Never>?
+        var onPreviewText: (@Sendable (String) -> Void)?
+    }
+
     private var liveRecognizer: Any?
-    var onPreviewText: (@Sendable (String) -> Void)?
+    private let stateLock = OSAllocatedUnfairLock(initialState: CoordinatorState())
+
+    var onPreviewText: (@Sendable (String) -> Void)? {
+        get { stateLock.withLock { $0.onPreviewText } }
+        set { stateLock.withLock { $0.onPreviewText = newValue } }
+    }
 
     init() {
         if #available(macOS 26.0, *) {
@@ -360,10 +425,25 @@ final class DictationLivePreviewCoordinator: @unchecked Sendable {
         }
     }
 
+    private func currentGeneration() -> UInt64 {
+        stateLock.withLock { $0.generation }
+    }
+
+    private func enqueue(_ operation: @escaping @Sendable () async -> Void) {
+        stateLock.withLock { state in
+            let previous = state.lastTask
+            let next = Task {
+                _ = await previous?.value
+                await operation()
+            }
+            state.lastTask = next
+        }
+    }
+
     func prewarm(locale: Locale = .current) {
         if #available(macOS 26.0, *) {
             if let recognizer = liveRecognizer as? DictationLivePreviewRecognizer {
-                Task {
+                enqueue {
                     await recognizer.prewarm(locale: locale)
                 }
             }
@@ -373,9 +453,20 @@ final class DictationLivePreviewCoordinator: @unchecked Sendable {
     func start(locale: Locale = .current) {
         if #available(macOS 26.0, *) {
             if let recognizer = liveRecognizer as? DictationLivePreviewRecognizer {
-                Task { [weak self] in
-                    await recognizer.start(locale: locale) { [weak self] text in
-                        self?.onPreviewText?(text)
+                let gen = stateLock.withLock { state -> UInt64 in
+                    state.generation &+= 1
+                    return state.generation
+                }
+                enqueue { [weak self] in
+                    guard let self, self.currentGeneration() == gen else { return }
+                    await recognizer.start(
+                        locale: locale,
+                        shouldContinue: { [weak self] in
+                            self?.currentGeneration() == gen
+                        }
+                    ) { [weak self] text in
+                        guard let self, self.currentGeneration() == gen else { return }
+                        self.onPreviewText?(text)
                     }
                 }
             }
@@ -383,9 +474,12 @@ final class DictationLivePreviewCoordinator: @unchecked Sendable {
     }
 
     func feed(_ samples: [Float]) {
+        guard !samples.isEmpty else { return }
         if #available(macOS 26.0, *) {
             if let recognizer = liveRecognizer as? DictationLivePreviewRecognizer {
-                Task {
+                let gen = currentGeneration()
+                enqueue { [weak self] in
+                    guard let self, self.currentGeneration() == gen else { return }
                     await recognizer.feed(samples)
                 }
             }
@@ -395,7 +489,8 @@ final class DictationLivePreviewCoordinator: @unchecked Sendable {
     func stop() {
         if #available(macOS 26.0, *) {
             if let recognizer = liveRecognizer as? DictationLivePreviewRecognizer {
-                Task {
+                stateLock.withLock { $0.generation &+= 1 }
+                enqueue {
                     await recognizer.stop()
                 }
             }

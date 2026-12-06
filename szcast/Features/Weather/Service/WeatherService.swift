@@ -18,6 +18,7 @@ public final class WeatherService {
 
     private var cache: [String: (result: WeatherResult, timestamp: Date)] = [:]
     private var inFlightQueries: Set<String> = []
+    private var latestKey: String?
     private let cacheTTL: TimeInterval = 900 // 15 minutes
 
     public func parseLocation(from rawQuery: String) -> String? {
@@ -54,11 +55,13 @@ public final class WeatherService {
 
     public func resolveWeather(query: String) -> WeatherResult? {
         guard let location = parseLocation(from: query) else {
+            latestKey = nil
             activeResult = nil
             return nil
         }
 
         let key = location.lowercased()
+        latestKey = key
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             var res = cached.result
             res.isFahrenheit = useFahrenheit
@@ -79,14 +82,20 @@ public final class WeatherService {
     private func fetchWeather(for location: String, key: String) async {
         defer { inFlightQueries.remove(key) }
 
-        guard let encodedName = location.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let geoURL = URL(string: "https://geocoding-api.open-meteo.com/v1/search?name=\(encodedName)&count=1") else {
+        var geoComponents = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
+        geoComponents?.queryItems = [
+            URLQueryItem(name: "name", value: location),
+            URLQueryItem(name: "count", value: "1")
+        ]
+        guard let geoURL = geoComponents?.url else {
             return
         }
 
         do {
-            let (geoData, _) = try await URLSession.shared.data(from: geoURL)
-            guard let geoJson = try JSONSerialization.jsonObject(with: geoData) as? [String: Any],
+            let (geoData, geoResp) = try await URLSession.shared.data(from: geoURL)
+            guard let geoHttp = geoResp as? HTTPURLResponse,
+                  (200...299).contains(geoHttp.statusCode),
+                  let geoJson = try JSONSerialization.jsonObject(with: geoData) as? [String: Any],
                   let results = geoJson["results"] as? [[String: Any]],
                   let first = results.first,
                   let lat = first["latitude"] as? Double,
@@ -101,8 +110,10 @@ public final class WeatherService {
             let forecastURLString = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto"
 
             guard let forecastURL = URL(string: forecastURLString) else { return }
-            let (forecastData, _) = try await URLSession.shared.data(from: forecastURL)
-            guard let forecastJson = try JSONSerialization.jsonObject(with: forecastData) as? [String: Any],
+            let (forecastData, forecastResp) = try await URLSession.shared.data(from: forecastURL)
+            guard let forecastHttp = forecastResp as? HTTPURLResponse,
+                  (200...299).contains(forecastHttp.statusCode),
+                  let forecastJson = try JSONSerialization.jsonObject(with: forecastData) as? [String: Any],
                   let current = forecastJson["current"] as? [String: Any],
                   let currentTemp = current["temperature_2m"] as? Double else {
                 return
@@ -161,7 +172,9 @@ public final class WeatherService {
                 }
             }
             cache[key] = (result, Date())
-            activeResult = result
+            if latestKey == key {
+                activeResult = result
+            }
         } catch {
             // Network failure or timeout; do not block user typing
         }

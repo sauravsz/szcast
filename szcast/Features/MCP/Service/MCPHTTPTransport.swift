@@ -14,6 +14,8 @@ final class MCPHTTPTransport: MCPTransport {
     private var nextID = 1
     private var isConnected = false
 
+    private static let maxResponseBytes = 16 * 1_048_576
+
     init(
         url: String, headerName: String, headerValue: String,
         authorization: ((String?) async throws -> String)? = nil
@@ -85,22 +87,49 @@ final class MCPHTTPTransport: MCPTransport {
         let session = MCPOAuthHTTP.session(followsSameOrigin: true)
         defer { session.invalidateAndCancel() }
         do {
-            let (data, response) = try await session.data(for: request)
-            guard let response = response as? HTTPURLResponse else {
-                throw MCPTransportError.malformedResponse
-            }
+            let (data, response) = try await readResponse(
+                for: request, on: session, skipBodyOn401: authorization != nil && token != nil)
             if response.statusCode == 401, let authorization, let token {
                 let refreshed = try await authorization(token)
                 request.setValue("Bearer \(refreshed)", forHTTPHeaderField: "Authorization")
-                let (retried, reply) = try await session.data(for: request)
-                guard let reply = reply as? HTTPURLResponse else { throw MCPTransportError.malformedResponse }
+                let (retried, reply) = try await readResponse(
+                    for: request, on: session, skipBodyOn401: false)
                 if reply.statusCode == 401 { throw MCPOAuth.Failure.signInRequired }
                 return (retried, reply)
             }
             return (data, response)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
         } catch let error as URLError {
             throw MCPTransportError.requestFailed(Self.networkMessage(error.code))
         }
+    }
+
+    private func readResponse(
+        for request: URLRequest, on session: URLSession, skipBodyOn401: Bool
+    ) async throws -> (Data, HTTPURLResponse) {
+        let (bytes, rawResponse) = try await session.bytes(for: request)
+        guard let response = rawResponse as? HTTPURLResponse else {
+            throw MCPTransportError.malformedResponse
+        }
+        if skipBodyOn401, response.statusCode == 401 {
+            return (Data(), response)
+        }
+        let expected = response.expectedContentLength
+        if expected > Int64(Self.maxResponseBytes) {
+            throw MCPTransportError.malformedResponse
+        }
+        var data = Data()
+        if expected > 0 {
+            data.reserveCapacity(Int(expected))
+        }
+        for try await byte in bytes {
+            guard data.count < Self.maxResponseBytes else {
+                throw MCPTransportError.malformedResponse
+            }
+            data.append(byte)
+        }
+        return (data, response)
     }
 
     private func check(_ response: HTTPURLResponse) throws {

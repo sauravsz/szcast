@@ -102,9 +102,17 @@ final class MediaIngestService {
             let s1Polisher = DictationS1Polisher()
             let groqPolish = GroqPolishService()
 
+            @MainActor
+            func setJobStatus(_ status: BatchJob.Status, for jobID: UUID) {
+                if let idx = self.jobs.firstIndex(where: { $0.id == jobID }) {
+                    self.jobs[idx].status = status
+                }
+            }
+
             while let nextIndex = self.jobs.firstIndex(where: { $0.status == .queued }) {
                 let job = self.jobs[nextIndex]
-                self.jobs[nextIndex].status = .preparing
+                let jobID = job.id
+                setJobStatus(.preparing, for: jobID)
                 self.activeStatusText = String(localized: "Fetching \(job.title)…")
                 do {
                     let fetched: (samples: [Float], title: String, kind: TranscriptRecordKind, sourceURL: String)
@@ -118,11 +126,11 @@ final class MediaIngestService {
                     }
 
                     guard !fetched.samples.isEmpty else {
-                        self.jobs[nextIndex].status = .failed(String(localized: "No audio track found"))
+                        setJobStatus(.failed(String(localized: "No audio track found")), for: jobID)
                         continue
                     }
 
-                    self.jobs[nextIndex].status = .transcribing
+                    setJobStatus(.transcribing, for: jobID)
                     self.activeStatusText = String(localized: "Transcribing \(fetched.title)…")
 
                     let groqAPIKey = resolvedGroqAPIKey(settings: settings)
@@ -151,7 +159,7 @@ final class MediaIngestService {
                     } else {
                         let model = models.isInstalled(settings.dictationModel) ? settings.dictationModel : .redux
                         guard models.isInstalled(model) else {
-                            self.jobs[nextIndex].status = .failed(String(localized: "Download dictation model first"))
+                            setJobStatus(.failed(String(localized: "Download dictation model first")), for: jobID)
                             continue
                         }
                         usedModel = model.rawValue
@@ -181,7 +189,8 @@ final class MediaIngestService {
                         let provider = DictationPolishProvider.resolved(
                             preferred: settings.dictationPolishProvider,
                             groqAPIKey: groqAPIKey,
-                            hasOllamaModel: !settings.dictationOllamaPolishModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            hasOllamaModel: !settings.dictationOllamaPolishModel
+                                .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                         )
                         text = await TranscriptAIService.polishLongTranscript(
                             text,
@@ -233,9 +242,9 @@ final class MediaIngestService {
                         modelID: usedModel
                     )
                     store.upsert(record)
-                    self.jobs[nextIndex].status = .completed(recID)
+                    setJobStatus(.completed(recID), for: jobID)
                 } catch {
-                    self.jobs[nextIndex].status = .failed(error.localizedDescription)
+                    setJobStatus(.failed(error.localizedDescription), for: jobID)
                 }
             }
         }

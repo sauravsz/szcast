@@ -88,6 +88,16 @@ struct WindowSwitchTests {
         expect(
             once[split...].allSatisfy(\.isMinimized),
             "minimized windows form one run at the end, never interleaved")
+        let mixedCase = [
+            entry(10, app: "Notes", rank: 0),
+            entry(5, app: "notes", rank: 0),
+            entry(2, app: "NOTES", rank: 0)
+        ]
+        let forward = WindowSwitchOrder.sorted(mixedCase).map(\.handle)
+        let reverse = WindowSwitchOrder.sorted(mixedCase.reversed()).map(\.handle)
+        expect(
+            forward == reverse && Set(forward) == Set([2, 5, 10]),
+            "case-variant app names still form a strict total order: \(forward) vs \(reverse)")
     }
 
     static func switchable() {

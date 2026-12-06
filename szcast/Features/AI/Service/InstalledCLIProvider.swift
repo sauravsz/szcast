@@ -189,6 +189,7 @@ private final class InstalledCLITurnRunner {
                 try await Self.writePrivateFile(Data(prompt.utf8), to: url)
             } catch {
                 try? FileManager.default.removeItem(at: url)
+                Self.remove(files)
                 continuation.finish(
                     throwing: AIProviderError.unavailable(
                         String(localized: "szcast could not write its private AI prompt.")))
@@ -201,7 +202,12 @@ private final class InstalledCLITurnRunner {
         if kind == .openCode, !images.isEmpty {
             do {
                 attachments = try await Self.writeAttachments(images, in: workspace)
+            } catch is CancellationError {
+                Self.remove(files)
+                continuation.finish(throwing: CancellationError())
+                return
             } catch {
+                Self.remove(files)
                 continuation.finish(
                     throwing: AIProviderError.unavailable(
                         String(localized: "szcast could not write its private image attachments.")))
@@ -329,8 +335,13 @@ private final class InstalledCLITurnRunner {
             let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
             guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
             let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            try file.write(contentsOf: data)
-            try file.close()
+            do {
+                try file.write(contentsOf: data)
+                try file.close()
+            } catch {
+                try? FileManager.default.removeItem(at: url)
+                throw error
+            }
         }.value
     }
 
@@ -341,6 +352,7 @@ private final class InstalledCLITurnRunner {
         var urls: [URL] = []
         do {
             for image in images {
+                try Task.checkCancellation()
                 let ext = UTType(mimeType: image.mimeType)?.preferredFilenameExtension ?? "png"
                 let url = workspace.appending(path: "szcast-image-\(UUID().uuidString).\(ext)")
                 urls.append(url)

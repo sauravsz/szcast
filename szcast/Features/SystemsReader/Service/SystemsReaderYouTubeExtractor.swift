@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OSLog
 
@@ -178,7 +179,7 @@ enum SystemsReaderYouTubeExtractor: Sendable {
     static func defaultYtDlpRunner(_ args: [String], timeoutSeconds: TimeInterval) async -> String? {
         guard let binaryPath = resolveYtDlpPath() else { return nil }
         return await withCheckedContinuation { continuation in
-            let workItem = DispatchWorkItem {
+            DispatchQueue.global(qos: .utility).async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: binaryPath)
                 process.arguments = args
@@ -186,45 +187,35 @@ enum SystemsReaderYouTubeExtractor: Sendable {
                 process.standardOutput = stdout
                 process.standardError = FileHandle.nullDevice
 
-                let completedLock = NSLock()
-                var finished = false
-                let resumeOnce: (String?) -> Void = { value in
-                    completedLock.lock()
-                    defer { completedLock.unlock() }
-                    guard !finished else { return }
-                    finished = true
-                    continuation.resume(returning: value)
-                }
+                let readHandle = stdout.fileHandleForReading
+                let state = YtDlpRunState(readHandle: readHandle, continuation: continuation)
 
-                let timeoutWork = DispatchWorkItem {
-                    if process.isRunning {
-                        process.terminate()
+                readHandle.readabilityHandler = { handle in
+                    let chunk = state.readChunkIfOpen { handle.availableData }
+                    if let chunk {
+                        state.absorb(chunk)
                     }
-                    resumeOnce(nil)
                 }
-                DispatchQueue.global(qos: .utility).asyncAfter(
-                    deadline: .now() + max(2, timeoutSeconds),
-                    execute: timeoutWork
-                )
+                process.terminationHandler = { finishedProcess in
+                    state.markExited(status: finishedProcess.terminationStatus)
+                }
 
                 do {
                     try process.run()
-                    let outData = stdout.fileHandleForReading.readDataToEndOfFile()
-                    process.waitUntilExit()
-                    timeoutWork.cancel()
-                    if process.terminationStatus == 0,
-                       let text = String(data: outData, encoding: .utf8),
-                       !text.isEmpty {
-                        resumeOnce(text)
-                    } else {
-                        resumeOnce(nil)
+                    state.setPID(process.processIdentifier)
+                    let timeoutWork = DispatchWorkItem {
+                        state.failOrTimeout(sendSignals: true)
                     }
+                    state.setTimeoutWork(timeoutWork)
+                    DispatchQueue.global(qos: .utility).asyncAfter(
+                        deadline: .now() + max(2, timeoutSeconds),
+                        execute: timeoutWork
+                    )
                 } catch {
-                    timeoutWork.cancel()
-                    resumeOnce(nil)
+                    process.terminationHandler = nil
+                    state.failOrTimeout(sendSignals: false)
                 }
             }
-            DispatchQueue.global(qos: .utility).async(execute: workItem)
         }
     }
 
@@ -416,7 +407,7 @@ enum SystemsReaderYouTubeExtractor: Sendable {
 
         for key in prioritizedKeys {
             guard let formats = map[key] as? [[String: Any]] else { continue }
-            for ext in ["json3", "srv3", "ttml", "vtt"] {
+            for ext in ["json3", "srv3", "vtt", "ttml"] {
                 if let match = formats.first(where: { ($0["ext"] as? String)?.lowercased() == ext }),
                    let raw = match["url"] as? String,
                    let parsed = URL(string: raw),
@@ -494,6 +485,10 @@ enum SystemsReaderYouTubeExtractor: Sendable {
         pattern: #"<p\s+t="(\d+)"[^>]*>([\s\S]*?)</p>"#,
         options: []
     )
+    private static let xmlTtmlPRegex = try? NSRegularExpression(
+        pattern: #"<p\b[^>]*\bbegin="([^"]+)"[^>]*>([\s\S]*?)</p>"#,
+        options: []
+    )
     private static let xmlSRegex = try? NSRegularExpression(
         pattern: #"<s[^>]*>([\s\S]*?)</s>"#,
         options: []
@@ -548,6 +543,21 @@ enum SystemsReaderYouTubeExtractor: Sendable {
                 let clean = cleanWhitespace(decodeHTMLEntities(stripHTMLTags(String(raw[bodyRange]))))
                 if !clean.isEmpty {
                     cues.append(RawCue(startSec: max(0, Int(startSec.rounded())), text: clean))
+                }
+            }
+        }
+
+        if cues.isEmpty, let ttmlRegex = xmlTtmlPRegex {
+            for match in ttmlRegex.matches(in: raw, options: [], range: fullRange) {
+                guard let beginRange = Range(match.range(at: 1), in: raw),
+                      let bodyRange = Range(match.range(at: 2), in: raw),
+                      let startSec = parseTTMLTimestampSeconds(String(raw[beginRange])) else {
+                    continue
+                }
+                let bodyText = stripHTMLTags(String(raw[bodyRange]))
+                let clean = cleanWhitespace(decodeHTMLEntities(bodyText))
+                if !clean.isEmpty {
+                    cues.append(RawCue(startSec: startSec, text: clean))
                 }
             }
         }
@@ -663,6 +673,23 @@ enum SystemsReaderYouTubeExtractor: Sendable {
         }
     }
 
+    private static func parseTTMLTimestampSeconds(_ token: String) -> Int? {
+        if let colonParsed = parseTimestampSeconds(token) {
+            return colonParsed
+        }
+        let clean = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if clean.hasSuffix("ms"), let ms = Double(clean.dropLast(2)) {
+            return max(0, Int((ms / 1000.0).rounded()))
+        }
+        if clean.hasSuffix("s"), let sec = Double(clean.dropLast()) {
+            return max(0, Int(sec.rounded()))
+        }
+        if let sec = Double(clean) {
+            return max(0, Int(sec.rounded()))
+        }
+        return nil
+    }
+
     private static func parseTimestampSeconds(_ token: String) -> Int? {
         let clean = token.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: ",", with: ".")
@@ -734,5 +761,139 @@ enum SystemsReaderYouTubeExtractor: Sendable {
             return Double(i)
         }
         return nil
+    }
+}
+
+private final class YtDlpRunState: @unchecked Sendable {
+    private let stateLock = NSLock()
+    private let ioLock = NSLock()
+    private var buffer = Data()
+    private var continuation: CheckedContinuation<String?, Never>?
+    private var exited = false
+    private var terminationStatus: Int32 = -1
+    private var eofReached = false
+    private var finished = false
+    private var handleClosed = false
+    private var timeoutWork: DispatchWorkItem?
+    private var killWork: DispatchWorkItem?
+    private var pid: pid_t = 0
+    private let readHandle: FileHandle
+
+    init(readHandle: FileHandle, continuation: CheckedContinuation<String?, Never>) {
+        self.readHandle = readHandle
+        self.continuation = continuation
+    }
+
+    func setPID(_ pid: pid_t) {
+        stateLock.withLock { self.pid = pid }
+    }
+
+    func setTimeoutWork(_ work: DispatchWorkItem) {
+        let alreadyFinished = stateLock.withLock {
+            if finished { return true }
+            timeoutWork = work
+            return false
+        }
+        if alreadyFinished { work.cancel() }
+    }
+
+    func readChunkIfOpen(_ read: () -> Data) -> Data? {
+        ioLock.withLock {
+            guard !handleClosed else { return nil }
+            return read()
+        }
+    }
+
+    func absorb(_ data: Data) {
+        if data.isEmpty {
+            let resume = stateLock.withLock { () -> (CheckedContinuation<String?, Never>, String?)? in
+                eofReached = true
+                return evaluateCompletionLocked()
+            }
+            if let (cont, result) = resume {
+                cleanupHandles()
+                cont.resume(returning: result)
+            }
+            return
+        }
+        stateLock.withLock {
+            guard !finished else { return }
+            buffer.append(data)
+        }
+    }
+
+    func markExited(status: Int32) {
+        let resume = stateLock.withLock { () -> (CheckedContinuation<String?, Never>, String?)? in
+            exited = true
+            terminationStatus = status
+            return evaluateCompletionLocked()
+        }
+        if let (cont, result) = resume {
+            cleanupHandles()
+            cont.resume(returning: result)
+        }
+    }
+
+    func failOrTimeout(sendSignals: Bool) {
+        let snapshot = stateLock.withLock { () -> (CheckedContinuation<String?, Never>?, pid_t, Bool) in
+            guard !finished else { return (nil, 0, false) }
+            finished = true
+            timeoutWork?.cancel()
+            timeoutWork = nil
+            let cont = continuation
+            continuation = nil
+            let shouldKill = sendSignals && !exited && pid > 0
+            return (cont, pid, shouldKill)
+        }
+        cleanupHandles()
+        if snapshot.2 {
+            let targetPID = snapshot.1
+            kill(targetPID, SIGTERM)
+            let killItem = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                let stillRunning = self.stateLock.withLock { !self.exited && self.pid == targetPID }
+                if stillRunning {
+                    kill(targetPID, SIGKILL)
+                }
+            }
+            let shouldScheduleKill = stateLock.withLock { () -> Bool in
+                guard !exited else { return false }
+                killWork = killItem
+                return true
+            }
+            if shouldScheduleKill {
+                DispatchQueue.global(qos: .utility).asyncAfter(
+                    deadline: .now() + 0.5,
+                    execute: killItem
+                )
+            }
+        }
+        snapshot.0?.resume(returning: nil)
+    }
+
+    private func evaluateCompletionLocked() -> (CheckedContinuation<String?, Never>, String?)? {
+        guard !finished, exited, eofReached else { return nil }
+        finished = true
+        timeoutWork?.cancel()
+        timeoutWork = nil
+        killWork?.cancel()
+        killWork = nil
+        guard let cont = continuation else { return nil }
+        continuation = nil
+        if terminationStatus == 0,
+           let text = String(data: buffer, encoding: .utf8),
+           !text.isEmpty {
+            return (cont, text)
+        }
+        return (cont, nil)
+    }
+
+    private func cleanupHandles() {
+        ioLock.withLock {
+            guard !handleClosed else { return }
+            handleClosed = true
+            readHandle.readabilityHandler = nil
+            try? readHandle.close()
+        }
     }
 }

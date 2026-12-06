@@ -350,6 +350,12 @@ final class DictationCapture {
     private var collector: AudioCollector?
     private var sessionStartTask: Task<Void, Never>?
     private var sessionStopTask: Task<Void, Never>?
+    private var isCaptureActive = false
+    private var captureGeneration: UInt64 = 0
+    private var activeDeviceUID: String?
+    private var activeVoiceProcessing = false
+    private var warmPreRollTask: Task<Void, Never>?
+    private var warmPreRollGeneration: UInt64 = 0
     private var warmPreRollActive = false
     private var warmPreRollDeviceUID: String?
     private var warmPreRollVoiceProcessing = false
@@ -377,7 +383,11 @@ final class DictationCapture {
         guard enabled else {
             warmPreRollActive = false
             warmPreRollDeviceUID = nil
-            if session == nil { stopWarmEngineIfNeeded() }
+            warmPreRollVoiceProcessing = false
+            warmPreRollGeneration &+= 1
+            warmPreRollTask?.cancel()
+            warmPreRollTask = nil
+            if !isCaptureActive && session == nil { stopWarmEngineIfNeeded() }
             return
         }
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
@@ -390,14 +400,44 @@ final class DictationCapture {
         warmPreRollActive = true
         warmPreRollDeviceUID = uid
         warmPreRollVoiceProcessing = voiceProcessing
-        guard session == nil, audioEngine == nil else { return }
-        Task { [weak self] in
-            guard let self, warmPreRollActive, session == nil, audioEngine == nil, let device else { return }
-            try? await startWarmPreRollEngine(device: device, voiceProcessing: voiceProcessing)
+        guard !isCaptureActive, session == nil else { return }
+
+        if audioEngine != nil {
+            stopWarmEngineIfNeeded()
+        }
+        warmPreRollGeneration &+= 1
+        let gen = warmPreRollGeneration
+        warmPreRollTask?.cancel()
+        warmPreRollTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.warmPreRollGeneration == gen {
+                    self.warmPreRollTask = nil
+                }
+            }
+            if let pendingStop = self.sessionStopTask {
+                _ = await Self.awaitWithin(seconds: Self.staleEngineDrainBudgetSeconds) {
+                    await pendingStop.value
+                }
+            }
+            guard !Task.isCancelled,
+                  self.warmPreRollActive,
+                  self.warmPreRollGeneration == gen,
+                  !self.isCaptureActive,
+                  self.session == nil,
+                  self.audioEngine == nil,
+                  let device
+            else { return }
+            try? await self.startWarmPreRollEngine(
+                device: device, voiceProcessing: voiceProcessing, generation: gen)
         }
     }
 
-    private func startWarmPreRollEngine(device: AVCaptureDevice, voiceProcessing: Bool) async throws {
+    private func startWarmPreRollEngine(
+        device: AVCaptureDevice,
+        voiceProcessing: Bool,
+        generation: UInt64
+    ) async throws {
         let isBT = [kAudioDeviceTransportTypeBluetooth, kAudioDeviceTransportTypeBluetoothLE]
             .contains(UInt32(bitPattern: device.transportType))
         let preCollector = try AudioCollector(
@@ -411,21 +451,47 @@ final class DictationCapture {
                 deviceID: deviceID, isBluetooth: isBT, voiceProcessing: voiceProcessing, collector: preCollector)
             return AudioEngineBox(engine)
         }.value
+        guard !Task.isCancelled,
+              warmPreRollActive,
+              warmPreRollGeneration == generation,
+              !isCaptureActive,
+              session == nil,
+              audioEngine == nil
+        else {
+            sessionStopTask = Self.retireAudioEngineOffMain(builtBox.engine, priorStop: sessionStopTask)
+            return
+        }
         let started = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
             try? builtBox.engine.start()
         }
-        guard started, warmPreRollActive, session == nil, audioEngine == nil, builtBox.engine.isRunning else {
+        guard started,
+              !Task.isCancelled,
+              warmPreRollActive,
+              warmPreRollGeneration == generation,
+              !isCaptureActive,
+              session == nil,
+              audioEngine == nil,
+              builtBox.engine.isRunning
+        else {
             sessionStopTask = Self.retireAudioEngineOffMain(builtBox.engine, priorStop: sessionStopTask)
             return
         }
         self.audioEngine = builtBox.engine
         self.collector = preCollector
+        self.activeDeviceUID = device.uniqueID
+        self.activeVoiceProcessing = voiceProcessing
     }
 
     private func stopWarmEngineIfNeeded() {
-        guard let engine = audioEngine, session == nil else { return }
+        guard let engine = audioEngine, !isCaptureActive, session == nil else { return }
+        retireEngineSynchronously(engine)
+    }
+
+    private func retireEngineSynchronously(_ engine: AVAudioEngine) {
         self.audioEngine = nil
         self.collector = nil
+        self.activeDeviceUID = nil
+        self.activeVoiceProcessing = false
         sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
     }
 
@@ -438,6 +504,16 @@ final class DictationCapture {
         autoStopSilenceSeconds: TimeInterval = 0,
         voiceProcessing: Bool = false
     ) async throws {
+        isCaptureActive = true
+        captureGeneration &+= 1
+        let capGen = captureGeneration
+        var startedSuccessfully = false
+        defer {
+            if !startedSuccessfully && captureGeneration == capGen {
+                isCaptureActive = false
+            }
+        }
+
         isMuted = startMuted
         let permission = AVCaptureDevice.authorizationStatus(for: .audio)
         let granted: Bool
@@ -446,6 +522,7 @@ final class DictationCapture {
         } else {
             granted = permission == .authorized
         }
+        guard isCaptureActive, captureGeneration == capGen else { throw CancellationError() }
         guard granted else { throw Failure.microphoneDenied }
 
         let isClamshell = Self.isClamshellModeActive()
@@ -486,7 +563,8 @@ final class DictationCapture {
         if warmPreRollActive,
            let engine = audioEngine, engine.isRunning,
            let existingCollector = collector,
-           warmPreRollDeviceUID == device.uniqueID
+           warmPreRollDeviceUID == device.uniqueID,
+           warmPreRollVoiceProcessing == voiceProcessing
         {
             existingCollector.promoteFromPreRoll(
                 whisperMode: whisperMode,
@@ -501,12 +579,21 @@ final class DictationCapture {
                 onClippingWarning: callbacks.onClippingWarning,
                 onAutoStopSilence: callbacks.onAutoStopSilence
             )
+            activeDeviceUID = device.uniqueID
+            activeVoiceProcessing = voiceProcessing
+            startedSuccessfully = true
             Self.logger.debug("DictationCapture promoted warm pre-roll engine in <2ms")
             return
         }
 
-        // Stop any mismatched warm engine before starting fresh.
-        stopWarmEngineIfNeeded()
+        // Prevent in-flight warm pre-roll engine from installing over capture and retire any mismatched warm engine.
+        warmPreRollGeneration &+= 1
+        warmPreRollTask?.cancel()
+        warmPreRollTask = nil
+        if let staleWarmEngine = audioEngine, session == nil {
+            _ = collector?.finish()
+            retireEngineSynchronously(staleWarmEngine)
+        }
 
         let collector = try AudioCollector(
             preRollOnly: false,
@@ -526,6 +613,7 @@ final class DictationCapture {
             let drained = await Self.awaitWithin(seconds: Self.staleEngineDrainBudgetSeconds) {
                 await pendingStop.value
             }
+            guard isCaptureActive, captureGeneration == capGen else { throw CancellationError() }
             if drained {
                 sessionStopTask = nil
             } else {
@@ -576,13 +664,24 @@ final class DictationCapture {
             await engineStartTask.value
         }
         if completedInTime { sessionStartTask = nil }
+        let isStillActive = isCaptureActive && captureGeneration == capGen
         let startOutcome = engineStartLock.withLock { state -> (box: AudioEngineBox?, started: Bool) in
-            if !completedInTime { state.abandoned = true }
+            if !completedInTime || !isStillActive { state.abandoned = true }
             return (state.box, state.started)
+        }
+        guard isStillActive else {
+            _ = collector.finish()
+            if let engine = startOutcome.box?.engine {
+                sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
+            }
+            throw CancellationError()
         }
         if completedInTime, startOutcome.started, let box = startOutcome.box, box.engine.isRunning {
             self.audioEngine = box.engine
             self.collector = collector
+            self.activeDeviceUID = device.uniqueID
+            self.activeVoiceProcessing = voiceProcessing
+            startedSuccessfully = true
             return
         }
         if let engine = startOutcome.box?.engine {
@@ -631,6 +730,8 @@ final class DictationCapture {
         self.session = capture
         self.output = output
         self.collector = fallbackCollector
+        self.activeDeviceUID = device.uniqueID
+        self.activeVoiceProcessing = voiceProcessing
 
         let box = CaptureSessionBox(capture)
         let startTask = Task.detached { box.session.startRunning() }
@@ -639,10 +740,15 @@ final class DictationCapture {
             await startTask.value
         }
         if started { sessionStartTask = nil }
+        guard isCaptureActive, captureGeneration == capGen else {
+            _ = await stop()
+            throw CancellationError()
+        }
         guard started, self.session === capture, capture.isRunning else {
             _ = await stop()
             throw Failure.captureUnavailable
         }
+        startedSuccessfully = true
     }
 
     private struct CollectorCallbacks: Sendable {
@@ -742,13 +848,20 @@ final class DictationCapture {
     }
 
     func stop() async -> [Float] {
-        // Warm pre-roll engine keeps running cleanly by demoting back to pre-roll ring buffer.
+        isCaptureActive = false
+        captureGeneration &+= 1
+        // Warm pre-roll engine keeps running cleanly only when active device & voice-processing match warm config.
         if let engine = audioEngine {
-            if warmPreRollActive {
+            let matchesWarmConfig = warmPreRollActive
+                && activeDeviceUID == warmPreRollDeviceUID
+                && activeVoiceProcessing == warmPreRollVoiceProcessing
+            if matchesWarmConfig {
                 let samples = collector?.demoteToPreRoll() ?? []
                 return samples
             }
             self.audioEngine = nil
+            self.activeDeviceUID = nil
+            self.activeVoiceProcessing = false
             let samples = collector?.finish() ?? []
             collector = nil
             let previousStart = sessionStartTask
@@ -766,6 +879,8 @@ final class DictationCapture {
 
         guard let session else { return [] }
         self.session = nil
+        self.activeDeviceUID = nil
+        self.activeVoiceProcessing = false
         output?.setSampleBufferDelegate(nil, queue: nil)
         output = nil
         let samples = collector?.finish() ?? []
@@ -828,12 +943,14 @@ final class DictationCapture {
     }
 
     func snapshot() -> [Float] {
-        guard session != nil || audioEngine != nil else { return [] }
+        let hasSource = session != nil || audioEngine != nil
+        guard isCaptureActive, hasSource else { return [] }
         return collector?.snapshot() ?? []
     }
 
     func slice(from startSample: Int, upTo candidateEndSample: Int) -> (endSample: Int, samples: [Float])? {
-        guard session != nil || audioEngine != nil else { return nil }
+        let hasSource = session != nil || audioEngine != nil
+        guard isCaptureActive, hasSource else { return nil }
         return collector?.slice(from: startSample, upTo: candidateEndSample)
     }
 }

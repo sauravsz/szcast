@@ -151,17 +151,19 @@ final class WhisperApexRecognizer {
                     )
                     let keyUpdates = try DictationTensor.array("key_cache_updates", from: decOut)
                     let valueUpdates = try DictationTensor.array("value_cache_updates", from: decOut)
-                    Self.scatterCacheColumn(from: keyUpdates, into: keyCache, column: pos, maxSeq: maxSeq, channels: kvChannels)
-                    Self.scatterCacheColumn(from: valueUpdates, into: valueCache, column: pos, maxSeq: maxSeq, channels: kvChannels)
+                    try Self.scatterCacheColumn(
+                        from: keyUpdates, into: keyCache, column: pos, maxSeq: maxSeq, channels: kvChannels)
+                    try Self.scatterCacheColumn(
+                        from: valueUpdates, into: valueCache, column: pos, maxSeq: maxSeq, channels: kvChannels)
                     pos += 1
 
                     let logits = try DictationTensor.array("logits", from: decOut)
                     var scores = try DictationTensor.floatValues(from: logits)
-                    for sup in suppressTokens where sup < scores.count {
+                    for sup in suppressTokens where 0..<scores.count ~= sup {
                         scores[sup] = -Float.greatestFiniteMagnitude
                     }
                     if pos == promptTokens.count {
-                        for sup in beginSuppressTokens where sup < scores.count {
+                        for sup in beginSuppressTokens where 0..<scores.count ~= sup {
                             scores[sup] = -Float.greatestFiniteMagnitude
                         }
                     }
@@ -200,14 +202,23 @@ final class WhisperApexRecognizer {
     }
 
     private static func writeFloat16(_ source: [Float], to target: MLMultiArray) throws {
+        guard target.dataType == .float16, DictationTensor.isContiguous(target) else {
+            throw DictationInferenceError.incompatibleModel
+        }
         var mutable = source
         try mutable.withUnsafeMutableBufferPointer { srcBuf in
             try target.withUnsafeMutableBytes { dstBytes, _ in
+                guard let srcBase = srcBuf.baseAddress,
+                      let dstBase = dstBytes.baseAddress,
+                      dstBytes.count >= source.count * 2
+                else {
+                    throw DictationInferenceError.incompatibleModel
+                }
                 var src = vImage_Buffer(
-                    data: srcBuf.baseAddress!, height: 1, width: vImagePixelCount(source.count),
+                    data: srcBase, height: 1, width: vImagePixelCount(source.count),
                     rowBytes: source.count * 4)
                 var dst = vImage_Buffer(
-                    data: dstBytes.baseAddress!, height: 1, width: vImagePixelCount(source.count),
+                    data: dstBase, height: 1, width: vImagePixelCount(source.count),
                     rowBytes: source.count * 2)
                 let status = vImageConvert_PlanarFtoPlanar16F(
                     &src, &dst, vImage_Flags(kvImageDoNotTile))
@@ -218,21 +229,70 @@ final class WhisperApexRecognizer {
 
     private static func scatterCacheColumn(
         from update: MLMultiArray, into cache: MLMultiArray, column: Int, maxSeq: Int, channels: Int
-    ) {
+    ) throws {
+        guard column >= 0, column < maxSeq else { return }
         let dstChStride = cache.strides.count >= 2 ? cache.strides[1].intValue : maxSeq
         let dstColStride = cache.strides.count >= 4 ? cache.strides[3].intValue : 1
         let srcChStride = update.strides.count >= 2 ? update.strides[1].intValue : 1
-        update.withUnsafeBytes { srcRaw in
-            cache.withUnsafeMutableBytes { dstRaw, _ in
-                let src = srcRaw.bindMemory(to: UInt16.self)
-                let dst = dstRaw.bindMemory(to: UInt16.self)
-                for ch in 0..<channels {
-                    let sIdx = ch * srcChStride
-                    let dIdx = ch * dstChStride + column * dstColStride
-                    guard sIdx < src.count, dIdx < dst.count else { break }
-                    dst[dIdx] = src[sIdx]
+        guard dstChStride >= 0, dstColStride >= 0, srcChStride >= 0 else {
+            throw DictationInferenceError.incompatibleModel
+        }
+
+        switch (update.dataType, cache.dataType) {
+        case (.float16, .float16):
+            update.withUnsafeBytes { srcRaw in
+                cache.withUnsafeMutableBytes { dstRaw, _ in
+                    let src = srcRaw.bindMemory(to: UInt16.self)
+                    let dst = dstRaw.bindMemory(to: UInt16.self)
+                    for ch in 0..<channels {
+                        let sIdx = ch * srcChStride
+                        let dIdx = ch * dstChStride + column * dstColStride
+                        guard 0..<src.count ~= sIdx, 0..<dst.count ~= dIdx else { break }
+                        dst[dIdx] = src[sIdx]
+                    }
                 }
             }
+        case (.float32, .float32):
+            update.withUnsafeBytes { srcRaw in
+                cache.withUnsafeMutableBytes { dstRaw, _ in
+                    let src = srcRaw.bindMemory(to: Float.self)
+                    let dst = dstRaw.bindMemory(to: Float.self)
+                    for ch in 0..<channels {
+                        let sIdx = ch * srcChStride
+                        let dIdx = ch * dstChStride + column * dstColStride
+                        guard 0..<src.count ~= sIdx, 0..<dst.count ~= dIdx else { break }
+                        dst[dIdx] = src[sIdx]
+                    }
+                }
+            }
+        case (.float32, .float16):
+            update.withUnsafeBytes { srcRaw in
+                cache.withUnsafeMutableBytes { dstRaw, _ in
+                    let src = srcRaw.bindMemory(to: Float.self)
+                    let dst = dstRaw.bindMemory(to: Float16.self)
+                    for ch in 0..<channels {
+                        let sIdx = ch * srcChStride
+                        let dIdx = ch * dstChStride + column * dstColStride
+                        guard 0..<src.count ~= sIdx, 0..<dst.count ~= dIdx else { break }
+                        dst[dIdx] = Float16(src[sIdx])
+                    }
+                }
+            }
+        case (.float16, .float32):
+            update.withUnsafeBytes { srcRaw in
+                cache.withUnsafeMutableBytes { dstRaw, _ in
+                    let src = srcRaw.bindMemory(to: Float16.self)
+                    let dst = dstRaw.bindMemory(to: Float.self)
+                    for ch in 0..<channels {
+                        let sIdx = ch * srcChStride
+                        let dIdx = ch * dstChStride + column * dstColStride
+                        guard 0..<src.count ~= sIdx, 0..<dst.count ~= dIdx else { break }
+                        dst[dIdx] = Float(src[sIdx])
+                    }
+                }
+            }
+        default:
+            throw DictationInferenceError.incompatibleModel
         }
     }
 }

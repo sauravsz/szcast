@@ -149,7 +149,7 @@ final class NoteCompletionController {
         return panel
     }
 
-    private static func detectTrigger(
+    static func detectTrigger(
         in textView: NoteTextView,
         availableTitles: [String]
     ) -> (options: [NoteCompletionState.Option], range: NSRange)? {
@@ -170,7 +170,7 @@ final class NoteCompletionController {
         if let wikiRange = prefix.range(of: "[[", options: .backwards) {
             let afterOpen = String(prefix[wikiRange.upperBound...])
             if !afterOpen.contains("]]") && !afterOpen.contains("\n") {
-                let startOffset = lineStart + prefix.distance(from: prefix.startIndex, to: wikiRange.lowerBound)
+                let startOffset = lineStart + prefix.utf16.distance(from: prefix.utf16.startIndex, to: wikiRange.lowerBound)
                 var replaceEnd = selection.location
                 if replaceEnd + 2 <= text.length,
                     text.substring(with: NSRange(location: replaceEnd, length: 2)) == "]]"
@@ -211,7 +211,7 @@ final class NoteCompletionController {
             let atBoundary = before == nil || before == " " || before == "\t"
             let query = String(prefix[prefix.index(after: slashIdx)...])
             if atBoundary && !query.contains(" ") && !query.contains("/") {
-                let startOffset = lineStart + prefix.distance(from: prefix.startIndex, to: slashIdx)
+                let startOffset = lineStart + prefix.utf16.distance(from: prefix.utf16.startIndex, to: slashIdx)
                 let replaceRange = NSRange(location: startOffset, length: selection.location - startOffset)
                 let options = NoteSlashCommand.matching(query).map { cmd in
                     NoteCompletionState.Option(

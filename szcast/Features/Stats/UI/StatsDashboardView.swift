@@ -51,6 +51,9 @@ struct StatsDashboardView: View {
         }
         .onDisappear {
             monitor.isDashboardActive = false
+            if !settings.statsEnabled {
+                monitor.stop()
+            }
         }
     }
 }

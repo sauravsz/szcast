@@ -59,7 +59,7 @@ enum LauncherOrder {
         _ items: [Item], query: Query, sensitivity: SearchSensitivity, limit: Int,
         profile: (Item) -> SearchProfile, signals: (Item) -> Signals
     ) -> [Item] {
-        guard !query.isEmpty else { return [] }
+        guard !query.isEmpty, limit > 0 else { return [] }
         let scored = items.enumerated().compactMap { position, item -> (Item, Candidate)? in
             let signals = signals(item)
             guard
@@ -68,10 +68,14 @@ enum LauncherOrder {
             else { return nil }
             return (item, Candidate(facts: facts, signals: signals, position: position))
         }
+        let boostedFloor = scored.lazy
+            .filter { $0.1.facts?.isBoosted == true }
+            .map { max(1.0, finiteFrecency($0.1.signals.usage.frecency)) }
+            .min()
         let length = query.latin.units.count
         return
             scored
-            .sorted { orders($0.1, before: $1.1, length: length) }
+            .sorted { orders($0.1, before: $1.1, length: length, boostedFloor: boostedFloor) }
             .prefix(limit)
             .map(\.0)
     }
@@ -234,24 +238,31 @@ enum LauncherOrder {
 
     // MARK: - The comparator
 
-    private static func orders(_ a: Candidate, before b: Candidate, length: Int) -> Bool {
-        let order = compare(a, b, length: length)
+    private static func orders(
+        _ a: Candidate, before b: Candidate, length: Int, boostedFloor: Double?
+    ) -> Bool {
+        let order = compare(a, b, length: length, boostedFloor: boostedFloor)
         return order != 0 ? order < 0 : a.position < b.position
     }
 
     /// Negative puts `a` first; the first rule that separates the two decides.
-    private static func compare(_ a: Candidate, _ b: Candidate, length: Int) -> Int {
+    private static func compare(
+        _ a: Candidate, _ b: Candidate, length: Int, boostedFloor: Double?
+    ) -> Int {
         guard let x = a.facts, let y = b.facts else { return tiebreak(a, b) }
         if x.alias != y.alias, x.alias == .exact || y.alias == .exact {
             return x.alias == .exact ? -1 : 1
         }
-        let aDemoted = a.signals.adaptiveBoost < -900
-        let bDemoted = b.signals.adaptiveBoost < -900
+        let aDemoted = finiteBoost(a.signals.adaptiveBoost) < -900
+        let bDemoted = finiteBoost(b.signals.adaptiveBoost) < -900
         if aDemoted != bDemoted { return aDemoted ? 1 : -1 }
-        if x.isBoosted != y.isBoosted {
-            let (boosted, other) = x.isBoosted ? (a, b) : (b, a)
-            let used = other.signals.usage.frecency
-            if !(used > 1 && used > boosted.signals.usage.frecency) { return x.isBoosted ? -1 : 1 }
+        if let boostedFloor {
+            let aFrec = finiteFrecency(a.signals.usage.frecency)
+            let bFrec = finiteFrecency(b.signals.usage.frecency)
+            let aTier = x.isBoosted || (aFrec > 1 && aFrec > boostedFloor)
+            let bTier = y.isBoosted || (bFrec > 1 && bFrec > boostedFloor)
+            if aTier != bTier { return aTier ? -1 : 1 }
+            if aTier && aFrec != bFrec { return descending(aFrec, bFrec) }
         }
         if length > 3, x.titleExact || y.titleExact {
             guard x.titleExact, y.titleExact else { return x.titleExact ? -1 : 1 }
@@ -267,19 +278,21 @@ enum LauncherOrder {
         }
         if (x.alias == .prefix) != (y.alias == .prefix) { return x.alias == .prefix ? -1 : 1 }
         if x.term.isPrefix != y.term.isPrefix { return x.term.isPrefix ? -1 : 1 }
-        if x.term != .none, y.term != .none {
-            if x.term.isPrefix, y.term.isPrefix, let order = first(adaptiveOrFrecency(a, b)) { return order }
-            if case .overbounds(let left) = x.term, case .overbounds(let right) = y.term, left != right,
-                left >= overboundsFloor || right >= overboundsFloor
-            {
-                return descending(left, right)
-            }
-            if x.term.isLongOverbounds != y.term.isLongOverbounds { return x.term.isLongOverbounds ? -1 : 1 }
+        if x.term.isPrefix, y.term.isPrefix, let order = first(adaptiveOrFrecency(a, b)) {
+            return order
         }
-        if x.term.isLongOverbounds, y.term == .none { return -1 }
-        if y.term.isLongOverbounds, x.term == .none { return 1 }
+        if x.term.isLongOverbounds != y.term.isLongOverbounds {
+            return x.term.isLongOverbounds ? -1 : 1
+        }
+        if case .overbounds(let left) = x.term, case .overbounds(let right) = y.term,
+            x.term.isLongOverbounds, left != right
+        {
+            return descending(left, right)
+        }
         let order = first(
-            descending(a.signals.adaptiveBoost >= 1_200, b.signals.adaptiveBoost >= 1_200),
+            descending(
+                finiteBoost(a.signals.adaptiveBoost) >= 1_200,
+                finiteBoost(b.signals.adaptiveBoost) >= 1_200),
             descending(max(x.title, x.subtitle), max(y.title, y.subtitle)), adaptiveOrFrecency(a, b),
             descending(x.title, y.title), descending(x.titlePrefix, y.titlePrefix),
             descending(a.signals.priority, b.signals.priority))
@@ -294,10 +307,14 @@ enum LauncherOrder {
     }
 
     private static func adaptiveOrFrecency(_ a: Candidate, _ b: Candidate) -> Int {
-        if a.signals.adaptiveBoost != 0 || b.signals.adaptiveBoost != 0 {
-            let aScore = a.signals.usage.frecency + a.signals.adaptiveBoost
-            let bScore = b.signals.usage.frecency + b.signals.adaptiveBoost
-            if aScore != bScore { return descending(aScore, bScore) }
+        let aBoost = finiteBoost(a.signals.adaptiveBoost)
+        let bBoost = finiteBoost(b.signals.adaptiveBoost)
+        if aBoost != 0 || bBoost != 0 {
+            let aScore = finiteFrecency(a.signals.usage.frecency) + aBoost
+            let bScore = finiteFrecency(b.signals.usage.frecency) + bBoost
+            if aScore.isFinite, bScore.isFinite, aScore != bScore {
+                return descending(aScore, bScore)
+            }
         }
         return frecency(a, b)
     }
@@ -309,7 +326,15 @@ enum LauncherOrder {
     }
 
     private static func frecency(_ a: Candidate, _ b: Candidate) -> Int {
-        descending(a.signals.usage.frecency, b.signals.usage.frecency)
+        descending(finiteFrecency(a.signals.usage.frecency), finiteFrecency(b.signals.usage.frecency))
+    }
+
+    private static func finiteFrecency(_ value: Double) -> Double {
+        value.isFinite ? value : 1
+    }
+
+    private static func finiteBoost(_ value: Double) -> Double {
+        value.isFinite ? value : 0
     }
 
     /// Numeric and case-blind: `Item 2` before `Item 10`.

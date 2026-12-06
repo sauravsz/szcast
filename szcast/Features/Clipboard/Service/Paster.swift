@@ -44,10 +44,15 @@ enum Paster {
         return true
     }
 
+    private static func stripNullBytes(_ text: String) -> String {
+        text.contains("\0") ? text.replacingOccurrences(of: "\0", with: "") : text
+    }
+
     /// Put a string on the pasteboard unmarked, so it enters history like any other copy.
     /// Converts explicit Markdown spans to RTF unless `plainTextOnly` is requested (e.g. code/markdown editors).
     @MainActor @discardableResult
     static func copyPlainText(_ text: String, plainTextOnly: Bool = false) -> Bool {
+        let text = stripNullBytes(text)
         let pb = NSPasteboard.general
         pb.clearContents()
         var types: [NSPasteboard.PasteboardType] = [.string]
@@ -146,6 +151,7 @@ enum Paster {
         cursorOffset: Int? = nil,
         completion: @escaping @MainActor (DictationPasteOutcome) -> Void
     ) {
+        let text = stripNullBytes(text)
         let app = previousApp ?? NSWorkspace.shared.frontmostApplication
         let bundleID = app?.bundleIdentifier
 
@@ -314,6 +320,7 @@ enum Paster {
         plainTextOnly: Bool = false,
         completion: (@MainActor () -> Void)? = nil
     ) {
+        let text = stripNullBytes(text)
         let snapshot = restorePasteboard ? snapshotPasteboard() : nil
         let app = previousApp ?? NSWorkspace.shared.frontmostApplication
         writeString(text, concealed: concealed, transient: restorePasteboard, plainTextOnly: plainTextOnly)
@@ -325,9 +332,11 @@ enum Paster {
             pressReturnAfter ? 0.24 : 0.0
         )
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard NSPasteboard.general.changeCount == writtenChangeCount else { return }
             postCommandV(toPid: app?.processIdentifier)
             if pressReturnAfter {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                    guard NSPasteboard.general.changeCount == writtenChangeCount else { return }
                     postReturn(toPid: app?.processIdentifier)
                 }
             }
@@ -442,6 +451,7 @@ enum Paster {
         transient: Bool = false,
         plainTextOnly: Bool = false
     ) {
+        let text = stripNullBytes(text)
         let pb = NSPasteboard.general
         pb.clearContents()
         let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")

@@ -8,9 +8,21 @@ struct MCPTool: Equatable, Sendable {
     let name: String
     let description: String
     let inputSchema: JSONValue
-
     /// The name the model sees. A wire name has to survive both providers' character rules.
-    var wireName: String { MCPToolName.compose(slug: serverSlug, tool: name) }
+    let wireName: String
+
+    init(
+        serverID: UUID, serverSlug: String, serverTitle: String, name: String,
+        description: String, inputSchema: JSONValue, wireName: String? = nil
+    ) {
+        self.serverID = serverID
+        self.serverSlug = serverSlug
+        self.serverTitle = serverTitle
+        self.name = name
+        self.description = description
+        self.inputSchema = inputSchema
+        self.wireName = wireName ?? MCPToolName.compose(slug: serverSlug, tool: name)
+    }
 
     var aiTool: AITool {
         AITool(
@@ -22,15 +34,24 @@ struct MCPTool: Equatable, Sendable {
     static func list(
         _ result: JSONValue, serverID: UUID, serverSlug: String, serverTitle: String
     ) -> [MCPTool] {
-        (result.objectValue?["tools"]?.arrayValue ?? []).compactMap { entry in
+        var seenWireNames: Set<String> = []
+        var seenCanonicalNames: Set<String> = []
+        var tools: [MCPTool] = []
+        for entry in result.objectValue?["tools"]?.arrayValue ?? [] {
             guard let tool = entry.objectValue, let name = tool["name"]?.stringValue,
-                !name.isEmpty
-            else { return nil }
-            return MCPTool(
-                serverID: serverID, serverSlug: serverSlug, serverTitle: serverTitle, name: name,
-                description: tool["description"]?.stringValue ?? "",
-                inputSchema: tool["inputSchema"] ?? .object(["type": .string("object")]))
+                !name.isEmpty, seenCanonicalNames.insert(name).inserted
+            else { continue }
+            let wireName = MCPToolName.uniqueCompose(
+                slug: serverSlug, tool: name, taken: &seenWireNames)
+            tools.append(
+                MCPTool(
+                    serverID: serverID, serverSlug: serverSlug, serverTitle: serverTitle,
+                    name: name,
+                    description: tool["description"]?.stringValue ?? "",
+                    inputSchema: tool["inputSchema"] ?? .object(["type": .string("object")]),
+                    wireName: wireName))
         }
+        return tools
     }
 }
 
@@ -41,10 +62,29 @@ enum MCPToolName {
     static let maxLength = 64
 
     static func compose(slug: String, tool: String) -> String {
-        let tail = sanitize(tool)
-        let room = maxLength - separator.count - sanitize(slug).count
+        compose(slug: slug, tool: tool, suffix: "")
+    }
+
+    static func uniqueCompose(slug: String, tool: String, taken: inout Set<String>) -> String {
+        let base = compose(slug: slug, tool: tool)
+        if taken.insert(base).inserted { return base }
+        var index = 2
+        while true {
+            let candidate = compose(slug: slug, tool: tool, suffix: "_\(index)")
+            if taken.insert(candidate).inserted { return candidate }
+            index += 1
+        }
+    }
+
+    private static func compose(slug: String, tool: String, suffix: String) -> String {
+        let maxSlug = max(maxLength - separator.count - max(suffix.count, 1), 1)
+        let cleanSlug = String(sanitize(slug).prefix(maxSlug))
+        let prefix = cleanSlug + separator
+        let maxBody = max(maxLength - prefix.count - suffix.count, 0)
         // The slug is what routes the call, so the tool's own name is the half that gives way.
-        return sanitize(slug) + separator + String(tail.suffix(max(room, 1)))
+        let tail = sanitize(tool)
+        let body = maxBody > 0 ? String(tail.suffix(maxBody)) : ""
+        return prefix + body + suffix
     }
 
     /// Back to the slug that routes it; a name without the separator was never one of ours.

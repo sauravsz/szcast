@@ -18,6 +18,7 @@ final class DisplayTweaksService {
     private var wakeObserver: Any?
     private var screenObserver: Any?
     private(set) var isApplied = false
+    private(set) var hasAppliedTweaks = false
     private var lastAppliedGammaSet: (data: GammaSetData, displayID: CGDirectDisplayID?)?
 
     init() {
@@ -210,6 +211,7 @@ final class DisplayTweaksService {
         let err = CGSetDisplayTransferByTable(target, 256, &redTable, &greenTable, &blueTable)
         if err == .success {
             isApplied = true
+            hasAppliedTweaks = true
         } else {
             Self.logger.error("CGSetDisplayTransferByTable returned error: \(err.rawValue)")
         }
@@ -249,16 +251,20 @@ final class DisplayTweaksService {
             let err = CGSetDisplayTransferByTable(target, 256, &redTable, &greenTable, &blueTable)
             if err == .success {
                 isApplied = true
+                hasAppliedTweaks = true
             } else {
                 Self.logger.error("CGSetDisplayTransferByTable returned error \(err.rawValue) for display \(target)")
             }
         }
     }
 
-    /// Restore standard macOS ColorSync gamma settings.
-    func restoreGamma() {
-        CGDisplayRestoreColorSyncSettings()
+    /// Restore standard macOS ColorSync gamma settings when szcast modified display LUTs (or when forced).
+    func restoreGamma(force: Bool = false) {
+        if hasAppliedTweaks || force {
+            CGDisplayRestoreColorSyncSettings()
+        }
         isApplied = false
+        hasAppliedTweaks = false
         lastAppliedGammaSet = nil
     }
 
@@ -465,6 +471,7 @@ final class DisplayTweaksService {
 
             if formulaErr == .success {
                 isApplied = true
+                hasAppliedTweaks = true
                 continue
             }
 
@@ -474,6 +481,7 @@ final class DisplayTweaksService {
             let err = CGSetDisplayTransferByTable(target, 256, &r, &g, &b)
             if err == .success {
                 isApplied = true
+                hasAppliedTweaks = true
             } else {
                 Self.logger.error("CGSetDisplayTransferByTable returned error \(err.rawValue) for display \(target)")
             }

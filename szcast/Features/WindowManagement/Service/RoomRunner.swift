@@ -278,16 +278,17 @@ enum RoomRunner {
             guard let window = snapshot.window(handle), let element = snapshot.elements[handle],
                 let windowID = window.windowID,
                 let host = WindowPlacementEngine.screen(containing: window.frame, in: screens)
-                    ?? screens.first,
-                ledger.record(
-                    RoomParkingLedger.Entry(
-                        windowID: windowID, bundleID: window.bundleID, title: window.title,
-                        frame: window.frame))
+                    ?? screens.first
             else { continue }
             let others = screens.filter { $0.id != host.id }.map(\.frame)
             let origin = RoomParking.origin(
                 for: window.frame.size, on: host.visibleFrame, avoiding: others)
-            if AXWindowAccess.setPosition(origin, on: element.window) { parked += 1 }
+            guard AXWindowAccess.setPosition(origin, on: element.window) else { continue }
+            _ = ledger.record(
+                RoomParkingLedger.Entry(
+                    windowID: windowID, bundleID: window.bundleID, title: window.title,
+                    frame: window.frame))
+            parked += 1
         }
         return parked
     }

@@ -27,6 +27,8 @@ struct DictationSettingsView: View {
     @State private var microphoneAccess = Permissions.microphoneAccess()
     @State private var supportSizes: [DictationSupportModel: Int64] = [:]
     @State private var supportErrorMessage: String?
+    @State private var installedCLIURL: URL? = CLIToolInstaller.installedURL
+    @State private var cliErrorMessage: String?
 
     // Dictionary sheet states
     @State private var showingAddWordSheet = false
@@ -137,6 +139,7 @@ struct DictationSettingsView: View {
             syncSectionForScrollRequest(navigation.scrollRequest)
             microphoneAccess = Permissions.microphoneAccess()
             hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
+            installedCLIURL = CLIToolInstaller.installedURL
             if settings.dictationEnabled { microphones = DictationCapture.microphones }
         }
         .onChange(of: navigation.scrollRequest) { _, request in
@@ -176,6 +179,7 @@ struct DictationSettingsView: View {
             {
                 microphoneAccess = Permissions.microphoneAccess()
                 hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
+                installedCLIURL = CLIToolInstaller.installedURL
                 if settings.dictationEnabled { microphones = DictationCapture.microphones }
             }
         }
@@ -819,7 +823,7 @@ struct DictationSettingsView: View {
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
                 Text(
-                    CLIToolInstaller.installedURL.map { "szcast-cli installed at \($0.path)" }
+                    installedCLIURL.map { "szcast-cli installed at \($0.path)" }
                         ?? "Open Notetaker for meetings & transcripts, or install szcast-cli into PATH."
                 )
                 .dashboardFont(size: settings.settingsRowSubtitleFontSize)
@@ -830,17 +834,38 @@ struct DictationSettingsView: View {
                         navigation.select(.notetaker)
                     }
                     .buttonStyle(.brandSecondary(compact: true))
-                    if CLIToolInstaller.installedURL == nil {
+                    if installedCLIURL == nil {
                         Button("Install CLI") {
-                            _ = try? CLIToolInstaller.install()
+                            cliErrorMessage = nil
+                            do {
+                                installedCLIURL = try CLIToolInstaller.install()
+                            } catch {
+                                installedCLIURL = CLIToolInstaller.installedURL
+                                cliErrorMessage = error.localizedDescription
+                            }
                         }
                         .buttonStyle(.brandSecondary(compact: true))
                     } else {
                         Button("Uninstall CLI") {
+                            cliErrorMessage = nil
                             CLIToolInstaller.uninstall()
+                            installedCLIURL = CLIToolInstaller.installedURL
                         }
                         .buttonStyle(.brandSecondary(compact: true))
                     }
+                }
+            }
+
+            if let cliErrorMessage {
+                HStack(spacing: Theme.Spacing.sm) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DashboardPalette.errorText)
+                    Text(cliErrorMessage)
+                        .font(.caption)
+                        .foregroundStyle(DashboardPalette.errorText)
+                    Spacer()
+                    Button("Dismiss") { self.cliErrorMessage = nil }
+                        .buttonStyle(.brandTertiaryLink)
                 }
             }
         }

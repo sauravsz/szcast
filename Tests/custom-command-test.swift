@@ -295,6 +295,18 @@ struct CustomCommandTests {
                 at: URL(fileURLWithPath: "/tmp/it's here.sh"),
                 source: "#!/bin/zsh\n# @raycast.title Quoted\n")?.command
                 == #"/bin/zsh '/tmp/it'\''s here.sh' "$@""#)
+        check(
+            "a shebang argument containing shell metacharacters is quoted",
+            RaycastScriptImport.command(
+                at: URL(fileURLWithPath: "/tmp/x.sh"),
+                source: "#!/usr/bin/env bash;id\n# @raycast.title Meta\n")?.command
+                == #"/usr/bin/env 'bash;id' '/tmp/x.sh' "$@""#)
+        check(
+            "a relative currentDirectoryPath resolves relative to the script directory",
+            RaycastScriptImport.command(
+                at: URL(fileURLWithPath: "/tmp/scripts/demo.sh"),
+                source: "#!/bin/bash\n# @raycast.title RelDir\n# @raycast.currentDirectoryPath ./sub\n")?.workingDirectory
+                == "/tmp/scripts/sub")
 
         let scriptDirectory = FileManager.default.temporaryDirectory
             .appendingPathComponent("szcast-scripts-\(UUID().uuidString)")

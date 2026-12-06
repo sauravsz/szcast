@@ -17,14 +17,22 @@ final class DictionarySession {
     private(set) var hasThesaurus = false
     @ObservationIgnored private var term = ""
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var scopeTask: Task<Void, Never>?
 
     /// Coalesces a burst of keystrokes into the lookup for the word they settle on.
     private static let debounce = Duration.milliseconds(90)
 
     /// Dictionary.app's list can change between visits, so each one reads it afresh.
     func refreshScopes() {
-        hasThesaurus = DictionaryService.hasThesaurus()
-        if !hasThesaurus { scope = .dictionary }
+        scopeTask?.cancel()
+        scopeTask = Task { [weak self] in
+            let available = await Task.detached(priority: .userInitiated) {
+                DictionaryService.hasThesaurus()
+            }.value
+            guard !Task.isCancelled, let self else { return }
+            self.hasThesaurus = available
+            if !available { self.scope = .dictionary }
+        }
     }
 
     func select(_ scope: DictionaryScope) {

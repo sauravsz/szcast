@@ -1,14 +1,41 @@
 import AppKit
+import Observation
 import SwiftUI
+
+@MainActor
+@Observable
+final class DuckDuckGoEmailDraft {
+    var inputToken: String = ""
+    var isSubmitting: Bool = false
+    var errorMessage: String?
+
+    private struct Entry {
+        weak var service: DuckDuckGoEmailService?
+        let draft: DuckDuckGoEmailDraft
+    }
+
+    private static var registry: [ObjectIdentifier: Entry] = [:]
+
+    static func forService(_ service: DuckDuckGoEmailService) -> DuckDuckGoEmailDraft {
+        let id = ObjectIdentifier(service)
+        if let entry = registry[id], entry.service === service {
+            return entry.draft
+        }
+        registry = registry.filter { $0.value.service != nil }
+        let draft = DuckDuckGoEmailDraft()
+        registry[id] = Entry(service: service, draft: draft)
+        return draft
+    }
+}
 
 struct DuckDuckGoEmailScreen: PaletteScreen {
     let service: DuckDuckGoEmailService
     let core: AppCore
     let vm: PaletteState
 
-    @State private var inputToken: String = ""
-    @State private var isSubmitting: Bool = false
-    @State private var errorMessage: String?
+    private var draft: DuckDuckGoEmailDraft {
+        DuckDuckGoEmailDraft.forService(service)
+    }
 
     struct Row: Identifiable {
         let id: String
@@ -27,22 +54,33 @@ struct DuckDuckGoEmailScreen: PaletteScreen {
         service.hasToken ? String(localized: "Generate Address") : String(localized: "Save Token")
     }
 
+    func isPrimaryActionEnabled(at selection: Int) -> Bool {
+        !draft.isSubmitting
+    }
+
     func activate(at selection: Int) {
+        let draft = self.draft
+        guard !draft.isSubmitting else { return }
+
         if service.hasToken {
+            draft.isSubmitting = true
             Task { @MainActor in
+                defer { draft.isSubmitting = false }
                 core.paletteCoordinator.hidePalette()
                 let result = await service.generateAndCopy()
                 core.showMessage(result.message, tone: result.success ? .success : .danger)
             }
         } else {
-            guard let clean = DuckDuckGoEmailService.normalizeToken(inputToken) else {
-                errorMessage = String(localized: "Please enter a valid token.")
+            guard let clean = DuckDuckGoEmailService.normalizeToken(draft.inputToken) else {
+                draft.errorMessage = String(localized: "Please enter a valid token.")
                 return
             }
-            errorMessage = nil
+            draft.errorMessage = nil
+            draft.isSubmitting = true
             service.token = clean
-            inputToken = ""
+            draft.inputToken = ""
             Task { @MainActor in
+                defer { draft.isSubmitting = false }
                 core.paletteCoordinator.hidePalette()
                 let result = await service.generateAndCopy()
                 core.showMessage(result.message, tone: result.success ? .success : .danger)
@@ -56,103 +94,128 @@ struct DuckDuckGoEmailScreen: PaletteScreen {
 
     func body(selection: Int, scroll: ScrollIntent) -> AnyView {
         AnyView(
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                HStack(spacing: Theme.Spacing.md) {
-                    Image(systemName: "envelope.badge.shield.half.filled")
-                        .font(.system(size: 28, weight: .medium))
-                        .foregroundStyle(Color.orange)
-                        .frame(width: 44, height: 44)
-                        .background(Color.orange.opacity(0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+            DuckDuckGoEmailContentView(
+                service: service,
+                draft: draft,
+                onActivate: { activate(at: 0) }
+            )
+        )
+    }
+}
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(String(localized: "DuckDuckGo Email Protection"))
-                            .font(.headline)
-                            .foregroundStyle(.primary)
+private struct DuckDuckGoEmailContentView: View {
+    let service: DuckDuckGoEmailService
+    @Bindable var draft: DuckDuckGoEmailDraft
+    let onActivate: () -> Void
 
-                        Text(String(localized: "Generate on-demand private @duck.com forwarding addresses."))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            HStack(spacing: Theme.Spacing.md) {
+                Image(systemName: "envelope.badge.shield.half.filled")
+                    .font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(Color.orange)
+                    .frame(width: 44, height: 44)
+                    .background(Color.orange.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(localized: "DuckDuckGo Email Protection"))
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+
+                    Text(String(localized: "Generate on-demand private @duck.com forwarding addresses."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.top, Theme.Spacing.lg)
+            }
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.top, Theme.Spacing.lg)
 
-                Divider()
+            Divider()
 
-                VStack(alignment: .leading, spacing: Theme.Spacing.md) {
-                    if service.hasToken {
-                        HStack(spacing: Theme.Spacing.sm) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundStyle(Color.green)
-                            Text(String(localized: "DuckDuckGo Token is configured in Keychain."))
-                                .font(.callout)
-                                .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+                if service.hasToken {
+                    HStack(spacing: Theme.Spacing.sm) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Color.green)
+                        Text(String(localized: "DuckDuckGo Token is configured in Keychain."))
+                            .font(.callout)
+                            .foregroundStyle(.primary)
+                    }
+
+                    Button {
+                        onActivate()
+                    } label: {
+                        Label(
+                            String(localized: "Generate & Copy New Duck Address (Hyper + D)"),
+                            systemImage: "sparkles"
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color.orange)
+                    .disabled(draft.isSubmitting)
+
+                    Button(role: .destructive) {
+                        service.token = nil
+                        draft.inputToken = ""
+                        draft.errorMessage = nil
+                    } label: {
+                        Text(String(localized: "Reset Token…"))
+                    }
+                    .buttonStyle(.plain)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                } else {
+                    Text(String(localized: "Paste your DuckDuckGo Email Bearer token below:"))
+                        .font(.callout.weight(.medium))
+
+                    SecureField("Bearer token...", text: $draft.inputToken)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { onActivate() }
+                        .onChange(of: draft.inputToken) { _, _ in
+                            if draft.errorMessage != nil {
+                                draft.errorMessage = nil
+                            }
                         }
 
+                    if let err = draft.errorMessage {
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(Color.red)
+                    }
+
+                    HStack(spacing: Theme.Spacing.md) {
                         Button {
-                            Task { @MainActor in
-                                core.paletteCoordinator.hidePalette()
-                                let result = await service.generateAndCopy()
-                                core.showMessage(result.message, tone: result.success ? .success : .danger)
+                            if let url = URL(string: "https://duckduckgo.com/email") {
+                                NSWorkspace.shared.open(url)
                             }
                         } label: {
-                            Label(String(localized: "Generate & Copy New Duck Address (Hyper + D)"), systemImage: "sparkles")
+                            Label(String(localized: "Get Token (duckduckgo.com/email)"), systemImage: "arrow.up.right")
+                        }
+                        .buttonStyle(.link)
+                        .font(.caption)
+
+                        Spacer()
+
+                        Button(String(localized: "Save & Generate Address")) {
+                            onActivate()
                         }
                         .buttonStyle(.borderedProminent)
                         .tint(Color.orange)
-
-                        Button(role: .destructive) {
-                            service.token = nil
-                            inputToken = ""
-                            errorMessage = nil
-                        } label: {
-                            Text(String(localized: "Reset Token…"))
-                        }
-                        .buttonStyle(.plain)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    } else {
-                        Text(String(localized: "Paste your DuckDuckGo Email Bearer token below:"))
-                            .font(.callout.weight(.medium))
-
-                        SecureField("Bearer token...", text: $inputToken)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { activate(at: 0) }
-
-                        if let err = errorMessage {
-                            Text(err)
-                                .font(.caption)
-                                .foregroundStyle(Color.red)
-                        }
-
-                        HStack(spacing: Theme.Spacing.md) {
-                            Button {
-                                if let url = URL(string: "https://duckduckgo.com/email") {
-                                    NSWorkspace.shared.open(url)
-                                }
-                            } label: {
-                                Label(String(localized: "Get Token (duckduckgo.com/email)"), systemImage: "arrow.up.right")
-                            }
-                            .buttonStyle(.link)
-                            .font(.caption)
-
-                            Spacer()
-
-                            Button(String(localized: "Save & Generate Address")) {
-                                activate(at: 0)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(Color.orange)
-                            .disabled(DuckDuckGoEmailService.normalizeToken(inputToken) == nil)
-                        }
+                        .disabled(
+                            draft.isSubmitting
+                                || DuckDuckGoEmailService.normalizeToken(draft.inputToken) == nil
+                        )
                     }
                 }
-                .padding(.horizontal, Theme.Spacing.lg)
-                .padding(.bottom, Theme.Spacing.xl)
-
-                Spacer()
             }
-        )
+            .padding(.horizontal, Theme.Spacing.lg)
+            .padding(.bottom, Theme.Spacing.xl)
+
+            Spacer()
+        }
+        .onDisappear {
+            draft.errorMessage = nil
+        }
     }
 }

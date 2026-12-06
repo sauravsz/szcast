@@ -321,6 +321,37 @@ struct FuzzTest {
         check(
             "the empty list reads frecency, then aliases, then kind, then name",
             usage == ["Maps", "Arc", "Mail", "Zed"], "got \(usage)")
+
+        let boostCycle = [
+            Item(name: "AI Chat", frecency: 100, boosted: ["ai"]),
+            Item(name: "AirMail", frecency: 200),
+            Item(name: "AI", frecency: 1)
+        ]
+        let expectedBoostOrder = rank("ai", boostCycle)
+        check(
+            "boosted vs frecency vs unboosted order is permutation-invariant",
+            rank("ai", boostCycle.reversed()) == expectedBoostOrder
+                && rank("ai", [boostCycle[1], boostCycle[2], boostCycle[0]]) == expectedBoostOrder)
+        let nanItems = [
+            Item(name: "Item B", frecency: .nan),
+            Item(name: "Item A", frecency: .infinity),
+            Item(name: "Item C", frecency: 50)
+        ]
+        let expectedNan = rank("item", nanItems)
+        check(
+            "NaN/Infinity frecency sorts deterministically across permutations",
+            expectedNan == ["Item C", "Item A", "Item B"]
+                && rank("item", nanItems.reversed()) == expectedNan)
+        check(
+            "byUsage handles NaN/Infinity frecency deterministically",
+            LauncherOrder.byUsage(nanItems, signals: \.signals).map(\.name)
+                == ["Item C", "Item A", "Item B"])
+        check(
+            "zero or negative limit returns empty",
+            LauncherOrder.ranked(
+                boostCycle, query: LauncherOrder.Query("ai"), sensitivity: .high, limit: 0,
+                profile: \.profile, signals: \.signals
+            ).isEmpty)
     }
 
     static func categories() {

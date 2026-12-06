@@ -106,6 +106,7 @@ final class DictationWordRepository {
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshGeneration: UInt64 = 0
     @ObservationIgnored private var cachedPhoneticKeys: [String: String] = [:]
     @ObservationIgnored private var cachedCommonWordFlags: [String: Bool] = [:]
 
@@ -139,8 +140,10 @@ final class DictationWordRepository {
     }
 
     func prepareForTermination() {
+        refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
+        isRefreshing = false
         saveTask?.cancel()
         saveTask = nil
         writeSnapshotSync(entries)
@@ -428,19 +431,23 @@ final class DictationWordRepository {
     }
 
     private func triggerRefresh(sourceProvider: @escaping @MainActor () async -> MacVocabularySnapshot) {
+        refreshGeneration &+= 1
+        let gen = refreshGeneration
         isRefreshing = true
         refreshTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
-                self.isRefreshing = false
-                self.refreshTask = nil
+                if self.refreshGeneration == gen {
+                    self.isRefreshing = false
+                    self.refreshTask = nil
+                }
             }
             let snapshot = await sourceProvider()
-            guard !Task.isCancelled, self.isEnabled else { return }
+            guard !Task.isCancelled, self.refreshGeneration == gen, self.isEnabled else { return }
             let batch = await Task.detached(priority: .utility) {
                 Self.extractBatch(from: snapshot)
             }.value
-            guard !Task.isCancelled, self.isEnabled else { return }
+            guard !Task.isCancelled, self.refreshGeneration == gen, self.isEnabled else { return }
             self.ingestDistilledBatch(batch)
         }
     }
@@ -648,6 +655,10 @@ final class DictationWordRepository {
     }
 
     func clear() {
+        refreshGeneration &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+        isRefreshing = false
         entries.removeAll()
         rebuildIndexes()
         lastRefreshedAt = nil

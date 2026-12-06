@@ -589,18 +589,18 @@ final class DictationPanelController {
 
         fallbackDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(4.5))
-            guard !Task.isCancelled else { return }
-            self?.close()
+            guard let self, !Task.isCancelled, self.state.phase == .fallback else { return }
+            self.close()
         }
     }
 
     func showSuccessAndClose() {
         fallbackDismissTask?.cancel()
-        fallbackDismissTask = nil
         state.phase = .completed
-        Task { @MainActor [weak self] in
+        fallbackDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
-            self?.close()
+            guard let self, !Task.isCancelled, self.state.phase == .completed else { return }
+            self.close()
         }
     }
 

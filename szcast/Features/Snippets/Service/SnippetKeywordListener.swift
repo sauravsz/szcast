@@ -118,6 +118,10 @@ private final class SystemSnippetKeywordTapController: SnippetKeywordTapControll
 final class SnippetKeywordListener: HealthCheckable {
     typealias Status = SnippetKeywordListenerStatus
 
+    isolated deinit {
+        tapController.tearDown()
+    }
+
     private(set) var status: Status = .off
 
     @ObservationIgnored weak var healthTicker: HealthTicker?

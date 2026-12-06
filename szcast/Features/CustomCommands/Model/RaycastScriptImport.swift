@@ -37,7 +37,7 @@ enum RaycastScriptImport {
         // The runner's values land on zsh's positional list; unforwarded, the script sees none.
         return CustomCommand(
             name: title,
-            command: "\(interpreter) \(shellQuoted(url.path)) \"$@\"",
+            command: "\(quotedInterpreter(interpreter)) \(shellQuoted(url.path)) \"$@\"",
             requiresConfirmation: directives["needsConfirmation"] == "true",
             arguments: arguments(in: directives),
             showsOutput: showsOutput(mode: directives["mode"]),
@@ -91,10 +91,36 @@ enum RaycastScriptImport {
         }
     }
 
-    /// The script's own folder unless it says otherwise, which is what its relative paths mean.
+    /// The script's own folder unless it says otherwise, resolving relative paths against it.
     private static func workingDirectory(_ declared: String?, script: URL) -> String {
-        let path = declared ?? script.deletingLastPathComponent().path
-        return (path as NSString).abbreviatingWithTildeInPath
+        let baseDir = script.deletingLastPathComponent()
+        guard let declared, !declared.isEmpty else {
+            return (baseDir.path as NSString).abbreviatingWithTildeInPath
+        }
+        let expanded = (declared as NSString).expandingTildeInPath
+        let resolvedPath = expanded.hasPrefix("/")
+            ? expanded
+            : baseDir.appendingPathComponent(expanded).standardizedFileURL.path
+        return (resolvedPath as NSString).abbreviatingWithTildeInPath
+    }
+
+    private static func quotedInterpreter(_ raw: String) -> String {
+        let parts = raw.split(maxSplits: 1, whereSeparator: \.isWhitespace).map(String.init)
+        guard let binary = parts.first else { return shellQuotedIfNeeded(raw) }
+        if parts.count == 2, !parts[1].isEmpty {
+            return "\(shellQuotedIfNeeded(binary)) \(shellQuotedIfNeeded(parts[1]))"
+        }
+        return shellQuotedIfNeeded(binary)
+    }
+
+    private static func shellQuotedIfNeeded(_ token: String) -> String {
+        let isPlainToken = !token.isEmpty && token.unicodeScalars.allSatisfy { scalar in
+            ("a"..."z").contains(scalar)
+                || ("A"..."Z").contains(scalar)
+                || ("0"..."9").contains(scalar)
+                || scalar == "/" || scalar == "." || scalar == "_" || scalar == "-" || scalar == "+"
+        }
+        return isPlainToken ? token : shellQuoted(token)
     }
 
     /// Single-quoted, so a path holding a space, a `$` or a quote is still one word to zsh.

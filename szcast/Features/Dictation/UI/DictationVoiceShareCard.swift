@@ -56,6 +56,7 @@ struct DictationVoiceShareSheet: View {
     @State private var maskPersonalWords = false
     @State private var copiedImage = false
     @State private var savedURL: URL?
+    @State private var saveErrorMessage: String?
     @State private var copyFeedbackTask: Task<Void, Never>?
 
     var body: some View {
@@ -128,6 +129,13 @@ struct DictationVoiceShareSheet: View {
                 Text(String(localized: "Saved \(savedURL.lastPathComponent)"))
                     .dashboardJakartaFont(size: 11)
                     .foregroundStyle(DashboardPalette.liveGreen)
+            } else if let saveErrorMessage {
+                Text(saveErrorMessage)
+                    .dashboardJakartaFont(size: 11)
+                    .foregroundStyle(DashboardPalette.errorText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(saveErrorMessage)
             }
 
             SharePickerAnchorButton(
@@ -195,6 +203,7 @@ struct DictationVoiceShareSheet: View {
 
     @MainActor
     private func savePNG() {
+        saveErrorMessage = nil
         guard let pair = renderImagePair(), let pngData = pair.pngData else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
@@ -202,8 +211,16 @@ struct DictationVoiceShareSheet: View {
         panel.nameFieldStringValue = "szcast-voice-profile.png"
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            try? pngData.write(to: url, options: .atomic)
-            savedURL = url
+            Task { @MainActor in
+                do {
+                    try pngData.write(to: url, options: .atomic)
+                    saveErrorMessage = nil
+                    savedURL = url
+                } catch {
+                    savedURL = nil
+                    saveErrorMessage = error.localizedDescription
+                }
+            }
         }
     }
 }

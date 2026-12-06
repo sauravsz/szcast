@@ -12,17 +12,24 @@ struct InstalledExtension: Sendable, Hashable, Identifiable {
     /// Assets usually live in `assets/`, but a few manifests point at the extension root.
     var iconPath: String? {
         guard let icon = manifest.icon else { return nil }
+        let root = directory.standardizedFileURL
         let candidates = [
-            directory.appendingPathComponent("assets").appendingPathComponent(icon),
-            directory.appendingPathComponent(icon)
+            root.appendingPathComponent("assets").appendingPathComponent(icon).standardizedFileURL,
+            root.appendingPathComponent(icon).standardizedFileURL
         ]
-        return candidates.first { FileManager.default.fileExists(atPath: $0.path) }?.path
+        return candidates.first {
+            ExtensionCatalog.isResolvedStrictlyInside($0, parent: root)
+                && FileManager.default.fileExists(atPath: $0.path)
+        }?.path
     }
 
     var assetsPath: String { directory.appendingPathComponent("assets").path }
 
     func bundleURL(for command: ExtensionCommand) -> URL? {
-        let url = directory.appendingPathComponent("\(command.name).js")
+        guard ExtensionCatalog.isValidCommandName(command.name) else { return nil }
+        let root = directory.standardizedFileURL
+        let url = root.appendingPathComponent("\(command.name).js").standardizedFileURL
+        guard ExtensionCatalog.isResolvedStrictlyInside(url, parent: root) else { return nil }
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
@@ -85,6 +92,41 @@ enum ExtensionCatalog {
     /// npm-style names flattened to one path segment; a second copy that drifts orphans every file.
     static func safeName(_ name: String) -> String {
         name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "@", with: "")
+    }
+
+    private static let forbiddenPathCharacters = CharacterSet(charactersIn: "/\\:\0")
+
+    static func isValidSegment(_ value: String) -> Bool {
+        guard !value.isEmpty, value != ".", value != ".." else { return false }
+        return value.unicodeScalars.allSatisfy { !forbiddenPathCharacters.contains($0) }
+    }
+
+    static func isValidCommandName(_ name: String) -> Bool {
+        isValidSegment(name)
+    }
+
+    static func isValidManifestName(_ name: String) -> Bool {
+        if name.contains("/") {
+            guard name.hasPrefix("@") else { return false }
+            let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return false }
+            let scope = String(parts[0].dropFirst())
+            let package = String(parts[1])
+            return isValidSegment(scope) && isValidSegment(package) && isValidSegment(safeName(name))
+        }
+        return isValidSegment(name) && isValidSegment(safeName(name))
+    }
+
+    static func isStrictlyInside(_ child: URL, parent: URL) -> Bool {
+        let parentPath = parent.standardizedFileURL.path
+        let childPath = child.standardizedFileURL.path
+        let prefix = parentPath == "/" ? "/" : parentPath + "/"
+        return childPath.hasPrefix(prefix) && childPath.count > prefix.count
+    }
+
+    static func isResolvedStrictlyInside(_ child: URL, parent: URL) -> Bool {
+        isStrictlyInside(child, parent: parent)
+            && isStrictlyInside(child.resolvingSymlinksInPath(), parent: parent.resolvingSymlinksInPath())
     }
 
     private static func supportDirectory() -> URL {
@@ -210,38 +252,67 @@ enum ExtensionCatalog {
         guard let manifest = try? ExtensionManifest.load(directory: source) else {
             throw InstallError.notAnExtension(source)
         }
+        guard isValidManifestName(manifest.name),
+            manifest.commands.allSatisfy({ isValidCommandName($0.name) })
+        else {
+            throw InstallError.notAnExtension(source)
+        }
         guard manifest.supportsMacOS else { throw InstallError.wrongPlatform(manifest.title) }
 
+        let directoryRoot = directory.standardizedFileURL
+        let folderName = safeName(manifest.name)
+        let destination = directoryRoot.appendingPathComponent(folderName, isDirectory: true)
+            .standardizedFileURL
+        guard isValidSegment(folderName), isStrictlyInside(destination, parent: directoryRoot) else {
+            throw InstallError.notAnExtension(source)
+        }
+
+        let sourceRoot = source.standardizedFileURL
         let fm = FileManager.default
-        let built = manifest.commands.filter {
-            fm.fileExists(atPath: source.appendingPathComponent("\($0.name).js").path)
+        let built = manifest.commands.filter { command in
+            let bundle = sourceRoot.appendingPathComponent("\(command.name).js").standardizedFileURL
+            return isResolvedStrictlyInside(bundle, parent: sourceRoot)
+                && fm.fileExists(atPath: bundle.path)
         }
         guard !built.isEmpty else { throw InstallError.noBuiltCommands(manifest.title) }
 
-        let destination = directory.appendingPathComponent(
-            manifest.name.replacingOccurrences(of: "/", with: "-"), isDirectory: true)
         do {
             if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
             try fm.createDirectory(at: destination, withIntermediateDirectories: true)
-            try fm.copyItem(
-                at: source.appendingPathComponent("package.json"),
-                to: destination.appendingPathComponent("package.json"))
+            let manifestSrc = sourceRoot.appendingPathComponent("package.json").standardizedFileURL
+            guard isResolvedStrictlyInside(manifestSrc, parent: sourceRoot) else {
+                throw InstallError.notAnExtension(source)
+            }
+            try fm.copyItem(at: manifestSrc, to: destination.appendingPathComponent("package.json"))
             for command in built {
                 let file = "\(command.name).js"
-                try fm.copyItem(
-                    at: source.appendingPathComponent(file),
-                    to: destination.appendingPathComponent(file))
+                let srcBundle = sourceRoot.appendingPathComponent(file).standardizedFileURL
+                let dstBundle = destination.appendingPathComponent(file).standardizedFileURL
+                guard isResolvedStrictlyInside(srcBundle, parent: sourceRoot),
+                    isStrictlyInside(dstBundle, parent: destination)
+                else {
+                    throw InstallError.notAnExtension(source)
+                }
+                try fm.copyItem(at: srcBundle, to: dstBundle)
             }
-            let assets = source.appendingPathComponent("assets")
+            let assets = sourceRoot.appendingPathComponent("assets").standardizedFileURL
             if fm.fileExists(atPath: assets.path) {
+                guard isResolvedStrictlyInside(assets, parent: sourceRoot) else {
+                    throw InstallError.notAnExtension(source)
+                }
                 try fm.copyItem(at: assets, to: destination.appendingPathComponent("assets"))
             }
-            let nodeModules = source.appendingPathComponent("node_modules")
+            let nodeModules = sourceRoot.appendingPathComponent("node_modules").standardizedFileURL
             if fm.fileExists(atPath: nodeModules.path) {
+                guard isResolvedStrictlyInside(nodeModules, parent: sourceRoot) else {
+                    throw InstallError.notAnExtension(source)
+                }
                 try fm.copyItem(
                     at: nodeModules, to: destination.appendingPathComponent("node_modules"))
             }
             try restoreExecutablePermissions(in: destination)
+        } catch let error as InstallError {
+            throw error
         } catch {
             throw InstallError.copyFailed(error.localizedDescription)
         }
@@ -253,7 +324,12 @@ enum ExtensionCatalog {
 
     /// Both paths it owns: nothing else collects the scratch dir, and the dialog promises it goes.
     static func uninstall(_ installed: InstalledExtension) throws {
-        try? FileManager.default.removeItem(at: supportPath(for: installed.manifest.name))
+        if isValidManifestName(installed.manifest.name) {
+            let support = supportPath(for: installed.manifest.name).standardizedFileURL
+            if isStrictlyInside(support, parent: supportRoot()) {
+                try? FileManager.default.removeItem(at: support)
+            }
+        }
         try FileManager.default.removeItem(at: installed.directory)
     }
 
@@ -268,10 +344,13 @@ enum ExtensionCatalog {
             entries
             .compactMap { directory -> InstalledExtension? in
                 guard let manifest = try? ExtensionManifest.load(directory: directory),
+                    isValidManifestName(manifest.name),
                     manifest.supportsMacOS,
                     // Skip half-installed or source-only directories.
                     manifest.commands.contains(where: {
-                        fm.fileExists(atPath: directory.appendingPathComponent("\($0.name).js").path)
+                        isValidCommandName($0.name)
+                            && fm.fileExists(
+                                atPath: directory.appendingPathComponent("\($0.name).js").path)
                     })
                 else { return nil }
                 return InstalledExtension(manifest: manifest, directory: directory)

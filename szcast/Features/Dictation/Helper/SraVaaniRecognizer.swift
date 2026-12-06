@@ -110,7 +110,13 @@ final class SraVaaniRecognizer {
         while time < length {
             vectors.withUnsafeShapedBufferPointer { source, _, strides in
                 frame.withUnsafeMutableBufferPointer(ofType: Float.self) { target, _ in
+                    guard strides.count >= 3,
+                          strides[1] >= 0,
+                          strides[2] >= 0,
+                          target.count >= Self.hiddenSize
+                    else { return }
                     let base = time * strides[1]
+                    guard base + (Self.hiddenSize - 1) * strides[2] < source.count else { return }
                     for channel in 0..<Self.hiddenSize {
                         target[channel] = source[base + channel * strides[2]]
                     }
@@ -265,8 +271,10 @@ final class SraVaaniRecognizer {
             let wireType = tag & 7
             switch wireType {
             case 2:
-                let length = Int(try readVarint(&index))
-                guard length >= 0, index + length <= count else { throw DictationInferenceError.incompatibleModel }
+                guard let length = Int(exactly: try readVarint(&index)),
+                      length >= 0,
+                      length <= count - index
+                else { throw DictationInferenceError.incompatibleModel }
                 let end = index + length
                 if fieldNumber == 1 {
                     var sub = index
@@ -277,8 +285,10 @@ final class SraVaaniRecognizer {
                         let subWire = subTag & 7
                         switch subWire {
                         case 2:
-                            let strLen = Int(try readVarint(&sub))
-                            guard strLen >= 0, sub + strLen <= end else { throw DictationInferenceError.incompatibleModel }
+                            guard let strLen = Int(exactly: try readVarint(&sub)),
+                                  strLen >= 0,
+                                  strLen <= end - sub
+                            else { throw DictationInferenceError.incompatibleModel }
                             if subField == 1 {
                                 tokenText = String(bytes: bytes[sub..<(sub + strLen)], encoding: .utf8) ?? ""
                             }

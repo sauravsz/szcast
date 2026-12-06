@@ -24,12 +24,15 @@ struct DictationFieldTest {
         try await testPhase4InjectionAndPillHUD()
         try await testOffMainAudioCallbacks()
         try await testLongHoldRescueAndAutoStopGuard()
+        try await testControlCharacterStrippingAndHealing()
+        try await testCommandModeEditabilityAndWakeContext()
         print("ALL PASSED")
     }
 
     private static func testDelivery() async throws {
         for mode in [DictationMode.toggle, .pushToTalk] {
             let fixture = Fixture()
+            defer { fixture.cleanup() }
             fixture.settings.dictationMode = mode
             let editor = ComposerTextView()
             try await fixture.start(into: editor)
@@ -39,6 +42,7 @@ struct DictationFieldTest {
             try await wait { fixture.coordinator.field == nil }
             expect(editor.string == "Spoken words", "Both shortcut modes insert the field's transcript")
             expect(Paster.copies.isEmpty, "A field mic ignores the copy-only destination setting")
+            await fixture.coordinator.historyStore.flushPendingWrites()
         }
     }
 
@@ -606,6 +610,228 @@ struct DictationFieldTest {
         }
     }
 
+    private static func testControlCharacterStrippingAndHealing() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-nul-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let suiteName = "com.sauravsz.szcast.nultest.\(UUID().uuidString)"
+        let isolatedDefaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { UserDefaults().removePersistentDomain(forName: suiteName) }
+
+        // 1. DictationDictionaryStore heals NUL-corrupted words & drops learned self-no-ops on load.
+        let wordsURL = tempDir.appendingPathComponent("dictation-words.json")
+        let poisonedWords = [
+            CustomWord(canonical: "\0\0One", aliases: ["\0\0One"], category: "learned", isAutoLearned: true),
+            CustomWord(canonical: "\0\0\0\0One.", aliases: ["\0\0One."], category: "learned", isAutoLearned: true),
+            CustomWord(canonical: "\0\0\u{0007}Saurav", aliases: ["\0\0sourab", "\0\0"], category: "names"),
+            CustomWord(canonical: "\0\0", aliases: ["blank"], category: "general")
+        ]
+        let encodedWords = try JSONEncoder().encode(poisonedWords)
+        try encodedWords.write(to: wordsURL, options: .atomic)
+
+        let dictStore = DictationDictionaryStore(
+            fileURL: wordsURL,
+            snippetsFileURL: tempDir.appendingPathComponent("snippets.json"),
+            blockedWordsFileURL: tempDir.appendingPathComponent("blocked.json"),
+            defaults: isolatedDefaults
+        )
+        dictStore.enabledPacks = []
+        expect(
+            dictStore.words.count == 1
+                && dictStore.words.first?.canonical == "Saurav"
+                && dictStore.words.first?.aliases == ["sourab"],
+            "Dictionary load strips control chars, heals valid entries, and prunes learned self-no-ops"
+        )
+        let persistedWords = try JSONDecoder().decode([CustomWord].self, from: Data(contentsOf: wordsURL))
+        expect(
+            persistedWords.count == 1 && persistedWords.first?.canonical == "Saurav",
+            "Dictionary load persists sanitized words.json back to disk"
+        )
+
+        dictStore.selfLearningEnabled = true
+        dictStore.learnCorrection(original: "\0\0One", corrected: "One")
+        expect(
+            dictStore.words.count == 1,
+            "learnCorrection ignores self-no-op once NUL control bytes are stripped"
+        )
+        dictStore.addWord(canonical: "\0\0Acronym", aliases: ["\0\0acronim"])
+        _ = dictStore.importFromText("\0\0Custom\0Term -> \0\0custom alias")
+        expect(
+            dictStore.applyDictionaryAndPacks("one two sourab acronim custom alias")
+                == "one two Saurav Acronym CustomTerm",
+            "Dictionary addWord, importFromText, and applyDictionaryAndPacks produce zero NUL bytes"
+        )
+
+        // 2. DictationPatternStore removes NUL-corrupted learned patterns on init and strips pasted NULs.
+        let patternsURL = tempDir.appendingPathComponent("dictation-patterns.json")
+        var poisonedPatternState = DictationPatternState()
+        poisonedPatternState.phrasePatterns["one"] = DictationPhrasePattern(
+            sourcePhrase: "one",
+            preferredPhrase: "\0\0\0\0One.",
+            confirmations: 4,
+            lastUpdatedAt: Date()
+        )
+        poisonedPatternState.phrasePatterns["\0\0two"] = DictationPhrasePattern(
+            sourcePhrase: "\0\0two",
+            preferredPhrase: "Two",
+            confirmations: 3,
+            lastUpdatedAt: Date()
+        )
+        poisonedPatternState.phrasePatterns["teh"] = DictationPhrasePattern(
+            sourcePhrase: "teh",
+            preferredPhrase: "the",
+            confirmations: 3,
+            lastUpdatedAt: Date()
+        )
+        poisonedPatternState.spellingHabits["\0\0foo"] = DictationSpellingHabit(
+            variantCounts: ["\0\0Foo": 5],
+            explicitPreferred: "\0\0Foo",
+            lastUpdatedAt: Date()
+        )
+        poisonedPatternState.spellingHabits["szcast"] = DictationSpellingHabit(
+            variantCounts: ["\0\0szcast": 6, "szcast": 5],
+            explicitPreferred: "\0\0szcast",
+            lastUpdatedAt: Date()
+        )
+        try JSONEncoder().encode(poisonedPatternState).write(to: patternsURL, options: .atomic)
+
+        let patternStore = DictationPatternStore(fileURL: patternsURL)
+        let formatted = patternStore.applyLearnedFormatting(
+            "one of two teh things in szcast",
+            bundleID: nil,
+            isRawMode: false,
+            isCodeOrNotes: false
+        )
+        expect(
+            formatted == "one of two the things in szcast" && !formatted.contains("\0"),
+            "PatternStore purges NUL-corrupted phrase/spelling entries on init while keeping valid patterns"
+        )
+        let persistedPatterns = try JSONDecoder().decode(
+            DictationPatternState.self,
+            from: Data(contentsOf: patternsURL)
+        )
+        expect(
+            persistedPatterns.phrasePatterns["one"] == nil
+                && persistedPatterns.phrasePatterns["\0\0two"] == nil
+                && persistedPatterns.phrasePatterns["teh"]?.preferredPhrase == "the"
+                && persistedPatterns.spellingHabits["\0\0foo"] == nil
+                && persistedPatterns.spellingHabits["szcast"]?.explicitPreferred == nil,
+            "PatternStore persists sanitized state once on init"
+        )
+
+        patternStore.ingestPostPasteEdit(
+            pasted: "One.",
+            edited: "\0\0One.",
+            appBundleID: "com.apple.Notes"
+        )
+        patternStore.ingestPostPasteEdit(
+            pasted: "kuber\0",
+            edited: "Kuber\0",
+            appBundleID: "com.apple.Notes"
+        )
+        await patternStore.flushForTesting()
+        let rawPatternData = try String(contentsOf: patternsURL, encoding: .utf8)
+        expect(
+            !rawPatternData.contains("\\u0000") && !rawPatternData.contains("\0"),
+            "PatternStore strips control chars from post-paste edits before ingestion"
+        )
+
+        // 3. DictationCoordinator strips NULs end-to-end and isolates pattern/history writes inside isolatedDir.
+        let fixture = Fixture()
+        defer { fixture.cleanup() }
+        fixture.settings.dictationMode = .toggle
+        let editor = ComposerTextView()
+        try await fixture.start(into: editor)
+        fixture.coordinator.toggle(into: editor)
+        try await wait { fixture.models.pending != nil }
+        fixture.models.finish("Alpha clause\0. Beta clause.")
+        try await wait { fixture.coordinator.field == nil }
+        expect(
+            editor.string == "Alpha clause. Beta clause. "
+                && !editor.string.contains("\0")
+                && fixture.coordinator.historyStore.items.first?.text.contains("\0") == false,
+            "Coordinator strips NUL bytes defensively before insertion and storage"
+        )
+        await fixture.coordinator.historyStore.flushPendingWrites()
+        await fixture.isolatedPatternStore.flushForTesting()
+        expect(
+            FileManager.default.fileExists(
+                atPath: fixture.isolatedDir.appendingPathComponent("patterns.json").path
+            ),
+            "Field test fixture isolates DictationPatternStore writes into temporary directory"
+        )
+    }
+
+    private static func testCommandModeEditabilityAndWakeContext() async throws {
+        let terminalIDs = [
+            "com.googlecode.iterm2",
+            "com.apple.Terminal",
+            "com.mitchellh.ghostty",
+            "dev.warp.Warp-Stable",
+            "org.alacritty",
+            "co.zeit.hyper",
+            "net.kovidgoyal.kitty",
+            "com.github.wez.wezterm"
+        ]
+        for bundleID in terminalIDs {
+            expect(
+                DictationInsertionContext.isTerminalEmulator(bundleID),
+                "Terminal emulator \(bundleID) is excluded from Command Mode wake selection"
+            )
+        }
+        expect(
+            !DictationInsertionContext.isTerminalEmulator("com.apple.Notes")
+                && !DictationInsertionContext.isTerminalEmulator(nil),
+            "Editable note/text apps are not treated as terminal emulators"
+        )
+        expect(
+            DictationInsertionContext.stripControlCharacters(
+                "\0\0Hello\u{0007}\nWorld\t!",
+                preserveNewlinesAndTabs: true
+            ) == "Hello\nWorld\t!"
+                && DictationInsertionContext.stripControlCharacters(
+                    "\0\0Hello\nWorld\t!",
+                    preserveNewlinesAndTabs: false
+                ) == "HelloWorld!",
+            "stripControlCharacters strips NUL/control bytes while selectively keeping newlines and tabs"
+        )
+
+        let editableEditor = ComposerTextView()
+        editableEditor.string = "hello\0 world"
+        editableEditor.setSelectedRange(NSRange(location: 0, length: editableEditor.string.count))
+        let editableSnap = DictationInsertionContext.readWakeSnapshot(
+            in: .ownEditor(editableEditor),
+            includeSelectedText: true,
+            includeCaretRect: false
+        )
+        expect(
+            editableSnap.selectedText == "hello world",
+            "Editable ownEditor keeps Command Mode wake selection and strips control chars"
+        )
+
+        let readOnlyEditor = ComposerTextView()
+        readOnlyEditor.string = "commit the changes"
+        readOnlyEditor.setSelectedRange(NSRange(location: 0, length: readOnlyEditor.string.count))
+        readOnlyEditor.isEditable = false
+        let readOnlySnap = DictationInsertionContext.readWakeSnapshot(
+            in: .ownEditor(readOnlyEditor),
+            includeSelectedText: true,
+            includeCaretRect: false
+        )
+        expect(
+            readOnlySnap.selectedText == nil,
+            "Non-editable editor does not trigger Command Mode wake selection"
+        )
+
+        let appElement = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        expect(
+            !DictationInsertionContext.isCommandModeEditableElement(appElement),
+            "Non-editable AX element fails isCommandModeEditableElement check"
+        )
+    }
+
     /// The live poll sleeps longer than `wait` allows.
     private static func waitLong(until condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
@@ -642,16 +868,16 @@ struct DictationFieldTest {
         let queue = DeliveryQueue()
         var messages: [String] = []
         private let isolatedSuiteName = "com.sauravsz.szcast.fieldtest.\(UUID().uuidString)"
-        private let isolatedDir = FileManager.default.temporaryDirectory
+        let isolatedDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("szcast-fieldtest-\(UUID().uuidString)")
+        lazy var isolatedDefaults: UserDefaults = UserDefaults(suiteName: isolatedSuiteName) ?? .standard
         lazy var isolatedDictionaryStore: DictationDictionaryStore = {
             try? FileManager.default.createDirectory(at: isolatedDir, withIntermediateDirectories: true)
-            let defaults = UserDefaults(suiteName: isolatedSuiteName) ?? .standard
             let store = DictationDictionaryStore(
                 fileURL: isolatedDir.appendingPathComponent("words.json"),
                 snippetsFileURL: isolatedDir.appendingPathComponent("snippets.json"),
                 blockedWordsFileURL: isolatedDir.appendingPathComponent("blocked.json"),
-                defaults: defaults
+                defaults: isolatedDefaults
             )
             store.enabledPacks = []
             return store
@@ -666,6 +892,24 @@ struct DictationFieldTest {
                 audioDirectory: isolatedDir.appendingPathComponent("AudioRecordings", isDirectory: true)
             )
         }()
+        lazy var isolatedPatternStore: DictationPatternStore = {
+            try? FileManager.default.createDirectory(at: isolatedDir, withIntermediateDirectories: true)
+            return DictationPatternStore(
+                fileURL: isolatedDir.appendingPathComponent("patterns.json")
+            )
+        }()
+        lazy var isolatedVoiceProfileStore: DictationVoiceProfileStore = {
+            try? FileManager.default.createDirectory(at: isolatedDir, withIntermediateDirectories: true)
+            return DictationVoiceProfileStore(
+                fileURL: isolatedDir.appendingPathComponent("voice-profile.json")
+            )
+        }()
+        lazy var isolatedTransformStore: DictationTransformStore = {
+            try? FileManager.default.createDirectory(at: isolatedDir, withIntermediateDirectories: true)
+            return DictationTransformStore(
+                fileURL: isolatedDir.appendingPathComponent("transforms.json")
+            )
+        }()
         lazy var coordinator = DictationCoordinator(
             settings: settings, hotKeys: hotKeys, models: models,
             injector: TextInjector(
@@ -674,8 +918,19 @@ struct DictationFieldTest {
             dictionaryStore: isolatedDictionaryStore,
             wordRepository: isolatedWordRepository,
             historyStore: isolatedHistoryStore,
+            patternStore: isolatedPatternStore,
+            voiceProfileStore: isolatedVoiceProfileStore,
+            transformStore: isolatedTransformStore,
             confirmEnable: { false },
             showMessage: { [weak self] message, _ in self?.messages.append(message) })
+
+        func cleanup() {
+            isolatedPatternStore.prepareForTermination()
+            isolatedWordRepository.prepareForTermination()
+            isolatedVoiceProfileStore.prepareForTermination()
+            UserDefaults().removePersistentDomain(forName: isolatedSuiteName)
+            try? FileManager.default.removeItem(at: isolatedDir)
+        }
 
         deinit {
             UserDefaults().removePersistentDomain(forName: isolatedSuiteName)

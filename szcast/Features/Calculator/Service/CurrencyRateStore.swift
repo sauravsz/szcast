@@ -52,7 +52,7 @@ final class CurrencyRateStore {
 
     /// The pump re-measures age from `completedAt` when it wakes, so its schedule needs no reset.
     func refresh() {
-        guard !isRefreshing else { return }
+        guard !isRefreshing, !isFetching else { return }
         isRefreshing = true
         Task {
             await fetchAndStore()
@@ -60,8 +60,13 @@ final class CurrencyRateStore {
         }
     }
 
+    private var isFetching = false
+
     @discardableResult
     private func fetchAndStore() async -> Bool {
+        guard !isFetching else { return false }
+        isFetching = true
+        defer { isFetching = false }
         guard let result = await Self.fetch() else { return false }
         rates = result.rates
         // Never persist a coin-less run: `pricesCoins` reads the cache as whole by definition.
@@ -97,7 +102,7 @@ final class CurrencyRateStore {
     private nonisolated static func body(of url: URL) async -> Data? {
         let request = URLRequest(url: url, timeoutInterval: 20)
         guard let (data, response) = try? await session.data(for: request),
-            let http = response as? HTTPURLResponse, http.statusCode == 200
+            let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode)
         else { return nil }
         return data
     }

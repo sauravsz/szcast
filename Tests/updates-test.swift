@@ -289,6 +289,15 @@ struct UpdatesTests {
         expect(
             release != nil && release?.signatureURL == nil,
             "a release without a signature is still offered, for the identity path to judge")
+
+        let mismatchedSig = feed(
+            entry(
+                tag: "v1.0.0", prerelease: false,
+                assets: ["szcast-1.0.0.zip", "szcast-Universal-1.0.0.zip.sig"]))
+        expect(
+            ReleaseFeed.newest(from: mismatchedSig, channel: .stable, architecture: .appleSilicon)?
+                .signatureURL == nil,
+            "a signature for another zip asset is never attached to the thin zip")
     }
 
     static func refusesWhatNeitherTrustPathVouchesFor() {
@@ -335,6 +344,13 @@ struct UpdatesTests {
             !verify(archive, signature, Curve25519.Signing.PrivateKey().publicKey),
             "another key fails")
         expect(!verify(archive, Data("not base64".utf8), key.publicKey), "a garbled signature fails")
+        expect(!verify(archive, Data(), key.publicKey), "an empty signature fails")
+        expect(
+            !verify(archive, Data(Data(repeating: 0, count: 64).base64EncodedString().utf8), key.publicKey),
+            "a zeroed 64-byte signature fails")
+        expect(
+            !UpdateSignature.isSigned(URL(fileURLWithPath: "/nonexistent-szcast-archive.zip"), by: signature),
+            "a missing archive file never verifies")
     }
 
     // MARK: - UpdateReadiness

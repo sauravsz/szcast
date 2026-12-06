@@ -11,6 +11,7 @@ public final class TravelTimeService {
 
     private var cache: [String: (result: TravelResult, timestamp: Date)] = [:]
     private var inFlightQueries: Set<String> = []
+    private var latestKey: String?
     private let cacheTTL: TimeInterval = 1800 // 30 minutes
 
     public func parseTravelQuery(from rawQuery: String) -> (origin: String, destination: String)? {
@@ -58,11 +59,13 @@ public final class TravelTimeService {
 
     public func resolveTravel(query: String) -> TravelResult? {
         guard let endpoints = parseTravelQuery(from: query) else {
+            latestKey = nil
             activeResult = nil
             return nil
         }
 
         let key = "\(endpoints.origin) -> \(endpoints.destination)".lowercased()
+        latestKey = key
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             activeResult = cached.result
             return cached.result
@@ -136,7 +139,9 @@ public final class TravelTimeService {
                 }
             }
             cache[key] = (result, Date())
-            activeResult = result
+            if latestKey == key {
+                activeResult = result
+            }
         } catch {
             // Geocoding or MapKit directions failed; gracefully no-op
         }

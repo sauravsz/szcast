@@ -46,9 +46,11 @@ struct UpdateInstaller: Sendable {
         else { throw UpdateFailure.replaceFailed(location.path) }
         try? FileManager.default.createDirectory(
             at: stagingDirectory, withIntermediateDirectories: true)
-        let archive = stagingDirectory.appendingPathComponent("\(release.tag).zip")
-        let expanded = stagingDirectory.appendingPathComponent("expanded", isDirectory: true)
-        try? FileManager.default.removeItem(at: expanded)
+        let attemptID = UUID().uuidString
+        let archive = stagingDirectory.appendingPathComponent("\(release.tag)-\(attemptID).zip")
+        let expanded = stagingDirectory.appendingPathComponent(
+            "expanded-\(attemptID)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: archive) }
 
         onProgress(.downloading(received: 0, expected: release.assetSize))
         for try await event in UpdateDownloader.download(release, to: archive) {
@@ -59,11 +61,9 @@ struct UpdateInstaller: Sendable {
         let releaseSigned = try await isReleaseSigned(archive, by: release.signatureURL)
 
         onProgress(.extracting)
-        let staged = try await expand(archive, into: expanded)
-        try? FileManager.default.removeItem(at: archive)
-
-        onProgress(.verifying)
         do {
+            let staged = try await expand(archive, into: expanded)
+            onProgress(.verifying)
             let codeHash = try verify(staged, is: release, releaseSigned: releaseSigned)
             try Task.checkCancellation()
             return Staged(app: staged, isReleaseSigned: releaseSigned, codeHash: codeHash)
@@ -106,9 +106,12 @@ struct UpdateInstaller: Sendable {
             // Not `.public`: a URL and a network error in the unified log is free reconnaissance.
             Self.logger.error(
                 "Fetching the update signature failed: \(error.localizedDescription, privacy: .private)")
-            return false
+            throw error
         }
-        return UpdateSignature.isSigned(archive, by: signature)
+        guard UpdateSignature.isSigned(archive, by: signature) else {
+            throw UpdateFailure.identityMismatch
+        }
+        return true
     }
 
     private func expand(_ archive: URL, into directory: URL) async throws -> URL {
@@ -129,10 +132,6 @@ struct UpdateInstaller: Sendable {
     private func verify(
         _ staged: URL, is release: AvailableRelease, releaseSigned: Bool
     ) throws -> Data {
-        if Quarantine.isSet(on: staged) { Quarantine.clear(from: staged) }
-        // Refuse rather than install something the user would then have to unquarantine by hand.
-        guard !Quarantine.isSet(on: staged) else { throw UpdateFailure.quarantined }
-
         let info = Self.info(at: staged)
         guard info?["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier else {
             throw UpdateFailure.bundleMismatch
@@ -144,6 +143,10 @@ struct UpdateInstaller: Sendable {
         }
         guard let codeHash = BundleSignature.trustedHash(of: staged, releaseSigned: releaseSigned)
         else { throw UpdateFailure.identityMismatch }
+
+        if Quarantine.isSet(on: staged) { Quarantine.clear(from: staged) }
+        // Refuse rather than install something the user would then have to unquarantine by hand.
+        guard !Quarantine.isSet(on: staged) else { throw UpdateFailure.quarantined }
         return codeHash
     }
 

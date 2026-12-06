@@ -129,7 +129,6 @@ final class AppleSMCReader: @unchecked Sendable {
         let count = min(Int(info.dataSize), 32)
         guard count > 0 else { return nil }
         let bytes = withUnsafeBytes(of: readOutput.bytes) { Array($0.prefix(count)) }
-        guard bytes.contains(where: { $0 != 0 }) else { return nil }
 
         return Self.decode(dataType: Self.fourCharString(info.dataType), bytes: bytes)
     }
@@ -151,7 +150,7 @@ final class AppleSMCReader: @unchecked Sendable {
         return String(String.UnicodeScalarView(scalars))
     }
 
-    private static func decode(dataType: String, bytes: [UInt8]) -> Double? {
+    static func decode(dataType: String, bytes: [UInt8]) -> Double? {
         switch dataType {
         case "ui8 " where !bytes.isEmpty:
             return Double(bytes[0])

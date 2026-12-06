@@ -103,15 +103,21 @@ final class MenuSearchCoordinator {
         }
         paletteCoordinator.hidePalette(restoreFocus: false)
         app.activate()
-        let application = AXMenuAccess.application(for: app.processIdentifier)
-        guard
-            let leaf = AXMenuAccess.resolveLeaf(
-                in: application, path: item.parentComponents, title: item.title),
-            AXMenuAccess.isActionable(leaf),
-            AXMenuAccess.press(leaf)
-        else {
-            Task { await self.reportPressFailure(item: item) }
-            return
+        let pid = app.processIdentifier
+        let path = item.parentComponents
+        let title = item.title
+        Task { @MainActor [weak self] in
+            let pressed = await Task.detached(priority: .userInitiated) {
+                let application = AXMenuAccess.application(for: pid)
+                guard
+                    let leaf = AXMenuAccess.resolveLeaf(in: application, path: path, title: title),
+                    AXMenuAccess.isActionable(leaf)
+                else { return false }
+                return AXMenuAccess.press(leaf)
+            }.value
+            if !pressed {
+                await self?.reportPressFailure(item: item)
+            }
         }
     }
 

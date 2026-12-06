@@ -23,10 +23,13 @@ enum AXMenuAccess {
 
     /// The live element behind a snapshot row, matched by path; nil when the menu moved on.
     static func resolveLeaf(
-        in application: AXUIElement, path: [String], title: String
+        in application: AXUIElement, path: [String], title: String,
+        deadline: ContinuousClock.Instant = .now + walkBudget
     ) -> AXUIElement? {
         guard let bar = element(application, kAXMenuBarAttribute) else { return nil }
-        return resolve(candidates: children(of: bar), trail: [], path: path, title: title)
+        return resolve(
+            candidates: children(of: bar), trail: [], path: path, title: title,
+            deadline: deadline, depth: 0)
     }
 
     static func press(_ element: AXUIElement) -> Bool {
@@ -111,9 +114,13 @@ enum AXMenuAccess {
 
     /// Mirrors the snapshot walk level for level, so a displayed row always resolves.
     private static func resolve(
-        candidates: [AXUIElement], trail: [String], path: [String], title: String
+        candidates: [AXUIElement], trail: [String], path: [String], title: String,
+        deadline: ContinuousClock.Instant, depth: Int
     ) -> AXUIElement? {
+        guard depth < 16, ContinuousClock.now < deadline else { return nil }
         for child in candidates {
+            guard ContinuousClock.now < deadline else { return nil }
+            AXUIElementSetMessagingTimeout(child, sweepTimeout)
             let childTitle = string(child, kAXTitleAttribute) ?? ""
             let nested = children(of: child)
             guard !nested.isEmpty else {
@@ -127,7 +134,8 @@ enum AXMenuAccess {
             guard subtrail.count <= path.count,
                 Array(path.prefix(subtrail.count)) == subtrail,
                 let found = resolve(
-                    candidates: nested, trail: subtrail, path: path, title: title)
+                    candidates: nested, trail: subtrail, path: path, title: title,
+                    deadline: deadline, depth: depth + 1)
             else { continue }
             return found
         }

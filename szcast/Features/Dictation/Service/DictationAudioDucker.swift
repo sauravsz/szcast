@@ -25,6 +25,8 @@ final class DictationAudioDucker {
     private var transition: Task<Void, Never>?
     private var pausedMediaBundleIDs: [String] = []
     private var pausedViaMediaRemote = false
+    private var mediaGeneration: UInt64 = 0
+    private var mediaSessionActive = false
 
     init(
         fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-volume.json"),
@@ -83,6 +85,9 @@ final class DictationAudioDucker {
     }
 
     private func pauseMedia() {
+        mediaGeneration &+= 1
+        let gen = mediaGeneration
+        mediaSessionActive = true
         pausedMediaBundleIDs.removeAll()
         pausedViaMediaRemote = false
         let running = ["com.apple.Music", "com.spotify.client"].filter {
@@ -109,25 +114,36 @@ final class DictationAudioDucker {
             let pausedRemote = paused.isEmpty ? await Self.pauseNowPlayingViaMediaRemoteIfPlaying() : false
             await MainActor.run { [weak self] in
                 guard let self else { return }
-                self.pausedMediaBundleIDs = paused
-                self.pausedViaMediaRemote = pausedRemote
+                if self.mediaGeneration == gen && self.mediaSessionActive {
+                    self.pausedMediaBundleIDs = paused
+                    self.pausedViaMediaRemote = pausedRemote
+                } else if !self.mediaSessionActive && (!paused.isEmpty || pausedRemote) {
+                    Self.dispatchResumeOffMain(bundleIDs: paused, mediaRemote: pausedRemote)
+                }
             }
         }
     }
 
     private func resumeMedia() {
+        mediaGeneration &+= 1
+        mediaSessionActive = false
         let toResume = pausedMediaBundleIDs
         let shouldResumeRemote = pausedViaMediaRemote
         pausedMediaBundleIDs.removeAll()
         pausedViaMediaRemote = false
         guard !toResume.isEmpty || shouldResumeRemote else { return }
+        Self.dispatchResumeOffMain(bundleIDs: toResume, mediaRemote: shouldResumeRemote)
+    }
+
+    nonisolated private static func dispatchResumeOffMain(bundleIDs: [String], mediaRemote: Bool) {
+        guard !bundleIDs.isEmpty || mediaRemote else { return }
         Task.detached(priority: .utility) {
-            for bundleID in toResume {
+            for bundleID in bundleIDs {
                 let script = "tell application id \"\(bundleID)\" to play"
                 var error: NSDictionary?
                 NSAppleScript(source: script)?.executeAndReturnError(&error)
             }
-            if shouldResumeRemote {
+            if mediaRemote {
                 _ = Self.sendMediaRemoteCommand(0) // kMRPlay
             }
         }

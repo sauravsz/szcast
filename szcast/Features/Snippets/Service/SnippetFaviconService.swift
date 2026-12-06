@@ -190,13 +190,24 @@ enum SnippetFaviconService {
     }
 
     private static func downloadFavicon(forHost host: String) async -> Data? {
-        guard let encodedHost = host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed),
-              !encodedHost.isEmpty else { return nil }
+        var googleComponents = URLComponents(string: "https://www.google.com/s2/favicons")
+        googleComponents?.queryItems = [
+            URLQueryItem(name: "domain", value: host),
+            URLQueryItem(name: "sz", value: "128")
+        ]
+        var ddgComponents = URLComponents()
+        ddgComponents.scheme = "https"
+        ddgComponents.host = "icons.duckduckgo.com"
+        ddgComponents.path = "/ip3/\(host).ico"
+        var directComponents = URLComponents()
+        directComponents.scheme = "https"
+        directComponents.host = host
+        directComponents.path = "/favicon.ico"
 
         let candidateURLs: [URL] = [
-            URL(string: "https://www.google.com/s2/favicons?domain=\(encodedHost)&sz=128"),
-            URL(string: "https://icons.duckduckgo.com/ip3/\(encodedHost).ico"),
-            URL(string: "https://\(encodedHost)/favicon.ico")
+            googleComponents?.url,
+            ddgComponents.url,
+            directComponents.url
         ].compactMap { $0 }
 
         for url in candidateURLs {
@@ -209,7 +220,7 @@ enum SnippetFaviconService {
 
             guard let (data, response) = try? await URLSession.shared.data(for: request),
                   let httpResponse = response as? HTTPURLResponse,
-                  httpResponse.statusCode == 200,
+                  (200...299).contains(httpResponse.statusCode),
                   data.count > 100 else {
                 continue
             }

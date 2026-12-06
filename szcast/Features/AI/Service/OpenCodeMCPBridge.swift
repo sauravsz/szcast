@@ -86,6 +86,7 @@ final class OpenCodeMCPBridge {
     }
 
     private func receive(_ connection: NetworkConnection<TCP>) async {
+        var requestID: JSONValue?
         do {
             let body = try await withThrowingTaskGroup(of: Data.self) { group in
                 group.addTask { [weak self] in
@@ -99,20 +100,53 @@ final class OpenCodeMCPBridge {
                 defer { group.cancelAll() }
                 return try await group.next() ?? Data()
             }
-            guard !stopped else { return }
+            requestID = Self.extractRequestID(from: body)
+            guard !stopped, !Task.isCancelled else {
+                if let requestID {
+                    await sendResponse(
+                        connection, status: "200 OK",
+                        body: Self.jsonRPCError(id: requestID, code: -32000, message: "Request cancelled."))
+                } else {
+                    await sendResponse(connection, status: "503 Service Unavailable", body: nil)
+                }
+                return
+            }
             let result = try await respond(body)
-            try Task.checkCancellation()
-            guard !stopped else { return }
-            try await send(connection, status: result == nil ? "202 Accepted" : "200 OK", body: result)
+            await sendResponse(
+                connection, status: result == nil ? "202 Accepted" : "200 OK", body: result)
         } catch let error as HTTPFailure {
-            try? await send(connection, status: error.status, body: nil)
+            await sendResponse(connection, status: error.status, body: nil)
+        } catch let error as URLError where error.code == .timedOut {
+            await sendResponse(connection, status: "408 Request Timeout", body: nil)
         } catch {
-            return
+            if let requestID {
+                await sendResponse(
+                    connection, status: "200 OK",
+                    body: Self.jsonRPCError(id: requestID, code: -32000, message: "Request cancelled."))
+            } else {
+                await sendResponse(connection, status: "503 Service Unavailable", body: nil)
+            }
         }
     }
 
     private struct HTTPFailure: Error {
         let status: String
+    }
+
+    private struct RPCFailure: Error {
+        let code: Int
+        let message: String
+    }
+
+    private static func extractRequestID(from body: Data) -> JSONValue? {
+        JSONValue(data: body)?.objectValue?["id"]
+    }
+
+    private static func jsonRPCError(id: JSONValue, code: Int, message: String) -> Data? {
+        try? JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0", "id": id.jsonObject,
+            "error": ["code": code, "message": message]
+        ])
     }
 
     private func read(_ connection: NetworkConnection<TCP>) async throws -> Data {
@@ -195,7 +229,13 @@ final class OpenCodeMCPBridge {
                     })
             ])
         case "tools/call":
-            result = try await call(params)
+            do {
+                result = try await call(params)
+            } catch let error as RPCFailure {
+                return Self.jsonRPCError(id: id, code: error.code, message: error.message)
+            } catch is CancellationError {
+                return Self.jsonRPCError(id: id, code: -32000, message: "Request cancelled.")
+            }
         default:
             return try JSONSerialization.data(withJSONObject: [
                 "jsonrpc": "2.0", "id": id.jsonObject,
@@ -228,14 +268,17 @@ final class OpenCodeMCPBridge {
         guard !stopped else { throw CancellationError() }
         let arguments = params["arguments"]?.objectValue ?? [:]
         if let limit = session.maxCalls, calls >= limit {
-            failure(String(localized: "Stopped after \(limit) rounds of tool calls."))
+            let message = String(localized: "Stopped after \(limit) rounds of tool calls.")
+            failure(message)
             stop()
-            throw CancellationError()
+            throw RPCFailure(code: -32000, message: message)
         }
         guard spent < AIToolLoopProvider.maxTurnResultBytes else {
-            failure(String(localized: "\(InstalledAIKind.openCode.title) returned an oversized response."))
+            let message = String(
+                localized: "\(InstalledAIKind.openCode.title) returned an oversized response.")
+            failure(message)
             stop()
-            throw CancellationError()
+            throw RPCFailure(code: -32000, message: message)
         }
         calls += 1
         let id = UUID().uuidString
@@ -260,15 +303,18 @@ final class OpenCodeMCPBridge {
         ])
     }
 
-    private func send(
+    private func sendResponse(
         _ connection: NetworkConnection<TCP>, status: String, body: Data?
-    ) async throws {
+    ) async {
         let body = body ?? Data()
         var response = Data(
             ("HTTP/1.1 \(status)\r\nContent-Type: application/json\r\n"
                 + "Cache-Control: no-store\r\nConnection: close\r\n"
                 + "Content-Length: \(body.count)\r\n\r\n").utf8)
         response.append(body)
-        try await connection.send(response, endOfStream: true)
+        // Uncancelled task so `stop()` tearing down `task` never aborts flushing the error reply.
+        await Task { @MainActor in
+            try? await connection.send(response, endOfStream: true)
+        }.value
     }
 }

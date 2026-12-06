@@ -436,6 +436,7 @@ final class AppCore {
         }
         return service
     }()
+    @ObservationIgnored private var cleanKeyboardWindowController: CleanKeyboardWindowController?
     @ObservationIgnored private(set) lazy var cleanKeyboardService: CleanKeyboardService = {
         let service = CleanKeyboardService.shared
         service.onNeedsAccessibility = { [weak self] in
@@ -453,7 +454,8 @@ final class AppCore {
                 }
             }
         }
-        _ = CleanKeyboardWindowController(service: service)
+        let controller = CleanKeyboardWindowController(service: service)
+        self.cleanKeyboardWindowController = controller
         return service
     }()
     @ObservationIgnored private(set) lazy var keeSZService: KeeSZService = {
@@ -1995,10 +1997,20 @@ final class AppCore {
         ]
         let pipe = Pipe()
         process.standardOutput = pipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
+        let outBox = OSAllocatedUnfairLock<Data>(initialState: Data())
+        let readerGroup = DispatchGroup()
+        readerGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            let chunk = pipe.fileHandleForReading.readDataToEndOfFile()
+            outBox.withLock { $0 = chunk }
+            readerGroup.leave()
+        }
         do {
             try process.run()
         } catch {
+            try? pipe.fileHandleForReading.close()
+            _ = readerGroup.wait(timeout: .now() + 0.5)
             return ([], [])
         }
         let deadline = Date().addingTimeInterval(2.0)
@@ -2006,7 +2018,9 @@ final class AppCore {
             Thread.sleep(forTimeInterval: 0.05)
         }
         if process.isRunning { process.terminate() }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        _ = readerGroup.wait(timeout: .now() + 1.0)
+        let data = outBox.withLock { $0 }
         guard let output = String(bytes: data, encoding: .utf8) else { return ([], []) }
 
         let fm = FileManager.default

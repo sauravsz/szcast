@@ -1,6 +1,7 @@
 import AppKit
 import CoreAudio
 import Darwin
+import Synchronization
 
 struct SystemActionFeedback: Sendable {
     let title: String
@@ -182,11 +183,13 @@ enum SystemActionRunner {
                 return SystemActionFeedback(String(localized: "Brightness: \(Int(b * 100))%"))
             }
         case .brightness50:
-            DisplayBrightnessService.shared.setBrightness(0.5)
-            return SystemActionFeedback(String(localized: "Brightness: 50%"))
+            if DisplayBrightnessService.shared.setBrightness(0.5) {
+                return SystemActionFeedback(String(localized: "Brightness: 50%"))
+            }
         case .brightness100:
-            DisplayBrightnessService.shared.setBrightness(1.0)
-            return SystemActionFeedback(String(localized: "Brightness: 100%"))
+            if DisplayBrightnessService.shared.setBrightness(1.0) {
+                return SystemActionFeedback(String(localized: "Brightness: 100%"))
+            }
         case .cleanClipboardURL:
             guard let text = NSPasteboard.general.string(forType: .string),
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -214,7 +217,7 @@ enum SystemActionRunner {
             return SystemActionFeedback(String(localized: "Display Tweaks Opened"))
         case .resetDisplayGamma:
             DisplayTweaksService.shared.restoreGamma()
-            UserDefaults.standard.set(false, forKey: AppSettingsKey.displayTweaksEnabled.rawValue)
+            AppCore.shared.settings.displayTweaksEnabled = false
             return SystemActionFeedback(String(localized: "Display Gamma Reset to Default"))
         case .toggleDisplayMirroring:
             let mirrored = try toggleDisplayMirroring()
@@ -222,7 +225,8 @@ enum SystemActionRunner {
                 mirrored ? String(localized: "Display Mirroring On") : String(localized: "Display Mirroring Off"))
         case .cleanKeyboard:
             guard AppCore.shared.settings.cleanKeyboardEnabled else { return nil }
-            CleanKeyboardService.shared.startCleaning(duration: 60)
+            let stored = UserDefaults.standard.integer(forKey: "cleanKeyboard.defaultDuration")
+            CleanKeyboardService.shared.startCleaning(duration: stored > 0 ? stored : 60)
             return SystemActionFeedback(String(localized: "Clean Keyboard Activated"))
         }
         return nil
@@ -708,26 +712,48 @@ enum SystemActionRunner {
 
     private static func process(_ executable: String, arguments: [String]) async throws -> ProcessOutput {
         try await Task.detached(priority: .userInitiated) {
-            let process = Process()
-            let stdout = Pipe()
-            let stderr = Pipe()
-            process.executableURL = URL(fileURLWithPath: executable)
-            process.arguments = arguments
-            process.standardInput = FileHandle.nullDevice
-            process.standardOutput = stdout
-            process.standardError = stderr
-            do { try process.runObservingExit().wait() } catch {
-                let name = URL(fileURLWithPath: executable).lastPathComponent
-                throw SystemActionFailure(
-                    String(localized: "\(name) could not start: \(error.localizedDescription)"))
-            }
-            let outData = stdout.fileHandleForReading.readDataToEndOfFile()
-            let errorData = stderr.fileHandleForReading.readDataToEndOfFile()
-            return ProcessOutput(
-                status: process.terminationStatus,
-                stdout: String(data: outData, encoding: .utf8) ?? "",
-                stderr: String(data: errorData, encoding: .utf8) ?? "")
+            try processSync(executable, arguments: arguments)
         }.value
+    }
+
+    private nonisolated static func processSync(_ executable: String, arguments: [String]) throws -> ProcessOutput {
+        let process = Process()
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = stdout
+        process.standardError = stderr
+        let exit: ProcessExit
+        do { exit = try process.runObservingExit() } catch {
+            let name = URL(fileURLWithPath: executable).lastPathComponent
+            throw SystemActionFailure(
+                String(localized: "\(name) could not start: \(error.localizedDescription)"))
+        }
+        let group = DispatchGroup()
+        let outBox = Mutex(Data())
+        let errBox = Mutex(Data())
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = stdout.fileHandleForReading.readDataToEndOfFile()
+            outBox.withLock { $0 = data }
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = stderr.fileHandleForReading.readDataToEndOfFile()
+            errBox.withLock { $0 = data }
+            group.leave()
+        }
+        exit.wait()
+        group.wait()
+        let outData = outBox.withLock { $0 }
+        let errorData = errBox.withLock { $0 }
+        return ProcessOutput(
+            status: process.terminationStatus,
+            stdout: String(data: outData, encoding: .utf8) ?? "",
+            stderr: String(data: errorData, encoding: .utf8) ?? "")
     }
 
     private static func processFailure(_ output: ProcessOutput, executable: String) -> SystemActionFailure {

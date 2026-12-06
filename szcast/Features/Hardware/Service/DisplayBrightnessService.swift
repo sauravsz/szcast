@@ -48,9 +48,9 @@ final class DisplayBrightnessService {
         }
 
         // Also attempt Lunar CLI if installed for external monitor DDC support
-        adjustLunarIfAvailable(percent: Int(clamped * 100))
+        let lunarRan = adjustLunarIfAvailable(percent: Int(clamped * 100))
 
-        return succeeded
+        return succeeded || lunarRan
     }
 
     @discardableResult
@@ -63,14 +63,24 @@ final class DisplayBrightnessService {
         return nil
     }
 
-    private func adjustLunarIfAvailable(percent: Int) {
+    @discardableResult
+    private func adjustLunarIfAvailable(percent: Int) -> Bool {
         let candidates = ["/usr/local/bin/lunar", "/opt/homebrew/bin/lunar", "/Applications/Lunar.app/Contents/MacOS/Lunar"]
         guard let binary = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            return
+            return false
         }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = ["set", "brightness", "\(percent)"]
-        try? process.run()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { _ in }
+        do {
+            try process.run()
+            return true
+        } catch {
+            return false
+        }
     }
 }

@@ -20,9 +20,12 @@ final class SystemAudioTapCapture {
 
         func installIOProc(on aggregateID: AudioObjectID) -> OSStatus {
             var newProcID: AudioDeviceIOProcID?
-            let status = AudioDeviceCreateIOProcIDWithBlock(&newProcID, aggregateID, queue) {
-                _, inInputData, _, _, _ in
-                self.appendBufferList(inInputData)
+            let status = AudioDeviceCreateIOProcIDWithBlock(
+                &newProcID,
+                aggregateID,
+                queue
+            ) { [weak self] _, inInputData, _, _, _ in
+                self?.appendBufferList(inInputData)
             }
             if status == noErr {
                 procID = newProcID
@@ -42,11 +45,14 @@ final class SystemAudioTapCapture {
 
             var mono = [Float](repeating: 0, count: frameCount)
             if list.count > 1 {
+                let scale = 1.0 / Float(list.count)
                 for buf in list {
                     guard let ptr = buf.mData else { continue }
+                    let bufFloats = Int(buf.mDataByteSize) / MemoryLayout<Float>.size
+                    let count = min(frameCount, bufFloats)
+                    guard count > 0 else { continue }
                     let floats = ptr.assumingMemoryBound(to: Float.self)
-                    let scale = 1.0 / Float(list.count)
-                    for i in 0..<frameCount { mono[i] += floats[i] * scale }
+                    for i in 0..<count { mono[i] += floats[i] * scale }
                 }
             } else {
                 let floats = rawData.assumingMemoryBound(to: Float.self)
@@ -79,105 +85,152 @@ final class SystemAudioTapCapture {
 
     var onSamples: (@Sendable ([Float]) -> Void)?
     private var state: State?
+    private var teardownTask: Task<Void, Never>?
+    private var startGeneration: UInt64 = 0
+    private var isStarting = false
     private(set) var isCapturing = false
 
     func start() async throws {
-        guard !isCapturing else { return }
+        guard !isCapturing, !isStarting else { return }
+        isStarting = true
+        startGeneration &+= 1
+        let gen = startGeneration
+        defer {
+            if startGeneration == gen {
+                isStarting = false
+            }
+        }
+
+        if let pendingTeardown = teardownTask {
+            await pendingTeardown.value
+            teardownTask = nil
+        }
+        guard !Task.isCancelled, startGeneration == gen else { return }
+
         let s = State()
         s.onSamples = onSamples
         let myPID = ProcessInfo.processInfo.processIdentifier
-        let excludedObjects = Self.translatePIDsToProcessObjects([myPID])
-        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: excludedObjects)
-        description.muteBehavior = .unmuted
-        description.isPrivate = true
 
-        var tapID = AudioObjectID(kAudioObjectUnknown)
-        let tapStatus = AudioHardwareCreateProcessTap(description, &tapID)
-        guard tapStatus == noErr, tapID != AudioObjectID(kAudioObjectUnknown) else {
-            throw NSError(
-                domain: NSOSStatusErrorDomain, code: Int(tapStatus),
-                userInfo: [NSLocalizedDescriptionKey: "CoreAudio Process Tap unavailable (\(tapStatus))"]
-            )
-        }
-        s.tapID = tapID
+        try await Task.detached(priority: .userInitiated) {
+            let excludedObjects = Self.translatePIDsToProcessObjects([myPID])
+            let description = CATapDescription(stereoGlobalTapButExcludeProcesses: excludedObjects)
+            description.muteBehavior = .unmuted
+            description.isPrivate = true
 
-        guard let tapUUID = Self.tapUID(for: tapID),
-            let outputUID = Self.defaultOutputDeviceUID()
-        else {
-            AudioHardwareDestroyProcessTap(tapID)
-            throw NSError(domain: NSOSStatusErrorDomain, code: -1)
-        }
+            var tapID = AudioObjectID(kAudioObjectUnknown)
+            let tapStatus = AudioHardwareCreateProcessTap(description, &tapID)
+            guard tapStatus == noErr, tapID != AudioObjectID(kAudioObjectUnknown) else {
+                throw NSError(
+                    domain: NSOSStatusErrorDomain, code: Int(tapStatus),
+                    userInfo: [NSLocalizedDescriptionKey: "CoreAudio Process Tap unavailable (\(tapStatus))"]
+                )
+            }
+            s.tapID = tapID
 
-        let aggregateDict: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "szcast System Audio Tap",
-            kAudioAggregateDeviceUIDKey: "com.sauravsz.szcast.tap.\(UUID().uuidString)",
-            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
-            kAudioAggregateDeviceIsPrivateKey: true,
-            kAudioAggregateDeviceIsStackedKey: false,
-            kAudioAggregateDeviceTapAutoStartKey: true,
-            kAudioAggregateDeviceTapListKey: [
-                [
-                    kAudioSubTapUIDKey: tapUUID,
-                    kAudioSubTapDriftCompensationKey: true
+            guard let tapUUID = Self.tapUID(for: tapID),
+                let outputUID = Self.defaultOutputDeviceUID()
+            else {
+                AudioHardwareDestroyProcessTap(tapID)
+                throw NSError(domain: NSOSStatusErrorDomain, code: -1)
+            }
+
+            let aggregateDict: [String: Any] = [
+                kAudioAggregateDeviceNameKey: "szcast System Audio Tap",
+                kAudioAggregateDeviceUIDKey: "com.sauravsz.szcast.tap.\(UUID().uuidString)",
+                kAudioAggregateDeviceMainSubDeviceKey: outputUID,
+                kAudioAggregateDeviceIsPrivateKey: true,
+                kAudioAggregateDeviceIsStackedKey: false,
+                kAudioAggregateDeviceTapAutoStartKey: true,
+                kAudioAggregateDeviceTapListKey: [
+                    [
+                        kAudioSubTapUIDKey: tapUUID,
+                        kAudioSubTapDriftCompensationKey: true
+                    ]
                 ]
             ]
-        ]
 
-        var aggregateID = AudioObjectID(kAudioObjectUnknown)
-        let aggStatus = AudioHardwareCreateAggregateDevice(aggregateDict as CFDictionary, &aggregateID)
-        guard aggStatus == noErr, aggregateID != AudioObjectID(kAudioObjectUnknown) else {
-            AudioHardwareDestroyProcessTap(tapID)
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(aggStatus))
-        }
-        s.aggregateDeviceID = aggregateID
+            var aggregateID = AudioObjectID(kAudioObjectUnknown)
+            let aggStatus = AudioHardwareCreateAggregateDevice(aggregateDict as CFDictionary, &aggregateID)
+            guard aggStatus == noErr, aggregateID != AudioObjectID(kAudioObjectUnknown) else {
+                AudioHardwareDestroyProcessTap(tapID)
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(aggStatus))
+            }
+            s.aggregateDeviceID = aggregateID
 
-        if let format = Self.tapStreamFormat(for: tapID) {
-            s.sourceSampleRate = format.mSampleRate > 0 ? format.mSampleRate : 48_000
-            s.sourceChannels = max(1, Int(format.mChannelsPerFrame))
-        }
+            if let format = Self.tapStreamFormat(for: tapID) {
+                s.sourceSampleRate = format.mSampleRate > 0 ? format.mSampleRate : 48_000
+                s.sourceChannels = max(1, Int(format.mChannelsPerFrame))
+            }
 
-        let ioStatus = s.installIOProc(on: aggregateID)
-        guard ioStatus == noErr, let procID = s.procID else {
-            AudioHardwareDestroyAggregateDevice(aggregateID)
-            AudioHardwareDestroyProcessTap(tapID)
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(ioStatus))
-        }
+            let ioStatus = s.installIOProc(on: aggregateID)
+            guard ioStatus == noErr, let procID = s.procID else {
+                AudioHardwareDestroyAggregateDevice(aggregateID)
+                AudioHardwareDestroyProcessTap(tapID)
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(ioStatus))
+            }
 
-        let startStatus = AudioDeviceStart(aggregateID, procID)
-        guard startStatus == noErr else {
-            s.isActive = false
-            AudioDeviceDestroyIOProcID(aggregateID, procID)
-            AudioHardwareDestroyAggregateDevice(aggregateID)
-            AudioHardwareDestroyProcessTap(tapID)
-            throw NSError(domain: NSOSStatusErrorDomain, code: Int(startStatus))
+            let startStatus = AudioDeviceStart(aggregateID, procID)
+            guard startStatus == noErr else {
+                s.isActive = false
+                AudioDeviceDestroyIOProcID(aggregateID, procID)
+                AudioHardwareDestroyAggregateDevice(aggregateID)
+                AudioHardwareDestroyProcessTap(tapID)
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(startStatus))
+            }
+        }.value
+
+        guard !Task.isCancelled, startGeneration == gen else {
+            s.queue.sync {
+                s.isActive = false
+                s.onSamples = nil
+                s.samples.removeAll(keepingCapacity: false)
+            }
+            teardownTask = Self.retireStateOffMain(s, prior: teardownTask)
+            return
         }
 
         self.state = s
+        isStarting = false
         isCapturing = true
     }
 
     func stop() -> [Float] {
+        startGeneration &+= 1
+        isStarting = false
         isCapturing = false
         guard let s = state else { return [] }
         self.state = nil
         let collected = s.queue.sync { () -> [Float] in
             s.isActive = false
-            return s.samples
+            s.onSamples = nil
+            let out = s.samples
+            s.samples.removeAll(keepingCapacity: false)
+            return out
         }
-        if let procID = s.procID, s.aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
-            AudioDeviceStop(s.aggregateDeviceID, procID)
-            AudioDeviceDestroyIOProcID(s.aggregateDeviceID, procID)
-        }
-        if s.aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
-            AudioHardwareDestroyAggregateDevice(s.aggregateDeviceID)
-        }
-        if s.tapID != AudioObjectID(kAudioObjectUnknown) {
-            AudioHardwareDestroyProcessTap(s.tapID)
-        }
+        teardownTask = Self.retireStateOffMain(s, prior: teardownTask)
         return collected
     }
 
-    private static func translatePIDsToProcessObjects(_ pids: [pid_t]) -> [AudioObjectID] {
+    nonisolated private static func retireStateOffMain(
+        _ s: State,
+        prior: Task<Void, Never>?
+    ) -> Task<Void, Never> {
+        Task.detached(priority: .userInitiated) {
+            await prior?.value
+            if let procID = s.procID, s.aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
+                AudioDeviceStop(s.aggregateDeviceID, procID)
+                AudioDeviceDestroyIOProcID(s.aggregateDeviceID, procID)
+            }
+            if s.aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
+                AudioHardwareDestroyAggregateDevice(s.aggregateDeviceID)
+            }
+            if s.tapID != AudioObjectID(kAudioObjectUnknown) {
+                AudioHardwareDestroyProcessTap(s.tapID)
+            }
+        }
+    }
+
+    nonisolated private static func translatePIDsToProcessObjects(_ pids: [pid_t]) -> [AudioObjectID] {
         var result = [AudioObjectID]()
         for var pid in pids {
             var address = AudioObjectPropertyAddress(
@@ -198,7 +251,7 @@ final class SystemAudioTapCapture {
         return result
     }
 
-    private static func tapUID(for tapID: AudioObjectID) -> String? {
+    nonisolated private static func tapUID(for tapID: AudioObjectID) -> String? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioTapPropertyUID,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -212,7 +265,7 @@ final class SystemAudioTapCapture {
         return uid
     }
 
-    private static func tapStreamFormat(for tapID: AudioObjectID) -> AudioStreamBasicDescription? {
+    nonisolated private static func tapStreamFormat(for tapID: AudioObjectID) -> AudioStreamBasicDescription? {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioTapPropertyFormat,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -226,7 +279,7 @@ final class SystemAudioTapCapture {
         return asbd
     }
 
-    private static func defaultOutputDeviceUID() -> String? {
+    nonisolated private static func defaultOutputDeviceUID() -> String? {
         var devAddress = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDefaultOutputDevice,
             mScope: kAudioObjectPropertyScopeGlobal,

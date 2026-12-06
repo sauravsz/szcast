@@ -55,11 +55,19 @@ final class MCPServerConnection {
         }
     }
 
+    func tool(forWireName wireName: String) -> MCPTool? {
+        tools.first { $0.wireName == wireName }
+    }
+
     func call(_ name: String, arguments: JSONValue) async throws -> (String, Bool) {
         guard let transport, status.isReady else { throw MCPTransportError.notRunning }
+        let canonicalName =
+            tools.contains(where: { $0.name == name })
+            ? name
+            : (tools.first(where: { $0.wireName == name })?.name ?? name)
         do {
             let result = try await transport.request(
-                "tools/call", ["name": name, "arguments": arguments.jsonObject])
+                "tools/call", ["name": canonicalName, "arguments": arguments.jsonObject])
             return MCPToolOutput.flatten(result)
         } catch MCPOAuth.Failure.signInRequired {
             requireSignIn()

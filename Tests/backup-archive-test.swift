@@ -36,6 +36,8 @@ struct BackupArchiveTest {
         rejectsGarbage(in: root)
         refusesTraversal(in: root)
         refusesSymbolicLinks(in: root)
+        refusesHardLinksAndZipBombs(in: root)
+        validatesManifestAndBundleFields(in: root)
         categoriesAreComplete()
         staging()
 
@@ -278,6 +280,100 @@ struct BackupArchiveTest {
                 "an archive carrying a symlink is refused",
                 error as? BackupArchive.ArchiveError == .cannotRead)
         }
+    }
+
+    static func refusesHardLinksAndZipBombs(in root: URL) {
+        let hardlinkArchive = root.appendingPathComponent("hardlink.szcast")
+        if let dest = ArchiveByteStream.fileStream(
+            path: FilePath(hardlinkArchive.path), mode: .writeOnly,
+            options: [.create, .truncate], permissions: FilePermissions(rawValue: 0o600)),
+            let comp = ArchiveByteStream.compressionStream(using: .lzfse, writingTo: dest)
+        {
+            try? ArchiveStream.withEncodeStream(writingTo: comp) { encoder in
+                let header = ArchiveHeader()
+                header.append(.uint(key: ArchiveHeader.FieldKey("TYP"), value: 70))
+                header.append(.string(key: ArchiveHeader.FieldKey("PAT"), value: "a.txt"))
+                header.append(.uint(key: ArchiveHeader.FieldKey("HLC"), value: 1))
+                header.append(.uint(key: ArchiveHeader.FieldKey("MOD"), value: 0o644))
+                try encoder.writeHeader(header)
+            }
+            try? comp.close()
+            try? dest.close()
+            let hardlinkOut = root.appendingPathComponent("hardlink-out", isDirectory: true)
+            do {
+                try BackupArchive.open(file: hardlinkArchive, into: hardlinkOut)
+                check("an archive carrying a hardlink cluster is refused", false)
+            } catch {
+                check(
+                    "an archive carrying a hardlink cluster is refused",
+                    error as? BackupArchive.ArchiveError == .cannotRead)
+            }
+        }
+
+        let overflowArchive = root.appendingPathComponent("overflow.szcast")
+        if let dest = ArchiveByteStream.fileStream(
+            path: FilePath(overflowArchive.path), mode: .writeOnly,
+            options: [.create, .truncate], permissions: FilePermissions(rawValue: 0o600)),
+            let comp = ArchiveByteStream.compressionStream(using: .lzfse, writingTo: dest)
+        {
+            try? ArchiveStream.withEncodeStream(writingTo: comp) { encoder in
+                let header = ArchiveHeader()
+                header.append(.uint(key: ArchiveHeader.FieldKey("TYP"), value: 70))
+                header.append(.string(key: ArchiveHeader.FieldKey("PAT"), value: "bomb.bin"))
+                header.append(.uint(key: ArchiveHeader.FieldKey("MOD"), value: 0o644))
+                header.append(.uint(key: ArchiveHeader.FieldKey("SIZ"), value: UInt64.max))
+                try encoder.writeHeader(header)
+            }
+            try? comp.close()
+            try? dest.close()
+            let overflowOut = root.appendingPathComponent("overflow-out", isDirectory: true)
+            do {
+                try BackupArchive.open(file: overflowArchive, into: overflowOut)
+                check("an archive claiming UInt64.max bytes is refused overflow-safely", false)
+            } catch {
+                check(
+                    "an archive claiming UInt64.max bytes is refused overflow-safely",
+                    error as? BackupArchive.ArchiveError == .cannotRead)
+            }
+        }
+
+        let validArchive = root.appendingPathComponent("out.szcast")
+        let tightOut = root.appendingPathComponent("tight-out", isDirectory: true)
+        do {
+            try BackupArchive.open(file: validArchive, into: tightOut, maxExtractedBytes: 1024)
+            check("an archive exceeding maxExtractedBytes is refused", false)
+        } catch {
+            check(
+                "an archive exceeding maxExtractedBytes is refused",
+                error as? BackupArchive.ArchiveError == .cannotRead)
+        }
+    }
+
+    static func validatesManifestAndBundleFields(in root: URL) {
+        let negBundle = BackupBundle(root: root.appendingPathComponent("neg-counts"))
+        try? negBundle.prepare([])
+        try? negBundle.writeManifest(
+            BackupManifest(appVersion: "1", createdAt: Date(), counts: ["clipboard": -1]))
+        do {
+            _ = try negBundle.readManifest()
+            check("a manifest with negative counts is refused", false)
+        } catch {
+            check("a manifest with negative counts is refused", error == .unreadable)
+        }
+
+        let corruptLearning = BackupBundle(root: root.appendingPathComponent("corrupt-learning"))
+        try? corruptLearning.prepare([.learning])
+        try? corruptLearning.write(Data("{bad json".utf8), to: corruptLearning.learningURL(.ranking))
+        do {
+            _ = try corruptLearning.decodeLearningIfPresent(
+                .ranking, as: [String: String].self)
+            check("corrupt learning JSON throws instead of silently returning nil", false)
+        } catch {
+            check("corrupt learning JSON throws instead of silently returning nil", true)
+        }
+
+        check("dot-prefixed unsafe names are rejected", !BackupBundle.isSafeName(".hidden"))
+        check("sanitized strips leading dots and whitespace", BackupBundle.sanitized(".. foo") == "foo")
     }
 
     // MARK: - Declarations

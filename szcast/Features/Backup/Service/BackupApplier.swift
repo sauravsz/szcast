@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Staged bundle → live stores. Everything merges except Launcher Learning, which replaces.
 @MainActor
@@ -18,30 +19,42 @@ enum BackupApplier {
         _ categories: Set<BackupCategory>, from bundle: BackupBundle, to core: AppCore
     ) async -> Summary {
         var summary = Summary()
-        if categories.contains(.configuration), let data = try? Data(contentsOf: bundle.settingsURL),
-            let backup = try? SettingsBackup(json: data)
-        {
-            summary.settings = backup.apply(to: core)
-        }
-        if categories.contains(.clipboard) {
-            summary.clipboard = await importClipboard(bundle, into: core.clipboardStore)
-            if summary.clipboard > 0 { core.clipboardStore.load() }
-        }
-        if categories.contains(.snippets) {
+        if categories.contains(.configuration) {
             do {
-                summary.snippets = try await applySnippets(bundle, to: core)
-                summary.snippetsNeedEnabling =
-                    summary.snippets > 0 && !core.settings.snippetsEnabled
+                let data = try Data(contentsOf: bundle.settingsURL)
+                let backup = try SettingsBackup(json: data)
+                summary.settings = backup.apply(to: core)
             } catch {
                 summary.problems.append(
-                    String(localized: "Couldn't import snippets: \(error.localizedDescription)"))
+                    "\(BackupCategory.configuration.descriptor.label): \(error.localizedDescription)"
+                )
             }
         }
+        if categories.contains(.clipboard) {
+            let result = await importClipboard(bundle, into: core.clipboardStore)
+            summary.clipboard = result.imported
+            if summary.clipboard > 0 { core.clipboardStore.load() }
+            if let problem = result.problem {
+                summary.problems.append(
+                    "\(BackupCategory.clipboard.descriptor.label): \(problem)")
+            }
+        }
+        if categories.contains(.snippets) {
+            let outcome = await applySnippets(bundle, to: core)
+            summary.snippets = outcome.imported
+            summary.snippetsNeedEnabling =
+                summary.snippets > 0 && !core.settings.snippetsEnabled
+            summary.problems.append(contentsOf: outcome.problems)
+        }
         if categories.contains(.notes) {
-            summary.notes = await applyNotes(bundle, to: core)
+            let outcome = await applyNotes(bundle, to: core)
+            summary.notes = outcome.imported
+            summary.problems.append(contentsOf: outcome.problems)
         }
         if categories.contains(.learning) {
-            summary.learning = applyLearning(bundle, to: core)
+            let outcome = applyLearning(bundle, to: core)
+            summary.learning = outcome.applied
+            summary.problems.append(contentsOf: outcome.problems)
         }
         return summary
     }
@@ -51,10 +64,23 @@ enum BackupApplier {
     /// Off-main and streamed: a restored history runs to hundreds of thousands of clips.
     private nonisolated static func importClipboard(
         _ bundle: BackupBundle, into store: ClipboardStore
-    ) async -> Int {
-        ClipboardStore.importStoredItems(
-            inDatabaseAt: store.dbURL, adoptingImagesInto: store.imagesDir,
-            bundle.clipboardItems().lazy.compactMap { staged($0, in: bundle) })
+    ) async -> (imported: Int, problem: String?) {
+        let firstProblem = OSAllocatedUnfairLock<String?>(initialState: nil)
+        do {
+            let items = try bundle.streamClipboardItems { error in
+                firstProblem.withLock { current in
+                    guard current == nil else { return }
+                    current = error?.localizedDescription
+                        ?? BackupFormatError.unreadable.localizedDescription
+                }
+            }
+            let count = ClipboardStore.importStoredItems(
+                inDatabaseAt: store.dbURL, adoptingImagesInto: store.imagesDir,
+                items.lazy.compactMap { staged($0, in: bundle) })
+            return (count, firstProblem.withLock { $0 })
+        } catch {
+            return (0, error.localizedDescription)
+        }
     }
 
     /// The row still points into staging; the store adopts the blob once it accepts the clip.
@@ -86,48 +112,137 @@ enum BackupApplier {
         }
     }
 
-    private static func applySnippets(_ bundle: BackupBundle, to core: AppCore) async throws -> Int {
-        let documents = bundle.documents(in: bundle.snippetsDirectory, extension: "md")
-        guard !documents.isEmpty else { return 0 }
-        // Started first, so imported snippets reach the launcher at once rather than on relaunch.
-        if core.settings.snippetsEnabled { await core.snippetsStore.start() }
-        let existing = Set(core.snippetsStore.snippets.map { Pair($0.snippet.name, $0.snippet.text) })
-        let incoming = documents.compactMap { document in
-            try? SnippetMarkdownSerializer.parse(
-                content: document.contents,
-                fileURL: bundle.snippetsDirectory.appendingPathComponent(document.name))
+    private static func applySnippets(
+        _ bundle: BackupBundle, to core: AppCore
+    ) async -> (imported: Int, problems: [String]) {
+        let (documents, readErrors) = bundle.readDocuments(
+            in: bundle.snippetsDirectory, extension: "md")
+        var problems = readErrors.map {
+            String(localized: "Couldn't import snippets: \($0)")
+        }
+        guard !documents.isEmpty else { return (0, problems) }
+
+        let existingRecords: [StoredSnippet]
+        if core.settings.snippetsEnabled {
+            // Started first, so imported snippets reach the launcher at once rather than on relaunch.
+            await core.snippetsStore.start()
+            if case .failed(let message) = core.snippetsStore.state {
+                problems.append(String(localized: "Couldn't import snippets: \(message)"))
+                return (0, problems)
+            }
+            existingRecords = core.snippetsStore.snippets
+        } else {
+            do {
+                let repo = SnippetRepository(
+                    snippetsDirectory: core.snippetsStore.snippetsDirectory)
+                existingRecords = try repo.load().records
+            } catch {
+                problems.append(
+                    String(localized: "Couldn't import snippets: \(error.localizedDescription)"))
+                return (0, problems)
+            }
+        }
+
+        let existing = Set(existingRecords.map { Pair($0.snippet.name, $0.snippet.text) })
+        var incoming: [Snippet] = []
+        for document in documents {
+            do {
+                let parsed = try SnippetMarkdownSerializer.parse(
+                    content: document.contents,
+                    fileURL: bundle.snippetsDirectory.appendingPathComponent(document.name))
+                incoming.append(parsed)
+            } catch {
+                problems.append(
+                    String(localized: "Couldn't import snippets: \(error.localizedDescription)"))
+            }
         }
         // Deduped, so importing the same backup twice doesn't leave a second copy of everything.
         let fresh = incoming.filter { !existing.contains(Pair($0.name, $0.text)) }
-        guard !fresh.isEmpty else { return 0 }
-        return try await core.snippetsStore.importSnippets(fresh).count
+        guard !fresh.isEmpty else { return (0, problems) }
+        do {
+            let count = try await core.snippetsStore.importSnippets(fresh).count
+            return (count, problems)
+        } catch {
+            problems.append(
+                String(localized: "Couldn't import snippets: \(error.localizedDescription)"))
+            return (0, problems)
+        }
     }
 
-    private static func applyNotes(_ bundle: BackupBundle, to core: AppCore) async -> Int {
-        let documents = bundle.documents(in: bundle.notesDirectory, extension: "md")
-        guard !documents.isEmpty else { return 0 }
-        return await core.notesStore.importNotes(
+    private static func applyNotes(
+        _ bundle: BackupBundle, to core: AppCore
+    ) async -> (imported: Int, problems: [String]) {
+        let (documents, readErrors) = bundle.readDocuments(
+            in: bundle.notesDirectory, extension: "md")
+        var problems = readErrors.map {
+            "\(BackupCategory.notes.descriptor.label): \($0)"
+        }
+        guard !documents.isEmpty else { return (0, problems) }
+
+        var operationError: String?
+        let previousOnIssue = core.notesStore.onIssue
+        core.notesStore.onIssue = { issue in
+            if case .operation(let failure) = issue, operationError == nil {
+                operationError = failure.localizedDescription
+            }
+            previousOnIssue?(issue)
+        }
+        defer { core.notesStore.onIssue = previousOnIssue }
+
+        let imported = await core.notesStore.importNotes(
             documents.map {
                 NotesRepository.Incoming(
                     title: ($0.name as NSString).deletingPathExtension, source: $0.contents)
             })
+        if let operationError {
+            problems.append("\(BackupCategory.notes.descriptor.label): \(operationError)")
+        }
+        return (imported, problems)
     }
 
-    private static func applyLearning(_ bundle: BackupBundle, to core: AppCore) -> Int {
+    private static func applyLearning(
+        _ bundle: BackupBundle, to core: AppCore
+    ) -> (applied: Int, problems: [String]) {
         var applied = 0
-        if let visits = bundle.decodeLearning(.ranking, as: [String: LauncherVisit].self) {
-            core.launcherRanking.replace(visits)
-            applied += visits.count
+        var problems: [String] = []
+        let label = BackupCategory.learning.descriptor.label
+
+        var decodedVisits: [String: LauncherVisit]?
+        var decodedEmoji: [FrequentEmoji]?
+        var decodedCalc: [CalcHistoryEntry]?
+
+        do {
+            decodedVisits = try bundle.decodeLearningIfPresent(
+                .ranking, as: [String: LauncherVisit].self)
+        } catch {
+            problems.append("\(label): \(error.localizedDescription)")
         }
-        if let records = bundle.decodeLearning(.emoji, as: [FrequentEmoji].self) {
-            core.frequentEmoji.replace(records)
-            applied += records.count
+        do {
+            decodedEmoji = try bundle.decodeLearningIfPresent(
+                .emoji, as: [FrequentEmoji].self)
+        } catch {
+            problems.append("\(label): \(error.localizedDescription)")
         }
-        if let entries = bundle.decodeLearning(.calculator, as: [CalcHistoryEntry].self) {
-            core.calcHistory.replace(entries)
-            applied += entries.count
+        do {
+            decodedCalc = try bundle.decodeLearningIfPresent(
+                .calculator, as: [CalcHistoryEntry].self)
+        } catch {
+            problems.append("\(label): \(error.localizedDescription)")
         }
-        return applied
+
+        if let decodedVisits {
+            core.launcherRanking.replace(decodedVisits)
+            applied += decodedVisits.count
+        }
+        if let decodedEmoji {
+            core.frequentEmoji.replace(decodedEmoji)
+            applied += decodedEmoji.count
+        }
+        if let decodedCalc {
+            core.calcHistory.replace(decodedCalc)
+            applied += decodedCalc.count
+        }
+        return (applied, problems)
     }
 
     /// Name and body together, so two snippets sharing one name still both survive an import.

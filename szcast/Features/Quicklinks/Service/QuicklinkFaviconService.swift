@@ -102,13 +102,24 @@ public enum QuicklinkFaviconService {
     // MARK: - Network Fetching
 
     private static func downloadFavicon(forHost host: String) async -> Data? {
-        guard let encodedHost = host.addingPercentEncoding(withAllowedCharacters: .urlHostAllowed),
-              !encodedHost.isEmpty else { return nil }
+        var googleComponents = URLComponents(string: "https://www.google.com/s2/favicons")
+        googleComponents?.queryItems = [
+            URLQueryItem(name: "domain", value: host),
+            URLQueryItem(name: "sz", value: "128")
+        ]
+        var ddgComponents = URLComponents()
+        ddgComponents.scheme = "https"
+        ddgComponents.host = "icons.duckduckgo.com"
+        ddgComponents.path = "/ip3/\(host).ico"
+        var directComponents = URLComponents()
+        directComponents.scheme = "https"
+        directComponents.host = host
+        directComponents.path = "/favicon.ico"
 
         let candidateURLs: [URL] = [
-            URL(string: "https://www.google.com/s2/favicons?domain=\(encodedHost)&sz=128"),
-            URL(string: "https://icons.duckduckgo.com/ip3/\(encodedHost).ico"),
-            URL(string: "https://\(encodedHost)/favicon.ico")
+            googleComponents?.url,
+            ddgComponents.url,
+            directComponents.url
         ].compactMap { $0 }
 
         for url in candidateURLs {
@@ -136,7 +147,10 @@ public enum QuicklinkFaviconService {
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200, !data.isEmpty else {
+            guard let http = response as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  !data.isEmpty
+            else {
                 return nil
             }
             return data

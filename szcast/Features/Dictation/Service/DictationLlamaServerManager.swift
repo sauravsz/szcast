@@ -23,6 +23,9 @@ final class DictationLlamaServerManager {
     private var prewarmedPort: Int?
     private var prewarmTask: Task<Void, Never>?
     private var idleTask: Task<Void, Never>?
+    private var startingTask: Task<URL, Error>?
+    private var startingModel: DictationTextModel?
+    private static var inFlightDownloads: [DictationTextModel: Task<URL?, Never>] = [:]
     private(set) var currentIdleRelease: DictationIdleRelease = .never
 
     static let defaultPort: Int = 51143
@@ -171,27 +174,42 @@ final class DictationLlamaServerManager {
         if let existing = resolveGGUFModel(for: active) {
             return existing
         }
-        let destination = defaultDestinationURL(for: active)
-        try? FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let inFlight = inFlightDownloads[active] {
+            return await inFlight.value
+        }
 
-        for mirror in active.downloadURLs {
-            var request = URLRequest(url: mirror)
-            request.timeoutInterval = 120.0
-            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
-            if let (tempURL, response) = try? await Self.session.download(for: request),
-               let http = response as? HTTPURLResponse, http.statusCode == 200 {
-                do {
-                    if FileManager.default.fileExists(atPath: destination.path) {
-                        try FileManager.default.removeItem(at: destination)
+        let task = Task<URL?, Never> {
+            let destination = defaultDestinationURL(for: active)
+            try? FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+            for mirror in active.downloadURLs {
+                var request = URLRequest(url: mirror)
+                request.timeoutInterval = 120.0
+                request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
+                if let (tempURL, response) = try? await Self.session.download(for: request),
+                   let http = response as? HTTPURLResponse, http.statusCode == 200 {
+                    do {
+                        if FileManager.default.fileExists(atPath: destination.path) {
+                            try FileManager.default.removeItem(at: destination)
+                        }
+                        try FileManager.default.moveItem(at: tempURL, to: destination)
+                        return destination
+                    } catch {
+                        try? FileManager.default.removeItem(at: tempURL)
+                        continue
                     }
-                    try FileManager.default.moveItem(at: tempURL, to: destination)
-                    return destination
-                } catch {
-                    continue
                 }
             }
+            return nil
         }
-        return nil
+        inFlightDownloads[active] = task
+        defer {
+            if inFlightDownloads[active] == task {
+                inFlightDownloads.removeValue(forKey: active)
+            }
+        }
+        return await task.value
     }
 
     nonisolated static func resolveGGUFModel(for model: DictationTextModel = activeTextModel()) -> URL? {
@@ -248,6 +266,15 @@ final class DictationLlamaServerManager {
         idleTask = nil
 
         let targetModel = model ?? Self.activeTextModel()
+        while let inFlight = startingTask {
+            if !forceRestart, startingModel == targetModel {
+                return try await inFlight.value
+            }
+            inFlight.cancel()
+            _ = try? await inFlight.value
+        }
+        try Task.checkCancellation()
+
         let port = runningPort ?? Self.defaultPort
         let baseURL = URL(string: "http://127.0.0.1:\(port)")!
 
@@ -256,20 +283,49 @@ final class DictationLlamaServerManager {
             return baseURL
         }
 
+        let task = Task<URL, Error> { @MainActor [weak self] in
+            guard let self else { throw CancellationError() }
+            return try await self.launchOrAdoptServer(
+                targetModel: targetModel,
+                port: port,
+                baseURL: baseURL,
+                forceRestart: forceRestart
+            )
+        }
+        startingTask = task
+        startingModel = targetModel
+        defer {
+            if startingTask == task {
+                startingTask = nil
+                startingModel = nil
+            }
+        }
+        return try await task.value
+    }
+
+    private func launchOrAdoptServer(
+        targetModel: DictationTextModel,
+        port: Int,
+        baseURL: URL,
+        forceRestart: Bool
+    ) async throws -> URL {
         // Adopt an already-healthy server for the same model instead of colliding on the port.
         if !forceRestart, process == nil, await checkHealth(baseURL: baseURL),
            await runningModelMatches(baseURL: baseURL, expectedFileName: targetModel.fileName) {
+            try Task.checkCancellation()
             Self.logger.info("Adopted existing llama-server for \(targetModel.fileName) on \(baseURL.absoluteString)")
             self.runningPort = port
             self.runningModel = targetModel
             scheduleIdleShutdown(idleRelease: currentIdleRelease)
             return baseURL
         }
+        try Task.checkCancellation()
 
-        stop()
+        stopRunningProcessOnly()
         await OffMainModelTeardown.perform {
             Self.terminateOrphanListenersOffMain(on: port)
         }
+        try Task.checkCancellation()
 
         guard let modelURL = Self.resolveGGUFModel(for: targetModel) else {
             throw NSError(
@@ -278,7 +334,11 @@ final class DictationLlamaServerManager {
             )
         }
         guard let binaryURL = Self.resolveServerBinary() else {
-            throw NSError(domain: "DictationLlamaServer", code: 2, userInfo: [NSLocalizedDescriptionKey: "llama-server binary not found"])
+            throw NSError(
+                domain: "DictationLlamaServer",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "llama-server binary not found"]
+            )
         }
 
         let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
@@ -315,27 +375,53 @@ final class DictationLlamaServerManager {
         self.prewarmedModel = nil
         self.prewarmedPort = nil
 
-        // Poll at 25ms initially (server is typically ready within ~600ms without spec overhead).
-        for i in 0..<150 {
+        do {
+            // Poll at 25ms initially (server is typically ready within ~600ms without spec overhead).
+            for i in 0..<150 {
+                try Task.checkCancellation()
+                if await checkHealth(baseURL: baseURL) {
+                    try Task.checkCancellation()
+                    Self.logger.info("llama-server running on \(baseURL.absoluteString)")
+                    scheduleIdleShutdown(idleRelease: currentIdleRelease)
+                    return baseURL
+                }
+                if !p.isRunning {
+                    throw NSError(
+                        domain: "DictationLlamaServer",
+                        code: 3,
+                        userInfo: [NSLocalizedDescriptionKey: "llama-server process exited"]
+                    )
+                }
+                let sleepMs = i < 40 ? 25 : 100
+                try await Task.sleep(for: .milliseconds(sleepMs))
+            }
+
+            try Task.checkCancellation()
             if await checkHealth(baseURL: baseURL) {
-                Self.logger.info("llama-server running on \(baseURL.absoluteString)")
                 scheduleIdleShutdown(idleRelease: currentIdleRelease)
                 return baseURL
             }
-            if !p.isRunning {
-                throw NSError(domain: "DictationLlamaServer", code: 3, userInfo: [NSLocalizedDescriptionKey: "llama-server process exited"])
+        } catch {
+            if p.isRunning { p.terminate() }
+            if self.process === p {
+                self.process = nil
+                self.runningPort = nil
+                self.runningModel = nil
             }
-            let sleepMs = i < 40 ? 25 : 100
-            try? await Task.sleep(for: .milliseconds(sleepMs))
-        }
-
-        if await checkHealth(baseURL: baseURL) {
-            scheduleIdleShutdown(idleRelease: currentIdleRelease)
-            return baseURL
+            throw error
         }
 
         p.terminate()
-        throw NSError(domain: "DictationLlamaServer", code: 4, userInfo: [NSLocalizedDescriptionKey: "llama-server health check timed out"])
+        if self.process === p {
+            self.process = nil
+            self.runningPort = nil
+            self.runningModel = nil
+        }
+        throw NSError(
+            domain: "DictationLlamaServer",
+            code: 4,
+            userInfo: [NSLocalizedDescriptionKey: "llama-server health check timed out"]
+        )
     }
 
     private func checkHealth(baseURL: URL) async -> Bool {
@@ -426,6 +512,13 @@ final class DictationLlamaServerManager {
     }
 
     func stop() {
+        startingTask?.cancel()
+        startingTask = nil
+        startingModel = nil
+        stopRunningProcessOnly()
+    }
+
+    private func stopRunningProcessOnly() {
         idleTask?.cancel()
         idleTask = nil
         prewarmTask?.cancel()

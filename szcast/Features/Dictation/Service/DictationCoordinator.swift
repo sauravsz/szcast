@@ -38,7 +38,7 @@ final class DictationCoordinator {
     let dictionaryStore: DictationDictionaryStore
     let wordRepository: DictationWordRepository
     let patternStore: DictationPatternStore
-    let voiceProfileStore = DictationVoiceProfileStore()
+    let voiceProfileStore: DictationVoiceProfileStore
     private(set) var insightsRevealToken: Int = 0
     let historyStore: DictationHistoryStore
     let s1Downloader = DictationS1Downloader()
@@ -47,7 +47,7 @@ final class DictationCoordinator {
     private let deepgramAudio = DeepgramAudioService()
     private let groqPolish = GroqPolishService()
     private let livePreviewCoordinator = DictationLivePreviewCoordinator()
-    let transformStore = DictationTransformStore()
+    let transformStore: DictationTransformStore
     @ObservationIgnored var aiTextCompletion: TranscriptAIService.AICleanupHandler?
     @ObservationIgnored var byokGroqAPIKey: (@MainActor () -> String?)?
     @ObservationIgnored var ollamaConnectionConfig: (@MainActor () -> (baseURL: String, defaultModel: String?)?)?
@@ -133,6 +133,8 @@ final class DictationCoordinator {
         wordRepository: DictationWordRepository? = nil,
         historyStore: DictationHistoryStore? = nil,
         patternStore: DictationPatternStore? = nil,
+        voiceProfileStore: DictationVoiceProfileStore? = nil,
+        transformStore: DictationTransformStore? = nil,
         confirmEnable: @escaping () async -> Bool,
         showMessage: @escaping (String, DialogTone) -> Void
     ) {
@@ -145,6 +147,8 @@ final class DictationCoordinator {
         self.wordRepository = wordRepository ?? DictationWordRepository()
         self.historyStore = historyStore ?? DictationHistoryStore()
         self.patternStore = patternStore ?? DictationPatternStore()
+        self.voiceProfileStore = voiceProfileStore ?? DictationVoiceProfileStore()
+        self.transformStore = transformStore ?? DictationTransformStore()
         self.confirmEnable = confirmEnable
         self.showMessage = showMessage
         self.dictionaryStore.selfLearningEnabled = settings.dictationAutoLearnDictionary
@@ -525,7 +529,7 @@ final class DictationCoordinator {
         releaseGraceTask = nil
         autoLearnTask?.cancel()
         autoLearnTask = nil
-        let shouldReadSelection = settings.dictationCommandModeEnabled
+        let shouldReadSelection = settings.dictationCommandModeEnabled && !rawModeSession
         let shouldReadCaret = settings.dictationPillPosition == .nearCaret && target?.ownEditor == nil
         let checkSecurity = (field == nil && settings.dictationDestination == .paste)
         let wakeSnapshot = (checkSecurity || shouldReadSelection || shouldReadCaret)
@@ -628,6 +632,7 @@ final class DictationCoordinator {
                 await stream.start(apiKey: dgKey, model: dgModel, language: dgLang, keyterms: dgTerms)
             }
         } else {
+            deepgramStream = nil
             deepgramStreamActive = false
         }
         startTask = Task { [weak self] in
@@ -919,6 +924,9 @@ final class DictationCoordinator {
                     if settings.dictationCloudSpeechProvider == .deepgram, deepgramStreamActive, let stream = deepgramStream {
                         deepgramStreamActive = false
                         streamText = await stream.finish()
+                        if deepgramStream === stream {
+                            deepgramStream = nil
+                        }
                     }
                     if let streamText, !streamText.isEmpty {
                         timed = TimedTranscript(text: streamText)
@@ -963,7 +971,7 @@ final class DictationCoordinator {
                 }
                 let wallAsrMs = (CFAbsoluteTimeGetCurrent() - asrStart) * 1000
                 let formatStart = CFAbsoluteTimeGetCurrent()
-                let transcript = timed.text
+                let transcript = DictationInsertionContext.stripControlCharacters(timed.text)
                 guard token == current else { return }
 
                 var processed = transcript
@@ -1068,7 +1076,10 @@ final class DictationCoordinator {
                     hasOllamaModel: !ollamaConfig.model.isEmpty
                 )
 
-                if let selectedText = self.commandModeSelectedText, !selectedText.isEmpty {
+                if settings.dictationCommandModeEnabled,
+                   !rawModeSession,
+                   let selectedText = self.commandModeSelectedText,
+                   !selectedText.isEmpty {
                     // Command Mode: Rewrites highlighted text using voice instruction
                     if let rewritten = await TranscriptAIService.runTransform(
                         text: selectedText,
@@ -1158,6 +1169,7 @@ final class DictationCoordinator {
                     }
                 }
 
+                processed = DictationInsertionContext.stripControlCharacters(processed)
                 processed = AvroPhoneticConverter.normalizeIfNeeded(
                     processed,
                     bengaliMode: settings.dictationBengaliMode,
@@ -1221,6 +1233,7 @@ final class DictationCoordinator {
                 text = submitSplit.text
                 let cursorSplit = DictationTextFormatter.extractCursorMarker(from: text)
                 text = cursorSplit.text
+                text = DictationInsertionContext.stripControlCharacters(text)
                 let cursorOffset = cursorSplit.cursorOffsetFromEnd
                 let plainTextOnly = (appCategory == .code || appCategory == .notes || rawModeSession)
                 let target = self.target
@@ -1553,14 +1566,18 @@ final class DictationCoordinator {
                        samplesToKeep, model: rescueModel, language: activeLanguage,
                        useVAD: settings.dictationVADEnabled
                    ),
-                   !timed.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                   !DictationInsertionContext.stripControlCharacters(timed.text)
+                       .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 {
-                    let formatted = DictationS1Settings.normalizeSentenceCapitalization(
-                        DictationTextFormatter.format(timed.text, context: nil)
+                    let cleanRawText = DictationInsertionContext.stripControlCharacters(timed.text)
+                    let formatted = DictationInsertionContext.stripControlCharacters(
+                        DictationS1Settings.normalizeSentenceCapitalization(
+                            DictationTextFormatter.format(cleanRawText, context: nil)
+                        )
                     )
                     historyStore.add(
                         text: formatted,
-                        rawText: timed.text,
+                        rawText: cleanRawText,
                         duration: Double(samplesToKeep.count) / Double(DictationWire.sampleRate),
                         appName: frontApp?.localizedName,
                         appBundleID: frontApp?.bundleIdentifier,
@@ -1626,6 +1643,7 @@ final class DictationCoordinator {
         deepgramStreamActive = false
         activeTranscriptionSamples = []
         let pendingStream = deepgramStream
+        deepgramStream = nil
         Task { await pendingStream?.cancel() }
         livePreviewCoordinator.stop()
         panel.state.previewText = ""
@@ -1826,8 +1844,9 @@ final class DictationCoordinator {
                     language: language,
                     useVAD: settings.dictationVADEnabled
                 )
+                let cleanRawText = DictationInsertionContext.stripControlCharacters(timed.text)
                 let processed = self.applyPostProcessingPipeline(
-                    transcript: timed.text,
+                    transcript: cleanRawText,
                     bundleID: item.appBundleID,
                     model: chosenModel,
                     allowVoiceSubmit: false
@@ -1839,7 +1858,7 @@ final class DictationCoordinator {
                 self.historyStore.updateTranscription(
                     id: item.id,
                     text: processed,
-                    rawText: timed.text,
+                    rawText: cleanRawText,
                     modelID: chosenModel.rawValue,
                     words: timed.words,
                     segments: timed.segments
@@ -1863,7 +1882,7 @@ final class DictationCoordinator {
         model: DictationModel,
         allowVoiceSubmit: Bool
     ) -> String {
-        var processed = transcript
+        var processed = DictationInsertionContext.stripControlCharacters(transcript)
         processed = DictationTextFormatter.stripHallucinations(processed)
         if settings.dictationS1Enabled || settings.dictationDeterministicBacktracks {
             processed = DictationTextFormatter.resolveBacktracks(processed)
@@ -1910,7 +1929,8 @@ final class DictationCoordinator {
         if allowVoiceSubmit, settings.dictationVoiceSubmit {
             text = DictationTextFormatter.extractTrailingSubmitCommand(text).text
         }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DictationInsertionContext.stripControlCharacters(text)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func executeVoiceMetaCommand(
@@ -2200,7 +2220,7 @@ final class DictationCoordinator {
                     diarizeSpeakers: settings.dictationSpeakerCount
                 )
             }
-            let transcript = timed.text
+            let transcript = DictationInsertionContext.stripControlCharacters(timed.text)
 
             var processed = transcript
             processed = DictationTextFormatter.stripHallucinations(processed)
@@ -2270,9 +2290,11 @@ final class DictationCoordinator {
                 localModel: resolved.model
             )
 
-            let text = DictationTextFormatter.format(
-                processed, context: nil,
-                adaptCapitalization: settings.dictationAdaptsCapitalization
+            let text = DictationInsertionContext.stripControlCharacters(
+                DictationTextFormatter.format(
+                    processed, context: nil,
+                    adaptCapitalization: settings.dictationAdaptsCapitalization
+                )
             )
 
             guard !text.isEmpty else {

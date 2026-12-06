@@ -126,6 +126,11 @@ struct StatsFeatureTests {
             "Menu bar network rows place upload on top and download on bottom"
         )
 
+        // 10. AppleSMCReader zero-value decoding regression (valid 0.0 must not be dropped)
+        expect(AppleSMCReader.decode(dataType: "flt ", bytes: [0, 0, 0, 0]) == 0.0, "Decodes flt 0.0 instead of nil")
+        expect(AppleSMCReader.decode(dataType: "sp78", bytes: [0, 0]) == 0.0, "Decodes sp78 0.0 instead of nil")
+        expect(AppleSMCReader.decode(dataType: "ui16", bytes: [0, 0]) == 0.0, "Decodes ui16 0.0 instead of nil")
+
         if failures > 0 {
             print("FAILED: \(failures) failures in stats feature test")
             exit(1)

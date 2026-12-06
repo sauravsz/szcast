@@ -80,6 +80,7 @@ struct DictationInsightsDashboardView: View {
 
     @State private var selectedWindow: DashboardTimeWindow = .all
     @State private var cachedMetrics: DictationIntelligenceMetrics = .empty
+    @State private var cachedLifetimeMetrics: DictationIntelligenceMetrics = .empty
     @State private var copiedNotice = false
     @State private var showingClearConfirmation = false
     @State private var showingVoiceProfileSheet = false
@@ -87,23 +88,16 @@ struct DictationInsightsDashboardView: View {
     @State private var copyResetTask: Task<Void, Never>?
 
     private struct MetricsCacheKey: Equatable {
-        let count: Int
-        let firstID: UUID?
-        let lastID: UUID?
-        let firstTextLength: Int
+        let totalWordCount: Int
+        let mutationCount: Int
         let window: DashboardTimeWindow
     }
 
-    private var items: [DictationHistoryItem] {
-        coordinator.historyStore.items
-    }
-
     private var cacheKey: MetricsCacheKey {
-        MetricsCacheKey(
-            count: items.count,
-            firstID: items.first?.id,
-            lastID: items.last?.id,
-            firstTextLength: items.first?.text.count ?? 0,
+        let store = coordinator.historyStore.store
+        return MetricsCacheKey(
+            totalWordCount: store.totalDictationWordCount(),
+            mutationCount: store.mutationCount,
             window: selectedWindow
         )
     }
@@ -183,12 +177,9 @@ struct DictationInsightsDashboardView: View {
             Text("This will permanently clear all recorded dictation history and reset intelligence telemetry.")
         }
         .sheet(isPresented: $showingVoiceProfileSheet) {
-            let lifetimeMetrics = selectedWindow == .all
-                ? cachedMetrics
-                : DictationIntelligenceMetrics.compute(from: items, window: .all)
             DictationVoiceProfileSheet(
                 store: coordinator.voiceProfileStore,
-                metrics: lifetimeMetrics,
+                metrics: cachedLifetimeMetrics,
                 onRefresh: {
                     coordinator.refreshVoiceProfileIfEligible(force: true)
                 }
@@ -197,9 +188,24 @@ struct DictationInsightsDashboardView: View {
     }
 
     private func recomputeMetrics() {
-        let computed = DictationIntelligenceMetrics.compute(from: items, window: selectedWindow)
+        let store = coordinator.historyStore.store
+        let samples = store.dictationAnalyticsSamples(limit: 5_000)
+        let recent = store.all(kind: .dictation, limit: 8).map { $0.toHistoryItem() }
+        let computed = DictationIntelligenceMetrics.compute(
+            from: samples,
+            recentItems: recent,
+            window: selectedWindow
+        )
+        let lifetime = selectedWindow == .all
+            ? computed
+            : DictationIntelligenceMetrics.compute(
+                from: samples,
+                recentItems: recent,
+                window: .all
+            )
         withAnimation(DashboardMetricsMotion.gentle) {
             cachedMetrics = computed
+            cachedLifetimeMetrics = lifetime
         }
     }
 
@@ -1621,23 +1627,45 @@ struct DictationIntelligenceMetrics {
         from allItems: [DictationHistoryItem],
         window: DashboardTimeWindow = .all
     ) -> DictationIntelligenceMetrics {
+        let samples = allItems.map {
+            DictationAnalyticsSample(
+                id: $0.id,
+                createdAt: $0.timestamp,
+                duration: $0.duration,
+                text: $0.text,
+                rawText: $0.rawText,
+                appName: $0.appName,
+                appBundleID: $0.appBundleID,
+                wordCount: $0.wordCount
+            )
+        }
+        return compute(from: samples, recentItems: allItems, window: window)
+    }
+
+    static func compute(
+        from allSamples: [DictationAnalyticsSample],
+        recentItems: [DictationHistoryItem] = [],
+        window: DashboardTimeWindow = .all
+    ) -> DictationIntelligenceMetrics {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-
-        let items: [DictationHistoryItem]
-        if let filterDays = window.filterDays,
-           let cutoff = calendar.date(byAdding: .day, value: -(filterDays - 1), to: today) {
-            items = allItems.filter { $0.timestamp >= cutoff }
-        } else {
-            items = allItems
+        let cutoff = window.filterDays.flatMap {
+            calendar.date(byAdding: .day, value: -($0 - 1), to: today)
         }
 
-        let totalItems = items.count
-        let totalWords = items.reduce(0) { $0 + $1.wordCount }
-        let totalDuration = items.reduce(0.0) { $0 + $1.duration }
+        let samples: [DictationAnalyticsSample]
+        if let cutoff {
+            samples = allSamples.filter { $0.createdAt >= cutoff }
+        } else {
+            samples = allSamples
+        }
+
+        let totalItems = samples.count
+        let totalWords = samples.reduce(0) { $0 + max(0, $1.wordCount) }
+        let totalDuration = samples.reduce(0.0) { $0 + $1.duration }
 
         // Speech Velocity (Words per minute)
-        let validWPMItems = items.filter { $0.duration >= 0.5 && $0.wordCount > 0 }
+        let validWPMItems = samples.filter { $0.duration >= 0.5 && $0.wordCount > 0 }
         let validWords = validWPMItems.reduce(0) { $0 + $1.wordCount }
         let validDuration = validWPMItems.reduce(0.0) { $0 + $1.duration }
         let wpm: Int
@@ -1670,13 +1698,17 @@ struct DictationIntelligenceMetrics {
         var punctuationInserted = 0
         var wordsCorrected = 0
 
-        for item in items {
-            let raw = item.rawText.trimmingCharacters(in: .whitespacesAndNewlines)
-            let txt = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        for sample in samples {
+            let raw = sample.rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let txt = sample.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !raw.isEmpty && !txt.isEmpty && raw != txt {
                 fixesCount += 1
-                let rawWords = raw.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
-                let cleanWords = txt.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+                let rawWords = raw.lowercased()
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                let cleanWords = txt.lowercased()
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
 
                 let rawFillers = rawWords.filter { fillerTokens.contains($0) }.count
                 let cleanFillers = cleanWords.filter { fillerTokens.contains($0) }.count
@@ -1686,23 +1718,25 @@ struct DictationIntelligenceMetrics {
                 let cleanPunct = txt.unicodeScalars.filter { punctuationCharacters.contains($0) }.count
                 punctuationInserted += max(0, cleanPunct - rawPunct)
 
-                wordsCorrected += max(1, abs(rawWords.count - cleanWords.count) + zip(rawWords, cleanWords).filter { $0 != $1 }.count)
+                let countDiff = abs(rawWords.count - cleanWords.count)
+                let changedWords = zip(rawWords, cleanWords).filter { $0 != $1 }.count
+                wordsCorrected += max(1, countDiff + changedWords)
             }
         }
 
         // App workflow breakdown (including per-app session count)
         var appWordMap: [String: (bundleID: String?, words: Int, sessions: Int)] = [:]
-        for item in items {
+        for sample in samples {
             let name: String
-            if let appName = item.appName, !appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if let appName = sample.appName, !appName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 name = appName
             } else {
                 name = "System Input"
             }
-            let cur = appWordMap[name] ?? (bundleID: item.appBundleID, words: 0, sessions: 0)
+            let cur = appWordMap[name] ?? (bundleID: sample.appBundleID, words: 0, sessions: 0)
             appWordMap[name] = (
-                bundleID: cur.bundleID ?? item.appBundleID,
-                words: cur.words + item.wordCount,
+                bundleID: cur.bundleID ?? sample.appBundleID,
+                words: cur.words + max(0, sample.wordCount),
                 sessions: cur.sessions + 1
             )
         }
@@ -1722,10 +1756,10 @@ struct DictationIntelligenceMetrics {
 
         // Streaks always reflect full lifetime cadence for continuity
         var allDayCounts: [Date: (words: Int, sessions: Int)] = [:]
-        for item in allItems {
-            let day = calendar.startOfDay(for: item.timestamp)
+        for sample in allSamples {
+            let day = calendar.startOfDay(for: sample.createdAt)
             let cur = allDayCounts[day] ?? (words: 0, sessions: 0)
-            allDayCounts[day] = (words: cur.words + item.wordCount, sessions: cur.sessions + 1)
+            allDayCounts[day] = (words: cur.words + max(0, sample.wordCount), sessions: cur.sessions + 1)
         }
 
         var currentStreak = 0
@@ -1782,7 +1816,25 @@ struct DictationIntelligenceMetrics {
         }
 
         let dailyAverageWords = cadenceDays > 0 ? (totalWindowWords / cadenceDays) : 0
-        let recentTransformations = Array(items.prefix(3))
+        let recentTransformations: [DictationHistoryItem]
+        if !recentItems.isEmpty {
+            let filteredRecent = cutoff.map { cutoff in
+                recentItems.filter { $0.timestamp >= cutoff }
+            } ?? recentItems
+            recentTransformations = Array(filteredRecent.prefix(3))
+        } else {
+            recentTransformations = samples.prefix(3).map {
+                DictationHistoryItem(
+                    id: $0.id,
+                    timestamp: $0.createdAt,
+                    text: $0.text,
+                    rawText: $0.rawText,
+                    duration: $0.duration,
+                    appName: $0.appName,
+                    appBundleID: $0.appBundleID
+                )
+            }
+        }
 
         return DictationIntelligenceMetrics(
             totalItems: totalItems,
@@ -1808,10 +1860,26 @@ struct DictationIntelligenceMetrics {
 
 // MARK: - Dictation Audio Player
 
+private final class AudioPlayerDelegateBridge: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
+    let generation: UInt64
+    let onFinish: @Sendable (UInt64) -> Void
+
+    init(generation: UInt64, onFinish: @escaping @Sendable (UInt64) -> Void) {
+        self.generation = generation
+        self.onFinish = onFinish
+    }
+
+    func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+        onFinish(generation)
+    }
+}
+
 @MainActor
 @Observable
-final class DictationAudioPlayer: NSObject, AVAudioPlayerDelegate {
+final class DictationAudioPlayer {
     private var player: AVAudioPlayer?
+    private var delegateBridge: AudioPlayerDelegateBridge?
+    private var playbackGeneration: UInt64 = 0
     private(set) var playingID: UUID?
 
     func toggle(id: UUID, url: URL) {
@@ -1820,27 +1888,37 @@ final class DictationAudioPlayer: NSObject, AVAudioPlayerDelegate {
             return
         }
         stop()
+        playbackGeneration &+= 1
+        let gen = playbackGeneration
         do {
             let p = try AVAudioPlayer(contentsOf: url)
-            p.delegate = self
+            let bridge = AudioPlayerDelegateBridge(generation: gen) { [weak self] finishedGen in
+                Task { @MainActor [weak self] in
+                    guard let self, self.playbackGeneration == finishedGen else { return }
+                    self.stop()
+                }
+            }
+            p.delegate = bridge
             p.prepareToPlay()
-            p.play()
+            guard p.play() else {
+                playingID = nil
+                return
+            }
+            delegateBridge = bridge
             player = p
             playingID = id
         } catch {
+            delegateBridge = nil
             playingID = nil
         }
     }
 
     func stop() {
+        playbackGeneration &+= 1
+        player?.delegate = nil
         player?.stop()
         player = nil
+        delegateBridge = nil
         playingID = nil
-    }
-
-    nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
-        Task { @MainActor in
-            self.stop()
-        }
     }
 }

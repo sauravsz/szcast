@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 @MainActor
 @Observable
@@ -175,15 +176,21 @@ final class DictationS1Downloader {
 }
 
 private final class DirectDownloadCoordinator: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    private struct MutableState: @unchecked Sendable {
+        var session: URLSession?
+        var task: URLSessionDownloadTask?
+        var urls: [URL] = []
+        var currentIndex: Int = 0
+        var resumeData: Data?
+        var retryCount: Int = 0
+        var isCancelled = false
+        var isFinished = false
+    }
+
     private let onProgress: @MainActor (Double, String) -> Void
     private let onCompletion: @MainActor (Result<URL, Error>) -> Void
     private let expectedBytes: Int64
-    private var session: URLSession?
-    private var task: URLSessionDownloadTask?
-    private var urls: [URL] = []
-    private var currentIndex: Int = 0
-    private var resumeData: Data?
-    private var retryCount: Int = 0
+    private let lock = OSAllocatedUnfairLock(initialState: MutableState())
 
     init(
         expectedBytes: Int64 = 484_219_808,
@@ -197,47 +204,115 @@ private final class DirectDownloadCoordinator: NSObject, URLSessionDownloadDeleg
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 60.0
         config.timeoutIntervalForResource = 3600.0
-        self.session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        let createdSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        lock.withLock { $0.session = createdSession }
     }
 
     func start(urls: [URL]) {
-        self.urls = urls
-        self.currentIndex = 0
-        self.retryCount = 0
-        startCurrent()
+        let shouldStart = lock.withLock { state -> Bool in
+            guard !state.isCancelled, !state.isFinished else { return false }
+            state.urls = urls
+            state.currentIndex = 0
+            state.retryCount = 0
+            state.resumeData = nil
+            return true
+        }
+        if shouldStart {
+            startCurrent()
+        }
     }
 
     func start(url: URL) {
         start(urls: [url])
     }
 
-    private func startCurrent() {
-        guard currentIndex < urls.count else {
-            Task { @MainActor in
-                self.onCompletion(.failure(NSError(domain: "DictationS1Download", code: 404, userInfo: [NSLocalizedDescriptionKey: "All download mirrors failed"])))
-            }
-            return
+    private func completeTerminally(_ result: Result<URL, Error>) {
+        let outcome = lock.withLock { state -> (deliver: Bool, session: URLSession?) in
+            guard !state.isFinished else { return (false, nil) }
+            state.isFinished = true
+            state.task = nil
+            state.resumeData = nil
+            let s = state.session
+            state.session = nil
+            let cancelled = state.isCancelled
+            return (!cancelled, s)
         }
-        let url = urls[currentIndex]
-        let mirrorName = url.host?.contains("github") == true ? "GitHub Mirror" : "Hugging Face"
+        outcome.session?.finishTasksAndInvalidate()
+        guard outcome.deliver else { return }
         Task { @MainActor in
-            self.onProgress(0.0, "Connecting to \(mirrorName)...")
+            self.onCompletion(result)
+        }
+    }
+
+    private func startCurrent() {
+        enum StartPlan {
+            case cancelled
+            case exhausted(URLSession?)
+            case launch(url: URL, resumeData: Data?, session: URLSession?)
         }
 
-        if let resumeData {
-            self.resumeData = nil
-            task = session?.downloadTask(withResumeData: resumeData)
-        } else {
-            task = session?.downloadTask(with: url)
+        let plan = lock.withLock { state -> StartPlan in
+            guard !state.isCancelled, !state.isFinished else { return .cancelled }
+            guard state.currentIndex < state.urls.count else {
+                state.isFinished = true
+                state.task = nil
+                state.resumeData = nil
+                let s = state.session
+                state.session = nil
+                return .exhausted(s)
+            }
+            let url = state.urls[state.currentIndex]
+            let resume = state.resumeData
+            state.resumeData = nil
+            return .launch(url: url, resumeData: resume, session: state.session)
         }
-        task?.resume()
+
+        switch plan {
+        case .cancelled:
+            return
+        case .exhausted(let session):
+            session?.finishTasksAndInvalidate()
+            let err = NSError(
+                domain: "DictationS1Download",
+                code: 404,
+                userInfo: [NSLocalizedDescriptionKey: "All download mirrors failed"]
+            )
+            Task { @MainActor in
+                self.onCompletion(.failure(err))
+            }
+        case .launch(let url, let resumeData, let session):
+            guard let session else { return }
+            let mirrorName = url.host?.contains("github") == true ? "GitHub Mirror" : "Hugging Face"
+            let newTask = resumeData.map { session.downloadTask(withResumeData: $0) } ?? session.downloadTask(with: url)
+            let shouldResume = lock.withLock { state -> Bool in
+                guard !state.isCancelled, !state.isFinished else { return false }
+                state.task = newTask
+                return true
+            }
+            guard shouldResume else {
+                newTask.cancel()
+                return
+            }
+            Task { @MainActor in
+                self.onProgress(0.0, "Connecting to \(mirrorName)...")
+            }
+            newTask.resume()
+        }
     }
 
     func cancel() {
-        task?.cancel()
-        task = nil
-        session?.invalidateAndCancel()
-        session = nil
+        let (activeTask, activeSession) = lock.withLock { state -> (URLSessionDownloadTask?, URLSession?) in
+            state.isCancelled = true
+            state.isFinished = true
+            let t = state.task
+            let s = state.session
+            state.task = nil
+            state.session = nil
+            state.resumeData = nil
+            return (t, s)
+        }
+        activeTask?.cancel()
+        activeSession?.invalidateAndCancel()
     }
 
     func urlSession(
@@ -247,6 +322,10 @@ private final class DirectDownloadCoordinator: NSObject, URLSessionDownloadDeleg
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
+        let isValid = lock.withLock { state in
+            !state.isCancelled && !state.isFinished && state.task === downloadTask
+        }
+        guard isValid else { return }
         let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : expectedBytes
         let progress = min(1.0, max(0.0, Double(totalBytesWritten) / Double(expected)))
         let mbReceived = Double(totalBytesWritten) / (1024 * 1024)
@@ -258,51 +337,78 @@ private final class DirectDownloadCoordinator: NSObject, URLSessionDownloadDeleg
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        let isActive = lock.withLock { state in
+            !state.isCancelled && !state.isFinished && state.task === downloadTask
+        }
+        guard isActive else { return }
+
         if let http = downloadTask.response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-            if currentIndex + 1 < urls.count {
-                currentIndex += 1
-                retryCount = 0
-                self.resumeData = nil
-                startCurrent()
-                return
-            } else {
-                Task { @MainActor in
-                    self.onCompletion(.failure(NSError(domain: "DictationS1Download", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "Download failed with HTTP \(http.statusCode)"])))
+            let canRetryNext = lock.withLock { state -> Bool in
+                guard !state.isCancelled, !state.isFinished, state.currentIndex + 1 < state.urls.count else {
+                    return false
                 }
-                return
+                state.currentIndex += 1
+                state.retryCount = 0
+                state.resumeData = nil
+                state.task = nil
+                return true
             }
+            if canRetryNext {
+                startCurrent()
+            } else {
+                let err = NSError(
+                    domain: "DictationS1Download",
+                    code: http.statusCode,
+                    userInfo: [NSLocalizedDescriptionKey: "Download failed with HTTP \(http.statusCode)"]
+                )
+                completeTerminally(.failure(err))
+            }
+            return
         }
 
         // Validate file size (s1-mini-1.0.gguf is ~462MB; anything under 10MB is corrupt or an error page)
         if let attrs = try? FileManager.default.attributesOfItem(atPath: location.path),
            let size = attrs[.size] as? UInt64, size < 10_000_000 {
-            if currentIndex + 1 < urls.count {
-                currentIndex += 1
-                retryCount = 0
-                self.resumeData = nil
-                startCurrent()
-                return
-            } else {
-                Task { @MainActor in
-                    self.onCompletion(.failure(NSError(domain: "DictationS1Download", code: 422, userInfo: [NSLocalizedDescriptionKey: "Downloaded model file is incomplete or invalid"])))
+            let canRetryNext = lock.withLock { state -> Bool in
+                guard !state.isCancelled, !state.isFinished, state.currentIndex + 1 < state.urls.count else {
+                    return false
                 }
-                return
+                state.currentIndex += 1
+                state.retryCount = 0
+                state.resumeData = nil
+                state.task = nil
+                return true
             }
+            if canRetryNext {
+                startCurrent()
+            } else {
+                let err = NSError(
+                    domain: "DictationS1Download",
+                    code: 422,
+                    userInfo: [NSLocalizedDescriptionKey: "Downloaded model file is incomplete or invalid"]
+                )
+                completeTerminally(.failure(err))
+            }
+            return
         }
 
-        let tempTarget = FileManager.default.temporaryDirectory.appendingPathComponent("s1-mini-\(UUID().uuidString).gguf")
+        let tempTarget = FileManager.default.temporaryDirectory
+            .appendingPathComponent("s1-mini-\(UUID().uuidString).gguf")
         do {
+            let stillActive = lock.withLock { !$0.isCancelled && !$0.isFinished }
+            guard stillActive else { return }
             if FileManager.default.fileExists(atPath: tempTarget.path) {
                 try FileManager.default.removeItem(at: tempTarget)
             }
             try FileManager.default.moveItem(at: location, to: tempTarget)
-            Task { @MainActor in
-                onCompletion(.success(tempTarget))
+            let stillActiveAfterMove = lock.withLock { !$0.isCancelled && !$0.isFinished }
+            guard stillActiveAfterMove else {
+                try? FileManager.default.removeItem(at: tempTarget)
+                return
             }
+            completeTerminally(.success(tempTarget))
         } catch {
-            Task { @MainActor in
-                onCompletion(.failure(error))
-            }
+            completeTerminally(.failure(error))
         }
     }
 
@@ -310,35 +416,51 @@ private final class DirectDownloadCoordinator: NSObject, URLSessionDownloadDeleg
         guard let error else { return }
         let nsError = error as NSError
 
-        if nsError.code == NSURLErrorCancelled {
-            Task { @MainActor in
-                self.onCompletion(.failure(error))
-            }
-            return
+        enum ErrorAction {
+            case ignore
+            case cancelled
+            case resumeWithData
+            case nextMirror
+            case fail
         }
 
-        // Check for resume data on socket drops
-        if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, retryCount < 3 {
-            retryCount += 1
-            self.resumeData = data
+        let action = lock.withLock { state -> ErrorAction in
+            guard !state.isCancelled, !state.isFinished, state.task === task else {
+                return .ignore
+            }
+            if nsError.code == NSURLErrorCancelled {
+                return .cancelled
+            }
+            if let data = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data, state.retryCount < 3 {
+                state.retryCount += 1
+                state.resumeData = data
+                state.task = nil
+                return .resumeWithData
+            }
+            if state.currentIndex + 1 < state.urls.count {
+                state.currentIndex += 1
+                state.retryCount = 0
+                state.resumeData = nil
+                state.task = nil
+                return .nextMirror
+            }
+            return .fail
+        }
+
+        switch action {
+        case .ignore:
+            return
+        case .cancelled:
+            completeTerminally(.failure(error))
+        case .resumeWithData:
             Task { @MainActor in
                 self.onProgress(0.1, "Connection dropped. Resuming download...")
             }
             startCurrent()
-            return
-        }
-
-        // Try next candidate mirror
-        if currentIndex + 1 < urls.count {
-            currentIndex += 1
-            retryCount = 0
-            self.resumeData = nil
+        case .nextMirror:
             startCurrent()
-            return
-        }
-
-        Task { @MainActor in
-            self.onCompletion(.failure(error))
+        case .fail:
+            completeTerminally(.failure(error))
         }
     }
 }

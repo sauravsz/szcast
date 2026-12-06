@@ -27,7 +27,7 @@ enum DictationTensor {
             array.withUnsafeMutableBufferPointer(ofType: Int32.self) { ptr, _ in
                 if !ptr.isEmpty { ptr[0] = Int32(truncatingIfNeeded: value) }
             }
-        } else {
+        } else if array.count > 0 {
             array[0] = NSNumber(value: value)
         }
     }
@@ -82,11 +82,17 @@ enum DictationTensor {
     private static func indexOfMaximumFloat16(in scores: MLMultiArray) throws -> Int {
         let values = try [Float](unsafeUninitializedCapacity: scores.count) { values, initialized in
             try scores.withUnsafeBytes { bytes in
+                guard let srcBase = bytes.baseAddress,
+                      let dstBase = values.baseAddress,
+                      bytes.count >= scores.count * 2
+                else {
+                    throw DictationInferenceError.incompatibleModel
+                }
                 var source = vImage_Buffer(
-                    data: UnsafeMutableRawPointer(mutating: bytes.baseAddress!),
+                    data: UnsafeMutableRawPointer(mutating: srcBase),
                     height: 1, width: vImagePixelCount(scores.count), rowBytes: scores.count * 2)
                 var destination = vImage_Buffer(
-                    data: values.baseAddress!,
+                    data: dstBase,
                     height: 1, width: vImagePixelCount(scores.count), rowBytes: scores.count * 4)
                 let status = vImageConvert_Planar16FtoPlanarF(
                     &source, &destination, vImage_Flags(kvImageDoNotTile))
@@ -125,35 +131,65 @@ enum DictationTensor {
         return try MLModel(contentsOf: loadURL, configuration: configuration)
     }
 
+    static func isContiguous(_ array: MLMultiArray) -> Bool {
+        let shape = array.shape.map(\.intValue)
+        let strides = array.strides.map(\.intValue)
+        guard !shape.isEmpty, shape.count == strides.count else { return false }
+        var expectedStride = 1
+        for idx in (0..<shape.count).reversed() {
+            let dim = shape[idx]
+            if dim > 1 && strides[idx] != expectedStride {
+                return false
+            }
+            expectedStride *= max(1, dim)
+        }
+        return true
+    }
+
     static func floatValues(from array: MLMultiArray) throws -> [Float] {
         guard array.count > 0 else { return [] }
-        switch array.dataType {
-        case .float32:
-            var out = [Float](repeating: 0, count: array.count)
-            array.withUnsafeBufferPointer(ofType: Float.self) { buf in
-                for i in 0..<min(out.count, buf.count) { out[i] = buf[i] }
-            }
-            return out
-        case .float16:
-            return try [Float](unsafeUninitializedCapacity: array.count) { values, initialized in
-                try array.withUnsafeBytes { bytes in
-                    var source = vImage_Buffer(
-                        data: UnsafeMutableRawPointer(mutating: bytes.baseAddress!),
-                        height: 1, width: vImagePixelCount(array.count), rowBytes: array.count * 2)
-                    var destination = vImage_Buffer(
-                        data: values.baseAddress!,
-                        height: 1, width: vImagePixelCount(array.count), rowBytes: array.count * 4)
-                    let status = vImageConvert_Planar16FtoPlanarF(
-                        &source, &destination, vImage_Flags(kvImageDoNotTile))
-                    guard status == kvImageNoError else {
-                        throw DictationInferenceError.incompatibleModel
-                    }
+        if isContiguous(array) {
+            switch array.dataType {
+            case .float32:
+                var out = [Float](repeating: 0, count: array.count)
+                var copied = false
+                array.withUnsafeBufferPointer(ofType: Float.self) { buf in
+                    guard buf.count >= array.count else { return }
+                    for i in 0..<out.count { out[i] = buf[i] }
+                    copied = true
                 }
-                initialized = array.count
+                if copied { return out }
+            case .float16:
+                return try [Float](unsafeUninitializedCapacity: array.count) { values, initialized in
+                    try array.withUnsafeBytes { bytes in
+                        guard let srcBase = bytes.baseAddress,
+                              let dstBase = values.baseAddress,
+                              bytes.count >= array.count * 2
+                        else {
+                            throw DictationInferenceError.incompatibleModel
+                        }
+                        var source = vImage_Buffer(
+                            data: UnsafeMutableRawPointer(mutating: srcBase),
+                            height: 1, width: vImagePixelCount(array.count), rowBytes: array.count * 2)
+                        var destination = vImage_Buffer(
+                            data: dstBase,
+                            height: 1, width: vImagePixelCount(array.count), rowBytes: array.count * 4)
+                        let status = vImageConvert_Planar16FtoPlanarF(
+                            &source, &destination, vImage_Flags(kvImageDoNotTile))
+                        guard status == kvImageNoError else {
+                            throw DictationInferenceError.incompatibleModel
+                        }
+                    }
+                    initialized = array.count
+                }
+            default:
+                break
             }
-        default:
-            return (0..<array.count).map { array[$0].floatValue }
         }
+        if array.dataType == .float32 || array.dataType == .float16 {
+            return MLShapedArray<Float>(converting: array).scalars
+        }
+        return (0..<array.count).map { array[$0].floatValue }
     }
 
     static func checkParent() throws {

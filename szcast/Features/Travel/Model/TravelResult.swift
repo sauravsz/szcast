@@ -75,10 +75,11 @@ public struct TravelResult: Equatable, Sendable {
     }
 
     public var directionsURL: URL? {
-        guard let o = originName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let d = destinationName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else {
-            return nil
-        }
-        return URL(string: "https://maps.apple.com/?saddr=\(o)&daddr=\(d)")
+        var components = URLComponents(string: "https://maps.apple.com/")
+        components?.queryItems = [
+            URLQueryItem(name: "saddr", value: originName),
+            URLQueryItem(name: "daddr", value: destinationName)
+        ]
+        return components?.url
     }
 }

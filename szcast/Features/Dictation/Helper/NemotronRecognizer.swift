@@ -93,8 +93,11 @@ final class NemotronRecognizer {
             try autoreleasepool {
                 let slice = samples[range]
                 let audio = try DictationTensor.zeros([1, slice.count])
+                guard DictationTensor.isContiguous(audio) else {
+                    throw DictationInferenceError.incompatibleModel
+                }
                 audio.withUnsafeMutableBufferPointer(ofType: Float.self) { dst, _ in
-                    guard let dstBase = dst.baseAddress else { return }
+                    guard dst.count >= slice.count, let dstBase = dst.baseAddress else { return }
                     slice.withUnsafeBufferPointer { src in
                         guard let srcBase = src.baseAddress else { return }
                         dstBase.update(from: srcBase, count: slice.count)
@@ -108,10 +111,20 @@ final class NemotronRecognizer {
                     ]
                 )
                 let melArray = try DictationTensor.array("mel", from: prep)
-                let melLength = try DictationTensor.array("mel_length", from: prep)[0].intValue
-                let availableFrames = min(melLength, melArray.shape[2].intValue)
-                let melValues = try DictationTensor.floatValues(from: melArray)
+                let melLengthArray = try DictationTensor.array("mel_length", from: prep)
+                guard melLengthArray.count > 0, melArray.shape.count >= 3 else {
+                    throw DictationInferenceError.incompatibleModel
+                }
+                let melLength = max(0, melLengthArray[0].intValue)
                 let totalBinsStride = melArray.shape[2].intValue
+                let availableFrames = min(melLength, totalBinsStride)
+                let melValues = try DictationTensor.floatValues(from: melArray)
+                guard melArray.shape[1].intValue >= 128,
+                      melValues.count >= 128 * totalBinsStride,
+                      DictationTensor.isContiguous(melInput)
+                else {
+                    throw DictationInferenceError.incompatibleModel
+                }
 
                 var frameStart = 0
                 while frameStart < availableFrames {
@@ -119,7 +132,7 @@ final class NemotronRecognizer {
                     let validTotal = Self.preEncodeCacheFrames + chunkCount
                     melInput.withUnsafeMutableBufferPointer(ofType: Float.self) { dst, _ in
                         dst.initialize(repeating: 0)
-                        guard let dstBase = dst.baseAddress else { return }
+                        guard dst.count >= 128 * Self.totalMelFrames, let dstBase = dst.baseAddress else { return }
                         carryMel.withUnsafeBufferPointer { carryPtr in
                             melValues.withUnsafeBufferPointer { melPtr in
                                 guard let carryBase = carryPtr.baseAddress, let melBase = melPtr.baseAddress else {
@@ -139,7 +152,7 @@ final class NemotronRecognizer {
                     // Save last 9 valid frames as pre-encode cache for next chunk.
                     let sourceStartFrame = max(0, validTotal - Self.preEncodeCacheFrames)
                     melInput.withUnsafeBufferPointer(ofType: Float.self) { src in
-                        guard let srcBase = src.baseAddress else { return }
+                        guard src.count >= 128 * Self.totalMelFrames, let srcBase = src.baseAddress else { return }
                         carryMel.withUnsafeMutableBufferPointer { carryPtr in
                             guard let carryBase = carryPtr.baseAddress else { return }
                             for band in 0..<128 {
@@ -165,9 +178,16 @@ final class NemotronRecognizer {
                     cacheTime = try DictationTensor.array("cache_time_out", from: encOut)
                     cacheLen = try DictationTensor.array("cache_len_out", from: encOut)
                     let encoded = try DictationTensor.array("encoded", from: encOut)
+                    let encodedLengthArray = try DictationTensor.array("encoded_length", from: encOut)
+                    guard encodedLengthArray.count > 0,
+                          encoded.shape.count >= 3,
+                          encoded.shape[1].intValue >= 1024
+                    else {
+                        throw DictationInferenceError.incompatibleModel
+                    }
                     let encodedLen = min(
                         encoded.shape[2].intValue,
-                        try DictationTensor.array("encoded_length", from: encOut)[0].intValue
+                        max(0, encodedLengthArray[0].intValue)
                     )
                     let encodedShaped = MLShapedArray<Float>(converting: encoded)
                     let chunkBaseSeconds = globalSeconds + Double(frameStart) * 0.01
@@ -175,6 +195,12 @@ final class NemotronRecognizer {
                     for t in 0..<encodedLen {
                         encodedShaped.withUnsafeShapedBufferPointer { src, _, strides in
                             encoderFrame.withUnsafeMutableBufferPointer(ofType: Float.self) { dst, _ in
+                                guard strides.count >= 3,
+                                      dst.count >= 1024,
+                                      strides[1] >= 0,
+                                      strides[2] >= 0,
+                                      t * strides[2] + 1023 * strides[1] < src.count
+                                else { return }
                                 if let srcBase = src.baseAddress, let dstBase = dst.baseAddress, strides[1] > 0 {
                                     var zero: Float = 0
                                     vDSP_vsadd(

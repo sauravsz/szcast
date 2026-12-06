@@ -22,8 +22,12 @@ final class DictationPatternStore {
            let decoded = try? JSONDecoder().decode(DictationPatternState.self, from: data),
            decoded.schemaVersion == DictationPatternState.currentSchemaVersion
         {
-            self.state = decoded
-            self.runtimeSnapshot = DictationPatternAnalyzer.buildRuntimeSnapshot(from: decoded)
+            let sanitized = Self.sanitizeLoadedState(decoded)
+            self.state = sanitized.state
+            self.runtimeSnapshot = DictationPatternAnalyzer.buildRuntimeSnapshot(from: sanitized.state)
+            if sanitized.changed {
+                Self.writeState(sanitized.state, to: fileURL)
+            }
         } else {
             self.state = DictationPatternState()
             self.runtimeSnapshot = .empty
@@ -81,7 +85,17 @@ final class DictationPatternStore {
 
     func bootstrapFromHistory(_ inputs: [DictationPatternInput]) {
         guard !inputs.isEmpty else { return }
-        enqueueInputs(inputs)
+        let sanitized = inputs.map {
+            DictationPatternInput(
+                recordID: $0.recordID,
+                text: Self.stripControlCharacters($0.text, preserveNewlinesAndTabs: true),
+                rawText: Self.stripControlCharacters($0.rawText, preserveNewlinesAndTabs: true),
+                appBundleID: $0.appBundleID,
+                appName: $0.appName,
+                createdAt: $0.createdAt
+            )
+        }
+        enqueueInputs(sanitized)
     }
 
     func ingestDictation(
@@ -92,10 +106,12 @@ final class DictationPatternStore {
         appName: String? = nil,
         createdAt: Date = Date()
     ) {
+        let cleanText = Self.stripControlCharacters(text, preserveNewlinesAndTabs: true)
+        let cleanRaw = Self.stripControlCharacters(rawText, preserveNewlinesAndTabs: true)
         let input = DictationPatternInput(
             recordID: recordID,
-            text: text,
-            rawText: rawText,
+            text: cleanText,
+            rawText: cleanRaw,
             appBundleID: appBundleID,
             appName: appName,
             createdAt: createdAt
@@ -110,7 +126,10 @@ final class DictationPatternStore {
         appName: String? = nil,
         date: Date = Date()
     ) {
-        pendingEdits.append((pasted, edited, appBundleID, appName, date))
+        let cleanPasted = Self.stripControlCharacters(pasted, preserveNewlinesAndTabs: true)
+        let cleanEdited = Self.stripControlCharacters(edited, preserveNewlinesAndTabs: true)
+        guard !cleanPasted.isEmpty, !cleanEdited.isEmpty, cleanPasted != cleanEdited else { return }
+        pendingEdits.append((cleanPasted, cleanEdited, appBundleID, appName, date))
         scheduleProcessing(delayMs: 250)
     }
 
@@ -240,6 +259,139 @@ final class DictationPatternStore {
             }.value
             self.hasDirtyState = false
         }
+    }
+
+    nonisolated private static func containsControlCharacters(_ text: String) -> Bool {
+        text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    nonisolated private static func stripControlCharacters(
+        _ text: String,
+        preserveNewlinesAndTabs: Bool
+    ) -> String {
+        let hasDisallowed = text.unicodeScalars.contains { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return false }
+            if preserveNewlinesAndTabs, scalar == "\n" || scalar == "\r" || scalar == "\t" {
+                return false
+            }
+            return true
+        }
+        guard hasDisallowed else { return text }
+        let filtered = text.unicodeScalars.filter { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return true }
+            return preserveNewlinesAndTabs && (scalar == "\n" || scalar == "\r" || scalar == "\t")
+        }
+        return String(String.UnicodeScalarView(filtered))
+    }
+
+    nonisolated private static func sanitizeLoadedState(
+        _ decoded: DictationPatternState
+    ) -> (state: DictationPatternState, changed: Bool) {
+        var state = decoded
+        var changed = false
+
+        var cleanPhrases: [String: DictationPhrasePattern] = [:]
+        cleanPhrases.reserveCapacity(decoded.phrasePatterns.count)
+        for (key, pattern) in decoded.phrasePatterns {
+            let srcTrim = pattern.sourcePhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            let prefTrim = pattern.preferredPhrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            if containsControlCharacters(key)
+                || containsControlCharacters(pattern.sourcePhrase)
+                || containsControlCharacters(pattern.preferredPhrase)
+                || srcTrim.isEmpty
+                || prefTrim.isEmpty
+                || srcTrim == prefTrim
+            {
+                changed = true
+                continue
+            }
+            cleanPhrases[key] = pattern
+        }
+        state.phrasePatterns = cleanPhrases
+
+        var cleanHabits: [String: DictationSpellingHabit] = [:]
+        cleanHabits.reserveCapacity(decoded.spellingHabits.count)
+        for (habitKey, var habit) in decoded.spellingHabits {
+            if containsControlCharacters(habitKey) {
+                changed = true
+                continue
+            }
+            var cleanVariants: [String: Int] = [:]
+            for (variant, count) in habit.variantCounts {
+                if containsControlCharacters(variant)
+                    || variant.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                {
+                    changed = true
+                    continue
+                }
+                cleanVariants[variant] = count
+            }
+            if let preferred = habit.explicitPreferred,
+               containsControlCharacters(preferred)
+               || preferred.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
+                habit.explicitPreferred = nil
+                changed = true
+            }
+            if cleanVariants.isEmpty {
+                changed = true
+                continue
+            }
+            habit.variantCounts = cleanVariants
+            cleanHabits[habitKey] = habit
+        }
+        state.spellingHabits = cleanHabits
+
+        var cleanGlobalTerms: [String: Int] = [:]
+        for (term, count) in decoded.globalTerms {
+            if containsControlCharacters(term) {
+                changed = true
+                continue
+            }
+            cleanGlobalTerms[term] = count
+        }
+        state.globalTerms = cleanGlobalTerms
+
+        for (bundleKey, var stats) in decoded.appStats {
+            var cleanRecent: [String: Int] = [:]
+            var statsChanged = false
+            for (term, count) in stats.recentTerms {
+                if containsControlCharacters(term) {
+                    statsChanged = true
+                    continue
+                }
+                cleanRecent[term] = count
+            }
+            if statsChanged {
+                stats.recentTerms = cleanRecent
+                state.appStats[bundleKey] = stats
+                changed = true
+            }
+        }
+
+        var cleanCooccurrence: [String: [String: Int]] = [:]
+        for (trigger, related) in decoded.cooccurrence {
+            if containsControlCharacters(trigger) {
+                changed = true
+                continue
+            }
+            var cleanRelated: [String: Int] = [:]
+            for (neighbor, count) in related {
+                if containsControlCharacters(neighbor) {
+                    changed = true
+                    continue
+                }
+                cleanRelated[neighbor] = count
+            }
+            if cleanRelated.isEmpty {
+                changed = true
+                continue
+            }
+            cleanCooccurrence[trigger] = cleanRelated
+        }
+        state.cooccurrence = cleanCooccurrence
+
+        return (state, changed)
     }
 
     nonisolated private static func writeState(_ state: DictationPatternState, to url: URL) {

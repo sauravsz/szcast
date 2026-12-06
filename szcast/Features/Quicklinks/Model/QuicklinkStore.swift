@@ -212,6 +212,7 @@ final class QuicklinkStore {
 
     private func insert(_ incoming: [Quicklink], replacing: Bool) -> [Quicklink] {
         guard isAvailable, execute("BEGIN IMMEDIATE") else { return [] }
+        let oldIconPaths = replacing ? quicklinks.compactMap(\.iconPath) : []
         var library = replacing ? [] : quicklinks
         var added: [Quicklink] = []
         var succeeded = !replacing || execute("DELETE FROM quicklinks")
@@ -225,6 +226,12 @@ final class QuicklinkStore {
         guard succeeded, execute("COMMIT") else {
             execute("ROLLBACK")
             return []
+        }
+        if replacing, !oldIconPaths.isEmpty {
+            let keptPaths = Set(library.compactMap(\.iconPath))
+            for path in oldIconPaths where !keptPaths.contains(path) {
+                try? FileManager.default.removeItem(atPath: path)
+            }
         }
         commit(library.sorted(by: Quicklink.precedes))
         return added

@@ -12,6 +12,7 @@ struct LearningTests {
         testSkipCorrectionAndRecovery()
         testContextAndActionWeights()
         testPrivacyRedactionAndExclusions()
+        testEdgeCasesAndCorruptSQLiteRecovery()
         try testFileIndexSideChannelExactAndPrune()
 
         print(failures == 0 ? "Learning tests passed" : "\(failures) tests failed")
@@ -257,5 +258,70 @@ struct LearningTests {
         // Recent list puts szcast-opened PDF first before generic mtime files.
         let recents = index.recent(filter: .all)
         check("empty File Search puts szcast-opened file at top of Recent", recents.first?.id == targetPDF.path)
+    }
+
+    private static func testEdgeCasesAndCorruptSQLiteRecovery() {
+        let matcher = SuffixQueryMatcher(queries: ["Safari", "😀emoji", ""])
+        check("empty query yields empty matches", matcher.match("   ").isEmpty)
+        check("zero or negative limit yields empty matches", matcher.match("saf", limit: 0).isEmpty)
+        check(
+            "prefix == query returns strength 1.0 even for mixed-case queries",
+            matcher.match("safari").first?.strength == 1.0)
+        check(
+            "emoji surrogate queries match cleanly without crashing",
+            matcher.match("😀").first?.query == "😀emoji")
+
+        var badRecord = LearnedItemRecord(
+            scope: .launcher, itemKey: "bad", totalWeight: -5, interactionCount: -3,
+            lastUsedAt: .nan, decayedFrecency: -.infinity, frecencyAnchor: .infinity)
+        let badEff = badRecord.effectiveFrecency(at: .nan)
+        check("effectiveFrecency stays finite on NaN/negative inputs", badEff.isFinite && badEff >= 0)
+        badRecord.record(weight: .nan, at: 100)
+        check("record ignores NaN weight", badRecord.interactionCount == -3)
+
+        let badSnap = LearningScopeSnapshot(
+            scope: .launcher,
+            items: ["bad": badRecord],
+            queryPairs: [
+                "q": [
+                    LearnedQueryPairRecord(
+                        scope: .launcher, normalizedQuery: "q", itemKey: "bad",
+                        score: -.infinity, count: 1, lastUsedAt: .nan)
+                ]
+            ],
+            skipPenalties: [:],
+            contextAffinities: [
+                "bad": LearnedContextAffinityRecord(
+                    bundleHits: ["com.test": -2.0], hourBucketHits: [0: .nan],
+                    weekendHits: -1, weekdayHits: .infinity)
+            ],
+            queryMatcher: SuffixQueryMatcher(queries: ["q"]))
+        let breakdown = AdaptiveRanker.boost(
+            for: "bad", query: "q", snapshot: badSnap,
+            context: LearningContext(frontmostBundleID: "com.test", hourBucket: 99, isWeekend: false),
+            now: .nan)
+        check("AdaptiveRanker.boost never emits NaN or Infinity", breakdown.total.isFinite)
+        check(
+            "emptyStatePriority stays finite on NaN inputs",
+            AdaptiveRanker.emptyStatePriority(
+                for: "bad", snapshot: badSnap, context: nil, now: .nan).isFinite)
+
+        let dir = makeTempDir("corrupt-db")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let dbURL = dir.appendingPathComponent("learning.sqlite")
+        try? Data("not a sqlite database at all".utf8).write(to: dbURL)
+
+        let store = BehaviorLearningStore(databaseURL: dbURL)
+        store.startSync()
+        store.recordInteraction(
+            scope: .launcher, itemKey: "com.apple.TextEdit", query: "text", signal: .open)
+        store.flush()
+        check(
+            "corrupt learning.sqlite resets cleanly and persists new records",
+            store.snapshot(for: .launcher).items["com.apple.TextEdit"]?.interactionCount == 1)
+        check(
+            "recentItemKeys guards non-positive limits safely",
+            store.recentItemKeys(scope: .launcher, limit: 0).isEmpty
+                && store.recentItemKeys(scope: .launcher, limit: -1).isEmpty)
     }
 }

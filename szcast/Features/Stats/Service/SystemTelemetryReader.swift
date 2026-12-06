@@ -246,7 +246,46 @@ final class SystemTelemetryReader {
 
     // MARK: - Disk
 
+    struct RawDiskSample: Sendable {
+        let volumes: [DiskVolume]
+        let totalRead: UInt64
+        let totalWrite: UInt64
+        let sampledAt: Date
+    }
+
     func readDisk() -> DiskStats {
+        assembleDiskStats(from: Self.sampleDiskRaw())
+    }
+
+    nonisolated static func sampleDiskAsync() async -> RawDiskSample {
+        await Task.detached(priority: .utility) {
+            sampleDiskRaw()
+        }.value
+    }
+
+    func assembleDiskStats(from raw: RawDiskSample) -> DiskStats {
+        var readRate: Double = 0
+        var writeRate: Double = 0
+        if let prev = prevDiskBytes {
+            let dt = max(0.1, raw.sampledAt.timeIntervalSince(prev.time))
+            if raw.totalRead >= prev.readBytes {
+                readRate = Double(raw.totalRead - prev.readBytes) / dt
+            }
+            if raw.totalWrite >= prev.writeBytes {
+                writeRate = Double(raw.totalWrite - prev.writeBytes) / dt
+            }
+        }
+        prevDiskBytes = (raw.totalRead, raw.totalWrite, raw.sampledAt)
+        return DiskStats(
+            volumes: raw.volumes,
+            readBytesPerSecond: readRate,
+            writeBytesPerSecond: writeRate,
+            totalReadBytes: raw.totalRead,
+            totalWriteBytes: raw.totalWrite
+        )
+    }
+
+    nonisolated private static func sampleDiskRaw() -> RawDiskSample {
         let keys: [URLResourceKey] = [
             .volumeNameKey,
             .volumeTotalCapacityKey,
@@ -297,17 +336,16 @@ final class SystemTelemetryReader {
             ))
         }
 
-        let io = readDiskIO()
-        return DiskStats(
+        let io = readDiskIORaw()
+        return RawDiskSample(
             volumes: volumes,
-            readBytesPerSecond: io.readPerSec,
-            writeBytesPerSecond: io.writePerSec,
-            totalReadBytes: io.totalRead,
-            totalWriteBytes: io.totalWrite
+            totalRead: io.totalRead,
+            totalWrite: io.totalWrite,
+            sampledAt: Date()
         )
     }
 
-    private func readDiskIO() -> (readPerSec: Double, writePerSec: Double, totalRead: UInt64, totalWrite: UInt64) {
+    nonisolated private static func readDiskIORaw() -> (totalRead: UInt64, totalWrite: UInt64) {
         var totalRead: UInt64 = 0
         var totalWrite: UInt64 = 0
 
@@ -330,20 +368,7 @@ final class SystemTelemetryReader {
             }
         }
 
-        let now = Date()
-        var readRate: Double = 0
-        var writeRate: Double = 0
-        if let prev = prevDiskBytes {
-            let dt = max(0.1, now.timeIntervalSince(prev.time))
-            if totalRead >= prev.readBytes {
-                readRate = Double(totalRead - prev.readBytes) / dt
-            }
-            if totalWrite >= prev.writeBytes {
-                writeRate = Double(totalWrite - prev.writeBytes) / dt
-            }
-        }
-        prevDiskBytes = (totalRead, totalWrite, now)
-        return (readRate, writeRate, totalRead, totalWrite)
+        return (totalRead, totalWrite)
     }
 
     // MARK: - Battery

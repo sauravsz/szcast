@@ -88,27 +88,114 @@ final class FileIndexSnapshot: @unchecked Sendable {
                 start: (base + offsets[index]).assumingMemoryBound(to: T.self),
                 count: header.sections[index].count)
         }
+        let parsedRootCount = Int(header.rootCount)
+        let parsedEntryCount = Int(header.entryCount)
+        let parsedFolderCount = Int(header.folderCount)
+        let parsedNameCount = Int(header.nameCount)
+        let parsedNameID: UnsafeBufferPointer<UInt32> = section(0)
+        let parsedMtime: UnsafeBufferPointer<UInt32> = section(1)
+        let parsedPrior: UnsafeBufferPointer<Int8> = section(2)
+        let parsedDirectoryBits: UnsafeBufferPointer<UInt64> = section(3)
+        let parsedDirectoryRank: UnsafeBufferPointer<UInt32> = section(4)
+        let parsedChildStart: UnsafeBufferPointer<UInt32> = section(5)
+        let parsedChildCount: UnsafeBufferPointer<UInt32> = section(6)
+        let parsedSubtreeEnd: UnsafeBufferPointer<UInt32> = section(7)
+        let parsedBlockStart: UnsafeBufferPointer<UInt32> = section(8)
+        let parsedBlockOwner: UnsafeBufferPointer<UInt32> = section(9)
+        let parsedNameEnd: UnsafeBufferPointer<UInt32> = section(10)
+        let parsedNameMask: UnsafeBufferPointer<UInt64> = section(11)
+        let parsedNames: UnsafeBufferPointer<UInt8> = section(12)
+
+        guard Self.validateInvariants(
+            rootCount: parsedRootCount, entryCount: parsedEntryCount, folderCount: parsedFolderCount,
+            nameCount: parsedNameCount, nameID: parsedNameID, directoryBits: parsedDirectoryBits,
+            directoryRank: parsedDirectoryRank, childStart: parsedChildStart,
+            childCount: parsedChildCount, subtreeEnd: parsedSubtreeEnd, blockStart: parsedBlockStart,
+            blockOwner: parsedBlockOwner, nameEnd: parsedNameEnd, names: parsedNames)
+        else {
+            munmap(base, size)
+            return nil
+        }
+
         mapping = base
         mappedSize = size
-        rootCount = Int(header.rootCount)
-        entryCount = Int(header.entryCount)
-        nameCount = Int(header.nameCount)
+        rootCount = parsedRootCount
+        entryCount = parsedEntryCount
+        nameCount = parsedNameCount
         eventID = header.eventID
         fingerprint = header.fingerprint
         builtAt = Date(timeIntervalSince1970: header.builtAt)
-        nameID = section(0)
-        mtime = section(1)
-        prior = section(2)
-        directoryBits = section(3)
-        directoryRank = section(4)
-        childStart = section(5)
-        childCount = section(6)
-        subtreeEnd = section(7)
-        blockStart = section(8)
-        blockOwner = section(9)
-        nameEnd = section(10)
-        nameMask = section(11)
-        names = section(12)
+        nameID = parsedNameID
+        mtime = parsedMtime
+        prior = parsedPrior
+        directoryBits = parsedDirectoryBits
+        directoryRank = parsedDirectoryRank
+        childStart = parsedChildStart
+        childCount = parsedChildCount
+        subtreeEnd = parsedSubtreeEnd
+        blockStart = parsedBlockStart
+        blockOwner = parsedBlockOwner
+        nameEnd = parsedNameEnd
+        nameMask = parsedNameMask
+        names = parsedNames
+    }
+
+    private static func validateInvariants(
+        rootCount: Int, entryCount: Int, folderCount: Int, nameCount: Int,
+        nameID: UnsafeBufferPointer<UInt32>, directoryBits: UnsafeBufferPointer<UInt64>,
+        directoryRank: UnsafeBufferPointer<UInt32>, childStart: UnsafeBufferPointer<UInt32>,
+        childCount: UnsafeBufferPointer<UInt32>, subtreeEnd: UnsafeBufferPointer<UInt32>,
+        blockStart: UnsafeBufferPointer<UInt32>, blockOwner: UnsafeBufferPointer<UInt32>,
+        nameEnd: UnsafeBufferPointer<UInt32>, names: UnsafeBufferPointer<UInt8>
+    ) -> Bool {
+        guard nameEnd.count == nameCount, nameID.count == entryCount else { return false }
+        if nameCount > 0 {
+            var previousEnd: UInt32 = 0
+            for index in 0..<nameCount {
+                let end = nameEnd[index]
+                guard end >= previousEnd else { return false }
+                previousEnd = end
+            }
+            guard Int(previousEnd) <= names.count else { return false }
+        }
+        for index in 0..<entryCount {
+            guard Int(nameID[index]) < nameCount else { return false }
+        }
+        var expectedRank: UInt32 = 0
+        for word in 0..<directoryBits.count {
+            guard directoryRank[word] == expectedRank else { return false }
+            expectedRank &+= UInt32(directoryBits[word].nonzeroBitCount)
+        }
+        let trailingBits = entryCount & 63
+        if trailingBits != 0, let lastWord = directoryBits.last {
+            let validMask = (UInt64(1) << UInt64(trailingBits)) - 1
+            guard lastWord & ~validMask == 0 else { return false }
+        }
+        guard Int(expectedRank) == folderCount else { return false }
+        for folder in 0..<folderCount {
+            let start = Int(childStart[folder])
+            let count = Int(childCount[folder])
+            let end = Int(subtreeEnd[folder])
+            guard start <= entryCount, count <= entryCount - start,
+                end <= entryCount, start + count <= end
+            else { return false }
+        }
+        if entryCount > rootCount {
+            guard !blockStart.isEmpty, Int(blockStart[0]) == rootCount else { return false }
+        } else {
+            guard blockStart.isEmpty else { return false }
+        }
+        for block in 0..<blockStart.count {
+            let start = Int(blockStart[block])
+            let owner = Int(blockOwner[block])
+            guard start >= rootCount, start < entryCount,
+                owner < entryCount, owner < start
+            else { return false }
+            if block > 0 {
+                guard blockStart[block] >= blockStart[block - 1] else { return false }
+            }
+        }
+        return true
     }
 
     deinit {
