@@ -4,6 +4,114 @@ import Carbon.HIToolbox
 
 @MainActor
 enum DictationInsertionContext {
+    struct WakeSnapshot {
+        let isSecure: Bool
+        let selectedText: String?
+        let caretRect: CGRect?
+    }
+
+    /// Reads security, optional Command Mode selection, and optional caret bounds in a single focused-element IPC lookup.
+    static func readWakeSnapshot(
+        in target: InjectionTarget?,
+        includeSelectedText: Bool,
+        includeCaretRect: Bool
+    ) -> WakeSnapshot {
+        if let editor = target?.ownEditor {
+            let selected = includeSelectedText ? readSelectedText(from: editor) : nil
+            return WakeSnapshot(isSecure: false, selectedText: selected, caretRect: nil)
+        }
+        if IsSecureEventInputEnabled() {
+            return WakeSnapshot(isSecure: true, selectedText: nil, caretRect: nil)
+        }
+        guard Permissions.isAccessibilityTrusted(),
+              let app = target?.externalApp,
+              let element = AccessibilityText.focusedElement(in: app)
+        else {
+            return WakeSnapshot(isSecure: false, selectedText: nil, caretRect: nil)
+        }
+        if isSecureAXElement(element) {
+            return WakeSnapshot(isSecure: true, selectedText: nil, caretRect: nil)
+        }
+
+        var selectedRangeCache: (range: CFRange, computed: Bool) = (CFRange(), false)
+        var hasValidRange = false
+        func resolveSelectedRange() -> CFRange? {
+            if !selectedRangeCache.computed {
+                selectedRangeCache.computed = true
+                var selectedRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &selectedRef) == .success,
+                   let selectedRef, CFGetTypeID(selectedRef) == AXValueGetTypeID() {
+                    var cfRange = CFRange()
+                    if AXValueGetValue(unsafeDowncast(selectedRef, to: AXValue.self), .cfRange, &cfRange) {
+                        selectedRangeCache.range = cfRange
+                        hasValidRange = true
+                    }
+                }
+            }
+            return hasValidRange ? selectedRangeCache.range : nil
+        }
+
+        var selectedText: String?
+        if includeSelectedText {
+            var selectedVal: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedVal) == .success,
+               let text = selectedVal as? String {
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { selectedText = trimmed }
+            }
+            if selectedText == nil, let cfRange = resolveSelectedRange(), cfRange.length > 0 {
+                var valueRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &valueRef) == .success,
+                   let fullText = valueRef as? String,
+                   let subrange = Range(NSRange(location: cfRange.location, length: cfRange.length), in: fullText) {
+                    let trimmed = String(fullText[subrange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty { selectedText = trimmed }
+                }
+            }
+        }
+
+        var caretRect: CGRect?
+        if includeCaretRect, let cfRange = resolveSelectedRange() {
+            caretRect = readCaretRect(for: element, rangeLocation: cfRange.location)
+        }
+
+        return WakeSnapshot(isSecure: false, selectedText: selectedText, caretRect: caretRect)
+    }
+
+    private static func isSecureAXElement(_ element: AXUIElement) -> Bool {
+        var subroleVal: CFTypeRef?
+        return AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleVal) == .success
+            && (subroleVal as? String) == kAXSecureTextFieldSubrole
+    }
+
+    private static func readSelectedText(from editor: any InjectableTextView) -> String? {
+        let range = editor.selectedRange()
+        guard range.length > 0, let str = Range(range, in: editor.string) else { return nil }
+        let sel = String(editor.string[str]).trimmingCharacters(in: .whitespacesAndNewlines)
+        return sel.isEmpty ? nil : sel
+    }
+
+    private static func readCaretRect(for element: AXUIElement, rangeLocation: Int) -> CGRect? {
+        var probeRange = CFRange(location: rangeLocation, length: 0)
+        guard let probeVal = AXValueCreate(.cfRange, &probeRange) else { return nil }
+
+        var boundsRef: CFTypeRef?
+        guard AXUIElementCopyParameterizedAttributeValue(
+            element,
+            kAXBoundsForRangeParameterizedAttribute as CFString,
+            probeVal,
+            &boundsRef
+        ) == .success,
+              let boundsRef, CFGetTypeID(boundsRef) == AXValueGetTypeID()
+        else { return nil }
+        var quartzRect = CGRect.zero
+        guard AXValueGetValue(unsafeDowncast(boundsRef, to: AXValue.self), .cgRect, &quartzRect),
+              quartzRect.height > 0
+        else { return nil }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080
+        return cocoaRect(fromQuartzAXRect: quartzRect, primaryScreenHeight: primaryHeight)
+    }
+
     /// Returns true when macOS Secure Input is active or the focused AX element is a password field.
     static func isFocusedFieldSecure(in target: InjectionTarget?) -> Bool {
         if target?.ownEditor != nil { return false }
@@ -12,13 +120,7 @@ enum DictationInsertionContext {
               let app = target?.externalApp,
               let element = AccessibilityText.focusedElement(in: app)
         else { return false }
-        var subroleVal: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleVal) == .success,
-           let subrole = subroleVal as? String, subrole == kAXSecureTextFieldSubrole
-        {
-            return true
-        }
-        return false
+        return isSecureAXElement(element)
     }
 
     static func read(in target: InjectionTarget?) -> DictationTextFormatter.Context? {
@@ -214,24 +316,7 @@ enum DictationInsertionContext {
         else { return nil }
         var cfRange = CFRange()
         guard AXValueGetValue(unsafeDowncast(selectedRef, to: AXValue.self), .cfRange, &cfRange) else { return nil }
-        var probeRange = CFRange(location: cfRange.location, length: 0)
-        guard let probeVal = AXValueCreate(.cfRange, &probeRange) else { return nil }
-
-        var boundsRef: CFTypeRef?
-        guard AXUIElementCopyParameterizedAttributeValue(
-            element,
-            kAXBoundsForRangeParameterizedAttribute as CFString,
-            probeVal,
-            &boundsRef
-        ) == .success,
-              let boundsRef, CFGetTypeID(boundsRef) == AXValueGetTypeID()
-        else { return nil }
-        var quartzRect = CGRect.zero
-        guard AXValueGetValue(unsafeDowncast(boundsRef, to: AXValue.self), .cgRect, &quartzRect),
-              quartzRect.height > 0
-        else { return nil }
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? NSScreen.main?.frame.height ?? 1080
-        return cocoaRect(fromQuartzAXRect: quartzRect, primaryScreenHeight: primaryHeight)
+        return readCaretRect(for: element, rangeLocation: cfRange.location)
     }
 
     /// Converts top-left Quartz Accessibility bounds into bottom-left AppKit screen coordinates.

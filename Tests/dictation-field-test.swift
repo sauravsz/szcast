@@ -855,6 +855,7 @@ final class DictationCapture {
     var simulatedSamples: [Float]?
 
     init() { Self.latest = self }
+    nonisolated static func warmDeviceDiscovery() {}
     func setMuted(_ muted: Bool) { isMuted = muted }
     func configureWarmPreRoll(enabled: Bool, microphoneID: String?, voiceProcessing: Bool = false) {}
     func start(

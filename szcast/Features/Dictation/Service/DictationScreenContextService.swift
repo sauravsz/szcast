@@ -28,19 +28,34 @@ enum DictationScreenContextService {
         for app: NSRunningApplication?,
         includeVisibleTree: Bool = true
     ) -> DictationScreenContext {
-        guard let app, !app.isTerminated else { return .empty }
-        guard !DictationInsertionContext.isSecureInputActive,
+        guard let app, !app.isTerminated,
+              !DictationInsertionContext.isSecureInputActive
+        else { return .empty }
+        return captureFastAXContextOffMain(
+            pid: app.processIdentifier,
+            appName: app.localizedName,
+            bundleID: app.bundleIdentifier,
+            includeVisibleTree: includeVisibleTree
+        )
+    }
+
+    /// Off-main-actor Accessibility context capture safe to run concurrently alongside audio capture startup.
+    nonisolated static func captureFastAXContextOffMain(
+        pid: pid_t,
+        appName: String?,
+        bundleID: String?,
+        includeVisibleTree: Bool = true
+    ) -> DictationScreenContext {
+        guard pid > 0,
               !DictationVocabularyExtractor.isSensitiveApp(
-                  bundleID: app.bundleIdentifier,
-                  appName: app.localizedName
+                  bundleID: bundleID,
+                  appName: appName
               )
         else {
             return .empty
         }
 
-        let appName = app.localizedName
-        let bundleID = app.bundleIdentifier
-        let meta = AccessibilityText.focusedWindowMetadata(for: app)
+        let meta = AccessibilityText.focusedWindowMetadata(pid: pid, bundleID: bundleID)
         if DictationVocabularyExtractor.isSensitiveTextOrPath(meta.windowTitle)
             || DictationVocabularyExtractor.isSensitiveTextOrPath(meta.documentURL)
         {
@@ -62,13 +77,13 @@ enum DictationScreenContextService {
             )
         }
 
-        let focusedInfo = readFocusedFieldSnapshot(in: app)
+        let focusedInfo = readFocusedFieldSnapshot(pid: pid)
         if focusedInfo.isSecure {
             return .empty
         }
 
         let visibleText = readVisibleWindowText(
-            in: app,
+            pid: pid,
             maxNodes: 90,
             maxDepth: 5,
             deadlineNanoseconds: DispatchTime.now().uptimeNanoseconds + 25_000_000,
@@ -116,16 +131,17 @@ enum DictationScreenContextService {
     }
 
     /// Runs optional Vision OCR fallback ONLY when enabled, Screen Recording is granted, and AX yielded sparse context.
-    @MainActor
-    static func enrichWithOCRFallbackIfNeeded(
+    nonisolated static func enrichWithOCRFallbackIfNeeded(
         base: DictationScreenContext,
         pid: pid_t?,
-        allowOCR: Bool
+        allowOCR: Bool,
+        hasScreenRecordingAccess: Bool,
+        isSecureInputActive: Bool
     ) async -> DictationScreenContext {
         guard allowOCR,
               let pid,
-              Permissions.hasScreenRecordingAccess(),
-              !DictationInsertionContext.isSecureInputActive,
+              hasScreenRecordingAccess,
+              !isSecureInputActive,
               !DictationVocabularyExtractor.isSensitiveApp(bundleID: base.bundleID, appName: base.appName),
               !DictationVocabularyExtractor.isSensitiveTextOrPath(base.windowTitle)
         else {
@@ -189,9 +205,8 @@ enum DictationScreenContextService {
         let surrounding: String?
     }
 
-    @MainActor
-    private static func readFocusedFieldSnapshot(in app: NSRunningApplication) -> FocusedFieldSnapshot {
-        guard let element = AccessibilityText.focusedElement(in: app) else {
+    nonisolated private static func readFocusedFieldSnapshot(pid: pid_t) -> FocusedFieldSnapshot {
+        guard let element = AccessibilityText.focusedElement(pid: pid) else {
             return FocusedFieldSnapshot(isSecure: false, selected: nil, surrounding: nil)
         }
 
@@ -200,7 +215,12 @@ enum DictationScreenContextService {
         }
 
         let selected: String? = {
-            guard case .text(let sel) = AccessibilityText.read(in: app), !sel.isEmpty else { return nil }
+            var selectedVal: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedVal) == .success,
+               let sel = selectedVal as? String, !sel.isEmpty {
+                return sel.count > 400 ? String(sel.prefix(400)) : sel
+            }
+            guard case .text(let sel) = AccessibilityText.read(pid: pid), !sel.isEmpty else { return nil }
             return sel.count > 400 ? String(sel.prefix(400)) : sel
         }()
 
@@ -230,7 +250,7 @@ enum DictationScreenContextService {
         return FocusedFieldSnapshot(isSecure: false, selected: selected, surrounding: surrounding)
     }
 
-    private static func caretUTF16Location(in element: AXUIElement) -> Int? {
+    nonisolated private static func caretUTF16Location(in element: AXUIElement) -> Int? {
         var rangeRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success,
               let rangeRef,
@@ -243,7 +263,7 @@ enum DictationScreenContextService {
         return cfRange.location
     }
 
-    private static func isSecureAXElement(_ element: AXUIElement) -> Bool {
+    nonisolated private static func isSecureAXElement(_ element: AXUIElement) -> Bool {
         var subroleRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleRef) == .success,
            let subrole = subroleRef as? String,
@@ -254,15 +274,14 @@ enum DictationScreenContextService {
         return false
     }
 
-    @MainActor
-    private static func readVisibleWindowText(
-        in app: NSRunningApplication,
+    nonisolated private static func readVisibleWindowText(
+        pid: pid_t,
         maxNodes: Int,
         maxDepth: Int,
         deadlineNanoseconds: UInt64,
         maxChars: Int
     ) -> String? {
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let appElement = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appElement, axWalkTimeout)
         var winRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
@@ -423,7 +442,7 @@ enum DictationScreenContextService {
         }
     }
 
-    private static func mergeTerms(_ primary: [String], _ secondary: [String], limit: Int) -> [String] {
+    nonisolated private static func mergeTerms(_ primary: [String], _ secondary: [String], limit: Int) -> [String] {
         var out: [String] = []
         var seen = Set<String>()
         for term in primary + secondary {

@@ -116,6 +116,7 @@ actor DictationS1Polisher {
             return nil
         }
 
+        await DictationLlamaServerManager.shared.cancelPendingPrewarm()
         if let llamaServerURL = try? await DictationLlamaServerManager.shared.ensureRunning(idleRelease: settings.idleRelease) {
             let chatEndpoint = llamaServerURL.appendingPathComponent("v1/chat/completions")
             if let output = try? await sendChatRequest(

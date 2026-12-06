@@ -8,6 +8,7 @@ enum DictationSettingsSection: String, CaseIterable, Identifiable {
     case general = "General"
     case formatting = "Format & AI"
     case dictionary = "Dictionary"
+    case wordAtlas = "Word Atlas"
     case snippets = "Snippets"
     case history = "History"
 
@@ -48,9 +49,8 @@ struct DictationSettingsView: View {
         coordinator.dictionaryStore.snippets
     }
 
-    // History & word repository search
+    // History search & permissions
     @State private var historySearchQuery = ""
-    @State private var repoSearchQuery = ""
     @State private var hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
 
     private var dictationPresetBinding: Binding<DictationHotkeyPreset> {
@@ -78,18 +78,20 @@ struct DictationSettingsView: View {
                     subtitle: "On-device voice transcription, live preview, AI polish, dictionary & history."
                 )
 
-                HStack(spacing: 20) {
-                    ForEach(DictationSettingsSection.allCases) { section in
-                        DashboardUnderlineTab(
-                            title: section.title,
-                            isSelected: selectedSection == section
-                        ) {
-                            withAnimation(DashboardCardMotion.gentle) {
-                                selectedSection = section
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 18) {
+                        ForEach(DictationSettingsSection.allCases) { section in
+                            DashboardUnderlineTab(
+                                title: section.title,
+                                isSelected: selectedSection == section
+                            ) {
+                                withAnimation(DashboardCardMotion.gentle) {
+                                    selectedSection = section
+                                }
                             }
                         }
+                        Spacer(minLength: 0)
                     }
-                    Spacer(minLength: 0)
                 }
                 .overlay(alignment: .bottom) {
                     DashboardDivider()
@@ -115,6 +117,13 @@ struct DictationSettingsView: View {
                         formattingSection(settings: settings)
                     case .dictionary:
                         dictionarySection(settings: settings)
+                    case .wordAtlas:
+                        WordAtlasSection(
+                            showingBlockedWordsSheet: $showingBlockedWordsSheet,
+                            blockedSearchQuery: $blockedSearchQuery,
+                            unblockUndoToken: $unblockUndoToken,
+                            hasScreenRecordingAccess: $hasScreenRecordingAccess
+                        )
                     case .snippets:
                         snippetsSection(settings: settings)
                     case .history:
@@ -151,6 +160,9 @@ struct DictationSettingsView: View {
         }
         .onChange(of: settings.dictationAudioRetentionDays) { _, _ in
             coordinator.applyAudioRetentionPolicy()
+        }
+        .onChange(of: settings.dictationAutoLearnDictionary) { _, enabled in
+            coordinator.dictionaryStore.selfLearningEnabled = enabled
         }
         .onChange(of: historySearchQuery) { _, query in
             coordinator.historyStore.refreshItems(query: query)
@@ -200,7 +212,7 @@ struct DictationSettingsView: View {
                 case "Self-Learning Dictionary", "Screen context awareness",
                     "Screen OCR fallback", "Mac word repository", "Blocked words",
                     "Automatic Mac scan", "Priority folders", "Learn from Markdown files":
-                    selectedSection = .dictionary
+                    selectedSection = .wordAtlas
                 case "Audio archive retention":
                     selectedSection = .history
                 default:
@@ -1248,9 +1260,6 @@ struct DictationSettingsView: View {
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
             }
-            .onChange(of: settings.dictationAutoLearnDictionary) { _, enabled in
-                coordinator.dictionaryStore.selfLearningEnabled = enabled
-            }
 
             DashboardDivider()
 
@@ -1508,10 +1517,11 @@ struct DictationSettingsView: View {
 
     @ViewBuilder
     private func dictionarySection(settings: AppSettings) -> some View {
-        @Bindable var bSettings = settings
+        let manualWords = coordinator.dictionaryStore.words.filter { !$0.isAutoLearned }
+
         DashboardSettingsCard(
             title: "Your Words",
-            trailingText: "\(coordinator.dictionaryStore.words.count)"
+            trailingText: "\(manualWords.count)"
         ) {
             HStack(spacing: 8) {
                 Button {
@@ -1557,144 +1567,6 @@ struct DictationSettingsView: View {
             }
         }
 
-        DashboardSettingsCard(title: "Learn From…") {
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Self-Learning Dictionary")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("Automatically detects when you correct a dictation and adds the corrected word.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                Toggle(
-                    "",
-                    isOn: Binding(
-                        get: { coordinator.dictionaryStore.selfLearningEnabled },
-                        set: { coordinator.dictionaryStore.selfLearningEnabled = $0 }
-                    )
-                )
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .tint(DashboardPalette.switchTint)
-            }
-
-            DashboardDivider()
-
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Screen context awareness")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text(
-                    """
-                    Reads active window titles, editor context around the cursor, and visible UI labels \
-                    to spell names and terms accurately. Skips KeeSZ, password fields, and 2FA managers.
-                    """
-                )
-                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                Toggle("", isOn: $bSettings.dictationScreenContextEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(DashboardPalette.switchTint)
-            }
-
-            if settings.dictationScreenContextEnabled {
-                DashboardDivider()
-
-                DashboardLabeledRow {
-                    HStack(spacing: 6) {
-                        SettingsRowTitle(.dictationOutput, "Screen OCR fallback")
-                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                            .foregroundStyle(DashboardPalette.ink)
-                        if settings.dictationScreenOCREnabled {
-                            DashboardStatusBadge(
-                                text: hasScreenRecordingAccess ? "Ready" : "Permission needed",
-                                style: hasScreenRecordingAccess ? .neutral : .rauschSoft
-                            )
-                        }
-                    }
-                    Text(
-                        """
-                        Reads visible text on screen when an app exposes sparse Accessibility labels \
-                        and Screen Recording is allowed.
-                        """
-                    )
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-                } control: {
-                    HStack(spacing: 8) {
-                        if settings.dictationScreenOCREnabled && !hasScreenRecordingAccess {
-                            Button("Allow Access") {
-                                if !Permissions.requestScreenRecordingAccess() {
-                                    Permissions.openScreenRecordingSettings()
-                                }
-                                hasScreenRecordingAccess = Permissions.hasScreenRecordingAccess()
-                            }
-                            .buttonStyle(.brandSecondary(compact: true))
-                        }
-                        Toggle("", isOn: $bSettings.dictationScreenOCREnabled)
-                            .labelsHidden()
-                            .toggleStyle(.switch)
-                            .tint(DashboardPalette.switchTint)
-                    }
-                }
-            }
-
-            DashboardDivider()
-
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Mac word repository")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text(
-                    """
-                    Continuously indexes distinctive words from installed apps, file and folder names, \
-                    Notes, Snippets, Dictation history, and AI chats without scanning file contents.
-                    """
-                )
-                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                Toggle("", isOn: $bSettings.dictationMacWordRepoEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(DashboardPalette.switchTint)
-            }
-            .onChange(of: settings.dictationMacWordRepoEnabled) { _, enabled in
-                coordinator.wordRepository.isEnabled = enabled
-                if enabled, let provider = coordinator.macVocabularySourceProvider {
-                    coordinator.wordRepository.refreshIfNeeded(minimumInterval: 0, sourceProvider: provider)
-                }
-            }
-
-            DashboardDivider()
-
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Blocked words")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("Prevents specific auto-learned word pairs from being added back.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                HStack(spacing: 8) {
-                    if !coordinator.dictionaryStore.blockedWords.isEmpty {
-                        Text("\(coordinator.dictionaryStore.blockedWords.count)")
-                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                            .foregroundStyle(DashboardPalette.muted)
-                            .monospacedDigit()
-                    }
-                    Button("Manage…") {
-                        blockedSearchQuery = ""
-                        unblockUndoToken = nil
-                        showingBlockedWordsSheet = true
-                    }
-                    .buttonStyle(.brandSecondary(compact: true))
-                }
-            }
-        }
-
         DashboardSettingsCard(
             title: "Vocabulary Packs",
             footer: "Ready-made word lists for a field. Turn one on and szcast starts fixing words it gets wrong."
@@ -1737,12 +1609,12 @@ struct DictationSettingsView: View {
             }
         }
 
-        if !coordinator.dictionaryStore.words.isEmpty {
+        if !manualWords.isEmpty {
             DashboardSettingsCard(
                 title: "Custom Terms",
-                trailingText: "\(coordinator.dictionaryStore.words.count)"
+                trailingText: "\(manualWords.count)"
             ) {
-                ForEach(Array(coordinator.dictionaryStore.words.enumerated()), id: \.element.id) { index, word in
+                ForEach(Array(manualWords.enumerated()), id: \.element.id) { index, word in
                     if index > 0 {
                         DashboardDivider()
                     }
@@ -1752,11 +1624,6 @@ struct DictationSettingsView: View {
                                 Text(word.canonical)
                                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                                     .foregroundStyle(DashboardPalette.ink)
-                                if word.isAutoLearned {
-                                    Image(systemName: "sparkles")
-                                        .font(.caption2)
-                                        .foregroundStyle(DashboardPalette.rausch)
-                                }
                                 DashboardStatusBadge(text: word.category, style: .neutral)
                             }
                             if !word.aliases.isEmpty {
@@ -1766,135 +1633,15 @@ struct DictationSettingsView: View {
                             }
                         }
                         Spacer()
-                        HStack(spacing: 10) {
-                            if word.isAutoLearned {
-                                Button {
-                                    coordinator.dictionaryStore.blockWord(
-                                        heard: word.aliases.first ?? "",
-                                        canonical: word.canonical
-                                    )
-                                } label: {
-                                    Image(systemName: "hand.raised")
-                                        .foregroundStyle(DashboardPalette.muted)
-                                }
-                                .buttonStyle(.plain)
-                                .help("Block auto-learned correction")
-                                .accessibilityLabel("Block auto-learned word “\(word.canonical)”")
-                            }
-                            Button(role: .destructive) {
-                                coordinator.dictionaryStore.removeWord(id: word.id)
-                            } label: {
-                                Image(systemName: "trash")
-                                    .foregroundStyle(DashboardPalette.errorText)
-                            }
-                            .buttonStyle(.plain)
+                        Button(role: .destructive) {
+                            coordinator.dictionaryStore.removeWord(id: word.id)
+                        } label: {
+                            Image(systemName: "trash")
+                                .foregroundStyle(DashboardPalette.errorText)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-            }
-        }
-
-        WordRepositoryFoldersCard(settings: settings, coordinator: coordinator)
-
-        wordRepositoryCard(settings: settings)
-    }
-
-    @ViewBuilder
-    private func wordRepositoryCard(settings: AppSettings) -> some View {
-        let query = repoSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let filteredEntries: [DictationWordEntry] = {
-            let source = coordinator.wordRepository.entries
-            guard !query.isEmpty else { return Array(source.prefix(60)) }
-            return Array(source.filter {
-                $0.id.contains(query) || $0.aliases.contains(where: { $0.lowercased().contains(query) })
-            }.prefix(60))
-        }()
-
-        DashboardSettingsCard(
-            title: "Word Repository",
-            trailingText: "\(coordinator.wordRepository.entries.count)",
-            footer: """
-                Discovered from your Mac metadata, screen context, and continuous dictation feedback. \
-                Stored separately from Custom Terms.
-                """
-        ) {
-            HStack(spacing: 8) {
-                Button {
-                    if let provider = coordinator.macVocabularySourceProvider {
-                        coordinator.wordRepository.refreshNow(sourceProvider: provider)
-                    }
-                } label: {
-                    Label(
-                        coordinator.wordRepository.isRefreshing ? "Refreshing…" : "Refresh Index",
-                        systemImage: "arrow.clockwise"
-                    )
-                }
-                .buttonStyle(.brandSecondary(compact: true))
-                .disabled(coordinator.wordRepository.isRefreshing || !settings.dictationMacWordRepoEnabled)
-
-                if !coordinator.wordRepository.entries.isEmpty {
-                    Button(role: .destructive) {
-                        coordinator.wordRepository.clear()
-                    } label: {
-                        Label("Clear", systemImage: "trash")
-                    }
-                    .buttonStyle(.brandSecondary(compact: true))
-                }
-
-                Spacer()
-
-                if let updatedAt = coordinator.wordRepository.lastRefreshedAt {
-                    Text(updatedAt, style: .relative)
-                        .dashboardFont(size: 11)
-                        .foregroundStyle(DashboardPalette.muted)
-                }
-            }
-
-            if !coordinator.wordRepository.entries.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        if coordinator.wordRepository.focusedCount > 0 {
-                            DashboardStatusBadge(
-                                text: String(localized: "Focused \(coordinator.wordRepository.focusedCount)"),
-                                style: .rauschSoft
-                            )
-                        }
-                        ForEach(DictationWordSource.allCases, id: \.self) { src in
-                            let count = coordinator.wordRepository.count(for: src)
-                            if count > 0 {
-                                DashboardStatusBadge(text: "\(src.displayTitle) \(count)", style: .neutral)
-                            }
-                        }
-                    }
-                }
-
-                TextField("Filter discovered words…", text: $repoSearchQuery)
-                    .dashboardTextInput()
-
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(filteredEntries.enumerated()), id: \.element.id) { index, entry in
-                            if index > 0 {
-                                DashboardDivider()
-                            }
-                            WordRepositoryRowView(
-                                entry: entry,
-                                titleFontSize: settings.settingsRowTitleFontSize,
-                                onPromote: {
-                                    coordinator.wordRepository.promoteEntry(entry, to: coordinator.dictionaryStore)
-                                },
-                                onDelete: {
-                                    coordinator.wordRepository.removeEntry(id: entry.id)
-                                }
-                            )
-                        }
-                    }
-                }
-                .frame(maxHeight: 240)
-            } else {
-                Text("No repository words captured yet.")
-                    .dashboardFont(size: 12)
-                    .foregroundStyle(DashboardPalette.muted)
             }
         }
     }
@@ -2463,399 +2210,5 @@ struct DictationSettingsView: View {
         Binding(
             get: { settings.dictationMicrophone ?? "" },
             set: { settings.dictationMicrophone = $0.isEmpty ? nil : $0 })
-    }
-}
-
-private struct WordRepositoryRowView: View {
-    let entry: DictationWordEntry
-    let titleFontSize: CGFloat
-    let onPromote: () -> Void
-    let onDelete: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Theme.Spacing.xs) {
-                    Text(entry.canonical)
-                        .dashboardFont(size: titleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                        .lineLimit(1)
-                    if entry.isFocused {
-                        DashboardStatusBadge(text: String(localized: "Focused"), style: .rauschSoft)
-                    }
-                    ForEach(entry.sources.sorted { $0.rawValue < $1.rawValue }.prefix(2), id: \.self) { src in
-                        DashboardStatusBadge(text: src.displayTitle, style: .neutral)
-                    }
-                    if entry.confirmationCount > 0 || entry.editLearnCount > 0 {
-                        Text("· \(entry.confirmationCount + entry.editLearnCount)×")
-                            .dashboardFont(size: 11)
-                            .foregroundStyle(DashboardPalette.muted)
-                            .monospacedDigit()
-                    }
-                }
-                if !entry.aliases.isEmpty {
-                    Text("Fixes: " + entry.aliases.joined(separator: ", "))
-                        .font(.caption)
-                        .foregroundStyle(DashboardPalette.muted)
-                        .lineLimit(1)
-                }
-            }
-            Spacer()
-            DashboardCircleIconButton(
-                systemImage: "plus",
-                helpText: "Promote “\(entry.canonical)” to Custom Terms",
-                action: onPromote
-            )
-            Button(role: .destructive, action: onDelete) {
-                Image(systemName: "trash")
-                    .foregroundStyle(DashboardPalette.errorText)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.vertical, 6)
-    }
-}
-
-private struct WordRepositoryFoldersCard: View {
-    let settings: AppSettings
-    let coordinator: DictationCoordinator
-
-    @State private var missingPaths: Set<String> = []
-    @State private var missingMarkdownPaths: Set<String> = []
-    @State private var detectedObsidianVaultCount: Int = 0
-    @State private var refreshDebounceTask: Task<Void, Never>?
-
-    private var focusedCount: Int {
-        settings.dictationWordRepoFolders.count { $0.mode == .focus }
-    }
-
-    var body: some View {
-        @Bindable var bSettings = settings
-
-        DashboardSettingsCard(
-            title: "Folder Focus",
-            trailingText: settings.dictationWordRepoFolders.isEmpty
-                ? nil : "\(settings.dictationWordRepoFolders.count)",
-            footer: """
-                Focus Most folders are indexed first with highest prompt priority for their folder \
-                and file names. Include folders guarantee paths are scanned alongside or instead of \
-                the automatic Mac scan.
-                """
-        ) {
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Automatic Mac scan")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("Keep automatic whole-Mac folder and file name discovery running.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                Toggle("", isOn: $bSettings.dictationWordRepoAutoScan)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(DashboardPalette.switchTint)
-            }
-
-            DashboardDivider()
-
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Priority folders")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("Choose folders to include or focus on most (applied to folder and file names inside).")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                if focusedCount > 0 {
-                    DashboardStatusBadge(
-                        text: String(localized: "Focused \(focusedCount)"),
-                        style: .rauschSoft
-                    )
-                }
-            }
-
-            if !settings.dictationWordRepoFolders.isEmpty {
-                ForEach(settings.dictationWordRepoFolders) { scope in
-                    DashboardDivider()
-                    WordRepositoryFolderRowView(
-                        scope: scope,
-                        expandedPath: DictationWordRepoFolderScope.expand(scope.path).path,
-                        isMissing: missingPaths.contains(scope.path),
-                        titleFontSize: settings.settingsRowTitleFontSize,
-                        onModeChange: { newMode in
-                            updateMode(for: scope.path, mode: newMode)
-                        },
-                        onRemove: {
-                            settings.dictationWordRepoFolders.removeAll { $0.path == scope.path }
-                        }
-                    )
-                }
-            } else {
-                Text(
-                    settings.dictationWordRepoAutoScan
-                        ? "No specific folders selected. Automatic scan covers your whole Mac."
-                        : "Automatic scan is off. Add folders below to index their folder and file names."
-                )
-                .dashboardFont(size: 12)
-                .foregroundStyle(DashboardPalette.muted)
-            }
-
-            DashboardDivider()
-
-            HStack(spacing: 10) {
-                Button("Add Folder…", action: addFolders)
-                    .buttonStyle(.brandSecondary(compact: true))
-                    .help("Choose folders to include or focus on most in the Mac word repository.")
-
-                if !settings.dictationWordRepoFolders.isEmpty {
-                    Button("Clear Folders") {
-                        settings.dictationWordRepoFolders = []
-                    }
-                    .buttonStyle(.brandTertiaryLink)
-                }
-
-                Spacer()
-            }
-
-            DashboardDivider()
-
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Learn from Markdown files")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-                Text("Extract terms, headings, and [[wikilinks]] from .md notes in Obsidian vaults or chosen folders.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                Toggle("", isOn: $bSettings.dictationWordRepoMarkdownEnabled)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(DashboardPalette.switchTint)
-            }
-
-            if settings.dictationWordRepoMarkdownEnabled {
-                DashboardDivider()
-
-                DashboardLabeledRow {
-                    Text("Include Obsidian vaults")
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Text(
-                        detectedObsidianVaultCount > 0
-                            ? "Automatically reads .md files from your \(detectedObsidianVaultCount) Obsidian vault(s)."
-                            : "Automatically scans vaults configured in Obsidian when present."
-                    )
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-                } control: {
-                    Toggle("", isOn: $bSettings.dictationWordRepoIncludeObsidianVaults)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(DashboardPalette.switchTint)
-                }
-
-                if !settings.dictationWordRepoMarkdownFolders.isEmpty {
-                    ForEach(settings.dictationWordRepoMarkdownFolders, id: \.self) { mdPath in
-                        DashboardDivider()
-                        SettingsScopeRow(
-                            scope: mdPath,
-                            path: DictationWordRepoFolderScope.expand(mdPath).path,
-                            isMissing: missingMarkdownPaths.contains(mdPath)
-                        ) {
-                            settings.dictationWordRepoMarkdownFolders.removeAll { $0 == mdPath }
-                        }
-                    }
-                }
-
-                HStack(spacing: 10) {
-                    Button("Add Markdown Folder…", action: addMarkdownFolders)
-                        .buttonStyle(.brandSecondary(compact: true))
-                        .help("Choose an Obsidian vault or Markdown notes folder.")
-
-                    if !settings.dictationWordRepoMarkdownFolders.isEmpty {
-                        Button("Clear") {
-                            settings.dictationWordRepoMarkdownFolders = []
-                        }
-                        .buttonStyle(.brandTertiaryLink)
-                    }
-
-                    Spacer()
-                }
-            }
-        }
-        .disabled(!settings.dictationMacWordRepoEnabled)
-        .opacity(settings.dictationMacWordRepoEnabled ? 1 : 0.6)
-        .onAppear {
-            refreshMissing()
-            refreshObsidianVaultCount()
-        }
-        .onDisappear {
-            refreshDebounceTask?.cancel()
-            refreshDebounceTask = nil
-        }
-        .onChange(of: settings.dictationWordRepoFolders) { _, _ in
-            refreshMissing()
-            scheduleRepositoryRefresh()
-        }
-        .onChange(of: settings.dictationWordRepoAutoScan) { _, _ in
-            scheduleRepositoryRefresh()
-        }
-        .onChange(of: settings.dictationWordRepoMarkdownEnabled) { _, _ in
-            scheduleRepositoryRefresh()
-        }
-        .onChange(of: settings.dictationWordRepoIncludeObsidianVaults) { _, _ in
-            scheduleRepositoryRefresh()
-        }
-        .onChange(of: settings.dictationWordRepoMarkdownFolders) { _, _ in
-            refreshMissing()
-            scheduleRepositoryRefresh()
-        }
-    }
-
-    private func refreshObsidianVaultCount() {
-        let configURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/obsidian/obsidian.json")
-        guard let data = try? Data(contentsOf: configURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let vaults = json["vaults"] as? [String: Any]
-        else {
-            detectedObsidianVaultCount = 0
-            return
-        }
-        detectedObsidianVaultCount = vaults.count
-    }
-
-    private func refreshMissing() {
-        let fm = FileManager.default
-        missingPaths = Set(
-            settings.dictationWordRepoFolders
-                .map(\.path)
-                .filter { !fm.fileExists(atPath: DictationWordRepoFolderScope.expand($0).path) }
-        )
-        missingMarkdownPaths = Set(
-            settings.dictationWordRepoMarkdownFolders
-                .filter { !fm.fileExists(atPath: DictationWordRepoFolderScope.expand($0).path) }
-        )
-    }
-
-    private func addMarkdownFolders() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = true
-        panel.prompt = String(localized: "Add")
-        panel.message = String(localized: "Choose an Obsidian vault or folder containing Markdown (.md) notes.")
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { response in
-            guard response == .OK else { return }
-            let paths = panel.urls.map(\.path)
-            Task { @MainActor in
-                settings.dictationWordRepoMarkdownFolders = DictationWordRepoFolderScope.normalizePaths(
-                    settings.dictationWordRepoMarkdownFolders + paths
-                )
-            }
-        }
-    }
-
-    private func updateMode(for path: String, mode: DictationWordFolderFocus) {
-        var updated = settings.dictationWordRepoFolders
-        guard let idx = updated.firstIndex(where: { $0.path == path }) else { return }
-        updated[idx].mode = mode
-        settings.dictationWordRepoFolders = updated
-    }
-
-    private func addFolders() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = true
-        panel.prompt = String(localized: "Add")
-        panel.message = String(localized: "Choose folders to include or focus on most in your Word Repository.")
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { response in
-            guard response == .OK else { return }
-            let urls = panel.urls
-            Task { @MainActor in
-                let defaultMode: DictationWordFolderFocus = settings.dictationWordRepoAutoScan ? .focus : .include
-                let additions = urls.map {
-                    DictationWordRepoFolderScope(
-                        path: DictationWordRepoFolderScope.abbreviate($0.path),
-                        mode: defaultMode
-                    )
-                }
-                settings.dictationWordRepoFolders = DictationWordRepoFolderScope.normalized(
-                    settings.dictationWordRepoFolders + additions
-                )
-            }
-        }
-    }
-
-    private func scheduleRepositoryRefresh() {
-        guard settings.dictationMacWordRepoEnabled,
-              let provider = coordinator.macVocabularySourceProvider else { return }
-        refreshDebounceTask?.cancel()
-        refreshDebounceTask = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
-            coordinator.wordRepository.refreshNow(sourceProvider: provider)
-        }
-    }
-}
-
-private struct WordRepositoryFolderRowView: View {
-    let scope: DictationWordRepoFolderScope
-    let expandedPath: String
-    let isMissing: Bool
-    let titleFontSize: CGFloat
-    let onModeChange: (DictationWordFolderFocus) -> Void
-    let onRemove: () -> Void
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(nsImage: IconCache.icon(forFile: expandedPath))
-                .resizable()
-                .renderingMode(.original)
-                .interpolation(.high)
-                .id(IconCache.style.generation)
-                .frame(width: SettingsListMetrics.iconSize - 2, height: SettingsListMetrics.iconSize - 1)
-                .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
-                .accessibilityHidden(true)
-
-            Text(scope.path)
-                .dashboardFont(size: titleFontSize, weight: .medium)
-                .foregroundStyle(isMissing ? DashboardPalette.muted : DashboardPalette.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-
-            if isMissing {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-                    .help("This folder no longer exists.")
-            }
-
-            Spacer(minLength: 8)
-
-            Picker(
-                "",
-                selection: Binding(
-                    get: { scope.mode },
-                    set: { onModeChange($0) }
-                )
-            ) {
-                Text("Include").tag(DictationWordFolderFocus.include)
-                Text("Focus Most").tag(DictationWordFolderFocus.focus)
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
-            .frame(width: 176)
-
-            Button(action: onRemove) {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.tertiary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(scope.path)")
-        }
-        .padding(.vertical, 2)
     }
 }

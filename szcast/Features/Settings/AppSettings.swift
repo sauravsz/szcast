@@ -1279,7 +1279,7 @@ final class AppSettings {
         defaults.set(hasKeeSZ, forKey: Key.keeszEnabled.rawValue)
 
         // 3. DuckDuckGo Email: check if Keychain has token
-        let hasDDG = (try? KeychainSecretStore.duckDuckGoToken.hasSecret(for: "account")) ?? false
+        let hasDDG = (try? KeychainSecretStore.duckDuckGoToken.hasSecret(for: "token")) ?? false
         defaults.set(hasDDG, forKey: Key.duckDuckGoEmailEnabled.rawValue)
 
         // 4. Display Tweaks: check if already enabled

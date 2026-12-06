@@ -145,6 +145,7 @@ final class DictationHistoryStore {
     }
 
     /// Inserts immediately in memory (`O(1)`) while compressing audio (`.m4a` AAC, WAV fallback) and writing SQLite off-main.
+    @discardableResult
     func addAsync(
         text: String,
         rawText: String = "",
@@ -156,9 +157,9 @@ final class DictationHistoryStore {
         segments: [TranscriptSegment] = [],
         modelID: String? = nil,
         kind: TranscriptRecordKind = .dictation
-    ) {
+    ) -> UUID? {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !clean.isEmpty else { return }
+        guard !clean.isEmpty else { return nil }
 
         let id = UUID()
         let now = Date()
@@ -229,6 +230,7 @@ final class DictationHistoryStore {
             self.onHistoryChanged?()
         }
         pendingWrites[id] = task
+        return id
     }
 
     func flushPendingWrites() async {

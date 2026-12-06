@@ -35,12 +35,13 @@ struct DuckDuckGoEmailScreen: PaletteScreen {
                 core.showMessage(result.message, tone: result.success ? .success : .danger)
             }
         } else {
-            let clean = inputToken.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !clean.isEmpty else {
+            guard let clean = DuckDuckGoEmailService.normalizeToken(inputToken) else {
                 errorMessage = String(localized: "Please enter a valid token.")
                 return
             }
+            errorMessage = nil
             service.token = clean
+            inputToken = ""
             Task { @MainActor in
                 core.paletteCoordinator.hidePalette()
                 let result = await service.generateAndCopy()
@@ -103,6 +104,8 @@ struct DuckDuckGoEmailScreen: PaletteScreen {
 
                         Button(role: .destructive) {
                             service.token = nil
+                            inputToken = ""
+                            errorMessage = nil
                         } label: {
                             Text(String(localized: "Reset Token…"))
                         }
@@ -113,8 +116,9 @@ struct DuckDuckGoEmailScreen: PaletteScreen {
                         Text(String(localized: "Paste your DuckDuckGo Email Bearer token below:"))
                             .font(.callout.weight(.medium))
 
-                        TextField("Bearer token...", text: $inputToken)
+                        SecureField("Bearer token...", text: $inputToken)
                             .textFieldStyle(.roundedBorder)
+                            .onSubmit { activate(at: 0) }
 
                         if let err = errorMessage {
                             Text(err)
@@ -140,7 +144,7 @@ struct DuckDuckGoEmailScreen: PaletteScreen {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(Color.orange)
-                            .disabled(inputToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(DuckDuckGoEmailService.normalizeToken(inputToken) == nil)
                         }
                     }
                 }

@@ -136,21 +136,118 @@ final class DictationCapture {
 
     nonisolated private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationCapture")
 
-    static var microphones: [AVCaptureDevice] {
-        AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
-        ).devices
+    private struct HardwareCacheState: Sendable {
+        var clamshellValue: Bool?
+        var clamshellUpdatedAt: CFAbsoluteTime = 0
+        var deviceIDsByUID: [String: AudioDeviceID] = [:]
+        var deviceIDsUpdatedAt: CFAbsoluteTime = 0
+        var discoveryWarming = false
+        var discoveryWarmed = false
     }
 
-    static func isClamshellModeActive() -> Bool {
+    nonisolated private static let hardwareCacheLock =
+        OSAllocatedUnfairLock<HardwareCacheState>(initialState: HardwareCacheState())
+    nonisolated private static let hardwareCacheTTL: CFAbsoluteTime = 15.0
+    private static var cachedMicrophones: (devices: [AVCaptureDevice], updatedAt: CFAbsoluteTime)?
+    private static var microphonesCacheDirty = false
+
+    nonisolated private static let registerHardwareObservers: Void = {
+        let nc = NotificationCenter.default
+        _ = nc.addObserver(
+            forName: NSNotification.Name("NSApplicationDidChangeScreenParametersNotification"),
+            object: nil,
+            queue: nil
+        ) { _ in
+            hardwareCacheLock.withLock {
+                $0.clamshellValue = nil
+                $0.clamshellUpdatedAt = 0
+            }
+        }
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            _ = nc.addObserver(forName: name, object: nil, queue: nil) { _ in
+                hardwareCacheLock.withLock {
+                    $0.deviceIDsByUID.removeAll()
+                    $0.deviceIDsUpdatedAt = 0
+                    $0.discoveryWarmed = false
+                }
+                Task { @MainActor in
+                    microphonesCacheDirty = true
+                    cachedMicrophones = nil
+                }
+            }
+        }
+    }()
+
+    /// Warms CoreAudio, AVCaptureDevice discovery, and display clamshell state off `@MainActor`.
+    nonisolated static func warmDeviceDiscovery() {
+        _ = registerHardwareObservers
+        let shouldLaunch = hardwareCacheLock.withLock { state -> Bool in
+            if state.discoveryWarmed || state.discoveryWarming { return false }
+            state.discoveryWarming = true
+            return true
+        }
+        guard shouldLaunch else { return }
+        Task.detached(priority: .utility) {
+            _ = isClamshellModeActive()
+            _ = readAudioDeviceMapOffMain()
+            _ = AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
+            ).devices
+            hardwareCacheLock.withLock {
+                $0.discoveryWarming = false
+                $0.discoveryWarmed = true
+            }
+            await MainActor.run {
+                _ = microphones
+            }
+        }
+    }
+
+    static var microphones: [AVCaptureDevice] {
+        _ = registerHardwareObservers
+        let now = CFAbsoluteTimeGetCurrent()
+        if !microphonesCacheDirty,
+           let cached = cachedMicrophones,
+           now - cached.updatedAt < hardwareCacheTTL
+        {
+            return cached.devices
+        }
+        let fresh = AVCaptureDevice.DiscoverySession(
+            deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified
+        ).devices
+        microphonesCacheDirty = false
+        cachedMicrophones = (fresh, now)
+        return fresh
+    }
+
+    nonisolated static func isClamshellModeActive() -> Bool {
+        _ = registerHardwareObservers
+        let now = CFAbsoluteTimeGetCurrent()
+        if let cached = hardwareCacheLock.withLock({ state -> Bool? in
+            guard let val = state.clamshellValue,
+                  now - state.clamshellUpdatedAt < hardwareCacheTTL
+            else { return nil }
+            return val
+        }) {
+            return cached
+        }
         var count: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &count)
-        guard count > 0 else { return false }
-        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-        CGGetActiveDisplayList(count, &displays, &count)
-        let hasBuiltin = displays.contains { CGDisplayIsBuiltin($0) != 0 }
-        let hasExternal = displays.contains { CGDisplayIsBuiltin($0) == 0 }
-        return !hasBuiltin && hasExternal
+        let active: Bool
+        if count == 0 {
+            active = false
+        } else {
+            var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+            CGGetActiveDisplayList(count, &displays, &count)
+            let hasBuiltin = displays.contains { CGDisplayIsBuiltin($0) != 0 }
+            let hasExternal = displays.contains { CGDisplayIsBuiltin($0) == 0 }
+            active = !hasBuiltin && hasExternal
+        }
+        hardwareCacheLock.withLock {
+            $0.clamshellValue = active
+            $0.clamshellUpdatedAt = now
+        }
+        return active
     }
 
     static func isBuiltInMicrophone(_ device: AVCaptureDevice) -> Bool {
@@ -181,7 +278,7 @@ final class DictationCapture {
         return AVCaptureDevice.default(for: .audio) ?? available.first
     }
 
-    private static func audioDeviceID(forUID uid: String) -> AudioDeviceID? {
+    nonisolated private static func readAudioDeviceMapOffMain() -> [String: AudioDeviceID] {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyDevices,
             mScope: kAudioObjectPropertyScopeGlobal,
@@ -191,13 +288,15 @@ final class DictationCapture {
         guard AudioObjectGetPropertyDataSize(
             AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size) == noErr,
             size > 0
-        else { return nil }
+        else { return [:] }
         let count = Int(size) / MemoryLayout<AudioDeviceID>.size
         var deviceIDs = [AudioDeviceID](repeating: 0, count: count)
         guard AudioObjectGetPropertyData(
             AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceIDs) == noErr
-        else { return nil }
+        else { return [:] }
 
+        var map: [String: AudioDeviceID] = [:]
+        map.reserveCapacity(deviceIDs.count)
         for id in deviceIDs {
             var uidAddress = AudioObjectPropertyAddress(
                 mSelector: kAudioDevicePropertyDeviceUID,
@@ -207,12 +306,29 @@ final class DictationCapture {
             var cfUID: Unmanaged<CFString>?
             var uidSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
             if AudioObjectGetPropertyData(id, &uidAddress, 0, nil, &uidSize, &cfUID) == noErr,
-               let resolvedUID = cfUID?.takeRetainedValue() as String?,
-               resolvedUID == uid {
-                return id
+               let resolvedUID = cfUID?.takeRetainedValue() as String? {
+                map[resolvedUID] = id
             }
         }
-        return nil
+        let frozenMap = map
+        let now = CFAbsoluteTimeGetCurrent()
+        hardwareCacheLock.withLock {
+            $0.deviceIDsByUID = frozenMap
+            $0.deviceIDsUpdatedAt = now
+        }
+        return frozenMap
+    }
+
+    nonisolated private static func audioDeviceID(forUID uid: String) -> AudioDeviceID? {
+        _ = registerHardwareObservers
+        let now = CFAbsoluteTimeGetCurrent()
+        if let cached = hardwareCacheLock.withLock({ state -> AudioDeviceID? in
+            guard now - state.deviceIDsUpdatedAt < hardwareCacheTTL else { return nil }
+            return state.deviceIDsByUID[uid]
+        }) {
+            return cached
+        }
+        return readAudioDeviceMapOffMain()[uid]
     }
 
     var onLevels: (([Float]) -> Void)?
@@ -238,7 +354,7 @@ final class DictationCapture {
     private var warmPreRollDeviceUID: String?
     private var warmPreRollVoiceProcessing = false
     private static let sessionStartTimeoutSeconds: Double = 4.0
-    private static let staleEngineDrainBudgetSeconds: Double = 0.35
+    private static let staleEngineDrainBudgetSeconds: Double = 0.08
 
     /// Retires an `AVAudioEngine` (including tap removal & AUHAL stop) strictly off `@MainActor`
     /// so a wedged Bluetooth/CoreAudio driver never stalls UI events or subsequent starts.
@@ -417,34 +533,59 @@ final class DictationCapture {
             }
         }
 
-        // Fast path 2: Low-latency AVAudioEngine built & started off `@MainActor` with CoreAudio device binding.
-        let deviceID = Self.audioDeviceID(forUID: device.uniqueID)
+        // Fast path 2: Low-latency AVAudioEngine built, prepared & started off `@MainActor` in a single hop.
+        let deviceUID = device.uniqueID
         let btFlag = isBluetooth
         let vpFlag = voiceProcessing
-        let engineStartBox: AudioEngineBox? = try? await Task.detached(priority: .userInitiated) {
-            let engine = try Self.buildAudioEngine(
-                deviceID: deviceID,
-                isBluetooth: btFlag,
-                voiceProcessing: vpFlag,
-                collector: collector
-            )
-            return AudioEngineBox(engine)
-        }.value
-        if let box = engineStartBox {
-            let engine = box.engine
-            self.audioEngine = engine
+        let engineStartLock = OSAllocatedUnfairLock<(box: AudioEngineBox?, started: Bool, abandoned: Bool)>(
+            initialState: (box: nil, started: false, abandoned: false)
+        )
+        let engineStartTask = Task.detached(priority: .userInitiated) {
+            do {
+                let deviceID = Self.audioDeviceID(forUID: deviceUID)
+                let engine = try Self.buildAudioEngine(
+                    deviceID: deviceID,
+                    isBluetooth: btFlag,
+                    voiceProcessing: vpFlag,
+                    collector: collector
+                )
+                let box = AudioEngineBox(engine)
+                let shouldAbort = engineStartLock.withLock { state -> Bool in
+                    if state.abandoned { return true }
+                    state.box = box
+                    return false
+                }
+                guard !shouldAbort else {
+                    engine.inputNode.removeTap(onBus: 0)
+                    return
+                }
+                try engine.start()
+                let stopLate = engineStartLock.withLock { state -> Bool in
+                    if state.abandoned { return true }
+                    state.started = true
+                    return false
+                }
+                if stopLate {
+                    engine.inputNode.removeTap(onBus: 0)
+                    engine.stop()
+                }
+            } catch {}
+        }
+        sessionStartTask = engineStartTask
+        let completedInTime = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
+            await engineStartTask.value
+        }
+        if completedInTime { sessionStartTask = nil }
+        let startOutcome = engineStartLock.withLock { state -> (box: AudioEngineBox?, started: Bool) in
+            if !completedInTime { state.abandoned = true }
+            return (state.box, state.started)
+        }
+        if completedInTime, startOutcome.started, let box = startOutcome.box, box.engine.isRunning {
+            self.audioEngine = box.engine
             self.collector = collector
-            let startTask = Task.detached { _ = try? box.engine.start() }
-            sessionStartTask = startTask
-            let started = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
-                await startTask.value
-            }
-            if started { sessionStartTask = nil }
-            if started, self.audioEngine === engine, engine.isRunning {
-                return
-            }
-            self.audioEngine = nil
-            self.collector = nil
+            return
+        }
+        if let engine = startOutcome.box?.engine {
             sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
         }
 

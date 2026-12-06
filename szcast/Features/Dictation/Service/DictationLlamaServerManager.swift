@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import OSLog
 
@@ -6,9 +7,21 @@ final class DictationLlamaServerManager {
     static let shared = DictationLlamaServerManager()
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "LlamaServer")
 
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.waitsForConnectivity = false
+        config.httpMaximumConnectionsPerHost = 2
+        return URLSession(configuration: config)
+    }()
+
     private var process: Process?
     private var runningPort: Int?
     private var runningModel: DictationTextModel?
+    private var prewarmedModel: DictationTextModel?
+    private var prewarmedPort: Int?
+    private var prewarmTask: Task<Void, Never>?
     private var idleTask: Task<Void, Never>?
     private(set) var currentIdleRelease: DictationIdleRelease = .never
 
@@ -24,46 +37,89 @@ final class DictationLlamaServerManager {
     }
 
     func startDaemon(idleRelease: DictationIdleRelease? = nil, settings: DictationS1Settings = .default) {
+        let resolvedRelease = idleRelease ?? currentIdleRelease
+        if let idleRelease {
+            currentIdleRelease = idleRelease
+        }
+        let targetModel = Self.activeTextModel()
+        let port = runningPort ?? Self.defaultPort
+        if process?.isRunning == true,
+           runningModel == targetModel,
+           prewarmedModel == targetModel,
+           prewarmedPort == port
+        {
+            scheduleIdleShutdown(idleRelease: resolvedRelease)
+            return
+        }
         Task { [weak self] in
             guard let self else { return }
             if !Self.isModelAvailable {
                 _ = await Self.ensureModelDownloaded()
             }
             guard Self.isModelAvailable, Self.isBinaryAvailable else { return }
-            _ = try? await self.ensureRunning(idleRelease: idleRelease ?? .never)
-            self.prewarm(idleRelease: idleRelease ?? .never, settings: settings)
+            _ = try? await self.ensureRunning(idleRelease: resolvedRelease)
+            self.prewarm(idleRelease: resolvedRelease, settings: settings)
         }
+    }
+
+    func cancelPendingPrewarm() {
+        prewarmTask?.cancel()
+        prewarmTask = nil
     }
 
     func prewarm(idleRelease: DictationIdleRelease? = nil, settings: DictationS1Settings = .default) {
         guard isModelAvailable, isBinaryAvailable else { return }
-        Task { [weak self] in
+        let resolvedRelease = idleRelease ?? currentIdleRelease
+        let targetModel = Self.activeTextModel()
+        let port = runningPort ?? Self.defaultPort
+        if process?.isRunning == true,
+           runningModel == targetModel,
+           prewarmedModel == targetModel,
+           prewarmedPort == port
+        {
+            scheduleIdleShutdown(idleRelease: resolvedRelease)
+            return
+        }
+        prewarmTask?.cancel()
+        prewarmTask = Task { [weak self] in
             guard let self else { return }
-            if let baseURL = try? await self.ensureRunning(idleRelease: idleRelease) {
-                let targetModel = Self.activeTextModel()
-                let isS1 = targetModel == .s1Mini
-                let chatEndpoint = baseURL.appendingPathComponent("v1/chat/completions")
-                var request = URLRequest(url: chatEndpoint)
-                request.httpMethod = "POST"
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue("keep-alive", forHTTPHeaderField: "Connection")
-                request.timeoutInterval = 10.0
-                let userPrompt = DictationS1Settings.normalizedUserMessage(
-                    controlLine: settings.controlLine,
-                    transcript: "Hello",
-                    isS1Mini: isS1
-                )
-                let prewarmPayload: [String: Any] = [
-                    "model": targetModel.rawValue,
-                    "messages": [
-                        ["role": "system", "content": settings.effectiveSystemPrompt(for: "Hello", isS1Mini: isS1)],
-                        ["role": "user", "content": userPrompt]
-                    ],
-                    "temperature": 0.0,
-                    "max_tokens": 1
-                ]
-                request.httpBody = try? JSONSerialization.data(withJSONObject: prewarmPayload)
-                _ = try? await URLSession.shared.data(for: request)
+            guard let baseURL = try? await self.ensureRunning(idleRelease: resolvedRelease),
+                  !Task.isCancelled
+            else { return }
+            let resolvedModel = Self.activeTextModel()
+            let activePort = self.runningPort ?? Self.defaultPort
+            if self.prewarmedModel == resolvedModel, self.prewarmedPort == activePort {
+                return
+            }
+            let isS1 = resolvedModel == .s1Mini
+            let chatEndpoint = baseURL.appendingPathComponent("v1/chat/completions")
+            var request = URLRequest(url: chatEndpoint)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("keep-alive", forHTTPHeaderField: "Connection")
+            request.timeoutInterval = 10.0
+            let userPrompt = DictationS1Settings.normalizedUserMessage(
+                controlLine: settings.controlLine,
+                transcript: "Hello",
+                isS1Mini: isS1
+            )
+            let prewarmPayload: [String: Any] = [
+                "model": resolvedModel.rawValue,
+                "messages": [
+                    ["role": "system", "content": settings.effectiveSystemPrompt(for: "Hello", isS1Mini: isS1)],
+                    ["role": "user", "content": userPrompt]
+                ],
+                "temperature": 0.0,
+                "max_tokens": 1
+            ]
+            request.httpBody = try? JSONSerialization.data(withJSONObject: prewarmPayload)
+            if let (_, response) = try? await Self.session.data(for: request),
+               let http = response as? HTTPURLResponse,
+               (200...299).contains(http.statusCode),
+               self.runningModel == resolvedModel
+            {
+                self.prewarmedModel = resolvedModel
+                self.prewarmedPort = activePort
             }
         }
     }
@@ -122,7 +178,7 @@ final class DictationLlamaServerManager {
             var request = URLRequest(url: mirror)
             request.timeoutInterval = 120.0
             request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
-            if let (tempURL, response) = try? await URLSession.shared.download(for: request),
+            if let (tempURL, response) = try? await Self.session.download(for: request),
                let http = response as? HTTPURLResponse, http.statusCode == 200 {
                 do {
                     if FileManager.default.fileExists(atPath: destination.path) {
@@ -244,7 +300,6 @@ final class DictationLlamaServerManager {
             "--cache-type-k", "q8_0",
             "--cache-type-v", "q8_0",
             "--cache-prompt",
-            "--spec-type", "ngram-simple",
             "--reasoning", "off",
             "--jinja",
             "--chat-template-kwargs", "{\"enable_thinking\":false}"
@@ -257,11 +312,11 @@ final class DictationLlamaServerManager {
         self.process = p
         self.runningPort = port
         self.runningModel = targetModel
+        self.prewarmedModel = nil
+        self.prewarmedPort = nil
 
-        // Wait up to 15s for health check (with -np 1, ready in ~0.5s; 15s budget prevents premature kill on slow disks)
-        for i in 0..<75 {
-            let sleepMs = i < 20 ? 100 : 200
-            try? await Task.sleep(for: .milliseconds(sleepMs))
+        // Poll at 25ms initially (server is typically ready within ~600ms without spec overhead).
+        for i in 0..<150 {
             if await checkHealth(baseURL: baseURL) {
                 Self.logger.info("llama-server running on \(baseURL.absoluteString)")
                 scheduleIdleShutdown(idleRelease: currentIdleRelease)
@@ -270,6 +325,8 @@ final class DictationLlamaServerManager {
             if !p.isRunning {
                 throw NSError(domain: "DictationLlamaServer", code: 3, userInfo: [NSLocalizedDescriptionKey: "llama-server process exited"])
             }
+            let sleepMs = i < 40 ? 25 : 100
+            try? await Task.sleep(for: .milliseconds(sleepMs))
         }
 
         if await checkHealth(baseURL: baseURL) {
@@ -285,7 +342,7 @@ final class DictationLlamaServerManager {
         let healthURL = baseURL.appendingPathComponent("health")
         var request = URLRequest(url: healthURL)
         request.timeoutInterval = 0.5
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
+        guard let (_, response) = try? await Self.session.data(for: request),
               let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             return false
         }
@@ -299,7 +356,7 @@ final class DictationLlamaServerManager {
         }
         var request = URLRequest(url: baseURL.appendingPathComponent("v1/models"))
         request.timeoutInterval = 0.5
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
+        guard let (data, response) = try? await Self.session.data(for: request),
               let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
               let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: data) else {
             return false
@@ -307,7 +364,33 @@ final class DictationLlamaServerManager {
         return decoded.data.contains { $0.id.localizedCaseInsensitiveContains(expectedFileName) }
     }
 
+    nonisolated private static func isLocalPortListening(_ port: Int) -> Bool {
+        guard port > 0, port <= Int(UInt16.max) else { return false }
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { return true }
+        defer { Darwin.close(fd) }
+
+        var timeout = timeval(tv_sec: 0, tv_usec: 15_000)
+        withUnsafePointer(to: &timeout) {
+            _ = Darwin.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, $0, socklen_t(MemoryLayout<timeval>.size))
+        }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = UInt16(port).bigEndian
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+
+        let rc = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        return rc == 0
+    }
+
     nonisolated private static func terminateOrphanListenersOffMain(on port: Int) {
+        guard isLocalPortListening(port) else { return }
         let lsof = Process()
         lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
         lsof.arguments = ["-ti", ":\(port)", "-sTCP:LISTEN"]
@@ -345,10 +428,14 @@ final class DictationLlamaServerManager {
     func stop() {
         idleTask?.cancel()
         idleTask = nil
+        prewarmTask?.cancel()
+        prewarmTask = nil
         let p = process
         process = nil
         runningPort = nil
         runningModel = nil
+        prewarmedModel = nil
+        prewarmedPort = nil
         if let p {
             OffMainModelTeardown.run {
                 if p.isRunning { p.terminate() }

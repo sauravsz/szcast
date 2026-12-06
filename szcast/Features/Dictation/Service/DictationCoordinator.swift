@@ -37,6 +37,7 @@ final class DictationCoordinator {
     let models: DictationModelStore
     let dictionaryStore: DictationDictionaryStore
     let wordRepository: DictationWordRepository
+    let patternStore: DictationPatternStore
     let voiceProfileStore = DictationVoiceProfileStore()
     private(set) var insightsRevealToken: Int = 0
     let historyStore: DictationHistoryStore
@@ -131,6 +132,7 @@ final class DictationCoordinator {
         dictionaryStore: DictationDictionaryStore? = nil,
         wordRepository: DictationWordRepository? = nil,
         historyStore: DictationHistoryStore? = nil,
+        patternStore: DictationPatternStore? = nil,
         confirmEnable: @escaping () async -> Bool,
         showMessage: @escaping (String, DialogTone) -> Void
     ) {
@@ -142,6 +144,7 @@ final class DictationCoordinator {
         self.dictionaryStore = dictionaryStore ?? DictationDictionaryStore()
         self.wordRepository = wordRepository ?? DictationWordRepository()
         self.historyStore = historyStore ?? DictationHistoryStore()
+        self.patternStore = patternStore ?? DictationPatternStore()
         self.confirmEnable = confirmEnable
         self.showMessage = showMessage
         self.dictionaryStore.selfLearningEnabled = settings.dictationAutoLearnDictionary
@@ -184,6 +187,28 @@ final class DictationCoordinator {
         }
         self.historyStore.skipAudioArchiveOnSuccess = (settings.dictationAudioRetentionDays == 0)
         syncCapturePreferences()
+        schedulePatternBootstrapFromHistory()
+    }
+
+    private func schedulePatternBootstrapFromHistory() {
+        let store = historyStore.store
+        let patterns = patternStore
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard self != nil, !Task.isCancelled else { return }
+            let records = store.all(kind: .dictation, limit: 350)
+            let inputs = records.map {
+                DictationPatternInput(
+                    recordID: $0.id,
+                    text: $0.text,
+                    rawText: $0.rawText,
+                    appBundleID: $0.appBundleID,
+                    appName: $0.appName,
+                    createdAt: $0.createdAt
+                )
+            }
+            patterns.bootstrapFromHistory(inputs)
+        }
     }
 
     nonisolated static func makeSampleHandler(
@@ -469,6 +494,10 @@ final class DictationCoordinator {
 
     func prewarm() {
         guard settings.dictationEnabled else { return }
+        DictationCapture.warmDeviceDiscovery()
+        Task.detached(priority: .utility) {
+            DictationCommonEnglishLexicon.warmUp()
+        }
         if settings.dictationTranscriptionProvider == .local {
             models.ensurePrewarmed(settings.dictationModel)
         }
@@ -496,9 +525,17 @@ final class DictationCoordinator {
         releaseGraceTask = nil
         autoLearnTask?.cancel()
         autoLearnTask = nil
-        if field == nil, settings.dictationDestination == .paste,
-           DictationInsertionContext.isFocusedFieldSecure(in: target)
-        {
+        let shouldReadSelection = settings.dictationCommandModeEnabled
+        let shouldReadCaret = settings.dictationPillPosition == .nearCaret && target?.ownEditor == nil
+        let checkSecurity = (field == nil && settings.dictationDestination == .paste)
+        let wakeSnapshot = (checkSecurity || shouldReadSelection || shouldReadCaret)
+            ? DictationInsertionContext.readWakeSnapshot(
+                in: target,
+                includeSelectedText: shouldReadSelection,
+                includeCaretRect: shouldReadCaret
+            )
+            : DictationInsertionContext.WakeSnapshot(isSecure: false, selectedText: nil, caretRect: nil)
+        if checkSecurity, wakeSnapshot.isSecure {
             showMessage(String(localized: "Dictation is paused inside password fields"), .neutral)
             return
         }
@@ -542,10 +579,7 @@ final class DictationCoordinator {
         speculativeChunks = []
         captureStartInstant = CFAbsoluteTimeGetCurrent()
         self.target = target
-        startScreenContextCapture(for: target?.externalApp ?? NSWorkspace.shared.frontmostApplication)
-        if settings.dictationCommandModeEnabled,
-           let sel = DictationInsertionContext.readSelectedText(in: target),
-           !sel.isEmpty {
+        if let sel = wakeSnapshot.selectedText, !sel.isEmpty {
             self.commandModeSelectedText = sel
             panel.state.commandModeText = sel
         } else {
@@ -567,13 +601,10 @@ final class DictationCoordinator {
         panel.state.onSelectLanguage = { [weak self] newLanguage in
             self?.switchLanguageMidSession(to: newLanguage)
         }
-        let caretRect = settings.dictationPillPosition == .nearCaret && target?.ownEditor == nil
-            ? DictationInsertionContext.focusedCaretRect(in: target?.externalApp)
-            : nil
         panel.show(
             position: settings.dictationPillPosition,
             compact: settings.dictationCompactPill,
-            caretRect: caretRect,
+            caretRect: wakeSnapshot.caretRect,
             activeLanguage: settings.dictationLanguage
         )
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
@@ -629,6 +660,7 @@ final class DictationCoordinator {
                 showMessage(error.localizedDescription, .danger)
             }
         }
+        startScreenContextCapture(for: target?.externalApp ?? NSWorkspace.shared.frontmostApplication)
     }
 
     private func handlePauseBoundary(candidateEndSample: Int) {
@@ -1021,6 +1053,11 @@ final class DictationCoordinator {
                         windowTitle: windowMeta.windowTitle,
                         documentURL: windowMeta.documentURL
                     )
+                    s1 = patternStore.adaptedS1Settings(
+                        base: s1,
+                        bundleID: effectiveBundleID,
+                        transcript: processed
+                    )
                 }
 
                 let ollamaConfig = effectiveOllamaConfig
@@ -1165,6 +1202,12 @@ final class DictationCoordinator {
                         documentURL: windowMeta.documentURL
                     )
                 }
+                text = patternStore.applyLearnedFormatting(
+                    text,
+                    bundleID: effectiveBundleID,
+                    isRawMode: rawModeSession,
+                    isCodeOrNotes: appCategory == .code || appCategory == .notes
+                )
                 let submitSplit: (text: String, shouldSubmit: Bool)
                 if destination.pastes,
                    target?.ownEditor == nil,
@@ -1222,13 +1265,22 @@ final class DictationCoordinator {
                     "Dictation telemetry: audio=\(audioSeconds, format: .fixed(precision: 2))s prep=\(prepMs, format: .fixed(precision: 1))ms vad=\(telemetry.vadMs, format: .fixed(precision: 1))ms asr=\(telemetry.asrMs, format: .fixed(precision: 1))ms format=\(formatMs, format: .fixed(precision: 1))ms total=\(totalMs, format: .fixed(precision: 1))ms words=\(wordCount) model=\(model.rawValue, privacy: .public)"
                 )
 
-                historyStore.addAsync(
+                let savedRecordID = historyStore.addAsync(
                     text: text, rawText: transcript, duration: audioSeconds,
                     appName: frontApp?.localizedName, appBundleID: frontApp?.bundleIdentifier,
                     samples: rawSamples,
                     words: timed.words,
                     segments: timed.segments,
                     modelID: model.rawValue)
+
+                patternStore.ingestDictation(
+                    recordID: savedRecordID,
+                    text: text,
+                    rawText: transcript,
+                    appBundleID: effectiveBundleID,
+                    appName: effectiveApp?.localizedName,
+                    createdAt: Date()
+                )
 
                 if settings.dictationMacWordRepoEnabled {
                     wordRepository.recordDictationOutcome(
@@ -1327,7 +1379,7 @@ final class DictationCoordinator {
                                 Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                             }
                             panel.showSuccessAndClose()
-                            if let axBaseline, settings.dictationAutoLearnDictionary {
+                            if let axBaseline {
                                 scheduleAutoLearnCheck(
                                     pastedText: text,
                                     baselineText: axBaseline,
@@ -1338,7 +1390,9 @@ final class DictationCoordinator {
                         } else {
                             lastDeliveryWasDirectAX = false
                             let restoreClipboard = !(destination.copies || settings.dictationAutoCopyToClipboard)
-                            let baselineFieldText = settings.dictationAutoLearnDictionary
+                            let shouldReadBaseline = settings.dictationAutoLearnDictionary
+                                || !DictationInsertionContext.isEventOnlyTarget(app?.bundleIdentifier)
+                            let baselineFieldText = shouldReadBaseline
                                 ? DictationInsertionContext.readFieldText(in: target)
                                 : nil
 
@@ -1363,7 +1417,7 @@ final class DictationCoordinator {
                                         Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                                     }
                                     panel.showSuccessAndClose()
-                                    if let baselineFieldText, settings.dictationAutoLearnDictionary {
+                                    if let baselineFieldText {
                                         scheduleAutoLearnCheck(
                                             pastedText: text,
                                             baselineText: baselineFieldText,
@@ -1554,6 +1608,7 @@ final class DictationCoordinator {
         s1Downloader.cancelDownload()
         DictationLlamaServerManager.shared.stop()
         wordRepository.prepareForTermination()
+        patternStore.prepareForTermination()
         voiceProfileStore.prepareForTermination()
     }
 
@@ -1643,33 +1698,46 @@ final class DictationCoordinator {
         let pastedClean = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !pastedClean.isEmpty else { return }
         let appBundleID = target?.externalApp?.bundleIdentifier
+        let appName = target?.externalApp?.localizedName
+        guard !DictationVocabularyExtractor.isSensitiveApp(bundleID: appBundleID, appName: appName) else { return }
         autoLearnTask = Task { @MainActor [weak self] in
             let activeBaseline = baselineText
             var expectedSegment = pastedClean
 
             for delaySeconds in [3, 5] {
                 try? await Task.sleep(for: .seconds(delaySeconds))
-                guard let self, !Task.isCancelled, settings.dictationAutoLearnDictionary else { return }
+                guard let self, !Task.isCancelled, !DictationInsertionContext.isSecureInputActive else { return }
                 guard let updatedText = DictationInsertionContext.readFieldText(in: target),
                       updatedText != activeBaseline
                 else { continue }
 
                 let editedSegment = Self.extractInsertedSegment(baseline: activeBaseline, updated: updatedText)
-                guard !editedSegment.isEmpty else { continue }
-                let pairs = DictationDictionaryStore.detectEditedWordPairs(
-                    original: expectedSegment,
-                    edited: editedSegment
+                guard !editedSegment.isEmpty, editedSegment != expectedSegment else { continue }
+
+                patternStore.ingestPostPasteEdit(
+                    pasted: expectedSegment,
+                    edited: editedSegment,
+                    appBundleID: appBundleID,
+                    appName: appName
                 )
-                guard !pairs.isEmpty else { continue }
-                dictionaryStore.selfLearningEnabled = true
-                for pair in pairs {
-                    dictionaryStore.learnCorrection(original: pair.original, corrected: pair.corrected)
-                    if settings.dictationMacWordRepoEnabled {
-                        wordRepository.learnCorrection(
-                            original: pair.original,
-                            corrected: pair.corrected,
-                            bundleID: appBundleID
-                        )
+
+                if settings.dictationAutoLearnDictionary {
+                    let pairs = DictationDictionaryStore.detectEditedWordPairs(
+                        original: expectedSegment,
+                        edited: editedSegment
+                    )
+                    if !pairs.isEmpty {
+                        dictionaryStore.selfLearningEnabled = true
+                        for pair in pairs {
+                            dictionaryStore.learnCorrection(original: pair.original, corrected: pair.corrected)
+                            if settings.dictationMacWordRepoEnabled {
+                                wordRepository.learnCorrection(
+                                    original: pair.original,
+                                    corrected: pair.corrected,
+                                    bundleID: appBundleID
+                                )
+                            }
+                        }
                     }
                 }
                 expectedSegment = editedSegment
@@ -1921,26 +1989,41 @@ final class DictationCoordinator {
 
     private func startScreenContextCapture(for app: NSRunningApplication?) {
         screenContextTask?.cancel()
-        guard let app else {
-            activeScreenContext = .empty
+        activeScreenContext = .empty
+        guard let app, !app.isTerminated, !DictationInsertionContext.isSecureInputActive else {
+            screenContextTask = nil
+            return
+        }
+        let pid = app.processIdentifier
+        let appName = app.localizedName
+        let bundleID = app.bundleIdentifier
+        guard !DictationVocabularyExtractor.isSensitiveApp(bundleID: bundleID, appName: appName) else {
             screenContextTask = nil
             return
         }
         let includeAXContext = settings.dictationScreenContextEnabled
         let includeOCR = includeAXContext && settings.dictationScreenOCREnabled
-        let fast = DictationScreenContextService.captureFastAXContext(
-            for: app,
-            includeVisibleTree: includeAXContext
-        )
-        activeScreenContext = fast
-        let pid = app.processIdentifier
-        screenContextTask = Task { @MainActor [weak self] in
+        let hasScreenRecording = includeOCR ? Permissions.hasScreenRecordingAccess() : false
+        screenContextTask = Task { [weak self] in
             defer { self?.screenContextTask = nil }
-            guard includeOCR else { return fast }
+            let fast = await Task.detached(priority: .utility) {
+                DictationScreenContextService.captureFastAXContextOffMain(
+                    pid: pid,
+                    appName: appName,
+                    bundleID: bundleID,
+                    includeVisibleTree: includeAXContext
+                )
+            }.value
+            if let self, !Task.isCancelled {
+                self.activeScreenContext = fast
+            }
+            guard !Task.isCancelled, includeOCR, hasScreenRecording else { return fast }
             let enriched = await DictationScreenContextService.enrichWithOCRFallbackIfNeeded(
                 base: fast,
                 pid: pid,
-                allowOCR: includeOCR
+                allowOCR: true,
+                hasScreenRecordingAccess: true,
+                isSecureInputActive: false
             )
             if let self, !Task.isCancelled {
                 self.activeScreenContext = enriched
@@ -1950,11 +2033,13 @@ final class DictationCoordinator {
     }
 
     private func resolvedScreenContextForCurrentSession() async -> DictationScreenContext {
-        guard settings.dictationScreenOCREnabled, !activeScreenContext.usedOCR else {
+        if screenContextTask == nil {
             return activeScreenContext
         }
+        let maxWaitMs = settings.dictationScreenOCREnabled ? 140 : 80
         var waitedMs = 0
-        while screenContextTask != nil && !activeScreenContext.usedOCR && waitedMs < 140 {
+        while screenContextTask != nil && waitedMs < maxWaitMs {
+            if settings.dictationScreenOCREnabled && activeScreenContext.usedOCR { break }
             try? await Task.sleep(for: .milliseconds(20))
             waitedMs += 20
         }
@@ -1979,10 +2064,15 @@ final class DictationCoordinator {
             )
             : []
         let customTerms = dictionaryStore.promptVocabularyHint(for: transcript, maxTerms: 40)
+        let learnedPatternTerms = patternStore.contextualVocabularyHints(
+            forTranscript: transcript,
+            bundleID: bundleID,
+            maxTerms: 16
+        )
 
         var merged: [String] = []
         var seen = Set<String>()
-        for term in screenTerms + customTerms + repoTerms {
+        for term in screenTerms + customTerms + repoTerms + learnedPatternTerms {
             let key = term.lowercased()
             guard seen.insert(key).inserted else { continue }
             merged.append(term)

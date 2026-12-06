@@ -34512,6 +34512,58 @@
         }
       }
     },
+    "Auto-Learned Words": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch gelernte Wörter"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palabras aprendidas automáticamente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mots appris automatiquement"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動学習された単語"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 학습된 단어"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palavras aprendidas automaticamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоизученные слова"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动学习的词"
+          }
+        }
+      }
+    },
     "Auto-lock vault after idle": {
       "localizations": {
         "de": {
@@ -85808,6 +85860,58 @@
         }
       }
     },
+    "Filter auto-learned words…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatisch gelernte Wörter filtern…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar palabras aprendidas…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrer les mots appris…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動学習された単語をフィルタ…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "자동 학습된 단어 필터…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Filtrar palavras aprendidas…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фильтровать автоизученные слова…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "筛选自动学习的词…"
+          }
+        }
+      }
+    },
     "Filter by category  ⌘P": {
       "localizations": {
         "de": {
@@ -118782,6 +118886,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "神经网络规范化"
+          }
+        }
+      }
+    },
+    "No auto-learned words yet. Edit a pasted dictation and szcast will learn it here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine automatisch gelernten Wörter. Bearbeite ein eingefügtes Diktat, dann lernt szcast es hier."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay palabras aprendidas automáticamente. Edita un dictado pegado y szcast lo aprenderá aquí."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun mot appris automatiquement pour l'instant. Modifiez une dictée collée et szcast l'apprendra ici."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自動学習された単語はまだありません。貼り付けた音声入力を編集すると、ここに学習されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 자동 학습된 단어가 없습니다. 붙여넣은 받아쓰기를 수정하면 여기에 학습됩니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há palavras aprendidas automaticamente. Edite um ditado colado e o szcast aprenderá aqui."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоизученных слов пока нет. Отредактируйте вставленную диктовку, и szcast запомнит исправление здесь."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无自动学习的词。修改粘贴的听写内容后，szcast 会在此自动学习。"
           }
         }
       }
@@ -152159,6 +152315,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "在后台刷新"
+          }
+        }
+      }
+    },
+    "Refreshing…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird aktualisiert…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizando…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualisation…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새로고침 중…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizando…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновление…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在刷新…"
           }
         }
       }
@@ -210106,6 +210314,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "单词数"
+          }
+        }
+      }
+    },
+    "Words picked up automatically when you edit pasted dictations. Promote keepers to Dictionary or block unwanted fixes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wörter, die beim Bearbeiten eingefügter Diktate automatisch gelernt wurden. Übernimm gute Treffer ins Wörterbuch oder blockiere unerwünschte Korrekturen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palabras detectadas automáticamente al editar dictados pegados. Promueve las útiles al Diccionario o bloquea correcciones no deseadas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mots appris automatiquement lorsque vous modifiez une dictée collée. Ajoutez ceux à conserver au Dictionnaire ou bloquez les corrections indésirables."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "貼り付けた音声入力を編集した際に自動学習された単語です。残したい単語は辞書に追加し、不要な修正はブロックできます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "붙여넣은 받아쓰기를 수정할 때 자동으로 학습된 단어입니다. 남길 단어는 사전에 추가하고 원치 않는 수정은 차단하세요."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palavras aprendidas automaticamente ao editar ditados colados. Promova as úteis para o Dicionário ou bloqueie correções indesejadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Слова, автоматически запомненные при правке вставленной диктовки. Добавляйте нужные в Словарь или блокируйте лишние исправления."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在修改粘贴的听写内容时自动记录的词。可将常用词移入词典，或屏蔽不需要的修正。"
           }
         }
       }

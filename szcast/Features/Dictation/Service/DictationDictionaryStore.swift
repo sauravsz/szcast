@@ -42,7 +42,7 @@ final class DictationDictionaryStore {
     private var blockedFileID = UUID()
 
     private(set) var words: [CustomWord] = [] {
-        didSet { cachedCustomRules = nil }
+        didSet { invalidateWordCaches() }
     }
     private(set) var blockedWords: [BlockedWordEntry] = []
     private(set) var snippets: [DictationSnippet] = [] {
@@ -51,22 +51,47 @@ final class DictationDictionaryStore {
     var enabledPacks: Set<VocabularyPackType> = [.tech, .brands] {
         didSet {
             saveEnabledPacks()
-            cachedPackRules = nil
+            invalidatePackCaches()
         }
     }
     var selfLearningEnabled: Bool = true
 
     // Vocabulary packs storage: pack -> (canonical -> [aliases])
     private var packTerms: [VocabularyPackType: [String: [String]]] = [:] {
-        didSet { cachedPackRules = nil }
+        didSet { invalidatePackCaches() }
     }
     @ObservationIgnored private var cachedCustomRules: CompiledRuleSet?
     @ObservationIgnored private var cachedPackRules: CompiledRuleSet?
     @ObservationIgnored private var cachedSnippetRules: CompiledRuleSet?
+    @ObservationIgnored private var cachedPhoneticTargets: [PhoneticTarget]?
+    @ObservationIgnored private var cachedKnownCanonicalTerms: Set<String>?
+    @ObservationIgnored private var cachedProtectedNormalizedKeys: Set<String>?
+    @ObservationIgnored private var cachedContextualRecovery: (
+        candidates: [(canonical: String, aliases: [String])],
+        aliasRules: CompiledRuleSet?,
+        targets: [PhoneticTarget],
+        minTargetNormLen: Int,
+        maxTargetNormLen: Int
+    )?
     @ObservationIgnored private var englishWordCache: [String: Bool] = [:]
     @ObservationIgnored private lazy var spellDocumentTag = NSSpellChecker.uniqueSpellDocumentTag()
     private static let correctionStatsDefaultsKey = "dictationCorrectionHitCounts"
     private(set) var correctionHitCounts: [String: Int] = [:]
+
+    private func invalidateWordCaches() {
+        cachedCustomRules = nil
+        cachedPhoneticTargets = nil
+        cachedKnownCanonicalTerms = nil
+        cachedProtectedNormalizedKeys = nil
+        cachedContextualRecovery = nil
+    }
+
+    private func invalidatePackCaches() {
+        cachedPackRules = nil
+        cachedKnownCanonicalTerms = nil
+        cachedProtectedNormalizedKeys = nil
+        cachedContextualRecovery = nil
+    }
 
     init(
         fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-words.json"),
@@ -105,7 +130,6 @@ final class DictationDictionaryStore {
         let trimmed = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         if let index = words.firstIndex(where: { $0.canonical.caseInsensitiveCompare(trimmed) == .orderedSame }) {
-            // Merge aliases
             var existing = words[index]
             var set = Set(existing.aliases.map { $0.lowercased() })
             for alias in aliases {
@@ -115,12 +139,29 @@ final class DictationDictionaryStore {
                     set.insert(clean.lowercased())
                 }
             }
+            if !isAutoLearned && existing.isAutoLearned {
+                existing.isAutoLearned = false
+                if existing.category == "learned" && category != "learned" {
+                    existing.category = category
+                }
+            }
             words[index] = existing
         } else {
             let cleanAliases = aliases.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
             let newWord = CustomWord(canonical: trimmed, aliases: cleanAliases, category: category, isAutoLearned: isAutoLearned)
             words.insert(newWord, at: 0)
         }
+        save()
+    }
+
+    func promoteAutoLearnedWord(id: UUID) {
+        guard let index = words.firstIndex(where: { $0.id == id }) else { return }
+        var updated = words[index]
+        updated.isAutoLearned = false
+        if updated.category == "learned" {
+            updated.category = "general"
+        }
+        words[index] = updated
         save()
     }
 
@@ -238,6 +279,7 @@ final class DictationDictionaryStore {
     private struct CompiledReplacementRule {
         let regex: NSRegularExpression
         let template: String
+        let lowercaseTrigger: String?
     }
 
     private struct CompiledRuleSet {
@@ -255,9 +297,34 @@ final class DictationDictionaryStore {
     private struct PhoneticTarget {
         let canonical: String
         let normalized: String
+        let normalizedCount: Int
+        let foldedChars: [Character]
         let skeleton: String
+        let skeletonChars: [Character]
+        let skeletonCount: Int
         let initialGroup: Character
         let isShortAcronym: Bool
+    }
+
+    private static func makePhoneticTarget(
+        canonical: String,
+        normalized: String,
+        isShortAcronym: Bool
+    ) -> PhoneticTarget? {
+        let skeleton = phoneticSkeleton(normalized)
+        guard let initial = skeleton.first, !skeleton.isEmpty else { return nil }
+        let skeletonChars = Array(skeleton)
+        return PhoneticTarget(
+            canonical: canonical,
+            normalized: normalized,
+            normalizedCount: normalized.count,
+            foldedChars: acousticFold(normalized),
+            skeleton: skeleton,
+            skeletonChars: skeletonChars,
+            skeletonCount: skeletonChars.count,
+            initialGroup: initial,
+            isShortAcronym: isShortAcronym
+        )
     }
 
     private static let connectorWords: Set<String> = [
@@ -370,10 +437,14 @@ final class DictationDictionaryStore {
                 let body = normalizeApostrophes ? escaped.replacingOccurrences(of: "'", with: "['’]") : escaped
                 let pattern = #"\b"# + body + #"\b"#
                 if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                    let trigger: String? = (!normalizeApostrophes || (!trimmed.contains("'") && !trimmed.contains("’")))
+                        ? trimmed.lowercased()
+                        : nil
                     fallback.append(
                         CompiledReplacementRule(
                             regex: regex,
-                            template: NSRegularExpression.escapedTemplate(for: rule.canonical)
+                            template: NSRegularExpression.escapedTemplate(for: rule.canonical),
+                            lowercaseTrigger: trigger
                         )
                     )
                 }
@@ -429,11 +500,21 @@ final class DictationDictionaryStore {
             }
         }
 
-        for rule in ruleSet.regexFallback {
-            let range = NSRange(result.startIndex..<result.endIndex, in: result)
-            result = rule.regex.stringByReplacingMatches(
-                in: result, options: [], range: range, withTemplate: rule.template
-            )
+        if !ruleSet.regexFallback.isEmpty {
+            var lowerResult = result.lowercased()
+            for rule in ruleSet.regexFallback {
+                if let trigger = rule.lowercaseTrigger, !lowerResult.contains(trigger) {
+                    continue
+                }
+                let range = NSRange(result.startIndex..<result.endIndex, in: result)
+                let updated = rule.regex.stringByReplacingMatches(
+                    in: result, options: [], range: range, withTemplate: rule.template
+                )
+                if updated != result {
+                    result = updated
+                    lowerResult = result.lowercased()
+                }
+            }
         }
         return result
     }
@@ -539,7 +620,9 @@ final class DictationDictionaryStore {
     }
 
     private func phoneticTargets() -> [PhoneticTarget] {
+        if let cachedPhoneticTargets { return cachedPhoneticTargets }
         var targets: [PhoneticTarget] = []
+        targets.reserveCapacity(words.count)
         var seen = Set<String>()
         for word in words {
             let canon = word.canonical.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -552,25 +635,17 @@ final class DictationDictionaryStore {
                 (norm.count <= 3 && upperAndDigitCount >= 2) ||
                 (!hasLowercase && upperAndDigitCount >= 2 && norm.count <= 6)
             )
-            guard (norm.count >= 4 || isShortAcronym), !seen.contains(norm) else { continue }
-            seen.insert(norm)
-            let skeleton = Self.phoneticSkeleton(norm)
-            if let initial = skeleton.first, !skeleton.isEmpty {
-                targets.append(
-                    PhoneticTarget(
-                        canonical: canon,
-                        normalized: norm,
-                        skeleton: skeleton,
-                        initialGroup: initial,
-                        isShortAcronym: isShortAcronym
-                    )
-                )
+            guard norm.count >= 4 || isShortAcronym, seen.insert(norm).inserted else { continue }
+            if let target = Self.makePhoneticTarget(canonical: canon, normalized: norm, isShortAcronym: isShortAcronym) {
+                targets.append(target)
             }
         }
+        cachedPhoneticTargets = targets
         return targets
     }
 
     private func knownCanonicalTerms() -> Set<String> {
+        if let cachedKnownCanonicalTerms { return cachedKnownCanonicalTerms }
         var known = Set(words.map { $0.canonical.lowercased() })
         for pack in enabledPacks {
             guard let dict = packTerms[pack] else { continue }
@@ -578,7 +653,24 @@ final class DictationDictionaryStore {
                 known.insert(canonical.lowercased())
             }
         }
+        cachedKnownCanonicalTerms = known
         return known
+    }
+
+    private func protectedNormalizedKeys() -> Set<String> {
+        if let cachedProtectedNormalizedKeys { return cachedProtectedNormalizedKeys }
+        var keys = Set<String>()
+        keys.reserveCapacity(words.count + 256)
+        for word in words {
+            keys.insert(Self.normalizedAlphaNumeric(word.canonical))
+        }
+        for pack in enabledPacks {
+            for canon in (packTerms[pack] ?? [:]).keys {
+                keys.insert(Self.normalizedAlphaNumeric(canon))
+            }
+        }
+        cachedProtectedNormalizedKeys = keys
+        return keys
     }
 
     private func applyPhoneticRecovery(to text: String) -> String {
@@ -696,15 +788,21 @@ final class DictationDictionaryStore {
     ) -> String? {
         let surfaceSkel = phoneticSkeleton(normalizedSurface)
         guard let surfaceInit = surfaceSkel.first, !surfaceSkel.isEmpty else { return nil }
+        let surfaceCount = normalizedSurface.count
+        let surfaceFolded = acousticFold(normalizedSurface)
+        let surfaceSkelChars = Array(surfaceSkel)
+        let surfaceSkelCount = surfaceSkelChars.count
+        var dpScratch: [Double] = []
+        var skelRowScratch: [Int] = []
         var best: (canonical: String, score: Double)?
 
         for target in targets {
             if target.isShortAcronym {
                 // Multi-word spaced acronyms ("s d k") allow skeleton match; single tokens require tight direct similarity so "app" never mutates into "API".
-                let minLen = isMultiWord ? 2 : max(2, target.normalized.count)
-                guard normalizedSurface.count >= minLen else { continue }
+                let minLen = isMultiWord ? 2 : max(2, target.normalizedCount)
+                guard surfaceCount >= minLen, abs(target.normalizedCount - surfaceCount) <= 3 else { continue }
                 let skelMatch = target.skeleton == surfaceSkel
-                let dist = acousticEditDistance(normalizedSurface, target.normalized)
+                let dist = acousticEditDistance(surfaceFolded, target.foldedChars, dpScratch: &dpScratch)
                 if isMultiWord {
                     guard skelMatch || dist <= 0.6 else { continue }
                 } else {
@@ -718,11 +816,16 @@ final class DictationDictionaryStore {
                 continue
             }
 
-            guard normalizedSurface.count >= 4 else { continue }
-            if abs(target.normalized.count - normalizedSurface.count) > 3 { continue }
+            guard surfaceCount >= 4, abs(target.normalizedCount - surfaceCount) <= 3 else { continue }
             let skelMatch = target.skeleton == surfaceSkel
-            let distance = acousticEditDistance(normalizedSurface, target.normalized)
-            let maxLen = max(normalizedSurface.count, target.normalized.count)
+            if !skelMatch {
+                guard abs(surfaceSkelCount - target.skeletonCount) <= 1,
+                      charEditDistance(surfaceSkelChars, target.skeletonChars, rowScratch: &skelRowScratch) <= 1
+                else { continue }
+            }
+
+            let distance = acousticEditDistance(surfaceFolded, target.foldedChars, dpScratch: &dpScratch)
+            let maxLen = max(surfaceCount, target.normalizedCount)
             let similarity = 1.0 - distance / Double(max(1, maxLen))
             let maxEdits: Double = isMultiWord
                 ? (tightMultiWord ? 1.0 : (skelMatch ? 2.2 : 1.15))
@@ -736,10 +839,6 @@ final class DictationDictionaryStore {
             }
             guard target.initialGroup == surfaceInit || distance <= 1.0 else { continue }
             guard distance <= maxEdits, similarity >= minSimilarity else { continue }
-            if !skelMatch {
-                let skelDistance = editDistance(surfaceSkel, target.skeleton)
-                guard skelDistance <= 1 else { continue }
-            }
 
             let score = similarity + (skelMatch ? 0.25 : 0.0)
             if best == nil || score > best!.score {
@@ -749,6 +848,19 @@ final class DictationDictionaryStore {
         return best?.canonical
     }
 
+    private static func candidateListsEqual(
+        _ lhs: [(canonical: String, aliases: [String])],
+        _ rhs: [(canonical: String, aliases: [String])]
+    ) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        for idx in lhs.indices {
+            if lhs[idx].canonical != rhs[idx].canonical || lhs[idx].aliases != rhs[idx].aliases {
+                return false
+            }
+        }
+        return true
+    }
+
     /// Applies screen-context and high-confidence Mac-repository phonetic/alias recovery without altering common English words.
     func applyContextualPhoneticRecovery(
         to text: String,
@@ -756,58 +868,73 @@ final class DictationDictionaryStore {
     ) -> String {
         guard !text.isEmpty, !candidates.isEmpty else { return text }
 
-        // Apply confirmed repo aliases first via trie, then phonetic recovery for near-miss transcriptions.
-        var aliasRules: [ReplacementRule] = []
-        var protectedKeys = Set(words.map { Self.normalizedAlphaNumeric($0.canonical) })
-        for pack in enabledPacks {
-            for canon in (packTerms[pack] ?? [:]).keys {
-                protectedKeys.insert(Self.normalizedAlphaNumeric(canon))
-            }
-        }
+        let protectedKeys = protectedNormalizedKeys()
+        let compiledAliases: CompiledRuleSet?
+        let targets: [PhoneticTarget]
+        let minTargetNormLen: Int
+        let maxTargetNormLen: Int
 
-        var targets: [PhoneticTarget] = []
-        var targetSeen = Set<String>()
-        for candidate in candidates {
-            let clean = candidate.canonical.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !clean.isEmpty else { continue }
-            for alias in candidate.aliases {
-                let cleanAlias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cleanAlias.isEmpty {
-                    aliasRules.append(ReplacementRule(phrase: cleanAlias, canonical: clean))
+        if let cached = cachedContextualRecovery,
+           Self.candidateListsEqual(cached.candidates, candidates)
+        {
+            compiledAliases = cached.aliasRules
+            targets = cached.targets
+            minTargetNormLen = cached.minTargetNormLen
+            maxTargetNormLen = cached.maxTargetNormLen
+        } else {
+            // Apply confirmed repo aliases first via trie, then phonetic recovery for near-miss transcriptions.
+            var aliasRules: [ReplacementRule] = []
+            var builtTargets: [PhoneticTarget] = []
+            builtTargets.reserveCapacity(candidates.count)
+            var targetSeen = Set<String>()
+            var minLen = Int.max
+            var maxLen = 0
+
+            for candidate in candidates {
+                let clean = candidate.canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !clean.isEmpty else { continue }
+                for alias in candidate.aliases {
+                    let cleanAlias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !cleanAlias.isEmpty {
+                        aliasRules.append(ReplacementRule(phrase: cleanAlias, canonical: clean))
+                    }
                 }
-            }
-            let norm = Self.normalizedAlphaNumeric(clean)
-            guard norm.count >= 3,
-                  !protectedKeys.contains(norm),
-                  !Self.commonWords.contains(norm),
-                  !DictationCommonEnglishLexicon.isCommonWord(norm),
-                  targetSeen.insert(norm).inserted
-            else { continue }
-            let skel = Self.phoneticSkeleton(norm)
-            guard let initial = skel.first else { continue }
-            let hasLowercase = clean.unicodeScalars.contains { CharacterSet.lowercaseLetters.contains($0) }
-            let upperAndDigitCount = clean.unicodeScalars.filter {
-                CharacterSet.uppercaseLetters.contains($0) || CharacterSet.decimalDigits.contains($0)
-            }.count
-            let isAcronym = norm.count >= 2 && (
-                (norm.count <= 3 && upperAndDigitCount >= 2) ||
-                (!hasLowercase && upperAndDigitCount >= 2 && norm.count <= 6)
-            )
-            targets.append(
-                PhoneticTarget(
+                let norm = Self.normalizedAlphaNumeric(clean)
+                guard norm.count >= 3,
+                      !protectedKeys.contains(norm),
+                      !Self.commonWords.contains(norm),
+                      !DictationCommonEnglishLexicon.isCommonWord(norm),
+                      targetSeen.insert(norm).inserted
+                else { continue }
+                let hasLowercase = clean.unicodeScalars.contains { CharacterSet.lowercaseLetters.contains($0) }
+                let upperAndDigitCount = clean.unicodeScalars.filter {
+                    CharacterSet.uppercaseLetters.contains($0) || CharacterSet.decimalDigits.contains($0)
+                }.count
+                let isAcronym = norm.count >= 2 && (
+                    (norm.count <= 3 && upperAndDigitCount >= 2) ||
+                    (!hasLowercase && upperAndDigitCount >= 2 && norm.count <= 6)
+                )
+                if let target = Self.makePhoneticTarget(
                     canonical: clean,
                     normalized: norm,
-                    skeleton: skel,
-                    initialGroup: initial,
                     isShortAcronym: isAcronym
-                )
-            )
+                ) {
+                    builtTargets.append(target)
+                    minLen = min(minLen, target.normalizedCount)
+                    maxLen = max(maxLen, target.normalizedCount)
+                }
+            }
+
+            compiledAliases = aliasRules.isEmpty ? nil : Self.compileRules(aliasRules, normalizeApostrophes: true)
+            targets = builtTargets
+            minTargetNormLen = minLen
+            maxTargetNormLen = maxLen
+            cachedContextualRecovery = (candidates, compiledAliases, targets, minTargetNormLen, maxTargetNormLen)
         }
 
         var result = text
-        if !aliasRules.isEmpty {
-            let compiled = Self.compileRules(aliasRules, normalizeApostrophes: true)
-            result = Self.applyCompiled(compiled, to: result)
+        if let compiledAliases {
+            result = Self.applyCompiled(compiledAliases, to: result)
         }
         guard !targets.isEmpty else { return result }
 
@@ -823,6 +950,8 @@ final class DictationDictionaryStore {
                 if !Self.nonMergeFunctionWords.contains(n1) && !Self.nonMergeFunctionWords.contains(n2) {
                     let combined = n1 + n2
                     if combined.count >= 5,
+                       combined.count >= minTargetNormLen - 3,
+                       combined.count <= maxTargetNormLen + 3,
                        let match = Self.bestPhoneticMatch(
                            normalizedSurface: combined,
                            isMultiWord: true,
@@ -840,6 +969,8 @@ final class DictationDictionaryStore {
 
             let tok = tokens[idx]
             if tok.normalized.count >= 4,
+               tok.normalized.count >= minTargetNormLen - 3,
+               tok.normalized.count <= maxTargetNormLen + 3,
                !isProtectedEnglishWord(tok.normalized, knownKeys: protectedKeys),
                !protectedKeys.contains(tok.normalized),
                let match = Self.bestPhoneticMatch(
@@ -862,69 +993,113 @@ final class DictationDictionaryStore {
         return mutable as String
     }
 
-    /// Folds common phonetic digraphs and geminate repeats (`ph->f`, `ck->k`, `ff->f`, `gg->g`) before edit distance.
+    /// Folds common phonetic digraphs (`ph->f`, `ck->k`) and geminate repeats in a single zero-intermediate-String pass.
     private static func acousticFold(_ input: String) -> [Character] {
-        let folded = input
-            .replacingOccurrences(of: "ph", with: "f")
-            .replacingOccurrences(of: "ck", with: "k")
+        let chars = Array(input)
         var out: [Character] = []
-        out.reserveCapacity(folded.count)
-        for ch in folded where out.last != ch {
-            out.append(ch)
+        out.reserveCapacity(chars.count)
+        var i = 0
+        while i < chars.count {
+            let mapped: Character
+            if i + 1 < chars.count {
+                if chars[i] == "p" && chars[i + 1] == "h" {
+                    mapped = "f"
+                    i += 2
+                } else if chars[i] == "c" && chars[i + 1] == "k" {
+                    mapped = "k"
+                    i += 2
+                } else {
+                    mapped = chars[i]
+                    i += 1
+                }
+            } else {
+                mapped = chars[i]
+                i += 1
+            }
+            if out.last != mapped {
+                out.append(mapped)
+            }
         }
         return out
     }
 
-    /// Weighted Damerau-Levenshtein distance accounting for common ASR acoustic consonant confusions.
-    private static func acousticEditDistance(_ a: String, _ b: String) -> Double {
-        let s = acousticFold(a)
-        let t = acousticFold(b)
+    /// Weighted Damerau-Levenshtein distance reusing a flat 1D scratch buffer to avoid inner-loop heap allocations.
+    private static func acousticEditDistance(_ s: [Character], _ t: [Character], dpScratch: inout [Double]) -> Double {
         if s.isEmpty { return Double(t.count) }
         if t.isEmpty { return Double(s.count) }
         let m = s.count
         let n = t.count
-        var dp = Array(repeating: Array(repeating: 0.0, count: n + 1), count: m + 1)
-        for i in 0...m { dp[i][0] = Double(i) }
-        for j in 0...n { dp[0][j] = Double(j) }
+        let stride = n + 1
+        let needed = (m + 1) * stride
+        if dpScratch.count < needed {
+            dpScratch = [Double](repeating: 0.0, count: needed)
+        }
+        for i in 0...m { dpScratch[i * stride] = Double(i) }
+        for j in 0...n { dpScratch[j] = Double(j) }
 
         for i in 1...m {
+            let row = i * stride
+            let prevRow = (i - 1) * stride
             for j in 1...n {
                 let subCost = substitutionCost(s[i - 1], t[j - 1])
                 var best = min(
-                    dp[i - 1][j] + 1.0,
-                    dp[i][j - 1] + 1.0,
-                    dp[i - 1][j - 1] + subCost
+                    dpScratch[prevRow + j] + 1.0,
+                    dpScratch[row + j - 1] + 1.0,
+                    dpScratch[prevRow + j - 1] + subCost
                 )
                 if i > 1, j > 1, s[i - 1] == t[j - 2], s[i - 2] == t[j - 1] {
-                    best = min(best, dp[i - 2][j - 2] + 0.55)
+                    best = min(best, dpScratch[(i - 2) * stride + (j - 2)] + 0.55)
                 }
-                dp[i][j] = best
+                dpScratch[row + j] = best
             }
         }
-        return dp[m][n]
+        return dpScratch[m * stride + n]
+    }
+
+    private static func charEditDistance(_ s: [Character], _ t: [Character], rowScratch: inout [Int]) -> Int {
+        if s.isEmpty { return t.count }
+        if t.isEmpty { return s.count }
+        let n = t.count
+        if rowScratch.count < n + 1 {
+            rowScratch = [Int](repeating: 0, count: n + 1)
+        }
+        for j in 0...n { rowScratch[j] = j }
+        for i in 1...s.count {
+            var diagPrev = rowScratch[0]
+            rowScratch[0] = i
+            for j in 1...n {
+                let upper = rowScratch[j]
+                let left = rowScratch[j - 1]
+                let cost = s[i - 1] == t[j - 1] ? 0 : 1
+                rowScratch[j] = min(upper + 1, left + 1, diagPrev + cost)
+                diagPrev = upper
+            }
+        }
+        return rowScratch[n]
     }
 
     private static func substitutionCost(_ a: Character, _ b: Character) -> Double {
         if a == b { return 0.0 }
-        let pair: Set<Character> = [a, b]
-        let confusableGroups: [Set<Character>] = [
-            ["p", "b"], ["t", "d"], ["f", "v"], ["s", "z"],
-            ["k", "c", "q", "g"], ["m", "n"], ["w", "v"],
-            ["a", "e", "i", "o", "u"]
-        ]
-        if confusableGroups.contains(where: { pair.isSubset(of: $0) }) {
+        switch (a, b) {
+        case ("p", "b"), ("b", "p"),
+             ("t", "d"), ("d", "t"),
+             ("f", "v"), ("v", "f"),
+             ("w", "v"), ("v", "w"),
+             ("s", "z"), ("z", "s"),
+             ("m", "n"), ("n", "m"):
             return 0.45
+        case ("k", _), ("c", _), ("q", _), ("g", _):
+            return (b == "k" || b == "c" || b == "q" || b == "g") ? 0.45 : 1.0
+        case ("a", _), ("e", _), ("i", _), ("o", _), ("u", _):
+            return (b == "a" || b == "e" || b == "i" || b == "o" || b == "u") ? 0.45 : 1.0
+        default:
+            return 1.0
         }
-        return 1.0
     }
 
     /// Extracts code/domain symbols (CamelCase, UPPERCASE acronyms, filenames) from an active window title.
     static func extractContextVocabulary(fromWindowTitle title: String?, maxTerms: Int = 12) -> [String] {
         DictationVocabularyExtractor.extractContextSymbols(fromWindowTitle: title, maxTerms: maxTerms)
-    }
-
-    private static func editDistance(_ a: String, _ b: String) -> Int {
-        DictationVocabularyExtractor.editDistance(a, b)
     }
 
     // MARK: - Snippets

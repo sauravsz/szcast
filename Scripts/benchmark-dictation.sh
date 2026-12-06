@@ -64,12 +64,25 @@ struct DictationPipelineBenchmark {
 SWIFT
     swiftc -O -swift-version 6 -target "$(uname -m)-apple-macos26.0" \
         "$tmp_src" \
+        "$repo/szcast/Features/Dictation/Model/DictationProvider.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationModel.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationSupportModel.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationLanguage.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationAudioChunks.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationTextFormatter.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationS1Settings.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationIdleRelease.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationBengaliMode.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationHindiMode.swift" \
+        "$repo/szcast/Features/Dictation/Model/AvroPhoneticConverter.swift" \
+        "$repo/szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift" \
         "$repo/szcast/Features/Dictation/Model/CustomWord.swift" \
+        "$repo/szcast/Features/Dictation/Model/CustomWordsCSV.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationSnippet.swift" \
         "$repo/szcast/Features/Dictation/Model/VocabularyPack.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift" \
         "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationWordRepository.swift" \
         "$repo/szcast/Features/Dictation/Helper/DictationTensor.swift" \
         "$repo/szcast/Features/Dictation/Helper/DictationMel.swift" \
         "$repo/szcast/Platform/AppPaths.swift" \
@@ -89,6 +102,10 @@ trap 'rm -f "$binary"' EXIT
 swiftc -O -swift-version 6 -target "$(uname -m)-apple-macos26.0" \
     "$repo/Tests/dictation-performance.swift" \
     "$repo/szcast/Platform/ProcessExit.swift" \
+    "$repo/szcast/Features/Dictation/Model/DictationProvider.swift" \
     "$repo/szcast/Features/Dictation/Model/DictationModel.swift" \
+    "$repo/szcast/Features/Dictation/Model/DictationSupportModel.swift" \
+    "$repo/szcast/Features/Dictation/Model/DictationLanguage.swift" \
+    "$repo/szcast/Features/Dictation/Model/TimedTranscript.swift" \
     "$repo/szcast/Features/Dictation/Service/DictationWire.swift" -o "$binary"
 "$binary" "$1" "$helper" "$models" "${4:-all}"

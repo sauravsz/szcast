@@ -2,12 +2,13 @@ import AppKit
 import SwiftUI
 
 struct DuckDuckGoEmailSettingsView: View {
-    @State private var service = DuckDuckGoEmailService()
+    @Environment(AppCore.self) private var core
     @State private var tokenInput = ""
     @State private var statusMessage: String?
     @State private var isGenerating = false
-    @State private var isSaved = false
     @FocusState private var tokenFocused: Bool
+
+    private var service: DuckDuckGoEmailService { core.duckDuckGoEmailService }
 
     var body: some View {
         DashboardSettingsPage(tab: .duckDuckGoEmail) {
@@ -54,11 +55,11 @@ struct DuckDuckGoEmailSettingsView: View {
 
                         Button(service.hasToken ? "Update" : "Save") {
                             service.token = tokenInput
-                            isSaved = true
-                            statusMessage = "Saved to Keychain."
+                            tokenInput = service.token ?? ""
+                            statusMessage = service.hasToken ? "Saved to Keychain." : nil
                         }
                         .buttonStyle(.brandPrimary(compact: true))
-                        .disabled(tokenInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(DuckDuckGoEmailService.normalizeToken(tokenInput) == nil)
 
                         if service.hasToken {
                             Button("Clear") {

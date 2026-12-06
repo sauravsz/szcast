@@ -16,6 +16,10 @@ nonisolated enum DictationCommonEnglishLexicon {
         return set
     }()
 
+    static func warmUp() {
+        _ = lowercaseWords.isEmpty
+    }
+
     static func isCommonWord(_ raw: String) -> Bool {
         let w = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard w.count >= 2, !lowercaseWords.isEmpty else { return false }
@@ -102,6 +106,28 @@ final class DictationWordRepository {
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var cachedPhoneticKeys: [String: String] = [:]
+    @ObservationIgnored private var cachedCommonWordFlags: [String: Bool] = [:]
+
+    private func phoneticKeyCached(for id: String) -> String {
+        if let cached = cachedPhoneticKeys[id] { return cached }
+        if cachedPhoneticKeys.count > Self.defaultMaxEntries {
+            cachedPhoneticKeys.removeAll(keepingCapacity: true)
+        }
+        let key = DictationCommonEnglishLexicon.phoneticKey(id)
+        cachedPhoneticKeys[id] = key
+        return key
+    }
+
+    private func isCommonWordCached(for id: String) -> Bool {
+        if let cached = cachedCommonWordFlags[id] { return cached }
+        if cachedCommonWordFlags.count > Self.defaultMaxEntries {
+            cachedCommonWordFlags.removeAll(keepingCapacity: true)
+        }
+        let common = DictationCommonEnglishLexicon.isCommonWord(id)
+        cachedCommonWordFlags[id] = common
+        return common
+    }
 
     init(
         fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-word-repo.json"),
@@ -289,6 +315,7 @@ final class DictationWordRepository {
                     .filter { $0.count >= 3 }
             )
         }()
+        let transcriptPrefix3s = Set(transcriptLowerTokens.map { $0.prefix(3) })
         let transcriptSkeletons: Set<String> = Set(
             transcriptLowerTokens.map { DictationCommonEnglishLexicon.phoneticKey($0) }.filter { $0.count >= 2 }
         )
@@ -298,13 +325,14 @@ final class DictationWordRepository {
             guard !seen.contains(entry.id) else { return nil }
             var score = entry.relevanceScore(activeBundleID: activeBundleID, now: now)
             if !transcriptLowerTokens.isEmpty {
-                let prefix3 = String(entry.id.prefix(3))
-                if transcriptLowerTokens.contains(where: { tok in
-                    tok == entry.id || tok.hasPrefix(prefix3) || entry.id.hasPrefix(String(tok.prefix(3)))
-                }) {
+                let idPrefix = entry.id.prefix(3)
+                let hasPrefixMatch = transcriptLowerTokens.contains(entry.id)
+                    || (idPrefix.count == 3 && transcriptPrefix3s.contains(idPrefix))
+                    || (idPrefix.count < 3 && transcriptLowerTokens.contains { $0.hasPrefix(idPrefix) })
+                if hasPrefixMatch {
                     score += 6.0
                 } else {
-                    let entrySkel = DictationCommonEnglishLexicon.phoneticKey(entry.id)
+                    let entrySkel = phoneticKeyCached(for: entry.id)
                     if entrySkel.count >= 2, transcriptSkeletons.contains(entrySkel) {
                         score += 5.5
                     }
@@ -355,11 +383,6 @@ final class DictationWordRepository {
         if isEnabled {
             for entry in entries {
                 let hasInteriorUpper = entry.canonical.dropFirst().contains(where: \.isUppercase)
-                if !hasInteriorUpper && entry.editLearnCount == 0
-                    && DictationCommonEnglishLexicon.isCommonWord(entry.id)
-                {
-                    continue
-                }
                 let isStrongLearned = entry.editLearnCount >= 1 || entry.confirmationCount >= 2
                     || entry.sources.contains(.learned)
                 let isAffineHighSignal = activeBundleID.map { entry.appBundleIDs.contains($0) } ?? false
@@ -367,14 +390,14 @@ final class DictationWordRepository {
                 let isRepeatedAppOrNote = (entry.sources.contains(.app) || entry.sources.contains(.note))
                     && entry.seenCount >= 2
                     && (entry.canonical.first?.isUppercase == true || entry.canonical.contains(where: \.isUppercase))
-                let isDistinctiveFolder = entry.sources.contains(.folder)
-                    && entry.seenCount >= 2
-                    && (hasInteriorUpper || !DictationCommonEnglishLexicon.isCommonWord(entry.id))
+                let isDistinctiveFolder = entry.sources.contains(.folder) && entry.seenCount >= 2
                 let isFocusedDistinctive = entry.isFocused
-                    && (hasInteriorUpper || !DictationCommonEnglishLexicon.isCommonWord(entry.id))
-
                 guard isStrongLearned || isAffineHighSignal || isRepeatedAppOrNote
                         || isDistinctiveFolder || isFocusedDistinctive else { continue }
+
+                if !hasInteriorUpper && entry.editLearnCount == 0 && isCommonWordCached(for: entry.id) {
+                    continue
+                }
                 add(entry.canonical, aliases: entry.aliases, priority: entry.relevanceScore(activeBundleID: activeBundleID))
             }
         }

@@ -1311,6 +1311,27 @@ struct DictationTest {
             "Reloading dictionary scrubs stale case-only auto-learned words"
         )
 
+        // Regression: promoting auto-learned words moves them to curated Dictionary terms
+        if let subraID = reloadedSimpleStore.words.first(where: { $0.canonical == "Subramanian" })?.id {
+            reloadedSimpleStore.promoteAutoLearnedWord(id: subraID)
+            let promoted = reloadedSimpleStore.words.first(where: { $0.id == subraID })
+            assertTrue(
+                promoted?.isAutoLearned == false && promoted?.category == "auto",
+                "promoteAutoLearnedWord clears isAutoLearned while preserving non-learned category"
+            )
+        }
+        reloadedSimpleStore.learnCorrection(original: "word atlas", corrected: "WordAtlasTerm")
+        if let learnedTerm = reloadedSimpleStore.words.first(where: { $0.canonical == "WordAtlasTerm" }) {
+            assertTrue(learnedTerm.isAutoLearned && learnedTerm.category == "learned", "learnCorrection tags learned")
+            reloadedSimpleStore.addWord(canonical: "WordAtlasTerm", aliases: ["word-atlas"], category: "tech", isAutoLearned: false)
+            let upgraded = reloadedSimpleStore.words.first(where: { $0.canonical == "WordAtlasTerm" })
+            assertTrue(
+                upgraded?.isAutoLearned == false && upgraded?.category == "tech"
+                    && upgraded?.aliases.contains("word-atlas") == true,
+                "Manual addWord promotes existing auto-learned term to Dictionary"
+            )
+        }
+
         // Regression: literal noun-phrase punctuation mentions stay verbatim while commands convert
         check(
             DictationTextFormatter.convertSpokenPunctuation("there is a full stop after independent"),
@@ -1476,6 +1497,144 @@ struct DictationTest {
                 $0.canonical == "KuzuDB" && $0.sources.contains(.markdown) && !$0.isFocused
             }),
             "Word repository indexes focused and regular Markdown/Obsidian terms under .markdown source"
+        )
+
+        // Regression: dictionary/phonetic/contextual caches invalidate on mutation and regex fallback matches punctuation
+        let cacheStore = DictationDictionaryStore(
+            fileURL: simpleWordTempDir.appendingPathComponent("cache-words.json"),
+            snippetsFileURL: simpleWordTempDir.appendingPathComponent("cache-snippets.json"),
+            blockedWordsFileURL: simpleWordTempDir.appendingPathComponent("cache-blocked.json"),
+            defaults: simpleDefaults
+        )
+        cacheStore.enabledPacks = [.tech]
+        cacheStore.addWord(canonical: "Node.js", aliases: [])
+        check(
+            cacheStore.applyDictionaryAndPacks("using node.js is oxcept"),
+            "using Node.js is accept"
+        )
+        cacheStore.addWord(canonical: "Subramanian", aliases: [])
+        let firstContextual = cacheStore.applyContextualPhoneticRecovery(
+            to: cacheStore.applyDictionaryAndPacks("meet subramanyan and grafitedb today"),
+            candidates: [("GraphiteDB", [])]
+        )
+        check(firstContextual, "meet Subramanian and GraphiteDB today")
+        cacheStore.addWord(canonical: "GraphiteQL", aliases: [])
+        check(cacheStore.applyDictionaryAndPacks("testing grafiteql now"), "testing GraphiteQL now")
+        let updatedContextual = cacheStore.applyContextualPhoneticRecovery(
+            to: "testing grafitedb and zettelkasten",
+            candidates: [("GraphiteDB", []), ("Zettelkasten", [])]
+        )
+        check(updatedContextual, "testing GraphiteDB and Zettelkasten")
+
+        // Regression: continuous background pattern learning from history & post-paste edits
+        let patternURL = simpleWordTempDir.appendingPathComponent("dictation-patterns.json")
+        let patternStore = DictationPatternStore(fileURL: patternURL)
+        let chatApp = "com.example.beeper"
+        var historyInputs: [DictationPatternInput] = []
+        for idx in 0..<6 {
+            let sharedID = UUID()
+            historyInputs.append(
+                DictationPatternInput(
+                    recordID: sharedID,
+                    text: "Hey checking on RouteIQ colour build #\(idx)",
+                    appBundleID: chatApp,
+                    appName: "Beeper",
+                    createdAt: Date().addingTimeInterval(Double(-60 * (10 - idx)))
+                )
+            )
+            historyInputs.append(
+                DictationPatternInput(
+                    recordID: sharedID,
+                    text: "Hey checking on RouteIQ colour build #\(idx)",
+                    appBundleID: chatApp,
+                    appName: "Beeper",
+                    createdAt: Date().addingTimeInterval(Double(-60 * (10 - idx)))
+                )
+            )
+        }
+        // KeeSZ & secret inputs must never enter pattern learning
+        historyInputs.append(
+            DictationPatternInput(
+                recordID: UUID(),
+                text: "secret password abcdef12345",
+                appBundleID: "com.sauravsz.szcast.keesz",
+                appName: "KeeSZ"
+            )
+        )
+        patternStore.bootstrapFromHistory(historyInputs)
+        await patternStore.flushForTesting()
+
+        let patternHints = patternStore.contextualVocabularyHints(
+            forTranscript: "checking on RouteIQ now",
+            bundleID: chatApp,
+            maxTerms: 8
+        )
+        assertTrue(patternHints.contains("RouteIQ"), "Pattern store surfaces app/co-occurring terms without sensitive leakage")
+        assertTrue(
+            !patternHints.contains(where: { $0.lowercased().contains("secret") || $0.lowercased().contains("keesz") }),
+            "Pattern store strictly skips KeeSZ and secret entries"
+        )
+
+        // Learned UK orthography & short chat period preference
+        let adaptedShort = patternStore.applyLearnedFormatting(
+            "Color looks great.",
+            bundleID: chatApp,
+            isRawMode: false,
+            isCodeOrNotes: false
+        )
+        check(adaptedShort, "Colour looks great")
+
+        // Repeated post-paste edits teach recurring phrase & list structure per app
+        let notesApp = "md.obsidian"
+        for _ in 0..<2 {
+            patternStore.ingestPostPasteEdit(
+                pasted: "Check back end soon",
+                edited: "Check backend soon",
+                appBundleID: notesApp,
+                appName: "Obsidian"
+            )
+        }
+        patternStore.ingestPostPasteEdit(
+            pasted: "First item then second item",
+            edited: "- First item\n- Second item",
+            appBundleID: notesApp,
+            appName: "Obsidian"
+        )
+        patternStore.ingestPostPasteEdit(
+            pasted: "Alpha beta",
+            edited: "- Alpha\n- Beta",
+            appBundleID: notesApp,
+            appName: "Obsidian"
+        )
+        await patternStore.flushForTesting()
+
+        check(
+            patternStore.applyLearnedFormatting(
+                "Deploying back end today.",
+                bundleID: notesApp,
+                isRawMode: false,
+                isCodeOrNotes: false
+            ),
+            "Deploying backend today."
+        )
+        let adaptedNotesS1 = patternStore.adaptedS1Settings(
+            base: .default,
+            bundleID: notesApp,
+            transcript: String(repeating: "item ", count: 16)
+        )
+        assertTrue(adaptedNotesS1.structure == .lists, "Obsidian list edits adapt S1 structure to lists")
+
+        // Persisted state reloads cleanly across restarts
+        patternStore.prepareForTermination()
+        let reloadedPatterns = DictationPatternStore(fileURL: patternURL)
+        check(
+            reloadedPatterns.applyLearnedFormatting(
+                "Deploying back end tomorrow.",
+                bundleID: chatApp,
+                isRawMode: false,
+                isCodeOrNotes: false
+            ),
+            "Deploying backend tomorrow"
         )
 
         // Remote desktop & Antigravity IDE detection policy

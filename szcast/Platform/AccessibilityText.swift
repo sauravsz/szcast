@@ -21,7 +21,11 @@ enum AccessibilityText {
     }
 
     static func focusedElement(in app: NSRunningApplication) -> AXUIElement? {
-        let application = AXUIElementCreateApplication(app.processIdentifier)
+        focusedElement(pid: app.processIdentifier)
+    }
+
+    nonisolated static func focusedElement(pid: pid_t) -> AXUIElement? {
+        let application = AXUIElementCreateApplication(pid)
         // Per element and never inherited, so the focused element needs its own against a hang.
         AXUIElementSetMessagingTimeout(application, timeout)
         activateManualAccessibility(of: application)
@@ -44,8 +48,16 @@ enum AccessibilityText {
         readDetailed(in: app).selection
     }
 
+    nonisolated static func read(pid: pid_t) -> Selection {
+        readDetailed(pid: pid).selection
+    }
+
     static func readDetailed(in app: NSRunningApplication) -> DetailedSelection {
-        guard let element = focusedElement(in: app) else {
+        readDetailed(pid: app.processIdentifier)
+    }
+
+    nonisolated static func readDetailed(pid: pid_t) -> DetailedSelection {
+        guard let element = focusedElement(pid: pid) else {
             return DetailedSelection(selection: .noFocusedElement, isExplicitlyEmpty: false)
         }
         var value: CFTypeRef?
@@ -66,7 +78,7 @@ enum AccessibilityText {
         return DetailedSelection(selection: .empty, isExplicitlyEmpty: isExplicitlyEmpty)
     }
 
-    private static func hasZeroLengthSelectionRange(in element: AXUIElement) -> Bool {
+    nonisolated private static func hasZeroLengthSelectionRange(in element: AXUIElement) -> Bool {
         var rangeValue: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(
@@ -94,7 +106,7 @@ enum AccessibilityText {
         activateManualAccessibility(of: application)
     }
 
-    private static func activateManualAccessibility(of application: AXUIElement) {
+    nonisolated private static func activateManualAccessibility(of application: AXUIElement) {
         AXUIElementSetAttributeValue(
             application, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         AXUIElementSetAttributeValue(
@@ -102,7 +114,7 @@ enum AccessibilityText {
     }
 
     /// Browsers have no `AXSelectedText`: web selection exists only as an opaque marker range.
-    private static func webSelection(in element: AXUIElement) -> String? {
+    nonisolated private static func webSelection(in element: AXUIElement) -> String? {
         var range: CFTypeRef?
         guard
             AXUIElementCopyAttributeValue(
@@ -125,7 +137,7 @@ enum AccessibilityText {
     }
 
     /// Child nodes inside web views can lack marker attributes while their enclosing `AXWebArea` holds selection.
-    private static func enclosingWebAreaSelection(from element: AXUIElement) -> String? {
+    nonisolated private static func enclosingWebAreaSelection(from element: AXUIElement) -> String? {
         var current = element
         for _ in 0..<8 {
             var parentValue: CFTypeRef?
@@ -154,12 +166,19 @@ enum AccessibilityText {
     /// Reads focused window title and document/URL metadata while excluding password and 2FA managers.
     static func focusedWindowMetadata(for app: NSRunningApplication?) -> (windowTitle: String?, documentURL: String?) {
         guard let app else { return (nil, nil) }
-        let bundle = (app.bundleIdentifier ?? "").lowercased()
+        return focusedWindowMetadata(pid: app.processIdentifier, bundleID: app.bundleIdentifier)
+    }
+
+    nonisolated static func focusedWindowMetadata(
+        pid: pid_t,
+        bundleID: String?
+    ) -> (windowTitle: String?, documentURL: String?) {
+        let bundle = (bundleID ?? "").lowercased()
         if bundle.contains("keesz") || bundle.contains("keepass") || bundle.contains("ente")
             || bundle.contains("1password") || bundle.contains("bitwarden") || bundle.contains("keychain") {
             return (nil, nil)
         }
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let appElement = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(appElement, timeout)
         var winRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElement, kAXFocusedWindowAttribute as CFString, &winRef) == .success,
