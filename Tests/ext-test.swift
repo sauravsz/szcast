@@ -1632,6 +1632,7 @@ struct ExtensionTests {
         await processKillChecks()
         await stdioDescriptorChecks()
         await spawnLocaleAndStdinChecks()
+        await childProcessAfterShutdownRebootChecks()
         zlibChecks()
     }
 
@@ -2355,6 +2356,69 @@ struct ExtensionTests {
             result.contains("0:p@ss|") && result.uppercased().contains("UTF-8"),
             result)
         await runtime.stop(session: "sSpawnLocale")
+    }
+
+    @MainActor
+    static func childProcessAfterShutdownRebootChecks() async {
+        let (runtime, _, recorder) = makeRuntime()
+        let config = ExtensionBootConfig.current(
+            supportDirectory: FileManager.default.temporaryDirectory)
+        try? await runtime.boot(config: config)
+        let command = #"""
+            "use strict";
+            const { Detail } = require("@raycast/api");
+            const React = require("react");
+            const { promisify } = require("util");
+            const { execFile, execSync } = require("child_process");
+            const execFileAsync = promisify(execFile);
+            module.exports.default = function Command() {
+              const [state, setState] = React.useState("pending");
+              React.useEffect(() => {
+                (async () => {
+                  const { stdout } = await execFileAsync("/bin/echo", ["ok", []]);
+                  const syncOut = execSync("/bin/echo sync", { encoding: "utf8" });
+                  setState(stdout.trim() + "|" + syncOut.trim());
+                })().catch((error) => setState("err:" + (error.code || "") + ":" + error.message));
+              }, []);
+              return React.createElement(Detail, { markdown: state });
+            };
+            """#
+        await runtime.start(
+            session: "sReboot1", code: command,
+            file: URL(fileURLWithPath: "/tmp/reboot-proc.js"), mode: .view, context: launchContext())
+        await settle(until: {
+            guard let markdown = recorder.trees.last?.activeRoot?.string("markdown") else {
+                return !recorder.failures.isEmpty
+            }
+            return markdown != "pending"
+        })
+        let firstResult = recorder.trees.last?.activeRoot?.string("markdown")
+            ?? recorder.failures.first ?? "no tree"
+        check("child_process succeeds on initial boot", firstResult == "ok|sync", firstResult)
+
+        await runtime.stop(session: "sReboot1")
+        runtime.shutdown()
+
+        let rerunRecorder = Recorder()
+        runtime.setDelegate(rerunRecorder)
+        try? await runtime.boot(config: config)
+        await runtime.start(
+            session: "sReboot2", code: command,
+            file: URL(fileURLWithPath: "/tmp/reboot-proc.js"), mode: .view, context: launchContext())
+        await settle(until: {
+            guard let markdown = rerunRecorder.trees.last?.activeRoot?.string("markdown") else {
+                return !rerunRecorder.failures.isEmpty
+            }
+            return markdown != "pending"
+        })
+        let secondResult = rerunRecorder.trees.last?.activeRoot?.string("markdown")
+            ?? rerunRecorder.failures.first ?? "no tree"
+        check(
+            "child_process succeeds after shutdown() and reboot on same runtime",
+            secondResult == "ok|sync",
+            secondResult)
+        await runtime.stop(session: "sReboot2")
+        runtime.shutdown()
     }
 
     /// `zlib` is the one node shim with no JS-side implementation to lean on.

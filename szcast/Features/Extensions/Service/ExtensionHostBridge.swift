@@ -109,12 +109,19 @@ enum ExtensionHostError: LocalizedError {
     case noActiveExtension
     case unknown(String)
     case unsupported(String)
+    case finderAutomationDenied
 
     var errorDescription: String? {
         switch self {
         case .noActiveExtension: return "No extension command is running."
         case .unknown(let what): return "Unknown host call '\(what)'."
         case .unsupported(let what): return "\(what) is not supported in szcast extensions."
+        case .finderAutomationDenied:
+            return String(
+                localized: """
+                    Allow szcast to control Finder in System Settings › Privacy & Security \
+                    › Automation, then try again.
+                    """)
         }
     }
 }
@@ -499,7 +506,7 @@ final class ExtensionHostBridge: ExtensionHostAPI {
             return try selectedText()
 
         case "selectedFinderItems":
-            return try finderSelection()
+            return try await finderSelection()
 
         case "launchCommand":
             let options = arguments.first?.objectValue ?? [:]
@@ -604,22 +611,33 @@ final class ExtensionHostBridge: ExtensionHostAPI {
     }
 
     /// Joined on a linefeed, which Finder forbids in a name; a comma would split paths.
-    private func finderSelection() throws -> [[String: String]] {
-        let script = """
-            set AppleScript's text item delimiters to linefeed
-            tell application "Finder" to set chosen to (get selection as alias list)
-            set paths to {}
-            repeat with one in chosen
-                set end of paths to POSIX path of one
-            end repeat
-            return paths as text
-            """
-        guard let apple = NSAppleScript(source: script) else { return [] }
-        var error: NSDictionary?
-        let result = apple.executeAndReturnError(&error)
-        guard error == nil else { return [] }
-        return result.stringValue?
-            .split(separator: "\n")
-            .map { ["path": String($0)] } ?? []
+    private func finderSelection() async throws -> [[String: String]] {
+        try await Task.detached(priority: .userInitiated) {
+            let script = """
+                set AppleScript's text item delimiters to linefeed
+                tell application "Finder" to set chosen to (get selection as alias list)
+                set paths to {}
+                repeat with one in chosen
+                    set end of paths to POSIX path of one
+                end repeat
+                return paths as text
+                """
+            guard let apple = NSAppleScript(source: script) else { return [] }
+            var error: NSDictionary?
+            let result = apple.executeAndReturnError(&error)
+            if let error {
+                if error[NSAppleScript.errorNumber] as? Int == -1743 {
+                    throw ExtensionHostError.finderAutomationDenied
+                }
+                return []
+            }
+            return result.stringValue?
+                .split(separator: "\n")
+                .map { raw in
+                    let path =
+                        raw.count > 1 && raw.hasSuffix("/") ? String(raw.dropLast()) : String(raw)
+                    return ["path": path]
+                } ?? []
+        }.value
     }
 }

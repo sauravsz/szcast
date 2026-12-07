@@ -29,6 +29,10 @@ final class ExtensionNodeShims: @unchecked Sendable {
         fileHandles.removeAll()
     }
 
+    func prepareForBoot() {
+        shutDown.withLock { $0 = false }
+    }
+
     func terminateProcesses(shuttingDown: Bool = false) {
         if shuttingDown {
             shutDown.withLock { $0 = true }

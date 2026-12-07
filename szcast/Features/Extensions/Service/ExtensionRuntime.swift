@@ -146,6 +146,8 @@ final class ExtensionRuntime: @unchecked Sendable {
         if let thrown { throw RuntimeError.bootFailed(thrown) }
         // Stored only once it is known good: a half-built one would make every later boot a no-op.
         self.context = context
+        // Re-arm child-process shims when booting a fresh context after shutdown().
+        nodeShims.prepareForBoot()
 
         // From here on an exception is a bug in a command: report it and keep going.
         context.exceptionHandler = { [weak self] _, exception in
