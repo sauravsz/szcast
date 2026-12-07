@@ -136,6 +136,14 @@ struct QuickActionTests {
         expect(
             withOpenCodeEffort.model == .openCode(model: "provider/model", effort: "max"),
             "Quick Actions persist their own OpenCode reasoning effort")
+
+        if let deadLocal = try? JSONEncoder().encode(AIModelSelection.localText(model: "qwen3-0.6b")) {
+            defaults.set(deadLocal, forKey: AppSettingsKey.quickActionModel.rawValue)
+        }
+        let healedLocal = QuickActionSettingsStore(defaults: defaults)
+        expect(
+            healedLocal.model == nil,
+            "removed localText Quick Actions model resets cleanly on launch")
     }
 
     static func actionsOverrideTheirRoute() {

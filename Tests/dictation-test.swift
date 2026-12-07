@@ -233,11 +233,13 @@ struct DictationTest {
                 fatalError("Missing Parakeet decoding configuration")
             }
         }
-        guard DictationTextModel.allCases.count == 10,
-              DictationTextModel.smolLM2.approximateMegabytes < 400,
-              DictationTextModel.allCases.allSatisfy({ $0.expectedBytes < 1_000_000_000 })
+        guard DictationTextModel.allCases == [.s1Mini],
+              DictationTextModel.s1Mini.approximateMegabytes < 500,
+              DictationTextModel.s1Mini.expectedBytes < 1_000_000_000,
+              let legacyDecoded = try? JSONDecoder().decode(DictationTextModel.self, from: Data(#""qwen3-0.6b""#.utf8)),
+              legacyDecoded == .s1Mini
         else {
-            fatalError("Lightweight local text model catalog incomplete")
+            fatalError("Local text model catalog incomplete")
         }
         for textModel in DictationTextModel.allCases {
             let urls = textModel.downloadURLs
@@ -1642,6 +1644,129 @@ struct DictationTest {
         assertTrue(!RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.apple.ScreenSharing"), "Screen Sharing excluded from third-party RD")
         assertTrue(RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.microsoft.rdc.macos"), "Microsoft Remote Desktop detected")
         assertTrue(RemoteDesktopPastePolicy.isAntigravityIDE(bundleID: "com.google.antigravity"), "Antigravity IDE detected")
+
+        // Regression: Word Atlas unlimited storage, ALL-CAPS stopword & NUL sanitization,
+        // multi-word Obsidian matching, 3-char acronyms & multi-alias blocking
+        let legacyAtlasURL = simpleWordTempDir.appendingPathComponent("atlas-legacy.json")
+        let legacyAtlasPayload: [[String: Any]] = [
+            [
+                "id": "have", "canonical": "HAVE", "sources": ["markdown", "file"],
+                "aliases": [], "seenCount": 41, "confirmationCount": 14, "editLearnCount": 0,
+                "appBundleIDs": [], "lastSeenAt": 0, "isFocused": true
+            ],
+            [
+                "id": "description", "canonical": "DESCRIPTION", "sources": ["markdown"],
+                "aliases": [], "seenCount": 15, "confirmationCount": 0, "editLearnCount": 0,
+                "appBundleIDs": [], "lastSeenAt": 0, "isFocused": false
+            ],
+            [
+                "id": "\u{0000}\u{0000}one", "canonical": "\u{0000}\u{0000}One", "sources": ["learned"],
+                "aliases": ["One"], "seenCount": 1, "confirmationCount": 1, "editLearnCount": 1,
+                "appBundleIDs": [], "lastSeenAt": 0, "isFocused": false
+            ],
+            [
+                "id": "sql", "canonical": "SQL", "sources": ["folder", "markdown"],
+                "aliases": [], "seenCount": 20, "confirmationCount": 2, "editLearnCount": 0,
+                "appBundleIDs": [], "lastSeenAt": 0, "isFocused": true
+            ]
+        ]
+        if let legacyData = try? JSONSerialization.data(withJSONObject: legacyAtlasPayload) {
+            try? legacyData.write(to: legacyAtlasURL)
+        }
+        let cleanedAtlas = DictationWordRepository(fileURL: legacyAtlasURL)
+        assertTrue(
+            !cleanedAtlas.entries.contains(where: { ["have", "description", "one"].contains($0.id) })
+                && !cleanedAtlas.entries.contains(where: { $0.canonical.contains("\0") })
+                && cleanedAtlas.entries.contains(where: { $0.canonical == "SQL" }),
+            "Word Atlas purges ALL-CAPS common English stopwords and NUL entries on reload while preserving domain acronyms"
+        )
+
+        var atlasNames: [String] = []
+        atlasNames.reserveCapacity(300)
+        let letters = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+        outerAtlas: for first in letters {
+            for second in letters {
+                for third in letters.prefix(2) {
+                    atlasNames.append("Zeta\(first)\(second)\(third)Alpha.md")
+                    if atlasNames.count >= 300 { break outerAtlas }
+                }
+            }
+        }
+        cleanedAtlas.ingestMacMetadataSnapshot(
+            DictationWordRepository.MacVocabularySnapshot(
+                focusedMarkdownTexts: ["# Muthoot Fincorp Sales\nCheck [[Supply Chain Optimization]]."],
+                folderNames: atlasNames,
+                markdownTexts: ["# KuzuGraphDB\nReview [[DeepMind SDK]] and [[MCP]] notes."]
+            )
+        )
+        assertTrue(
+            cleanedAtlas.entries.count >= 300,
+            "Default Word Atlas storage does not enforce a fixed ceiling when maxEntries is nil"
+        )
+        let obsidianHints = cleanedAtlas.relevantTerms(
+            forTranscript: "check muthoot sales metrics today",
+            maxTerms: 12
+        )
+        assertTrue(
+            obsidianHints.contains("Muthoot Fincorp Sales"),
+            "Multi-word Obsidian phrases match component transcript tokens in relevantTerms"
+        )
+        let atlasRecovery = cleanedAtlas.acousticRecoveryCandidates(
+            for: nil,
+            screenTerms: [],
+            transcript: "using kuzugrafdb with sdk and mcp and liquid ai"
+        )
+        assertTrue(
+            atlasRecovery.contains(where: { $0.canonical == "KuzuGraphDB" }),
+            "Unfocused .markdown entries enter acoustic recovery candidates cleanly"
+        )
+        check(
+            cacheStore.applyContextualPhoneticRecovery(
+                to: "using kuzugrafdb with sdk and mcp",
+                candidates: atlasRecovery + [("Liquid AI", [])]
+            ),
+            "using KuzuGraphDB with SDK and MCP"
+        )
+        check(
+            cacheStore.applyContextualPhoneticRecovery(
+                to: "liquid ai works cleanly",
+                candidates: [("Liquid AI", [])]
+            ),
+            "Liquid AI works cleanly"
+        )
+
+        // Prompt hints prioritize transcript-matched custom terms ahead of non-matching words
+        let crowdedSuite = "com.sauravsz.szcast.crowded.\(UUID().uuidString)"
+        let crowdedDefaults = UserDefaults(suiteName: crowdedSuite) ?? .standard
+        defer { UserDefaults().removePersistentDomain(forName: crowdedSuite) }
+        let crowdedStore = DictationDictionaryStore(
+            fileURL: simpleWordTempDir.appendingPathComponent("crowded-words.json"),
+            snippetsFileURL: simpleWordTempDir.appendingPathComponent("crowded-snippets.json"),
+            blockedWordsFileURL: simpleWordTempDir.appendingPathComponent("crowded-blocked.json"),
+            defaults: crowdedDefaults
+        )
+        for idx in 0..<38 {
+            crowdedStore.addWord(canonical: String(format: "ZebraFillerTerm%02d", idx), aliases: [])
+        }
+        crowdedStore.addWord(canonical: "TrackMed Inventory", aliases: ["track med"])
+        let crowdedHints = crowdedStore.promptVocabularyHint(for: "open track med report", maxTerms: 10)
+        assertTrue(
+            crowdedHints.first == "TrackMed Inventory",
+            "Transcript-matching custom words lead promptVocabularyHint ahead of unrelated entries"
+        )
+
+        // Block all aliases on a multi-alias auto-learned word
+        crowdedStore.learnCorrection(original: "kuzudeb", corrected: "KuzuDB")
+        crowdedStore.learnCorrection(original: "kuzoodb", corrected: "KuzuDB")
+        if let multiWord = crowdedStore.words.first(where: { $0.canonical == "KuzuDB" && $0.isAutoLearned }) {
+            crowdedStore.blockAllAliases(for: multiWord)
+        }
+        assertTrue(
+            !crowdedStore.words.contains(where: { $0.canonical == "KuzuDB" && $0.isAutoLearned })
+                && crowdedStore.isBlockedPair(heard: "kuzudeb", canonical: "KuzuDB")
+                && crowdedStore.isBlockedPair(heard: "kuzoodb", canonical: "KuzuDB"),
+            "Blocking a multi-alias auto-learned word blocks every alias and removes it immediately"
+        )
 
         print("Dictation text formatting passed")
     }

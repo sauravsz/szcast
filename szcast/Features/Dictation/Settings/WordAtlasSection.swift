@@ -12,6 +12,7 @@ struct WordAtlasSection: View {
 
     @State private var repoSearchQuery = ""
     @State private var autoLearnedSearchQuery = ""
+    @State private var repositoryDisplayLimit = 100
 
     private var autoLearnedWords: [CustomWord] {
         coordinator.dictionaryStore.words.filter(\.isAutoLearned)
@@ -26,13 +27,13 @@ struct WordAtlasSection: View {
         }
     }
 
-    private var filteredRepositoryEntries: [DictationWordEntry] {
+    private var matchingRepositoryEntries: [DictationWordEntry] {
         let query = repoSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let source = coordinator.wordRepository.entries
-        guard !query.isEmpty else { return Array(source.prefix(60)) }
-        return Array(source.filter {
+        guard !query.isEmpty else { return source }
+        return source.filter {
             $0.id.contains(query) || $0.aliases.contains { $0.lowercased().contains(query) }
-        }.prefix(60))
+        }
     }
 
     var body: some View {
@@ -132,8 +133,8 @@ struct WordAtlasSection: View {
                     .foregroundStyle(DashboardPalette.ink)
                 Text(
                     """
-                    Continuously indexes distinctive words from installed apps, file and folder names, \
-                    Notes, Snippets, Dictation history, and AI chats without scanning file contents.
+                    Continuously indexes distinctive words from apps, folders, files, Notes, \
+                    Snippets, chats, and enabled Markdown/Obsidian notes.
                     """
                 )
                 .dashboardFont(size: settings.settingsRowSubtitleFontSize)
@@ -225,10 +226,19 @@ struct WordAtlasSection: View {
                                     coordinator.dictionaryStore.promoteAutoLearnedWord(id: word.id)
                                 },
                                 onBlock: {
-                                    coordinator.dictionaryStore.blockWord(
-                                        heard: word.aliases.first ?? "",
-                                        canonical: word.canonical
-                                    )
+                                    if word.aliases.isEmpty {
+                                        coordinator.dictionaryStore.blockWord(
+                                            heard: "",
+                                            canonical: word.canonical
+                                        )
+                                    } else {
+                                        for alias in word.aliases {
+                                            coordinator.dictionaryStore.blockWord(
+                                                heard: alias,
+                                                canonical: word.canonical
+                                            )
+                                        }
+                                    }
                                 },
                                 onDelete: {
                                     coordinator.dictionaryStore.removeWord(id: word.id)
@@ -244,7 +254,9 @@ struct WordAtlasSection: View {
 
     @ViewBuilder
     private func wordRepositoryCard(settings: AppSettings) -> some View {
-        let filteredEntries = filteredRepositoryEntries
+        let matchingEntries = matchingRepositoryEntries
+        let totalMatches = matchingEntries.count
+        let filteredEntries = Array(matchingEntries.prefix(repositoryDisplayLimit))
 
         DashboardSettingsCard(
             title: "Word Repository",
@@ -306,6 +318,9 @@ struct WordAtlasSection: View {
 
                 TextField("Filter discovered words…", text: $repoSearchQuery)
                     .dashboardTextInput()
+                    .onChange(of: repoSearchQuery) { _, _ in
+                        repositoryDisplayLimit = 100
+                    }
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
@@ -327,6 +342,27 @@ struct WordAtlasSection: View {
                     }
                 }
                 .frame(maxHeight: 240)
+
+                if totalMatches > filteredEntries.count {
+                    HStack(spacing: 8) {
+                        Text("\(filteredEntries.count) of \(totalMatches)")
+                            .dashboardFont(size: 11)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .monospacedDigit()
+
+                        Spacer()
+
+                        Button("Show More") {
+                            repositoryDisplayLimit += 200
+                        }
+                        .buttonStyle(.brandSecondary(compact: true))
+
+                        Button("Show All") {
+                            repositoryDisplayLimit = max(100, totalMatches)
+                        }
+                        .buttonStyle(.brandTertiaryLink)
+                    }
+                }
             } else {
                 Text("No repository words captured yet.")
                     .dashboardFont(size: 12)
@@ -633,16 +669,25 @@ private struct WordRepositoryFoldersCard: View {
     }
 
     private func refreshObsidianVaultCount() {
-        let configURL = FileManager.default.homeDirectoryForCurrentUser
+        let fm = FileManager.default
+        let configURL = fm.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/obsidian/obsidian.json")
         guard let data = try? Data(contentsOf: configURL),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let vaults = json["vaults"] as? [String: Any]
+              let vaults = json["vaults"] as? [String: [String: Any]]
         else {
             detectedObsidianVaultCount = 0
             return
         }
-        detectedObsidianVaultCount = vaults.count
+        detectedObsidianVaultCount = vaults.values.filter { entry in
+            guard let rawPath = entry["path"] as? String, !rawPath.isEmpty else { return false }
+            let url = URL(fileURLWithPath: rawPath, isDirectory: true).standardizedFileURL
+            let name = url.lastPathComponent
+            return !name.hasPrefix(".")
+                && !DictationVocabularyExtractor.isIgnoredVocabularyDirectoryName(name)
+                && !DictationVocabularyExtractor.isSensitiveTextOrPath(url.path)
+                && fm.fileExists(atPath: url.path)
+        }.count
     }
 
     private func refreshMissing() {

@@ -228,25 +228,37 @@ enum DictationVocabularyExtractor {
         "frag", "initfrag", "m3u8", "part", "crdownload", "download", "tmp", "swp", "ds_store"
     ]
 
+    private static let ignoredVocabularyDirs: Set<String> = [
+        "node_modules", ".git", ".build", "build", "dist", "target", "DerivedData", "Pods",
+        ".next", ".venv", "__pycache__", "site-packages", "AudioRecordings", "Caches",
+        "Cache", "Logs", "CrashReporter", "Trash", ".Trash", "CoreSimulator"
+    ]
+
     private static let uppercaseStopWords: Set<String> = [
-        "ABOUT", "ACCEPT", "ACROSS", "ACTUALLY", "ADMIT", "AFTER", "AGAIN", "ALLOW", "ALMOST",
-        "ALONE", "ALONG", "ALREADY", "ALSO", "ALWAYS", "AMONG", "AND", "ANOTHER", "ANY", "ARE",
-        "AROUND", "AWAY", "BACK", "BECAUSE", "BEEN", "BEFORE", "BEING", "BELOW", "BETWEEN", "BOTH",
-        "BUT", "CALL", "CAME", "CAN", "COULD", "DATA", "DOES", "DONE", "DOWN", "DURING", "EACH",
-        "EARLY", "ELSE", "EVEN", "EVER", "EVERY", "FIND", "FIRST", "FIXED", "FOR", "FROM", "FULL",
-        "GET", "GIVEN", "GOING", "GOOD", "GREAT", "HAD", "HAS", "HAVE", "HERE", "HER", "HIGH",
-        "HIM", "HIS", "HOW", "INTO", "ITS", "JUST", "KEEP", "KNOW", "LARGE", "LAST", "LATER",
-        "LEFT", "LESS", "LET", "LIKE", "LINE", "LIST", "LONG", "LOOK", "MADE", "MAIN", "MAKE",
-        "MANY", "MAY", "MORE", "MOST", "MUCH", "MUST", "NAME", "NEAR", "NEED", "NEVER", "NEW",
-        "NEXT", "NONE", "NOT", "NOTE", "NOTES", "NOW", "OFF", "OFTEN", "OLD", "ONCE", "ONE",
-        "ONLY", "OPEN", "ORDER", "OTHER", "OUR", "OUT", "OVER", "OWN", "PAGE", "PART", "PAST",
-        "PLACE", "PLAN", "PLEASE", "POINT", "RIGHT", "SAME", "SAVE", "SAID", "SEE", "SEEN",
-        "SEND", "SET", "SHALL", "SHE", "SHOULD", "SHOW", "SINCE", "SMALL", "SOME", "SOON",
-        "STILL", "SUCH", "SURE", "TAKE", "TELL", "TEST", "TEXT", "THAN", "THAT", "THE", "THEIR",
+        "ABOUT", "ACCEPT", "ACROSS", "ACTUALLY", "ADD", "ADMIT", "AFTER", "AGAIN", "ALL", "ALLOW",
+        "ALMOST", "ALONE", "ALONG", "ALREADY", "ALSO", "ALWAYS", "AMONG", "AND", "ANOTHER", "ANY",
+        "ARE", "AROUND", "ASK", "AWAY", "BACK", "BAD", "BECAUSE", "BEEN", "BEFORE", "BEING",
+        "BELOW", "BEST", "BETWEEN", "BIG", "BOTH", "BOX", "BUT", "BUY", "CALL", "CAME", "CAN",
+        "COPY", "COULD", "CUT", "DATA", "DAY", "DESCRIPTION", "DID", "DOES", "DONE", "DOWN",
+        "DURING", "EACH", "EARLY", "EDIT", "ELSE", "END", "EVEN", "EVER", "EVERY", "EXIT",
+        "FAIL", "FALSE", "FAR", "FEW", "FILE", "FIND", "FIRST", "FIXED", "FOR", "FREE", "FROM",
+        "FULL", "GET", "GIVEN", "GOD", "GOING", "GOOD", "GOT", "GREAT", "HAD", "HAS", "HAVE",
+        "HELP", "HER", "HERE", "HIGH", "HIM", "HIS", "HOME", "HOT", "HOW", "INFO", "INTO", "ITEM",
+        "ITS", "JOB", "JUST", "KEEP", "KNOW", "LARGE", "LAST", "LATER", "LEFT", "LESS", "LET",
+        "LIKE", "LINE", "LIST", "LONG", "LOOK", "LOT", "LOW", "MADE", "MAIN", "MAKE", "MAN",
+        "MANY", "MAY", "MEN", "MODE", "MORE", "MOST", "MUCH", "MUST", "NAME", "NEAR", "NEED",
+        "NEVER", "NEW", "NEXT", "NON", "NONE", "NOR", "NOT", "NOTE", "NOTES", "NOW", "NULL",
+        "OFF", "OFTEN", "OLD", "ONCE", "ONE", "ONLY", "OPEN", "ORDER", "OTHER", "OUR", "OUT",
+        "OVER", "OWN", "PAGE", "PART", "PASS", "PAST", "PASTE", "PAY", "PLACE", "PLAN", "PLEASE",
+        "POINT", "PUT", "QUIT", "READ", "REAL", "RED", "REDO", "RIGHT", "ROW", "RUN", "SAID",
+        "SAME", "SAVE", "SAW", "SAY", "SEE", "SEEN", "SEND", "SET", "SHALL", "SHE", "SHOULD",
+        "SHOW", "SINCE", "SIT", "SIX", "SMALL", "SOME", "SOON", "STEP", "STILL", "STOP", "SUCH",
+        "SURE", "TAKE", "TASK", "TELL", "TEN", "TEST", "TEXT", "THAN", "THAT", "THE", "THEIR",
         "THEM", "THEN", "THERE", "THESE", "THEY", "THING", "THINK", "THIS", "THOSE", "THOUGH",
-        "THREE", "THROUGH", "TIME", "TODAY", "TOO", "TWO", "UNDER", "UNTIL", "UPON", "USE",
-        "USED", "USING", "VERY", "WAIT", "WANT", "WAS", "WAY", "WELL", "WERE", "WHAT", "WHEN",
-        "WHERE", "WHICH", "WHILE", "WHO", "WHY", "WILL", "WITH", "WORD", "WORDS", "WORK",
+        "THREE", "THROUGH", "TIME", "TODAY", "TODO", "TOO", "TOP", "TRUE", "TRY", "TURN", "TWO",
+        "TYPE", "UNDER", "UNDO", "UNTIL", "UPON", "USE", "USED", "USER", "USING", "VERY", "VIA",
+        "VIEW", "VOID", "WAIT", "WANT", "WARN", "WAS", "WAY", "WELL", "WERE", "WHAT", "WHEN",
+        "WHERE", "WHICH", "WHILE", "WHO", "WHY", "WILL", "WIN", "WITH", "WORD", "WORDS", "WORK",
         "WOULD", "YEAR", "YES", "YET", "YOU", "YOUR"
     ]
 
@@ -302,6 +314,7 @@ enum DictationVocabularyExtractor {
 
     private static let identifierRegex = try? NSRegularExpression(
         pattern: #"\b(?:[A-Za-z][A-Za-z0-9]*_[A-Za-z0-9_]+|[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+|"#
+            + #"[A-Za-z]{2,}[0-9]+(?:\.[0-9]+)+|[A-Z][0-9]+[A-Z][A-Za-z0-9]*|"#
             + #"[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[A-Z]{2,}[0-9]*|[A-Za-z0-9_]+\.[A-Za-z]{1,6})\b"#
     )
 
@@ -312,6 +325,46 @@ enum DictationVocabularyExtractor {
     private static let properPhraseRegex = try? NSRegularExpression(
         pattern: #"\b([A-Z][a-zA-Z0-9]{1,20}(?:\s+[A-Z][a-zA-Z0-9]{1,20}){1,2})\b"#
     )
+
+    static func isStopWord(_ lower: String) -> Bool {
+        stopWords.contains(lower)
+    }
+
+    static func stripControlCharacters(_ text: String, preserveNewlinesAndTabs: Bool = true) -> String {
+        let hasDisallowed = text.unicodeScalars.contains { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return false }
+            if preserveNewlinesAndTabs, scalar == "\n" || scalar == "\r" || scalar == "\t" {
+                return false
+            }
+            return true
+        }
+        guard hasDisallowed else { return text }
+        let filtered = text.unicodeScalars.filter { scalar in
+            guard CharacterSet.controlCharacters.contains(scalar) else { return true }
+            return preserveNewlinesAndTabs && (scalar == "\n" || scalar == "\r" || scalar == "\t")
+        }
+        return String(String.UnicodeScalarView(filtered))
+    }
+
+    static func sanitizeTerm(_ raw: String) -> String {
+        stripControlCharacters(raw, preserveNewlinesAndTabs: false)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func isIgnoredVocabularyDirectoryName(_ name: String) -> Bool {
+        guard !name.isEmpty, !name.hasPrefix(".") else { return true }
+        let lower = name.lowercased()
+        if lower.contains("keesz") ||
+            lower.contains("keepass") ||
+            lower.contains("1password") ||
+            lower.contains("bitwarden") ||
+            lower.contains("keychain") ||
+            lower.contains("totp") ||
+            lower.contains(".secrets.") {
+            return true
+        }
+        return ignoredVocabularyDirs.contains(name)
+    }
 
     static func isSensitiveApp(bundleID: String?, appName: String?) -> Bool {
         let fields = [bundleID, appName].compactMap { $0?.lowercased() }
@@ -447,7 +500,7 @@ enum DictationVocabularyExtractor {
         var bodyLines: [String] = []
         let allLines = content.components(separatedBy: .newlines)
         var startBodyIndex = 0
-        if (content.hasPrefix("---\n") || content.hasPrefix("---\r\n")),
+        if content.hasPrefix("---\n") || content.hasPrefix("---\r\n"),
            let endIdx = allLines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" })
         {
             var inAliasOrTagList = false
@@ -547,36 +600,70 @@ enum DictationVocabularyExtractor {
         guard trimmed.count >= 2, let first = trimmed.first, first.isLetter else { return true }
         let noisyPunct = CharacterSet(charactersIn: "()[]{}@$=+~`#%^&*<>\\|/\"'")
         guard trimmed.rangeOfCharacter(from: noisyPunct) == nil else { return true }
-        guard trimmed.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return true }
+        guard !trimmed.hasPrefix("."), !trimmed.hasSuffix("."), !trimmed.contains("..") else { return true }
+        let dotCount = trimmed.filter { $0 == "." }.count
+        guard dotCount <= 2 else { return true }
+        guard trimmed.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" || $0 == "." }) else {
+            return true
+        }
 
         let digits = trimmed.filter(\.isNumber).count
         let letters = trimmed.filter(\.isLetter)
-        guard letters.count >= 2, digits <= 2, digits * 2 < letters.count else { return true }
+        guard letters.count >= 2, digits <= 2, digits < letters.count else { return true }
         if trimmed.count >= 4, digits > 0, trimmed.allSatisfy(\.isHexDigit) { return true }
         if trimmed.count >= 6, trimmed.allSatisfy(\.isHexDigit) { return true }
-        if digits > 0, letters.dropFirst().contains(where: \.isUppercase), letters.contains(where: \.isLowercase) {
-            return true
+
+        if digits > 0 {
+            var lowerToUpperCount = 0
+            var prevChar: Character?
+            for ch in trimmed {
+                if let prev = prevChar, prev.isLowercase, ch.isUppercase {
+                    lowerToUpperCount += 1
+                }
+                prevChar = ch
+            }
+            let lastLetterIndex = trimmed.lastIndex(where: \.isLetter)
+            let nonTrailingDigits = lastLetterIndex.map { lastIdx in
+                trimmed[..<lastIdx].filter(\.isNumber).count
+            } ?? 0
+            if lowerToUpperCount >= 2 { return true }
+            if nonTrailingDigits >= 2,
+               letters.contains(where: \.isUppercase),
+               letters.contains(where: \.isLowercase)
+            {
+                return true
+            }
         }
+
         let vowels = letters.filter { "aeiouyAEIOUY".contains($0) }.count
         if letters.count >= 6 && vowels == 0 { return true }
         if letters.count >= 9 && Double(vowels) / Double(letters.count) < 0.15 { return true }
         return false
     }
 
-    private static func isGenericEnglishTerm(
+    static func isGenericEnglishTerm(
         _ token: String,
         isCommonEnglishWord: (@Sendable (String) -> Bool)?
     ) -> Bool {
         let lower = token.lowercased()
         if stopWords.contains(lower) { return true }
-        let hasInteriorUpper = token.dropFirst().contains(where: \.isUppercase)
-        if hasInteriorUpper { return false }
-        let isAllCaps = token.count >= 2 && token.allSatisfy { $0.isUppercase || $0.isNumber }
+
+        let isAllCaps = token.count >= 2
+            && !token.contains(where: \.isLowercase)
+            && token.contains(where: \.isUppercase)
+            && token.allSatisfy { $0.isUppercase || $0.isNumber || $0 == "-" || $0 == "_" }
         if isAllCaps {
             if uppercaseStopWords.contains(token.uppercased()) { return true }
-            if token.count <= 4 { return false }
-            return isCommonEnglishWord?(lower) ?? false
+            if token.count >= 4 {
+                return isCommonEnglishWord?(lower) ?? false
+            }
+            return false
         }
+
+        let hasInteriorUpper = token.contains(where: \.isLowercase)
+            && token.dropFirst().contains(where: \.isUppercase)
+        if hasInteriorUpper { return false }
+
         return isCommonEnglishWord?(lower) ?? false
     }
 

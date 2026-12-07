@@ -44,7 +44,9 @@ final class DictationDictionaryStore {
     private(set) var words: [CustomWord] = [] {
         didSet { invalidateWordCaches() }
     }
-    private(set) var blockedWords: [BlockedWordEntry] = []
+    private(set) var blockedWords: [BlockedWordEntry] = [] {
+        didSet { cachedContextualRecovery = nil }
+    }
     private(set) var snippets: [DictationSnippet] = [] {
         didSet { cachedSnippetRules = nil }
     }
@@ -70,6 +72,7 @@ final class DictationDictionaryStore {
         candidates: [(canonical: String, aliases: [String])],
         aliasRules: CompiledRuleSet?,
         targets: [PhoneticTarget],
+        acronym3Keys: Set<String>,
         minTargetNormLen: Int,
         maxTargetNormLen: Int
     )?
@@ -247,17 +250,40 @@ final class DictationDictionaryStore {
     // MARK: - Blocked Words List (with Undo & fileID safety)
 
     func isBlockedPair(heard: String, canonical: String) -> Bool {
-        let h = heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let c = canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let h = Self.sanitizeTerm(heard).lowercased()
+        let c = Self.sanitizeTerm(canonical).lowercased()
         return blockedWords.contains {
-            ($0.heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == h || $0.heard.isEmpty)
-                && $0.canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == c
+            let entryHeard = Self.sanitizeTerm($0.heard).lowercased()
+            return (entryHeard == h || entryHeard.isEmpty)
+                && Self.sanitizeTerm($0.canonical).lowercased() == c
+        }
+    }
+
+    func isBlockedWord(_ word: String) -> Bool {
+        let clean = Self.sanitizeTerm(word).lowercased()
+        guard !clean.isEmpty else { return false }
+        return blockedWords.contains {
+            Self.sanitizeTerm($0.heard).isEmpty
+                && Self.sanitizeTerm($0.canonical).lowercased() == clean
+        }
+    }
+
+    func blockAllAliases(for word: CustomWord) {
+        let cleanAliases = word.aliases
+            .map { Self.sanitizeTerm($0) }
+            .filter { !$0.isEmpty }
+        if cleanAliases.isEmpty {
+            blockWord(heard: "", canonical: word.canonical)
+        } else {
+            for alias in cleanAliases {
+                blockWord(heard: alias, canonical: word.canonical)
+            }
         }
     }
 
     func blockWord(heard: String, canonical: String) {
-        let cleanHeard = heard.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanCanonical = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanHeard = Self.sanitizeTerm(heard)
+        let cleanCanonical = Self.sanitizeTerm(canonical)
         guard !cleanCanonical.isEmpty else { return }
 
         let entry = BlockedWordEntry(heard: cleanHeard, canonical: cleanCanonical)
@@ -641,7 +667,7 @@ final class DictationDictionaryStore {
         var totalChars = 0
 
         func appendTerm(_ raw: String) -> Bool {
-            let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let clean = Self.sanitizeTerm(raw)
             let key = clean.lowercased()
             guard !clean.isEmpty, !seen.contains(key) else { return true }
             guard selected.count < maxTerms, totalChars + clean.count <= 450 else { return false }
@@ -651,25 +677,88 @@ final class DictationDictionaryStore {
             return true
         }
 
-        for word in sortedCustom where !appendTerm(word.canonical) {
+        let trimmedTranscript = transcript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if trimmedTranscript.isEmpty {
+            for word in sortedCustom where !appendTerm(word.canonical) {
+                return selected
+            }
             return selected
         }
 
-        if let transcript, !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let transcriptLower = transcript.lowercased()
-            let tokens = Self.wordTokens(in: transcript)
-            let tokenSkeletons = Set(tokens.map { Self.phoneticSkeleton($0.normalized) }.filter { !$0.isEmpty })
-            for pack in enabledPacks {
-                guard let dict = packTerms[pack] else { continue }
-                for canonical in dict.keys.sorted() {
-                    let norm = Self.normalizedAlphaNumeric(canonical)
-                    guard norm.count >= 4 else { continue }
-                    let skeleton = Self.phoneticSkeleton(norm)
-                    if transcriptLower.contains(canonical.lowercased()) || tokenSkeletons.contains(skeleton) {
-                        if !appendTerm(canonical) { return selected }
+        let transcriptLower = trimmedTranscript.lowercased()
+        let tokens = Self.wordTokens(in: trimmedTranscript)
+        let tokenNorms = Set(tokens.map(\.normalized).filter { $0.count >= 2 })
+        let tokenSkeletons = Set(tokens.map { Self.phoneticSkeleton($0.normalized) }.filter { !$0.isEmpty })
+        let tokenSkelChars = tokenSkeletons.filter { $0.count >= 3 }.map { Array($0) }
+
+        func matchesTranscript(_ word: CustomWord) -> Bool {
+            var scratch: [Int] = []
+            for candidate in [word.canonical] + word.aliases {
+                let clean = Self.sanitizeTerm(candidate)
+                guard !clean.isEmpty else { continue }
+                if clean.count >= 4 && transcriptLower.contains(clean.lowercased()) {
+                    return true
+                }
+                let candNorm = Self.normalizedAlphaNumeric(clean)
+                if candNorm.count >= 2 {
+                    if tokenNorms.contains(candNorm) { return true }
+                    let candSkel = Self.phoneticSkeleton(candNorm)
+                    if !candSkel.isEmpty && tokenSkeletons.contains(candSkel) { return true }
+                }
+                let candTokens = Self.wordTokens(in: clean)
+                let singleWord = candTokens.count == 1
+                if candTokens.contains(where: { tok in
+                    guard !Self.nonMergeFunctionWords.contains(tok.normalized),
+                          tok.normalized.count >= 3 || (singleWord && tok.normalized.count >= 2)
+                    else { return false }
+                    if tokenNorms.contains(tok.normalized) { return true }
+                    let skel = Self.phoneticSkeleton(tok.normalized)
+                    if !skel.isEmpty && tokenSkeletons.contains(skel) { return true }
+                    if skel.count >= 3 {
+                        let chars = Array(skel)
+                        return tokenSkelChars.contains {
+                            abs($0.count - chars.count) <= 1
+                                && Self.charEditDistance(chars, $0, rowScratch: &scratch) <= 1
+                        }
                     }
+                    return false
+                }) {
+                    return true
                 }
             }
+            return false
+        }
+
+        var transcriptMatching: [CustomWord] = []
+        var otherCustom: [CustomWord] = []
+        transcriptMatching.reserveCapacity(min(sortedCustom.count, maxTerms))
+        otherCustom.reserveCapacity(sortedCustom.count)
+        for word in sortedCustom {
+            if matchesTranscript(word) {
+                transcriptMatching.append(word)
+            } else {
+                otherCustom.append(word)
+            }
+        }
+
+        for word in transcriptMatching where !appendTerm(word.canonical) {
+            return selected
+        }
+
+        for pack in enabledPacks {
+            guard let dict = packTerms[pack] else { continue }
+            for canonical in dict.keys.sorted() {
+                let norm = Self.normalizedAlphaNumeric(canonical)
+                guard norm.count >= 4 else { continue }
+                let skeleton = Self.phoneticSkeleton(norm)
+                if transcriptLower.contains(canonical.lowercased()) || tokenSkeletons.contains(skeleton) {
+                    if !appendTerm(canonical) { return selected }
+                }
+            }
+        }
+
+        for word in otherCustom where !appendTerm(word.canonical) {
+            return selected
         }
         return selected
     }
@@ -853,6 +942,9 @@ final class DictationDictionaryStore {
 
         for target in targets {
             if target.isShortAcronym {
+                if !isMultiWord && surfaceCount == 3 {
+                    guard target.normalizedCount == 3 else { continue }
+                }
                 // Multi-word spaced acronyms ("s d k") allow skeleton match; single tokens require tight direct similarity so "app" never mutates into "API".
                 let minLen = isMultiWord ? 2 : max(2, target.normalizedCount)
                 guard surfaceCount >= minLen, abs(target.normalizedCount - surfaceCount) <= 3 else { continue }
@@ -916,6 +1008,18 @@ final class DictationDictionaryStore {
         return true
     }
 
+    private static func hasWhitespaceOrHyphenGap(
+        in text: NSString,
+        from firstRange: NSRange,
+        to secondRange: NSRange
+    ) -> Bool {
+        let gapStart = firstRange.location + firstRange.length
+        let gapLen = secondRange.location - gapStart
+        guard gapLen > 0, gapStart >= 0, gapStart + gapLen <= text.length else { return false }
+        let gap = text.substring(with: NSRange(location: gapStart, length: gapLen))
+        return gap.unicodeScalars.allSatisfy { $0 == " " || $0 == "\t" || $0 == "-" }
+    }
+
     /// Applies screen-context and high-confidence Mac-repository phonetic/alias recovery without altering common English words.
     func applyContextualPhoneticRecovery(
         to text: String,
@@ -926,6 +1030,7 @@ final class DictationDictionaryStore {
         let protectedKeys = protectedNormalizedKeys()
         let compiledAliases: CompiledRuleSet?
         let targets: [PhoneticTarget]
+        let acronym3Keys: Set<String>
         let minTargetNormLen: Int
         let maxTargetNormLen: Int
 
@@ -934,6 +1039,7 @@ final class DictationDictionaryStore {
         {
             compiledAliases = cached.aliasRules
             targets = cached.targets
+            acronym3Keys = cached.acronym3Keys
             minTargetNormLen = cached.minTargetNormLen
             maxTargetNormLen = cached.maxTargetNormLen
         } else {
@@ -941,24 +1047,30 @@ final class DictationDictionaryStore {
             var aliasRules: [ReplacementRule] = []
             var builtTargets: [PhoneticTarget] = []
             builtTargets.reserveCapacity(candidates.count)
+            var builtAcronym3Keys = Set<String>()
             var targetSeen = Set<String>()
             var minLen = Int.max
             var maxLen = 0
 
             for candidate in candidates {
-                let clean = candidate.canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+                let clean = Self.sanitizeTerm(candidate.canonical)
                 guard !clean.isEmpty else { continue }
                 for alias in candidate.aliases {
-                    let cleanAlias = alias.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !cleanAlias.isEmpty {
+                    let cleanAlias = Self.sanitizeTerm(alias)
+                    if !cleanAlias.isEmpty, !isBlockedPair(heard: cleanAlias, canonical: clean) {
                         aliasRules.append(ReplacementRule(phrase: cleanAlias, canonical: clean))
                     }
                 }
+                guard !isBlockedWord(clean) else { continue }
                 let norm = Self.normalizedAlphaNumeric(clean)
                 guard norm.count >= 3,
                       !protectedKeys.contains(norm),
                       !Self.commonWords.contains(norm),
                       !DictationCommonEnglishLexicon.isCommonWord(norm),
+                      clean.contains(" ") || !DictationVocabularyExtractor.isGenericEnglishTerm(
+                          clean,
+                          isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+                      ),
                       targetSeen.insert(norm).inserted
                 else { continue }
                 let hasLowercase = clean.unicodeScalars.contains { CharacterSet.lowercaseLetters.contains($0) }
@@ -975,6 +1087,9 @@ final class DictationDictionaryStore {
                     isShortAcronym: isAcronym
                 ) {
                     builtTargets.append(target)
+                    if target.isShortAcronym && target.normalizedCount == 3 {
+                        builtAcronym3Keys.insert(target.normalized)
+                    }
                     minLen = min(minLen, target.normalizedCount)
                     maxLen = max(maxLen, target.normalizedCount)
                 }
@@ -982,9 +1097,17 @@ final class DictationDictionaryStore {
 
             compiledAliases = aliasRules.isEmpty ? nil : Self.compileRules(aliasRules, normalizeApostrophes: true)
             targets = builtTargets
+            acronym3Keys = builtAcronym3Keys
             minTargetNormLen = minLen
             maxTargetNormLen = maxLen
-            cachedContextualRecovery = (candidates, compiledAliases, targets, minTargetNormLen, maxTargetNormLen)
+            cachedContextualRecovery = (
+                candidates,
+                compiledAliases,
+                targets,
+                acronym3Keys,
+                minTargetNormLen,
+                maxTargetNormLen
+            )
         }
 
         var result = text
@@ -996,14 +1119,25 @@ final class DictationDictionaryStore {
         let tokens = Self.wordTokens(in: result)
         guard !tokens.isEmpty else { return result }
 
+        let nsResult = result as NSString
         var replacements: [(range: NSRange, canonical: String)] = []
         var idx = 0
         while idx < tokens.count {
-            if idx + 1 < tokens.count {
+            if idx + 2 < tokens.count,
+               Self.hasWhitespaceOrHyphenGap(in: nsResult, from: tokens[idx].range, to: tokens[idx + 1].range),
+               Self.hasWhitespaceOrHyphenGap(in: nsResult, from: tokens[idx + 1].range, to: tokens[idx + 2].range)
+            {
                 let n1 = tokens[idx].normalized
                 let n2 = tokens[idx + 1].normalized
-                if !Self.nonMergeFunctionWords.contains(n1) && !Self.nonMergeFunctionWords.contains(n2) {
-                    let combined = n1 + n2
+                let n3 = tokens[idx + 2].normalized
+                let n2Allowed = !Self.nonMergeFunctionWords.contains(n2) || Self.connectorWords.contains(n2)
+                if !Self.nonMergeFunctionWords.contains(n1),
+                   n2Allowed,
+                   !Self.nonMergeFunctionWords.contains(n3)
+                {
+                    let combined = n1 + n2 + n3
+                    let threeWordRange = NSUnionRange(tokens[idx].range, tokens[idx + 2].range)
+                    let threeWordSurface = nsResult.substring(with: threeWordRange)
                     if combined.count >= 5,
                        combined.count >= minTargetNormLen - 3,
                        combined.count <= maxTargetNormLen + 3,
@@ -1013,9 +1147,42 @@ final class DictationDictionaryStore {
                            targets: targets,
                            tightMultiWord: true
                        ),
-                       !match.contains(" ") || Self.normalizedAlphaNumeric(match) != combined
+                       !isBlockedPair(heard: threeWordSurface, canonical: match),
+                       !match.contains(" ")
+                           || Self.normalizedAlphaNumeric(match) != combined
+                           || match != threeWordSurface
                     {
-                        replacements.append((NSUnionRange(tokens[idx].range, tokens[idx + 1].range), match))
+                        replacements.append((threeWordRange, match))
+                        idx += 3
+                        continue
+                    }
+                }
+            }
+
+            if idx + 1 < tokens.count,
+               Self.hasWhitespaceOrHyphenGap(in: nsResult, from: tokens[idx].range, to: tokens[idx + 1].range)
+            {
+                let n1 = tokens[idx].normalized
+                let n2 = tokens[idx + 1].normalized
+                if !Self.nonMergeFunctionWords.contains(n1) && !Self.nonMergeFunctionWords.contains(n2) {
+                    let combined = n1 + n2
+                    let twoWordRange = NSUnionRange(tokens[idx].range, tokens[idx + 1].range)
+                    let twoWordSurface = nsResult.substring(with: twoWordRange)
+                    if combined.count >= 5,
+                       combined.count >= minTargetNormLen - 3,
+                       combined.count <= maxTargetNormLen + 3,
+                       let match = Self.bestPhoneticMatch(
+                           normalizedSurface: combined,
+                           isMultiWord: true,
+                           targets: targets,
+                           tightMultiWord: true
+                       ),
+                       !isBlockedPair(heard: twoWordSurface, canonical: match),
+                       !match.contains(" ")
+                           || Self.normalizedAlphaNumeric(match) != combined
+                           || match != twoWordSurface
+                    {
+                        replacements.append((twoWordRange, match))
                         idx += 2
                         continue
                     }
@@ -1023,16 +1190,22 @@ final class DictationDictionaryStore {
             }
 
             let tok = tokens[idx]
-            if tok.normalized.count >= 4,
+            let allowThreeCharAcronym = tok.normalized.count == 3
+                && (!isProtectedEnglishWord(tok.normalized, knownKeys: protectedKeys)
+                    || acronym3Keys.contains(tok.normalized))
+            let allowToken = tok.normalized.count >= 4
+                ? !isProtectedEnglishWord(tok.normalized, knownKeys: protectedKeys)
+                : allowThreeCharAcronym
+            if allowToken,
                tok.normalized.count >= minTargetNormLen - 3,
                tok.normalized.count <= maxTargetNormLen + 3,
-               !isProtectedEnglishWord(tok.normalized, knownKeys: protectedKeys),
                !protectedKeys.contains(tok.normalized),
                let match = Self.bestPhoneticMatch(
                    normalizedSurface: tok.normalized,
                    isMultiWord: false,
                    targets: targets
                ),
+               !isBlockedPair(heard: tok.surface, canonical: match),
                match != tok.surface
             {
                 replacements.append((tok.range, match))

@@ -323,6 +323,12 @@ final class DictationCoordinator {
                 return
             }
             settings.dictationEnabled = true
+            wordRepository.isEnabled = settings.dictationMacWordRepoEnabled
+            if settings.dictationMacWordRepoEnabled,
+               wordRepository.lastRefreshedAt == nil,
+               let sourceProvider = macVocabularySourceProvider {
+                wordRepository.refreshIfNeeded(minimumInterval: 300, sourceProvider: sourceProvider)
+            }
             syncCapturePreferences()
             if settings.dictationDestination.pastes { Permissions.ensureAccessibility() }
             if settings.dictationLivePreviewEnabled {
@@ -825,7 +831,9 @@ final class DictationCoordinator {
             let frontApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
             let resolvedScreenContext = await resolvedScreenContextForCurrentSession()
             activeScreenContext = resolvedScreenContext
-            if settings.dictationMacWordRepoEnabled {
+            if settings.dictationMacWordRepoEnabled,
+               settings.dictationScreenContextEnabled,
+               !resolvedScreenContext.terms.isEmpty {
                 wordRepository.ingestScreenContext(resolvedScreenContext)
             }
             let hasContiguousCoverage: Bool = {
@@ -1177,10 +1185,34 @@ final class DictationCoordinator {
                     localModel: model
                 )
                 let contextBundleID = resolvedScreenContext.bundleID ?? frontApp?.bundleIdentifier
+                let blockedByCanonical: [String: [String]] = dictionaryStore.blockedWords.reduce(
+                    into: [:]
+                ) { map, entry in
+                    let canon = entry.canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    guard !canon.isEmpty else { return }
+                    let heard = entry.heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                    map[canon, default: []].append(heard)
+                }
+                let lowerProcessed = processed.lowercased()
                 let contextualCandidates = wordRepository.acousticRecoveryCandidates(
                     for: contextBundleID,
                     screenTerms: settings.dictationScreenContextEnabled ? resolvedScreenContext.terms : []
-                )
+                ).compactMap { candidate -> (canonical: String, aliases: [String])? in
+                    guard !dictionaryStore.isBlockedPair(heard: "", canonical: candidate.canonical) else {
+                        return nil
+                    }
+                    let allowedAliases = candidate.aliases.filter {
+                        !dictionaryStore.isBlockedPair(heard: $0, canonical: candidate.canonical)
+                    }
+                    if !candidate.aliases.isEmpty && allowedAliases.isEmpty {
+                        return nil
+                    }
+                    if let blockedHeards = blockedByCanonical[candidate.canonical.lowercased()],
+                       blockedHeards.contains(where: { !$0.isEmpty && lowerProcessed.contains($0) }) {
+                        return nil
+                    }
+                    return (candidate.canonical, allowedAliases)
+                }
                 if !contextualCandidates.isEmpty {
                     processed = dictionaryStore.applyContextualPhoneticRecovery(
                         to: processed,
@@ -1747,6 +1779,10 @@ final class DictationCoordinator {
                     if !pairs.isEmpty {
                         dictionaryStore.selfLearningEnabled = true
                         for pair in pairs {
+                            guard !dictionaryStore.isBlockedPair(
+                                heard: pair.original,
+                                canonical: pair.corrected
+                            ) else { continue }
                             dictionaryStore.learnCorrection(original: pair.original, corrected: pair.corrected)
                             if settings.dictationMacWordRepoEnabled {
                                 wordRepository.learnCorrection(
@@ -2078,9 +2114,9 @@ final class DictationCoordinator {
             ? wordRepository.relevantTerms(
                 forTranscript: transcript,
                 activeBundleID: bundleID,
-                screenTerms: screenTerms,
-                customWords: dictionaryStore.words,
-                maxTerms: 40
+                screenTerms: [],
+                customWords: [],
+                maxTerms: 28
             )
             : []
         let customTerms = dictionaryStore.promptVocabularyHint(for: transcript, maxTerms: 40)
@@ -2091,12 +2127,45 @@ final class DictationCoordinator {
         )
 
         var merged: [String] = []
+        merged.reserveCapacity(48)
         var seen = Set<String>()
-        for term in screenTerms + customTerms + repoTerms + learnedPatternTerms {
-            let key = term.lowercased()
-            guard seen.insert(key).inserted else { continue }
-            merged.append(term)
-            if merged.count >= 45 { break }
+        var leftoverCustom: [String] = []
+        var leftoverRepo: [String] = []
+        let totalCap = 48
+
+        func takeUnique(from terms: [String], upTo limit: Int, overflow: inout [String]) {
+            var added = 0
+            for raw in terms {
+                let term = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !term.isEmpty,
+                      !dictionaryStore.isBlockedPair(heard: "", canonical: term)
+                else { continue }
+                let key = term.lowercased()
+                guard !seen.contains(key) else { continue }
+                if added < limit && merged.count < totalCap {
+                    seen.insert(key)
+                    merged.append(term)
+                    added += 1
+                } else {
+                    overflow.append(term)
+                }
+            }
+        }
+
+        var unusedScreen: [String] = []
+        var unusedPatterns: [String] = []
+        takeUnique(from: screenTerms, upTo: 12, overflow: &unusedScreen)
+        takeUnique(from: customTerms, upTo: 16, overflow: &leftoverCustom)
+        takeUnique(from: repoTerms, upTo: 20, overflow: &leftoverRepo)
+        takeUnique(from: learnedPatternTerms, upTo: 8, overflow: &unusedPatterns)
+
+        if merged.count < totalCap {
+            var ignored: [String] = []
+            takeUnique(from: leftoverCustom, upTo: totalCap - merged.count, overflow: &ignored)
+        }
+        if merged.count < totalCap {
+            var ignored: [String] = []
+            takeUnique(from: leftoverRepo, upTo: totalCap - merged.count, overflow: &ignored)
         }
         return merged
     }

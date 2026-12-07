@@ -39,9 +39,11 @@ final class QuickActionSettingsStore {
                 [String: AIModelSelection].self,
                 from: defaults.data(forKey: AppSettingsKey.quickActionModelOverrides.rawValue))
             ?? [:]
+        pruneInvalidLocalTextModels()
     }
 
     func select(_ selection: AIModelSelection?) {
+        if let selection, !Self.isValidLocalText(selection) { return }
         model = selection
     }
 
@@ -54,6 +56,7 @@ final class QuickActionSettingsStore {
     }
 
     func setModelOverride(_ selection: AIModelSelection?, for action: QuickAction) {
+        if let selection, !Self.isValidLocalText(selection) { return }
         guard !action.usesTranslationFramework, modelOverrides[action.id] != selection else { return }
         modelOverrides[action.id] = selection
     }
@@ -66,8 +69,9 @@ final class QuickActionSettingsStore {
 
     /// A removed connection must not leave a route pointing where nothing can answer.
     func repairModel(against connections: [AIConnection], fallback: AIModelSelection?) {
+        let safeFallback = fallback.flatMap { Self.isValidLocalText($0) ? $0 : nil }
         if let model, !Self.reaches(model, through: connections) {
-            self.model = fallback
+            self.model = safeFallback
         }
         updateOverrides { Self.reaches($0, through: connections) ? $0 : nil }
     }
@@ -77,16 +81,29 @@ final class QuickActionSettingsStore {
         available: [AIModelSelection], unavailableSources: Set<AIModelSource>,
         fallback: AIModelSelection?
     ) {
+        let safeFallback = fallback.flatMap { Self.isValidLocalText($0) ? $0 : nil }
         if let model {
             let repaired = Self.repaired(
                 model, available: available, unavailableSources: unavailableSources,
-                fallback: fallback)
+                fallback: safeFallback)
             if repaired != model { self.model = repaired }
         }
         updateOverrides {
             Self.repaired(
                 $0, available: available, unavailableSources: unavailableSources, fallback: nil)
         }
+    }
+
+    private func pruneInvalidLocalTextModels() {
+        if let model, !Self.isValidLocalText(model) {
+            self.model = nil
+        }
+        updateOverrides { Self.isValidLocalText($0) ? $0 : nil }
+    }
+
+    private static func isValidLocalText(_ selection: AIModelSelection) -> Bool {
+        guard case .localText(let id) = selection else { return true }
+        return DictationTextModel(rawValue: id) != nil
     }
 
     private func updateOverrides(_ transform: (AIModelSelection) -> AIModelSelection?) {
@@ -97,14 +114,23 @@ final class QuickActionSettingsStore {
     private static func reaches(
         _ selection: AIModelSelection, through connections: [AIConnection]
     ) -> Bool {
-        guard case .api(let id, let name, _) = selection else { return true }
-        return connections.contains { $0.id == id && $0.models.contains(name) }
+        switch selection {
+        case .api(let id, let name, _):
+            return connections.contains { $0.id == id && $0.models.contains(name) }
+        case .localText(let id):
+            return DictationTextModel(rawValue: id) != nil
+        default:
+            return true
+        }
     }
 
     private static func repaired(
         _ selection: AIModelSelection, available: [AIModelSelection],
         unavailableSources: Set<AIModelSource>, fallback: AIModelSelection?
     ) -> AIModelSelection? {
+        if case .localText(let id) = selection, DictationTextModel(rawValue: id) == nil {
+            return fallback
+        }
         guard selection.source.installedKind != nil else { return selection }
         let sourceModels = available.filter { $0.source == selection.source }
         if sourceModels.contains(where: { $0.model == selection.model }) { return selection }

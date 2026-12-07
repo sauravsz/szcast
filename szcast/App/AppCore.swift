@@ -1213,6 +1213,12 @@ final class AppCore {
             })
         track(
             {
+                _ = $0.dictationEnabled
+                _ = $0.dictationMacWordRepoEnabled
+            },
+            reproject: { $0.applyDictationWordRepoSettings() })
+        track(
+            {
                 _ = $0.notetakerEnabled
                 _ = $0.notetakerDetectCalls
             },
@@ -1300,6 +1306,19 @@ final class AppCore {
             reproject: { $0.applyStatsSettings() }
         )
         trackChatRoute()
+    }
+
+    private func applyDictationWordRepoSettings() {
+        let repoEnabled = settings.dictationMacWordRepoEnabled
+        dictationCoordinator.wordRepository.isEnabled = repoEnabled
+        if settings.dictationEnabled,
+           repoEnabled,
+           let provider = dictationCoordinator.macVocabularySourceProvider {
+            dictationCoordinator.wordRepository.refreshIfNeeded(
+                minimumInterval: 300,
+                sourceProvider: provider
+            )
+        }
     }
 
     private func applyStatsSettings() {
@@ -1779,24 +1798,22 @@ final class AppCore {
         let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
         let homePath = homeURL.path
 
-        // 1. User-selected Focus Most and Include folders crawl first with dedicated depth & budget.
+        // 1. User-selected Focus Most and Include folders crawl first with dedicated depth & per-scope budget.
         let folderGroups: [(
             scopes: [DictationWordRepoFolderScope],
             depth: Int,
             budget: Int,
-            timeout: TimeInterval,
             recordFolder: (String) -> Void,
             recordFile: (String) -> Void
         )] = [
-            (folderScopes.filter { $0.mode == .focus }, 10, 20_000, 3.0, appendFocusedFolder, appendFocusedFile),
-            (folderScopes.filter { $0.mode == .include }, 8, 15_000, 2.5, appendFolder, appendFile)
+            (folderScopes.filter { $0.mode == .focus }, 10, 20_000, appendFocusedFolder, appendFocusedFile),
+            (folderScopes.filter { $0.mode == .include }, 8, 15_000, appendFolder, appendFile)
         ]
 
         withoutDatalessMaterialization {
             for group in folderGroups where !group.scopes.isEmpty {
-                let deadline = Date().addingTimeInterval(group.timeout)
                 for scope in group.scopes {
-                    guard Date() < deadline else { break }
+                    let scopeDeadline = Date().addingTimeInterval(scope.mode == .focus ? 2.0 : 1.5)
                     let rawURL = DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL)
                     group.recordFolder(rawURL.lastPathComponent)
                     let resolvedURL = rawURL.resolvingSymlinksInPath()
@@ -1805,7 +1822,7 @@ final class AppCore {
                         rootURL: resolvedURL,
                         maxDepth: group.depth,
                         maxItems: group.budget,
-                        deadline: deadline,
+                        deadline: scopeDeadline,
                         homePath: homePath,
                         appendFolder: group.recordFolder,
                         appendFile: group.recordFile
@@ -2068,12 +2085,25 @@ final class AppCore {
     ) -> (focused: [String], regular: [String]) {
         let fm = FileManager.default
         let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
+        let aiosStdPath = homeURL.appendingPathComponent("AIOS", isDirectory: true).standardizedFileURL.path
+        let aiosResolvedPath = URL(fileURLWithPath: aiosStdPath, isDirectory: true)
+            .resolvingSymlinksInPath().standardizedFileURL.path
         let focusRootPaths = folderScopes
             .filter { $0.mode == .focus }
-            .map { DictationWordRepoFolderScope.expand($0.path, homeDirectory: homeURL).resolvingSymlinksInPath().path }
+            .map {
+                DictationWordRepoFolderScope.expand($0.path, homeDirectory: homeURL)
+                    .resolvingSymlinksInPath().standardizedFileURL.path
+            }
 
         func isUnderFocusRoot(_ path: String) -> Bool {
             focusRootPaths.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+
+        var explicitMarkdownPaths = Set<String>()
+        func markExplicitPath(_ url: URL) {
+            let std = url.standardizedFileURL
+            explicitMarkdownPaths.insert(std.path)
+            explicitMarkdownPaths.insert(std.resolvingSymlinksInPath().standardizedFileURL.path)
         }
 
         var rootByPath: [String: Bool] = [:]
@@ -2088,10 +2118,14 @@ final class AppCore {
         }
 
         for scope in folderScopes {
-            addRoot(DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL), focused: scope.mode == .focus)
+            let expanded = DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL)
+            markExplicitPath(expanded)
+            addRoot(expanded, focused: scope.mode == .focus)
         }
         for rawPath in markdownFolders {
-            addRoot(DictationWordRepoFolderScope.expand(rawPath, homeDirectory: homeURL), focused: false)
+            let expanded = DictationWordRepoFolderScope.expand(rawPath, homeDirectory: homeURL)
+            markExplicitPath(expanded)
+            addRoot(expanded, focused: false)
         }
         if includeObsidianVaults {
             for vaultURL in collectObsidianVaultURLs(homeURL: homeURL) {
@@ -2100,64 +2134,157 @@ final class AppCore {
         }
         guard !rootByPath.isEmpty else { return ([], []) }
 
+        func isSkippedAIOSTranscripts(name: String, rawPath: String, resolvedPath: String) -> Bool {
+            let isTranscripts = resolvedPath.hasSuffix("/AIOS/transcripts")
+                || rawPath.hasSuffix("/AIOS/transcripts")
+                || (name == "transcripts" && (
+                    resolvedPath == aiosResolvedPath + "/transcripts"
+                        || rawPath == aiosStdPath + "/transcripts"
+                ))
+            guard isTranscripts else { return false }
+            if explicitMarkdownPaths.contains(resolvedPath) || explicitMarkdownPaths.contains(rawPath) {
+                return false
+            }
+            return !explicitMarkdownPaths.contains {
+                $0.hasPrefix(resolvedPath + "/") || $0.hasPrefix(rawPath + "/")
+            }
+        }
+
         let keys: [URLResourceKey] = [
             .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey
         ]
-        let overallDeadline = Date().addingTimeInterval(2.5)
-        let discoveryDeadline = Date().addingTimeInterval(1.4)
+        let keySet = Set(keys)
+        let overallDeadline = Date().addingTimeInterval(7.0)
+        let discoveryDeadline = Date().addingTimeInterval(4.5)
+        let maxDiscoveryCandidates = 10_000
+        let maxReadFiles = 4_000
         var candidates: [(url: URL, modifiedAt: Date, isFocused: Bool)] = []
-        candidates.reserveCapacity(512)
+        candidates.reserveCapacity(1_024)
         var seenFiles = Set<String>()
+        var bestDepthByDir: [String: Int] = [:]
+
+        func shouldVisitDir(_ path: String, depth: Int) -> Bool {
+            if let previous = bestDepthByDir[path], previous <= depth {
+                return false
+            }
+            bestDepthByDir[path] = depth
+            return true
+        }
+
+        let sortedRoots = rootByPath.sorted { lhs, rhs in
+            if lhs.value != rhs.value { return lhs.value && !rhs.value }
+            return lhs.key < rhs.key
+        }
 
         return withoutDatalessMaterialization {
-            for (rootPath, rootFocused) in rootByPath.sorted(by: { $0.value && !$1.value }) {
-                guard Date() < discoveryDeadline, candidates.count < 2_500 else { break }
-                let rootURL = URL(fileURLWithPath: rootPath, isDirectory: true)
-                guard let enumerator = fm.enumerator(
-                    at: rootURL,
-                    includingPropertiesForKeys: keys,
-                    options: [.skipsHiddenFiles, .skipsPackageDescendants]
-                ) else { continue }
-                let rootDepth = rootURL.pathComponents.count
+            for (rootPath, rootFocused) in sortedRoots {
+                guard Date() < discoveryDeadline, candidates.count < maxDiscoveryCandidates else { break }
+                guard shouldVisitDir(rootPath, depth: 0) else { continue }
+                var dirQueue: [(url: URL, depth: Int, isFocused: Bool)] = [
+                    (URL(fileURLWithPath: rootPath, isDirectory: true), 0, rootFocused)
+                ]
+                var queueIdx = 0
 
-                while let url = enumerator.nextObject() as? URL {
-                    if Date() >= discoveryDeadline || candidates.count >= 2_500 { break }
-                    let vals = try? url.resourceValues(forKeys: Set(keys))
-                    if vals?.isSymbolicLink == true {
-                        enumerator.skipDescendants()
-                        continue
-                    }
-                    let name = url.lastPathComponent
-                    if vals?.isDirectory == true {
-                        if shouldSkipVocabularyEntry(name: name, isDirectory: true)
-                            || (url.pathComponents.count - rootDepth) >= 10 {
+                while queueIdx < dirQueue.count {
+                    guard Date() < discoveryDeadline, candidates.count < maxDiscoveryCandidates else { break }
+                    let current = dirQueue[queueIdx]
+                    queueIdx += 1
+                    guard current.depth < 10 else { continue }
+                    guard let enumerator = fm.enumerator(
+                        at: current.url,
+                        includingPropertiesForKeys: keys,
+                        options: [.skipsHiddenFiles, .skipsPackageDescendants]
+                    ) else { continue }
+                    let baseComponents = current.url.pathComponents.count
+
+                    while let url = enumerator.nextObject() as? URL {
+                        if Date() >= discoveryDeadline || candidates.count >= maxDiscoveryCandidates { break }
+                        let vals = try? url.resourceValues(forKeys: keySet)
+                        let name = url.lastPathComponent
+                        let relDepth = current.depth + (url.pathComponents.count - baseComponents)
+
+                        if vals?.isSymbolicLink == true {
                             enumerator.skipDescendants()
+                            let targetURL = url.resolvingSymlinksInPath().standardizedFileURL
+                            let targetPath = targetURL.path
+                            let rawPath = url.standardizedFileURL.path
+                            var isTargetDir: ObjCBool = false
+                            guard fm.fileExists(atPath: targetPath, isDirectory: &isTargetDir) else { continue }
+                            if isTargetDir.boolValue {
+                                let targetName = targetURL.lastPathComponent
+                                let targetVals = try? targetURL.resourceValues(forKeys: [.isPackageKey])
+                                guard relDepth < 10,
+                                      targetVals?.isPackage != true,
+                                      !shouldSkipVocabularyEntry(name: name, isDirectory: true),
+                                      !shouldSkipVocabularyEntry(name: targetName, isDirectory: true),
+                                      !DictationVocabularyExtractor.isSensitiveTextOrPath(targetPath),
+                                      !isSkippedAIOSTranscripts(name: name, rawPath: rawPath, resolvedPath: targetPath),
+                                      shouldVisitDir(targetPath, depth: relDepth)
+                                else { continue }
+                                let childFocus = current.isFocused || isUnderFocusRoot(targetPath)
+                                dirQueue.append((targetURL, relDepth, childFocus))
+                                continue
+                            }
+                            let targetName = targetURL.lastPathComponent
+                            let ext = targetURL.pathExtension.lowercased()
+                            guard ext == "md" || ext == "markdown",
+                                  name.lowercased() != "index.md",
+                                  targetName.lowercased() != "index.md",
+                                  !shouldSkipVocabularyEntry(name: name, isDirectory: false),
+                                  !shouldSkipVocabularyEntry(name: targetName, isDirectory: false),
+                                  !DictationVocabularyExtractor.isSensitiveTextOrPath(rawPath),
+                                  !DictationVocabularyExtractor.isSensitiveTextOrPath(targetPath)
+                            else { continue }
+                            let targetVals = try? targetURL.resourceValues(forKeys: keySet)
+                            let size = targetVals?.fileSize ?? 0
+                            guard size > 0, size <= 262_144 else { continue }
+                            guard seenFiles.insert(targetPath).inserted else { continue }
+                            let modified = targetVals?.contentModificationDate ?? .distantPast
+                            let focused = current.isFocused || isUnderFocusRoot(targetPath)
+                            candidates.append((targetURL, modified, focused))
+                            continue
                         }
-                        continue
+
+                        if vals?.isDirectory == true {
+                            let dirPath = url.standardizedFileURL.path
+                            if vals?.isPackage == true
+                                || shouldSkipVocabularyEntry(name: name, isDirectory: true)
+                                || DictationVocabularyExtractor.isSensitiveTextOrPath(dirPath)
+                                || isSkippedAIOSTranscripts(name: name, rawPath: dirPath, resolvedPath: dirPath)
+                                || relDepth >= 10
+                                || !shouldVisitDir(dirPath, depth: relDepth)
+                            {
+                                enumerator.skipDescendants()
+                            }
+                            continue
+                        }
+
+                        let ext = url.pathExtension.lowercased()
+                        guard ext == "md" || ext == "markdown",
+                              name.lowercased() != "index.md",
+                              !shouldSkipVocabularyEntry(name: name, isDirectory: false),
+                              !DictationVocabularyExtractor.isSensitiveTextOrPath(url.path)
+                        else { continue }
+                        let size = vals?.fileSize ?? 0
+                        guard size > 0, size <= 262_144 else { continue }
+                        let canonicalPath = url.standardizedFileURL.path
+                        guard seenFiles.insert(canonicalPath).inserted else { continue }
+                        let modified = vals?.contentModificationDate ?? .distantPast
+                        let focused = current.isFocused || isUnderFocusRoot(canonicalPath)
+                        candidates.append((url, modified, focused))
                     }
-                    let ext = url.pathExtension.lowercased()
-                    guard (ext == "md" || ext == "markdown"),
-                          !shouldSkipVocabularyEntry(name: name, isDirectory: false),
-                          !DictationVocabularyExtractor.isSensitiveTextOrPath(url.path)
-                    else { continue }
-                    let size = vals?.fileSize ?? 0
-                    guard size > 0, size <= 262_144 else { continue }
-                    let canonicalPath = url.standardizedFileURL.path
-                    guard seenFiles.insert(canonicalPath).inserted else { continue }
-                    let modified = vals?.contentModificationDate ?? .distantPast
-                    let focused = rootFocused || isUnderFocusRoot(canonicalPath)
-                    candidates.append((url, modified, focused))
                 }
             }
 
             candidates.sort { lhs, rhs in
                 if lhs.isFocused != rhs.isFocused { return lhs.isFocused }
-                return lhs.modifiedAt > rhs.modifiedAt
+                if lhs.modifiedAt != rhs.modifiedAt { return lhs.modifiedAt > rhs.modifiedAt }
+                return lhs.url.path < rhs.url.path
             }
 
             var focusedTexts: [String] = []
             var regularTexts: [String] = []
-            for item in candidates.prefix(350) {
+            for item in candidates.prefix(maxReadFiles) {
                 guard Date() < overallDeadline else { break }
                 guard let data = try? Data(contentsOf: item.url, options: [.uncached]),
                       let rawText = String(data: data, encoding: .utf8),

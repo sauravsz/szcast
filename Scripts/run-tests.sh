@@ -1044,6 +1044,7 @@ run update-check-test      Szcast/Features/Updates/Model/*.swift \
 run ai-provider-test       Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Platform/KeychainSecretStore.swift \
                            Szcast/Features/AI/Model/*.swift \
+                           Szcast/Features/Dictation/Model/DictationTextModel.swift \
                            Szcast/Features/AI/Settings/AISettingsStore.swift \
                            Szcast/Features/AI/Service/CodexAppServerClient.swift \
                            Szcast/Features/AI/Service/InstalledAIProbe.swift \
@@ -1153,6 +1154,7 @@ run quick-action-test      Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Features/QuickActions/Model/QuickActionFailure.swift \
                            Szcast/Features/QuickActions/Model/QuickActionPrompt.swift \
                            Szcast/Features/QuickActions/Model/QuickActionSettings.swift \
+                           Szcast/Features/Dictation/Model/DictationTextModel.swift \
                            Szcast/Features/QuickActions/Settings/QuickActionSettingsStore.swift \
                            Szcast/Platform/LocalizedResource.swift
 run apple-intelligence-test Szcast/Features/Settings/AppSettingsKey.swift \

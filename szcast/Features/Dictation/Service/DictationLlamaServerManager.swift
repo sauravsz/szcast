@@ -153,19 +153,12 @@ final class DictationLlamaServerManager {
     }
 
     static func defaultDestinationURL(for model: DictationTextModel = .s1Mini) -> URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        if model == .s1Mini {
-            return home.appendingPathComponent("Library/Application Support/szcast/Models/s1-mini/s1-mini-1.0.gguf")
-        }
-        return home.appendingPathComponent("Library/Application Support/szcast/Models/text/\(model.fileName)")
+        destinationURL(for: model)
     }
 
     nonisolated static func destinationURL(for model: DictationTextModel) -> URL {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        if model == .s1Mini {
-            return home.appendingPathComponent("Library/Application Support/szcast/Models/s1-mini/s1-mini-1.0.gguf")
-        }
-        return home.appendingPathComponent("Library/Application Support/szcast/Models/text/\(model.fileName)")
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/szcast/Models/s1-mini/\(model.fileName)")
     }
 
     @discardableResult
@@ -214,15 +207,13 @@ final class DictationLlamaServerManager {
 
     nonisolated static func resolveGGUFModel(for model: DictationTextModel = activeTextModel()) -> URL? {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        var candidates: [URL] = [destinationURL(for: model)]
-        if model == .s1Mini {
-            candidates.append(contentsOf: [
-                home.appendingPathComponent("Library/Application Support/szcast/Models/s1-mini-1.0.gguf"),
-                home.appendingPathComponent("Library/Application Support/EnviousWispr/Models/s1-mini/s1-mini-1.0.gguf"),
-                home.appendingPathComponent("Library/Application Support/EnviousWispr/Models/s1-mini.gguf"),
-                AppPaths.caches().appendingPathComponent("Dictation/s1-mini/s1-mini-1.0.gguf")
-            ])
-        }
+        let candidates: [URL] = [
+            destinationURL(for: model),
+            home.appendingPathComponent("Library/Application Support/szcast/Models/s1-mini-1.0.gguf"),
+            home.appendingPathComponent("Library/Application Support/EnviousWispr/Models/s1-mini/s1-mini-1.0.gguf"),
+            home.appendingPathComponent("Library/Application Support/EnviousWispr/Models/s1-mini.gguf"),
+            AppPaths.caches().appendingPathComponent("Dictation/s1-mini/s1-mini-1.0.gguf")
+        ]
         for url in candidates {
             if FileManager.default.fileExists(atPath: url.path),
                let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),

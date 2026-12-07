@@ -201,9 +201,6 @@ final class AISettingsStore {
         if let source = defaultModel?.source, !isRouteEnabled(source), source.installedKind == nil {
             defaultModel = firstAvailableSelection()
         }
-        if defaultModel == nil {
-            defaultModel = firstAvailableSelection()
-        }
         if case .api(let connection, let model, _) = cleanupModel,
             !connections.contains(where: { $0.id == connection && $0.models.contains(model) })
         {
@@ -211,6 +208,10 @@ final class AISettingsStore {
         }
         if let source = cleanupModel?.source, !isRouteEnabled(source), source.installedKind == nil {
             cleanupModel = nil
+        }
+        reconcileLocalTextModels()
+        if defaultModel == nil {
+            defaultModel = firstAvailableSelection()
         }
     }
 
@@ -221,6 +222,8 @@ final class AISettingsStore {
     func select(_ selection: AIModelSelection) {
         if case .api(let connection, let model, _) = selection {
             guard self.connection(id: connection)?.models.contains(model) == true else { return }
+        } else if case .localText(let model) = selection {
+            guard DictationTextModel(rawValue: model) != nil else { return }
         }
         defaultModel = selection
     }
@@ -232,6 +235,8 @@ final class AISettingsStore {
     func selectCleanup(_ selection: AIModelSelection?) {
         if case .api(let connection, let model, _) = selection {
             guard self.connection(id: connection)?.models.contains(model) == true else { return }
+        } else if case .localText(let model) = selection {
+            guard DictationTextModel(rawValue: model) != nil else { return }
         }
         cleanupModel = selection
     }
@@ -315,7 +320,30 @@ final class AISettingsStore {
         defaultModel = firstAvailableSelection()
     }
 
+    /// Prunes removed local text model IDs from persisted defaults, cleanup selection, and picker filters.
+    func reconcileLocalTextModels() {
+        let localKey = AIModelSource.localText.storageKey
+        if let existing = shownModels[localKey] {
+            let valid = existing.filter { DictationTextModel(rawValue: $0) != nil }
+            if valid != existing {
+                if valid.isEmpty && !existing.isEmpty {
+                    shownModels.removeValue(forKey: localKey)
+                } else {
+                    let allIDs = Set(DictationTextModel.allCases.map(\.rawValue))
+                    shownModels[localKey] = allIDs.isSubset(of: valid) ? nil : valid
+                }
+            }
+        }
+        if case .localText(let id) = defaultModel, DictationTextModel(rawValue: id) == nil {
+            defaultModel = firstAvailableSelection()
+        }
+        if case .localText(let id) = cleanupModel, DictationTextModel(rawValue: id) == nil {
+            cleanupModel = nil
+        }
+    }
+
     func reconcile(codexModels models: [ChatGPTSubscription.Model], isUnavailable: Bool) {
+        reconcileLocalTextModels()
         guard case .codex(let model, let effort) = defaultModel else { return }
         if isUnavailable {
             defaultModel = firstAvailableSelection()
@@ -335,6 +363,7 @@ final class AISettingsStore {
     func reconcile(
         installed kind: InstalledAIKind, models: [InstalledAIModel], isUnavailable: Bool
     ) {
+        reconcileLocalTextModels()
         let selectedModel: String
         switch (kind, defaultModel) {
         case (.claude, .claude(let model, _)), (.grok, .grok(let model, _)),

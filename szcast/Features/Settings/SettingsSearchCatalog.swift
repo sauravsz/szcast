@@ -436,7 +436,6 @@ enum SettingsSearchCatalog {
         .init(.dictationCommands, "Play sounds", keywords: ["sound", "chime", "beep", "audio", "feedback"]),
         .init(.dictationOutput, "Input device", keywords: ["microphone", "audio", "input"]),
         .init(.dictationOutput, "When finished"),
-        .init(.dictationOutput, "Pasting method", keywords: ["paste", "typewriter", "instant"]),
         .init(.dictationOutput, "Remote desktop paste", keywords: ["remote desktop", "vm", "screen sharing", "ctrl+v", "windows", "linux"]),
         .init(.dictationOutput, "Self-Learning Dictionary", keywords: ["word atlas", "auto-learn", "learned", "corrections"]),
         .init(.dictationOutput, "Blocked words", keywords: ["blocked", "ignore", "never learn", "csv", "spreadsheet", "words", "word atlas"]),
@@ -450,10 +449,7 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Learn from Markdown files", keywords: ["markdown", "md", "obsidian", "vault", "notes", "word repository", "word atlas"]),
         .init(.dictationCommands, "Secondary dictation (Raw mode)", keywords: ["shortcut", "raw", "verbatim", "hotkey"]),
         .init(.dictationCommands, "Retain cancelled dictations", keywords: ["escape", "cancel", "history", "save"]),
-        .init(.dictationOutput, "Voice activity detection (VAD)", keywords: ["silero", "vad", "silence", "chunking"]),
         .init(.dictationOutput, "Speaker diarization", keywords: ["speakers", "diarize", "meeting", "labels"]),
-        .init(.dictationOutput, "Capture system audio in meetings", keywords: ["process tap", "others", "dual track"]),
-        .init(.dictationOutput, "Start meetings muted", keywords: ["mute", "mic", "meeting"]),
         .init(.dictationOutput, "Auto-stop on prolonged silence", keywords: ["timeout", "idle", "stop"]),
         .init(.dictationCommands, "Notetaker & CLI", keywords: ["szcast-cli", "terminal", "studio", "export", "notetaker"]),
         .init(.dictationAudioTools, "Silero VAD v6", keywords: ["silero", "vad", "download"]),
@@ -465,15 +461,15 @@ enum SettingsSearchCatalog {
             pane: .modelLibrary,
             keywords: [
                 "models", "model library", "superwhisper", "download", "sravaani", "parakeet",
-                "whisper", "s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "text models",
+                "whisper", "s1-mini", "gguf", "text models",
                 "deepgram", "groq", "byok", "api key", "cloud", "offline"
             ]),
         .init(group: .modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),
         .init(group: .modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
         .init(group: .modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
         .init(
-            .modelLibraryTextModels, "Local text models",
-            keywords: ["text models", "s1-mini", "smollm2", "qwen", "llama", "gemma", "gguf", "download", "import", "offline"]),
+            .modelLibraryTextModels, "S1-mini 1.0",
+            keywords: ["text models", "s1-mini", "gguf", "download", "import", "offline", "cleanup"]),
         .init(
             .modelLibraryAIModels, "Bring Your Own Key (BYOK)",
             keywords: [

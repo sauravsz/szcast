@@ -152,17 +152,7 @@ enum NotetakerAIService {
             appendSelection(.appleIntelligence, label: "Apple Intelligence")
         }
 
-        if aiSettings.isRouteEnabled(.localText), DictationLlamaServerManager.isBinaryAvailable {
-            for textModel in DictationTextModel.allCases where textModel != .s1Mini {
-                if DictationLlamaServerManager.resolveGGUFModel(for: textModel) != nil {
-                    appendSelection(
-                        .localText(model: textModel.rawValue),
-                        label: "Local · \(textModel.title)"
-                    )
-                }
-            }
-        }
-
+        // S1-mini is omitted from Notetaker long-summary synthesis candidates.
         return candidates
     }
 

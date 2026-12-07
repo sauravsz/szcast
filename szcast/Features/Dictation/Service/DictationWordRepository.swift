@@ -89,11 +89,11 @@ final class DictationWordRepository {
     }
 
     private nonisolated static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "WordRepository")
-    static let defaultMaxEntries = 25_000
-    private static let trimTargetCount = 22_000
+    static let defaultMaxEntries: Int? = nil
+    static let defaultCacheCap = 50_000
 
     private let fileURL: URL
-    private let maxEntries: Int
+    private let maxEntries: Int?
     private var entryIndexByID: [String: Int] = [:]
 
     private(set) var entries: [DictationWordEntry] = []
@@ -108,11 +108,10 @@ final class DictationWordRepository {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshGeneration: UInt64 = 0
     @ObservationIgnored private var cachedPhoneticKeys: [String: String] = [:]
-    @ObservationIgnored private var cachedCommonWordFlags: [String: Bool] = [:]
 
     private func phoneticKeyCached(for id: String) -> String {
         if let cached = cachedPhoneticKeys[id] { return cached }
-        if cachedPhoneticKeys.count > Self.defaultMaxEntries {
+        if cachedPhoneticKeys.count > Self.defaultCacheCap {
             cachedPhoneticKeys.removeAll(keepingCapacity: true)
         }
         let key = DictationCommonEnglishLexicon.phoneticKey(id)
@@ -120,22 +119,12 @@ final class DictationWordRepository {
         return key
     }
 
-    private func isCommonWordCached(for id: String) -> Bool {
-        if let cached = cachedCommonWordFlags[id] { return cached }
-        if cachedCommonWordFlags.count > Self.defaultMaxEntries {
-            cachedCommonWordFlags.removeAll(keepingCapacity: true)
-        }
-        let common = DictationCommonEnglishLexicon.isCommonWord(id)
-        cachedCommonWordFlags[id] = common
-        return common
-    }
-
     init(
         fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-word-repo.json"),
-        maxEntries: Int = DictationWordRepository.defaultMaxEntries
+        maxEntries: Int? = DictationWordRepository.defaultMaxEntries
     ) {
         self.fileURL = fileURL
-        self.maxEntries = max(200, maxEntries)
+        self.maxEntries = maxEntries.map { max(200, $0) }
         loadFromDisk()
     }
 
@@ -182,12 +171,24 @@ final class DictationWordRepository {
         now: Date = Date()
     ) {
         guard isEnabled else { return }
-        let origClean = original.trimmingCharacters(in: .whitespacesAndNewlines)
-        let corrClean = corrected.trimmingCharacters(in: .whitespacesAndNewlines)
+        let origClean = DictationVocabularyExtractor.sanitizeTerm(original)
+        let corrClean = DictationVocabularyExtractor.sanitizeTerm(corrected)
         guard !origClean.isEmpty, !corrClean.isEmpty,
+              origClean != corrClean,
               !DictationVocabularyExtractor.isSensitiveTextOrPath(corrClean),
               !DictationVocabularyExtractor.looksLikeSecretValue(corrClean)
         else { return }
+
+        let commonWordCheck: @Sendable (String) -> Bool = { DictationCommonEnglishLexicon.isCommonWord($0) }
+        if origClean.caseInsensitiveCompare(corrClean) == .orderedSame,
+           !corrClean.contains(" "),
+           DictationVocabularyExtractor.isGenericEnglishTerm(
+               corrClean,
+               isCommonEnglishWord: commonWordCheck
+           )
+        {
+            return
+        }
 
         _ = upsertTerm(
             canonical: corrClean,
@@ -210,14 +211,32 @@ final class DictationWordRepository {
         now: Date = Date()
     ) {
         guard isEnabled else { return }
+        let cleanFinal = DictationVocabularyExtractor.stripControlCharacters(finalText)
+        guard !cleanFinal.isEmpty else { return }
+
         var changed = false
+        var confirmedIndices = Set<Int>()
+        let lowerFinalRaw = cleanFinal.lowercased()
+        let alnumTokens = lowerFinalRaw
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        let normalizedSentence = " \(alnumTokens.joined(separator: " ")) "
 
         // 1. Reinforce screen-context and existing repo terms present in finalized text.
-        let lowerFinal = " \(finalText.lowercased()) "
         if let screenTerms = screenContext?.terms {
-            for term in screenTerms where lowerFinal.contains(" \(term.lowercased()) ")
-                || finalText.localizedCaseInsensitiveContains(term)
-            {
+            let paddedRaw = " \(lowerFinalRaw) "
+            for rawTerm in screenTerms {
+                let term = DictationVocabularyExtractor.sanitizeTerm(rawTerm)
+                guard !term.isEmpty else { continue }
+                let lowerTerm = term.lowercased()
+                let termAlnum = lowerTerm
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                let matches = paddedRaw.contains(" \(lowerTerm) ")
+                    || (!termAlnum.isEmpty && normalizedSentence.contains(" \(termAlnum) "))
+                    || (term.count >= 5 && cleanFinal.localizedCaseInsensitiveContains(term))
+                guard matches else { continue }
                 if upsertTerm(
                     canonical: term,
                     source: .screen,
@@ -228,31 +247,87 @@ final class DictationWordRepository {
                     incrementEdit: 0,
                     seenAt: now
                 ) {
+                    if let idx = entryIndexByID[lowerTerm] {
+                        confirmedIndices.insert(idx)
+                    }
                     changed = true
                 }
             }
         }
 
-        // Boost existing repo words confirmed in final text (e.g. from phonetic recovery or ASR).
-        let finalTokens = Set(
-            finalText.lowercased()
-                .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                .filter { $0.count >= 3 }
-        )
-        for token in finalTokens {
-            if let idx = entryIndexByID[token] {
-                entries[idx].confirmationCount += 1
-                entries[idx].lastSeenAt = max(entries[idx].lastSeenAt, now)
-                if let appBundleID, !entries[idx].appBundleIDs.contains(appBundleID) {
-                    appendBundleID(appBundleID, toIndex: idx)
+        func reinforceEntry(at idx: Int) {
+            guard confirmedIndices.insert(idx).inserted else { return }
+            entries[idx].confirmationCount += 1
+            entries[idx].lastSeenAt = max(entries[idx].lastSeenAt, now)
+            if let appBundleID, !entries[idx].appBundleIDs.contains(appBundleID) {
+                appendBundleID(appBundleID, toIndex: idx)
+            }
+            changed = true
+        }
+
+        // Boost existing repo words confirmed in final text (1-word, dotted tech, and multi-word phrases).
+        let edgeTrimChars = CharacterSet.punctuationCharacters.union(.symbols)
+        let surfaceTokens = lowerFinalRaw
+            .components(separatedBy: .whitespacesAndNewlines)
+            .map { $0.trimmingCharacters(in: edgeTrimChars) }
+            .filter { !$0.isEmpty }
+
+        var candidateKeys: [String] = []
+        candidateKeys.reserveCapacity(alnumTokens.count * 3 + surfaceTokens.count * 3)
+        for idx in surfaceTokens.indices {
+            if surfaceTokens[idx].count >= 2 {
+                candidateKeys.append(surfaceTokens[idx])
+            }
+            if idx + 1 < surfaceTokens.count {
+                candidateKeys.append("\(surfaceTokens[idx]) \(surfaceTokens[idx + 1])")
+            }
+            if idx + 2 < surfaceTokens.count {
+                candidateKeys.append(
+                    "\(surfaceTokens[idx]) \(surfaceTokens[idx + 1]) \(surfaceTokens[idx + 2])"
+                )
+            }
+        }
+        for idx in alnumTokens.indices {
+            if alnumTokens[idx].count >= 2 {
+                candidateKeys.append(alnumTokens[idx])
+            }
+            if idx + 1 < alnumTokens.count {
+                candidateKeys.append("\(alnumTokens[idx]) \(alnumTokens[idx + 1])")
+            }
+            if idx + 2 < alnumTokens.count {
+                candidateKeys.append("\(alnumTokens[idx]) \(alnumTokens[idx + 1]) \(alnumTokens[idx + 2])")
+            }
+        }
+
+        for key in candidateKeys {
+            if let idx = entryIndexByID[key] {
+                reinforceEntry(at: idx)
+            }
+        }
+
+        if alnumTokens.count >= 2 {
+            var checkedMultiWord = 0
+            for idx in entries.indices {
+                let entry = entries[idx]
+                guard entry.id.contains(" "),
+                      entry.sources.contains(.markdown) || entry.sources.contains(.folder)
+                else { continue }
+                checkedMultiWord += 1
+                if checkedMultiWord > 400 { break }
+                guard !confirmedIndices.contains(idx) else { continue }
+                let entryAlnum = entry.id
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " ")
+                if !entryAlnum.isEmpty && normalizedSentence.contains(" \(entryAlnum) ") {
+                    reinforceEntry(at: idx)
                 }
-                changed = true
             }
         }
 
         // 2. Harvest new distinctive domain/proper terms from finalized dictation text.
         for term in DictationVocabularyExtractor.extractDistinctiveTerms(
-            from: finalText,
+            from: cleanFinal,
             maxTerms: 24,
             isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
         )
@@ -290,7 +365,7 @@ final class DictationWordRepository {
         var seen = Set<String>()
 
         func appendIfUnique(_ term: String) -> Bool {
-            let clean = term.trimmingCharacters(in: .whitespacesAndNewlines)
+            let clean = DictationVocabularyExtractor.sanitizeTerm(term)
             guard !clean.isEmpty else { return out.count < maxTerms }
             let key = clean.lowercased()
             guard seen.insert(key).inserted else { return out.count < maxTerms }
@@ -298,110 +373,266 @@ final class DictationWordRepository {
             return out.count < maxTerms
         }
 
-        // 1. Live screen-context words lead (capped so repo & custom words keep budget).
-        for term in screenTerms.prefix(16) where !appendIfUnique(term) {
-            return out
-        }
-
-        // 2. High-priority explicit/auto-learned custom words matching transcript or most recent.
-        for word in customWords.prefix(16) where !appendIfUnique(word.canonical) {
-            return out
-        }
-
-        guard isEnabled, !entries.isEmpty else { return out }
+        let hasRepoEntries = isEnabled && !entries.isEmpty
+        let repoReservedSlots = hasRepoEntries ? maxTerms / 2 : 0
+        let preRepoLimit = max(0, maxTerms - repoReservedSlots)
 
         let transcriptLowerTokens: Set<String> = {
             guard let transcript, !transcript.isEmpty else { return [] }
             return Set(
                 transcript.lowercased()
                     .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                    .filter { $0.count >= 3 }
+                    .filter { $0.count >= 2 }
             )
         }()
-        let transcriptPrefix3s = Set(transcriptLowerTokens.map { $0.prefix(3) })
+        let transcriptPrefix3s = Set(transcriptLowerTokens.filter { $0.count >= 3 }.map { $0.prefix(3) })
         let transcriptSkeletons: Set<String> = Set(
-            transcriptLowerTokens.map { DictationCommonEnglishLexicon.phoneticKey($0) }.filter { $0.count >= 2 }
+            transcriptLowerTokens.filter { $0.count >= 3 }
+                .map { DictationCommonEnglishLexicon.phoneticKey($0) }
+                .filter { $0.count >= 2 }
         )
 
-        // 3. Score remaining repo entries by relevance + transcript prefix/acoustic overlap.
-        let scored = entries.compactMap { entry -> (canonical: String, score: Double)? in
-            guard !seen.contains(entry.id) else { return nil }
-            var score = entry.relevanceScore(activeBundleID: activeBundleID, now: now)
-            if !transcriptLowerTokens.isEmpty {
-                let idPrefix = entry.id.prefix(3)
-                let hasPrefixMatch = transcriptLowerTokens.contains(entry.id)
-                    || (idPrefix.count == 3 && transcriptPrefix3s.contains(idPrefix))
-                    || (idPrefix.count < 3 && transcriptLowerTokens.contains { $0.hasPrefix(idPrefix) })
-                if hasPrefixMatch {
-                    score += 6.0
-                } else {
-                    let entrySkel = phoneticKeyCached(for: entry.id)
-                    if entrySkel.count >= 2, transcriptSkeletons.contains(entrySkel) {
-                        score += 5.5
-                    }
-                }
-                for alias in entry.aliases where transcriptLowerTokens.contains(alias.lowercased()) {
-                    score += 8.0
-                }
-            }
-            return (entry.canonical, score)
-        }
-        .sorted { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            return lhs.canonical.count < rhs.canonical.count
+        // 1. Live screen-context words lead (capped so repo & custom words keep budget).
+        for term in screenTerms.prefix(10) {
+            if out.count >= preRepoLimit { break }
+            if !appendIfUnique(term) { return out }
         }
 
-        for item in scored where !appendIfUnique(item.canonical) {
-            break
+        // 2. High-priority custom words matching transcript (or ordered custom words if no transcript).
+        let prioritizedCustom: [CustomWord] = {
+            guard !transcriptLowerTokens.isEmpty else {
+                return customWords.sorted { !$0.isAutoLearned && $1.isAutoLearned }
+            }
+            return customWords.filter { word in
+                Self.termMatchesTranscript(
+                    canonical: word.canonical,
+                    aliases: word.aliases,
+                    transcriptTokens: transcriptLowerTokens,
+                    transcriptPrefix3s: transcriptPrefix3s,
+                    transcriptSkeletons: transcriptSkeletons
+                )
+            }
+            .sorted { !$0.isAutoLearned && $1.isAutoLearned }
+        }()
+
+        var customAdded = 0
+        for word in prioritizedCustom {
+            if customAdded >= 10 || out.count >= preRepoLimit { break }
+            let before = out.count
+            if !appendIfUnique(word.canonical) { return out }
+            if out.count > before { customAdded += 1 }
+        }
+
+        if hasRepoEntries {
+            // 3. Score remaining repo entries by relevance + multi-word/prefix/acoustic overlap.
+            let scored = entries.compactMap { entry -> (canonical: String, score: Double)? in
+                guard !seen.contains(entry.id) else { return nil }
+                var score = entry.relevanceScore(activeBundleID: activeBundleID, now: now)
+                if !transcriptLowerTokens.isEmpty {
+                    let idTokens = Self.distinctiveWordTokens(from: entry.id)
+                    var exactHits = 0
+                    var prefixHits = 0
+                    var skelHits = 0
+                    for tok in idTokens {
+                        if transcriptLowerTokens.contains(tok) {
+                            exactHits += 1
+                        } else {
+                            let tokPrefix = tok.prefix(3)
+                            let hasPrefix = (tokPrefix.count == 3 && transcriptPrefix3s.contains(tokPrefix))
+                                || (tokPrefix.count < 3 && transcriptLowerTokens.contains { $0.hasPrefix(tokPrefix) })
+                            if hasPrefix {
+                                prefixHits += 1
+                            } else {
+                                let entrySkel = phoneticKeyCached(for: tok)
+                                if entrySkel.count >= 2, transcriptSkeletons.contains(entrySkel) {
+                                    skelHits += 1
+                                }
+                            }
+                        }
+                    }
+                    if exactHits > 0 {
+                        score += 7.0 + min(4.0, Double(exactHits - 1) * 2.0)
+                    } else if prefixHits > 0 {
+                        score += 6.0 + min(3.0, Double(prefixHits - 1) * 1.5)
+                    } else if skelHits > 0 {
+                        score += 5.5 + min(2.5, Double(skelHits - 1) * 1.2)
+                    }
+                    for alias in entry.aliases {
+                        let aliasTokens = Self.distinctiveWordTokens(from: alias.lowercased())
+                        if aliasTokens.contains(where: { transcriptLowerTokens.contains($0) }) {
+                            score += 8.0
+                            break
+                        }
+                    }
+                }
+                return (entry.canonical, score)
+            }
+            .sorted { lhs, rhs in
+                if lhs.score != rhs.score { return lhs.score > rhs.score }
+                return lhs.canonical.count < rhs.canonical.count
+            }
+
+            for item in scored where !appendIfUnique(item.canonical) {
+                return out
+            }
+        }
+
+        // Backfill remaining capacity with custom words only after WordRepository had its turn.
+        if out.count < maxTerms {
+            for word in customWords where !appendIfUnique(word.canonical) {
+                break
+            }
         }
         return out
     }
 
-    /// Returns high-confidence screen + learned/confirmed repo terms safe for phonetic spell recovery.
+    private nonisolated static func distinctiveWordTokens(from text: String) -> [String] {
+        let parts = text.lowercased()
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+        let distinctive = parts.filter { $0.count >= 3 && !DictationVocabularyExtractor.isStopWord($0) }
+        return distinctive.isEmpty ? parts : distinctive
+    }
+
+    private nonisolated static func termMatchesTranscript(
+        canonical: String,
+        aliases: [String],
+        transcriptTokens: Set<String>,
+        transcriptPrefix3s: Set<Substring>,
+        transcriptSkeletons: Set<String>
+    ) -> Bool {
+        for candidate in [canonical] + aliases {
+            for tok in distinctiveWordTokens(from: candidate) {
+                if transcriptTokens.contains(tok) { return true }
+                if tok.count >= 3 && transcriptPrefix3s.contains(tok.prefix(3)) { return true }
+                let skel = DictationCommonEnglishLexicon.phoneticKey(tok)
+                if skel.count >= 2 && transcriptSkeletons.contains(skel) { return true }
+            }
+        }
+        return false
+    }
+
+    /// Returns high-confidence screen + learned/confirmed/markdown repo terms safe for phonetic recovery.
     func acousticRecoveryCandidates(
         for activeBundleID: String?,
         screenTerms: [String],
-        maxCount: Int = 120
+        transcript: String? = nil,
+        maxCount: Int = 400,
+        blockedKeys: Set<String> = []
     ) -> [(canonical: String, aliases: [String])] {
         var candidates: [(canonical: String, aliases: [String], priority: Double)] = []
         var seen = Set<String>()
 
         func add(_ canonical: String, aliases: [String], priority: Double) {
-            let trimmed = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = DictationVocabularyExtractor.sanitizeTerm(canonical)
             guard !trimmed.isEmpty,
                   !DictationVocabularyExtractor.isSensitiveTextOrPath(trimmed),
                   !DictationVocabularyExtractor.looksLikeSecretValue(trimmed)
             else { return }
-            let isAcronym = trimmed.count >= 3 && trimmed.count <= 8 && trimmed.allSatisfy(\.isUppercase)
+            let upperCount = trimmed.filter(\.isUppercase).count
+            let isAcronym = !trimmed.contains(where: \.isLowercase)
+                && upperCount >= 2
+                && trimmed.count >= 3
+                && trimmed.count <= 8
             guard isAcronym || trimmed.count >= 4 else { return }
             let key = trimmed.lowercased()
+            guard !blockedKeys.contains(key), !blockedKeys.contains("→\(key)") else { return }
             guard seen.insert(key).inserted else { return }
-            candidates.append((trimmed, aliases, priority))
+            let filteredAliases = aliases.filter { alias in
+                let cleanAlias = DictationVocabularyExtractor.sanitizeTerm(alias).lowercased()
+                return !cleanAlias.isEmpty && !blockedKeys.contains("\(cleanAlias)→\(key)")
+            }
+            candidates.append((trimmed, filteredAliases, priority))
         }
 
-        for term in screenTerms.prefix(28) {
-            add(term, aliases: [], priority: 100.0)
+        for rawTerm in screenTerms.prefix(28) {
+            let cleanTerm = DictationVocabularyExtractor.sanitizeTerm(rawTerm)
+            guard !cleanTerm.isEmpty else { continue }
+            if !cleanTerm.contains(" "),
+               DictationVocabularyExtractor.isGenericEnglishTerm(
+                   cleanTerm,
+                   isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+               )
+            {
+                continue
+            }
+            add(cleanTerm, aliases: [], priority: 100.0)
         }
+
+        let transcriptTokens: Set<String> = {
+            guard let transcript, !transcript.isEmpty else { return [] }
+            let words = transcript.lowercased()
+                .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { $0.count >= 2 }
+            var combined = Set(words)
+            for idx in 0..<words.count {
+                if idx + 1 < words.count {
+                    combined.insert(words[idx] + words[idx + 1])
+                }
+                if idx + 2 < words.count {
+                    combined.insert(words[idx] + words[idx + 1] + words[idx + 2])
+                }
+            }
+            return combined
+        }()
+        let transcriptPrefix3s = Set(transcriptTokens.filter { $0.count >= 3 }.map { $0.prefix(3) })
+        let transcriptSkeletons = Set(
+            transcriptTokens.filter { $0.count >= 3 }
+                .map { DictationCommonEnglishLexicon.phoneticKey($0) }
+                .filter { $0.count >= 2 }
+        )
 
         if isEnabled {
             for entry in entries {
-                let hasInteriorUpper = entry.canonical.dropFirst().contains(where: \.isUppercase)
+                let hasCamelCase = entry.canonical.contains(where: \.isLowercase)
+                    && entry.canonical.dropFirst().contains(where: \.isUppercase)
                 let isStrongLearned = entry.editLearnCount >= 1 || entry.confirmationCount >= 2
                     || entry.sources.contains(.learned)
-                let isAffineHighSignal = activeBundleID.map { entry.appBundleIDs.contains($0) } ?? false
+                let isAffineHighSignal = (activeBundleID.map { entry.appBundleIDs.contains($0) } ?? false)
                     && entry.seenCount >= 2
                 let isRepeatedAppOrNote = (entry.sources.contains(.app) || entry.sources.contains(.note))
                     && entry.seenCount >= 2
                     && (entry.canonical.first?.isUppercase == true || entry.canonical.contains(where: \.isUppercase))
                 let isDistinctiveFolder = entry.sources.contains(.folder) && entry.seenCount >= 2
                 let isFocusedDistinctive = entry.isFocused
+                let isMarkdownEntry = entry.sources.contains(.markdown)
                 guard isStrongLearned || isAffineHighSignal || isRepeatedAppOrNote
-                        || isDistinctiveFolder || isFocusedDistinctive else { continue }
+                        || isDistinctiveFolder || isFocusedDistinctive || isMarkdownEntry else { continue }
 
-                if !hasInteriorUpper && entry.editLearnCount == 0 && isCommonWordCached(for: entry.id) {
-                    continue
+                if !hasCamelCase && entry.editLearnCount == 0 {
+                    if !entry.canonical.contains(" "),
+                       DictationVocabularyExtractor.isGenericEnglishTerm(
+                           entry.canonical,
+                           isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+                       )
+                    {
+                        continue
+                    }
+                    if entry.canonical.contains(" ") {
+                        let parts = entry.canonical.split(whereSeparator: \.isWhitespace).map(String.init)
+                        if parts.allSatisfy({
+                            DictationVocabularyExtractor.isGenericEnglishTerm(
+                                $0,
+                                isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+                            )
+                        }) {
+                            continue
+                        }
+                    }
                 }
-                add(entry.canonical, aliases: entry.aliases, priority: entry.relevanceScore(activeBundleID: activeBundleID))
+                var priority = entry.relevanceScore(activeBundleID: activeBundleID)
+                if !transcriptTokens.isEmpty,
+                   Self.termMatchesTranscript(
+                       canonical: entry.canonical,
+                       aliases: entry.aliases,
+                       transcriptTokens: transcriptTokens,
+                       transcriptPrefix3s: transcriptPrefix3s,
+                       transcriptSkeletons: transcriptSkeletons
+                   )
+                {
+                    priority += 25.0
+                }
+                add(entry.canonical, aliases: entry.aliases, priority: priority)
             }
         }
 
@@ -467,19 +698,120 @@ final class DictationWordRepository {
                 changed = true
             }
         }
-        for item in batch.items where upsertTerm(
-            canonical: item.canonical,
-            source: item.source,
-            bundleID: item.bundleID,
-            alias: nil,
-            incrementSeen: 1,
-            incrementConfirm: 0,
-            incrementEdit: 0,
-            seenAt: item.seenAt,
-            isFocused: item.isFocused || batch.focusedKeys.contains(item.canonical.lowercased())
-        ) {
-            changed = true
+
+        struct AggregatedItem {
+            var canonical: String
+            var sources: Set<DictationWordSource>
+            var bundleIDs: [String]
+            var seenAt: Date
+            var count: Int
+            var isFocused: Bool
         }
+
+        var aggregated: [String: AggregatedItem] = [:]
+        aggregated.reserveCapacity(batch.items.count)
+        var orderedKeys: [String] = []
+
+        for item in batch.items {
+            let trimmed = DictationVocabularyExtractor.sanitizeTerm(item.canonical)
+            guard trimmed.count >= 2, trimmed.count <= 48,
+                  trimmed.rangeOfCharacter(from: .letters) != nil,
+                  !DictationVocabularyExtractor.isSensitiveTextOrPath(trimmed),
+                  !DictationVocabularyExtractor.looksLikeSecretValue(trimmed)
+            else { continue }
+            if !trimmed.contains(" ") {
+                let isNoiseOrGeneric = DictationVocabularyExtractor.isGenericEnglishTerm(
+                    trimmed,
+                    isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+                ) || DictationVocabularyExtractor.looksLikeNoiseOrHashToken(trimmed)
+                if isNoiseOrGeneric {
+                    continue
+                }
+            }
+            let key = trimmed.lowercased()
+            let focused = item.isFocused || batch.focusedKeys.contains(key)
+            if var existing = aggregated[key] {
+                existing.canonical = DictationVocabularyExtractor.preferredSpelling(
+                    existing: existing.canonical,
+                    incoming: trimmed
+                )
+                existing.sources.insert(item.source)
+                if let bundleID = item.bundleID, !bundleID.isEmpty, !existing.bundleIDs.contains(bundleID) {
+                    existing.bundleIDs.append(bundleID)
+                }
+                if item.seenAt > existing.seenAt { existing.seenAt = item.seenAt }
+                existing.count += 1
+                if focused { existing.isFocused = true }
+                aggregated[key] = existing
+            } else {
+                orderedKeys.append(key)
+                aggregated[key] = AggregatedItem(
+                    canonical: trimmed,
+                    sources: [item.source],
+                    bundleIDs: item.bundleID.flatMap { $0.isEmpty ? nil : [$0] } ?? [],
+                    seenAt: item.seenAt,
+                    count: 1,
+                    isFocused: focused
+                )
+            }
+        }
+
+        for key in orderedKeys {
+            guard let item = aggregated[key] else { continue }
+            if let idx = entryIndexByID[key] {
+                var entry = entries[idx]
+                let oldCanonical = entry.canonical
+                let oldSources = entry.sources
+                let oldSeenCount = entry.seenCount
+                let oldFocused = entry.isFocused
+                let oldLastSeen = entry.lastSeenAt
+                let oldBundles = entry.appBundleIDs
+
+                entry.canonical = DictationVocabularyExtractor.preferredSpelling(
+                    existing: entry.canonical,
+                    incoming: item.canonical
+                )
+                let newSources = entry.sources.union(item.sources)
+                let addedSourceCount = newSources.subtracting(entry.sources).count
+                entry.sources = newSources
+                entry.seenCount = max(entry.seenCount + addedSourceCount, item.count)
+                if item.isFocused { entry.isFocused = true }
+                if addedSourceCount > 0 || (item.sources.contains(.history) && item.seenAt > entry.lastSeenAt) {
+                    entry.lastSeenAt = max(entry.lastSeenAt, item.seenAt)
+                }
+                entries[idx] = entry
+                for bundleID in item.bundleIDs where !entry.appBundleIDs.contains(bundleID) {
+                    appendBundleID(bundleID, toIndex: idx)
+                }
+                let updated = entries[idx]
+                if updated.canonical != oldCanonical
+                    || updated.sources != oldSources
+                    || updated.seenCount != oldSeenCount
+                    || updated.isFocused != oldFocused
+                    || updated.lastSeenAt != oldLastSeen
+                    || updated.appBundleIDs != oldBundles
+                {
+                    changed = true
+                }
+            } else {
+                let created = DictationWordEntry(
+                    id: key,
+                    canonical: item.canonical,
+                    sources: item.sources,
+                    aliases: [],
+                    seenCount: max(1, item.count),
+                    confirmationCount: 0,
+                    editLearnCount: 0,
+                    appBundleIDs: Array(item.bundleIDs.prefix(6)),
+                    lastSeenAt: item.seenAt,
+                    isFocused: item.isFocused
+                )
+                entryIndexByID[key] = entries.count
+                entries.append(created)
+                changed = true
+            }
+        }
+
         lastRefreshedAt = batch.scannedAt
         if changed {
             finishMutation()
@@ -495,142 +827,118 @@ final class DictationWordRepository {
         collected.reserveCapacity(4_096)
         var focusedKeys = Set<String>()
 
-        // 1. User-focused folders and their contained filenames lead before general Mac caps.
+        // 1. User-focused folders and their contained filenames lead without arbitrary truncation.
         var focusedFolderSeen = Set<String>()
-        var focusedFolderCount = 0
-        for folderName in snapshot.focusedFolderNames where focusedFolderCount < 10_000 {
+        for folderName in snapshot.focusedFolderNames {
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: folderName, isDirectory: true, isCommonEnglishWord: isCommonEnglishWord
             ) where focusedFolderSeen.insert(term.lowercased()).inserted {
                 focusedKeys.insert(term.lowercased())
                 collected.append((term, .folder, nil, now, true))
-                focusedFolderCount += 1
-                if focusedFolderCount >= 10_000 { break }
             }
         }
 
         var focusedFileSeen = Set<String>()
-        var focusedFileCount = 0
-        for fileName in snapshot.focusedFileNames where focusedFileCount < 10_000 {
+        for fileName in snapshot.focusedFileNames {
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: fileName, isDirectory: false, isCommonEnglishWord: isCommonEnglishWord
             ) where focusedFileSeen.insert(term.lowercased()).inserted {
                 focusedKeys.insert(term.lowercased())
                 collected.append((term, .file, nil, now, true))
-                focusedFileCount += 1
-                if focusedFileCount >= 10_000 { break }
             }
         }
 
         // Focused Obsidian/Markdown file contents.
-        var focusedMarkdownCount = 0
-        for mdText in snapshot.focusedMarkdownTexts where focusedMarkdownCount < 6_000 {
+        for mdText in snapshot.focusedMarkdownTexts {
             for term in DictationVocabularyExtractor.extractMarkdownTerms(
-                from: mdText, maxTerms: 40, isCommonEnglishWord: isCommonEnglishWord
+                from: mdText, maxTerms: 60, isCommonEnglishWord: isCommonEnglishWord
             ) {
                 focusedKeys.insert(term.lowercased())
                 collected.append((term, .markdown, nil, now, true))
-                focusedMarkdownCount += 1
-                if focusedMarkdownCount >= 6_000 { break }
             }
         }
 
         // 2. Installed Mac apps & tools.
-        var appCount = 0
-        for rawApp in snapshot.appTitles where appCount < 500 {
-            let trimmed = rawApp.trimmingCharacters(in: .whitespacesAndNewlines)
+        for rawApp in snapshot.appTitles {
+            let trimmed = DictationVocabularyExtractor.sanitizeTerm(rawApp)
             guard !trimmed.isEmpty,
                   !DictationVocabularyExtractor.isSensitiveApp(bundleID: nil, appName: trimmed),
                   !DictationVocabularyExtractor.isSensitiveTextOrPath(trimmed)
             else { continue }
-            if trimmed.count >= 2 && trimmed.count <= 40,
-               !isCommonEnglishWord(trimmed.lowercased()) || trimmed.dropFirst().contains(where: \.isUppercase)
-            {
+            let hasCamelCase = trimmed.contains(where: \.isLowercase)
+                && trimmed.dropFirst().contains(where: \.isUppercase)
+            let isAllowedAppTitle = trimmed.contains(" ")
+                ? (!isCommonEnglishWord(trimmed.lowercased()) || hasCamelCase)
+                : (!DictationVocabularyExtractor.isGenericEnglishTerm(
+                    trimmed,
+                    isCommonEnglishWord: isCommonEnglishWord
+                ) && !DictationVocabularyExtractor.looksLikeNoiseOrHashToken(trimmed))
+            if trimmed.count >= 2 && trimmed.count <= 40 && isAllowedAppTitle {
                 collected.append((trimmed, .app, nil, now, false))
-                appCount += 1
             }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: trimmed, maxTerms: 4, isCommonEnglishWord: isCommonEnglishWord
             ) {
                 collected.append((term, .app, nil, now, false))
-                appCount += 1
             }
         }
 
         // 3. Mac folder names across the entire system (higher signal for projects, courses & topics).
         var folderTermSeen = focusedFolderSeen
-        var folderCount = 0
-        for folderName in snapshot.folderNames where folderCount < 15_000 {
+        for folderName in snapshot.folderNames {
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: folderName, isDirectory: true, isCommonEnglishWord: isCommonEnglishWord
             ) where folderTermSeen.insert(term.lowercased()).inserted {
                 collected.append((term, .folder, nil, now, false))
-                folderCount += 1
-                if folderCount >= 15_000 { break }
             }
         }
 
         // 4. Mac filenames across the entire system (metadata only — zero file contents touched).
         var fileTermSeen = focusedFileSeen
-        var fileCount = 0
-        for fileName in snapshot.fileNames where fileCount < 15_000 {
+        for fileName in snapshot.fileNames {
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: fileName, isDirectory: false, isCommonEnglishWord: isCommonEnglishWord
             ) where fileTermSeen.insert(term.lowercased()).inserted {
                 collected.append((term, .file, nil, now, false))
-                fileCount += 1
-                if fileCount >= 15_000 { break }
             }
         }
 
         // 5. Obsidian / Markdown notes (metadata + content when enabled by user).
-        var markdownCount = 0
-        for mdText in snapshot.markdownTexts where markdownCount < 6_000 {
+        for mdText in snapshot.markdownTexts {
             for term in DictationVocabularyExtractor.extractMarkdownTerms(
-                from: mdText, maxTerms: 40, isCommonEnglishWord: isCommonEnglishWord
+                from: mdText, maxTerms: 60, isCommonEnglishWord: isCommonEnglishWord
             ) {
                 collected.append((term, .markdown, nil, now, false))
-                markdownCount += 1
-                if markdownCount >= 6_000 { break }
             }
         }
 
         // 6. In-app Notes & Snippets.
-        var noteCount = 0
-        for noteText in snapshot.noteTitlesAndSnippets where noteCount < 1_000 {
+        for noteText in snapshot.noteTitlesAndSnippets {
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(noteText) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: noteText, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
             ) {
                 collected.append((term, .note, nil, now, false))
-                noteCount += 1
-                if noteCount >= 1_000 { break }
             }
         }
 
-        // 6. Dictation & Meeting transcripts.
-        var historyCount = 0
-        for record in snapshot.dictationRecords where historyCount < 1_200 {
+        // 7. Dictation & Meeting transcripts.
+        for record in snapshot.dictationRecords {
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(record.text) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: record.text, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
             ) {
                 collected.append((term, .history, record.bundleID, record.date, false))
-                historyCount += 1
-                if historyCount >= 1_200 { break }
             }
         }
 
-        // 7. AI Chat titles & recent non-sensitive snippets.
-        var chatCount = 0
-        for chatText in snapshot.chatTexts where chatCount < 1_000 {
+        // 8. AI Chat titles & recent non-sensitive snippets.
+        for chatText in snapshot.chatTexts {
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(chatText) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: chatText, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
             ) {
                 collected.append((term, .chat, nil, now, false))
-                chatCount += 1
-                if chatCount >= 1_000 { break }
             }
         }
 
@@ -678,14 +986,25 @@ final class DictationWordRepository {
         seenAt: Date,
         isFocused: Bool = false
     ) -> Bool {
-        let trimmed = canonical.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = DictationVocabularyExtractor.sanitizeTerm(canonical)
         guard trimmed.count >= 2, trimmed.count <= 48,
               trimmed.rangeOfCharacter(from: .letters) != nil,
               !DictationVocabularyExtractor.isSensitiveTextOrPath(trimmed),
               !DictationVocabularyExtractor.looksLikeSecretValue(trimmed)
         else { return false }
 
+        if incrementEdit == 0, !trimmed.contains(" ") {
+            let isNoiseOrGeneric = DictationVocabularyExtractor.isGenericEnglishTerm(
+                trimmed,
+                isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+            ) || DictationVocabularyExtractor.looksLikeNoiseOrHashToken(trimmed)
+            if isNoiseOrGeneric {
+                return false
+            }
+        }
+
         let key = trimmed.lowercased()
+        let sanitizedAlias = alias.map { DictationVocabularyExtractor.sanitizeTerm($0) }
         if let idx = entryIndexByID[key] {
             var entry = entries[idx]
             entry.canonical = DictationVocabularyExtractor.preferredSpelling(existing: entry.canonical, incoming: trimmed)
@@ -695,7 +1014,7 @@ final class DictationWordRepository {
             entry.editLearnCount += incrementEdit
             if isFocused { entry.isFocused = true }
             if seenAt > entry.lastSeenAt { entry.lastSeenAt = seenAt }
-            if let alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines),
+            if let alias = sanitizedAlias,
                !alias.isEmpty,
                alias.caseInsensitiveCompare(entry.canonical) != .orderedSame,
                !entry.aliases.contains(where: { $0.caseInsensitiveCompare(alias) == .orderedSame })
@@ -710,7 +1029,7 @@ final class DictationWordRepository {
         }
 
         let cleanAliases: [String] = {
-            guard let alias = alias?.trimmingCharacters(in: .whitespacesAndNewlines),
+            guard let alias = sanitizedAlias,
                   !alias.isEmpty,
                   alias.caseInsensitiveCompare(trimmed) != .orderedSame
             else { return [] }
@@ -758,15 +1077,18 @@ final class DictationWordRepository {
     }
 
     private func pruneIfNeeded() {
-        guard entries.count > maxEntries else { return }
+        guard let maxEntries, entries.count > maxEntries else { return }
         let now = Date()
         entries.sort { lhs, rhs in
-            let lhsProtected = lhs.editLearnCount > 0 || lhs.isFocused || lhs.sources.contains(.learned) || lhs.sources.contains(.screen)
-            let rhsProtected = rhs.editLearnCount > 0 || rhs.isFocused || rhs.sources.contains(.learned) || rhs.sources.contains(.screen)
+            let lhsProtected = lhs.editLearnCount > 0 || lhs.isFocused
+                || lhs.sources.contains(.learned) || lhs.sources.contains(.screen)
+            let rhsProtected = rhs.editLearnCount > 0 || rhs.isFocused
+                || rhs.sources.contains(.learned) || rhs.sources.contains(.screen)
             if lhsProtected != rhsProtected { return lhsProtected }
             return lhs.relevanceScore(activeBundleID: nil, now: now) > rhs.relevanceScore(activeBundleID: nil, now: now)
         }
-        entries = Array(entries.prefix(min(Self.trimTargetCount, maxEntries)))
+        let targetCount = maxEntries >= 10_000 ? Int(Double(maxEntries) * 0.88) : maxEntries
+        entries = Array(entries.prefix(targetCount))
     }
 
     private func rebuildIndexes() {
@@ -793,25 +1115,103 @@ final class DictationWordRepository {
               let data = try? Data(contentsOf: fileURL),
               let decoded = try? JSONDecoder().decode([DictationWordEntry].self, from: data)
         else { return }
-        // Scrub legacy sentence-starter common English words and noise tokens harvested before lexicon filtering.
-        let cleaned = decoded.filter { entry in
-            if entry.editLearnCount > 0 && !entry.aliases.isEmpty { return true }
-            let clean = entry.canonical.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !clean.isEmpty else { return false }
-            if !clean.contains(" ") {
-                let hasInteriorUpper = clean.dropFirst().contains(where: \.isUppercase)
-                if !hasInteriorUpper && DictationCommonEnglishLexicon.isCommonWord(entry.id) {
-                    return false
+        // Scrub control bytes, empty/NUL-only legacy entries, ALL-CAPS/common English words, and noise tokens.
+        var didMutate = false
+        var cleaned: [DictationWordEntry] = []
+        cleaned.reserveCapacity(decoded.count)
+        var indexByID: [String: Int] = [:]
+        indexByID.reserveCapacity(decoded.count)
+
+        for var entry in decoded {
+            let cleanCanonical = DictationVocabularyExtractor.sanitizeTerm(entry.canonical)
+            guard !cleanCanonical.isEmpty,
+                  cleanCanonical.rangeOfCharacter(from: .letters) != nil,
+                  !DictationVocabularyExtractor.isSensitiveTextOrPath(cleanCanonical),
+                  !DictationVocabularyExtractor.looksLikeSecretValue(cleanCanonical)
+            else {
+                didMutate = true
+                continue
+            }
+
+            var seenAliases = Set<String>()
+            var cleanAliases: [String] = []
+            for rawAlias in entry.aliases {
+                let cleanAlias = DictationVocabularyExtractor.sanitizeTerm(rawAlias)
+                guard !cleanAlias.isEmpty,
+                      cleanAlias.caseInsensitiveCompare(cleanCanonical) != .orderedSame,
+                      seenAliases.insert(cleanAlias.lowercased()).inserted
+                else {
+                    didMutate = true
+                    continue
                 }
-                if DictationVocabularyExtractor.looksLikeNoiseOrHashToken(clean) {
-                    return false
+                cleanAliases.append(cleanAlias)
+            }
+
+            let isProtectedLearned = entry.editLearnCount > 0 && !cleanAliases.isEmpty
+            if !isProtectedLearned {
+                guard cleanCanonical.count >= 2, cleanCanonical.count <= 48 else {
+                    didMutate = true
+                    continue
+                }
+                if !cleanCanonical.contains(" ") {
+                    if DictationVocabularyExtractor.isGenericEnglishTerm(
+                        cleanCanonical,
+                        isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+                    ) {
+                        didMutate = true
+                        continue
+                    }
+                    if DictationVocabularyExtractor.looksLikeNoiseOrHashToken(cleanCanonical) {
+                        didMutate = true
+                        continue
+                    }
                 }
             }
-            return true
+
+            let cleanID = cleanCanonical.lowercased()
+            if cleanID != entry.id || cleanCanonical != entry.canonical || cleanAliases != entry.aliases {
+                didMutate = true
+                entry.id = cleanID
+                entry.canonical = cleanCanonical
+                entry.aliases = cleanAliases
+            }
+
+            if let existingIdx = indexByID[cleanID] {
+                didMutate = true
+                var merged = cleaned[existingIdx]
+                merged.canonical = DictationVocabularyExtractor.preferredSpelling(
+                    existing: merged.canonical,
+                    incoming: entry.canonical
+                )
+                merged.sources.formUnion(entry.sources)
+                for alias in entry.aliases
+                where !merged.aliases.contains(where: { $0.caseInsensitiveCompare(alias) == .orderedSame }) {
+                    merged.aliases.append(alias)
+                }
+                merged.seenCount += entry.seenCount
+                merged.confirmationCount += entry.confirmationCount
+                merged.editLearnCount += entry.editLearnCount
+                merged.isFocused = merged.isFocused || entry.isFocused
+                if entry.lastSeenAt > merged.lastSeenAt { merged.lastSeenAt = entry.lastSeenAt }
+                for bundleID in entry.appBundleIDs
+                where !merged.appBundleIDs.contains(bundleID) && merged.appBundleIDs.count < 6 {
+                    merged.appBundleIDs.append(bundleID)
+                }
+                cleaned[existingIdx] = merged
+            } else {
+                indexByID[cleanID] = cleaned.count
+                cleaned.append(entry)
+            }
         }
-        entries = Array(cleaned.prefix(maxEntries))
+
+        if let maxEntries, cleaned.count > maxEntries {
+            entries = Array(cleaned.prefix(maxEntries))
+            didMutate = true
+        } else {
+            entries = cleaned
+        }
         rebuildIndexes()
-        if cleaned.count != decoded.count {
+        if didMutate {
             scheduleSave()
         }
     }

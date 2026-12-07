@@ -3,8 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 private enum ModelLibraryCategory: String, CaseIterable, Identifiable {
-    case voice = "Voice"
-    case text = "Text Models"
+    case models = "Models"
     case byok = "BYOK & Routing"
 
     var id: Self { self }
@@ -34,7 +33,7 @@ struct ModelLibrarySettingsView: View {
     @Environment(DictationCoordinator.self) private var coordinator
     @Environment(SettingsNavigationState.self) private var navigation
 
-    @State private var selectedCategory: ModelLibraryCategory = .voice
+    @State private var selectedCategory: ModelLibraryCategory = .models
     @State private var searchQuery = ""
     @State private var installedOnly = false
 
@@ -64,11 +63,8 @@ struct ModelLibrarySettingsView: View {
                 if isEmptySearchResult {
                     emptySearchCard
                 } else {
-                    if showsVoiceSection {
-                        voiceSection(bSettings: $bSettings)
-                    }
-                    if showsTextModelsSection {
-                        textModelsSection
+                    if showsModelsSection {
+                        modelsSection(bSettings: $bSettings)
                     }
                     if showsBYOKSection {
                         byokAndRoutingSection
@@ -81,19 +77,8 @@ struct ModelLibrarySettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .settingsScrollTarget(.modelLibrary)
-        .onChange(of: navigation.scrollRequest) { _, request in
-            if request?.target.tab == .modelLibrary {
-                switch request?.target.anchor {
-                case .modelLibraryAIModels:
-                    selectedCategory = .byok
-                case .modelLibraryTextModels:
-                    selectedCategory = .text
-                default:
-                    selectedCategory = .voice
-                }
-                searchQuery = ""
-                installedOnly = false
-            }
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
+            applyScrollRequest(request)
         }
         .settingsEditorPanel(isPresented: $providersPresented) {
             AIProvidersPanel(onDone: {
@@ -187,32 +172,22 @@ struct ModelLibrarySettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             DashboardPageHeader(
                 "Model Library",
-                subtitle: "Voice engines, local text models & BYOK routing."
+                subtitle: "Voice & text models, plus BYOK routing."
             )
 
             HStack(spacing: 12) {
                 DashboardBentoStatCard(
-                    eyebrow: "1 · VOICE",
+                    eyebrow: "1 · MODELS",
                     title: activeVoiceLabel,
-                    statusText: activeVoiceIsCloud ? "Cloud · BYOK" : "On-Device",
+                    statusText: modelsBentoStatus,
                     statusColor: activeVoiceIsCloud ? DashboardPalette.rausch : DashboardPalette.liveGreen,
-                    isSelected: selectedCategory == .voice
+                    isSelected: selectedCategory == .models
                 ) {
-                    selectCategory(.voice)
+                    selectCategory(.models)
                 }
 
                 DashboardBentoStatCard(
-                    eyebrow: "2 · TEXT MODELS",
-                    title: textModelsBentoTitle,
-                    statusText: textModelsBentoStatus,
-                    statusColor: textModelsBentoStatusColor,
-                    isSelected: selectedCategory == .text
-                ) {
-                    selectCategory(.text)
-                }
-
-                DashboardBentoStatCard(
-                    eyebrow: "3 · BYOK & ROUTING",
+                    eyebrow: "2 · BYOK & ROUTING",
                     title: byokBentoTitle,
                     statusText: providerSummary,
                     statusColor: readyBYOKCount > 0 ? DashboardPalette.liveGreen : DashboardPalette.muted,
@@ -222,6 +197,20 @@ struct ModelLibrarySettingsView: View {
                 }
             }
         }
+    }
+
+    private func applyScrollRequest(_ request: SettingsScrollRequest?) {
+        guard request?.target.tab == .modelLibrary else { return }
+        switch request?.target.anchor {
+        case .modelLibraryAIModels:
+            selectedCategory = .byok
+        case .modelLibrarySpeech, .modelLibraryTextModels, .none:
+            selectedCategory = .models
+        default:
+            selectedCategory = .models
+        }
+        searchQuery = ""
+        installedOnly = false
     }
 
     private func selectCategory(_ category: ModelLibraryCategory) {
@@ -327,10 +316,22 @@ struct ModelLibrarySettingsView: View {
         .dashboardSurfaceCard(padding: 28, alignment: .center)
     }
 
-    // MARK: - Section 1: Voice Models
+    // MARK: - Section 1: Models (Voice & Text)
 
     private var twoColGrid: [GridItem] {
         [GridItem(.adaptive(minimum: 255), spacing: 12, alignment: .top)]
+    }
+
+    @ViewBuilder
+    private func modelsSection(bSettings: Bindable<AppSettings>) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            if showsVoiceSection {
+                voiceSection(bSettings: bSettings)
+            }
+            if showsTextModelsSection {
+                textModelsSection
+            }
+        }
     }
 
     @ViewBuilder
@@ -572,7 +573,7 @@ struct ModelLibrarySettingsView: View {
         }
     }
 
-    // MARK: - Section 2: Text Models
+    // MARK: - Text Models
 
     private var textModelsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -581,27 +582,12 @@ struct ModelLibrarySettingsView: View {
                 trailingText: textModelsTrailingSummary
             )
 
-            if !filteredBYOKTextModels.isEmpty {
-                Text("BYOK text models")
-                    .dashboardFont(size: 12, weight: .semibold)
-                    .foregroundStyle(DashboardPalette.muted)
-
-                LazyVGrid(columns: twoColGrid, spacing: 12) {
-                    ForEach(filteredBYOKTextModels) { entry in
-                        byokTextModelCard(entry)
-                    }
+            LazyVGrid(columns: twoColGrid, spacing: 12) {
+                ForEach(filteredTextModels) { textModel in
+                    localTextModelCard(textModel)
                 }
-            }
-
-            if !filteredTextModels.isEmpty {
-                SettingsRowTitle(.modelLibraryTextModels, "Local text models")
-                    .dashboardFont(size: 12, weight: .semibold)
-                    .foregroundStyle(DashboardPalette.muted)
-
-                LazyVGrid(columns: twoColGrid, spacing: 12) {
-                    ForEach(filteredTextModels) { textModel in
-                        localTextModelCard(textModel)
-                    }
+                ForEach(filteredBYOKTextModels) { entry in
+                    byokTextModelCard(entry)
                 }
             }
         }
@@ -731,7 +717,7 @@ struct ModelLibrarySettingsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .center, spacing: 6) {
-                            Text(model.title)
+                            SettingsRowTitle(.modelLibraryTextModels, "S1-mini 1.0")
                                 .dashboardFont(size: 14, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .lineLimit(1)
@@ -1046,9 +1032,11 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var allBYOKTextModels: [BYOKTextModelEntry] {
-        aiSettings.connections.flatMap { connection in
-            connection.models.map { BYOKTextModelEntry(connection: connection, model: $0) }
-        }
+        aiSettings.connections
+            .filter { $0.provider != .ollama }
+            .flatMap { connection in
+                connection.models.map { BYOKTextModelEntry(connection: connection, model: $0) }
+            }
     }
 
     private var filteredBYOKTextModels: [BYOKTextModelEntry] {
@@ -1069,76 +1057,40 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var textModelsTrailingSummary: String {
-        if filteredBYOKTextModels.isEmpty {
-            return "\(filteredTextModels.count) local GGUF"
+        let byokCount = filteredBYOKTextModels.count
+        if filteredTextModels.isEmpty {
+            return byokCount == 1 ? "1 BYOK model" : "\(byokCount) BYOK models"
         }
-        return "\(filteredBYOKTextModels.count) BYOK · \(filteredTextModels.count) local GGUF"
+        if byokCount == 0 {
+            return DictationTextModel.s1Mini.title
+        }
+        return "\(byokCount) BYOK · \(DictationTextModel.s1Mini.title)"
     }
 
-    private var textModelsBentoTitle: String {
-        if settings.dictationS1Enabled {
-            switch settings.dictationPolishProvider {
-            case .aiDefault:
-                if case .api(let connID, let model, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel) {
-                    return aiSettings.connection(id: connID)?.displayName(for: model) ?? model
-                }
-            case .ollama:
-                return settings.dictationOllamaPolishModel.isEmpty
-                    ? "Ollama" : settings.dictationOllamaPolishModel
-            case .appleIntelligence:
-                return String(localized: "Apple Intelligence")
-            case .groq:
-                return settings.dictationGroqPolishModel
-            case .localS1:
-                break
-            }
-        }
-        return settings.dictationLocalTextModel.title
+    private var modelsBentoStatus: String {
+        let voiceScope = activeVoiceIsCloud ? "Cloud · BYOK" : "On-Device"
+        return "\(voiceScope) · \(activeCleanupSummary)"
     }
 
-    private var textModelsBentoStatus: String {
-        let base: String
-        if !settings.dictationS1Enabled {
-            base = "Cleanup Off"
-        } else {
-            switch settings.dictationPolishProvider {
-            case .aiDefault:
-                if case .api(let connID, _, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel),
-                   let conn = aiSettings.connection(id: connID) {
-                    base = "\(conn.title) Cleanup"
-                } else {
-                    base = "szcast AI Cleanup"
-                }
-            case .ollama:
-                base = "Ollama Cleanup"
-            case .appleIntelligence:
-                base = "On-Device Apple AI"
-            case .groq:
-                base = "Groq Cleanup"
-            case .localS1:
-                base = coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
-                    ? "On-Device GGUF" : "Download Required"
-            }
-        }
-        let byokCount = allBYOKTextModels.count
-        return byokCount > 0 ? "\(base) · \(byokCount) BYOK" : base
-    }
-
-    private var textModelsBentoStatusColor: Color {
-        guard settings.dictationS1Enabled else { return DashboardPalette.muted }
+    private var activeCleanupSummary: String {
+        guard settings.dictationS1Enabled else { return "Cleanup Off" }
         switch settings.dictationPolishProvider {
         case .aiDefault:
-            if case .api(let connID, _, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel),
-               let conn = aiSettings.connection(id: connID) {
-                let isReady = byokKeyStatuses[connID] == true || AIEndpointPolicy.isLoopback(conn.baseURL)
-                return isReady ? DashboardPalette.liveGreen : DashboardPalette.rawAmber
+            if case .api(let connID, let model, _) = (aiSettings.cleanupModel ?? aiSettings.defaultModel) {
+                return aiSettings.connection(id: connID)?.displayName(for: model) ?? model
             }
-            return DashboardPalette.rawAmber
-        case .ollama, .appleIntelligence, .groq:
-            return DashboardPalette.liveGreen
+            return "szcast AI"
+        case .ollama:
+            return settings.dictationOllamaPolishModel.isEmpty
+                ? "Ollama" : settings.dictationOllamaPolishModel
+        case .appleIntelligence:
+            return String(localized: "Apple Intelligence")
+        case .groq:
+            return settings.dictationGroqPolishModel
         case .localS1:
-            return coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel)
-                ? DashboardPalette.liveGreen : DashboardPalette.rawAmber
+            return coordinator.s1Downloader.isInstalled(.s1Mini)
+                ? DictationTextModel.s1Mini.title
+                : "Download S1-mini"
         }
     }
 
@@ -1159,13 +1111,17 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var showsVoiceSection: Bool {
-        guard selectedCategory == .voice else { return false }
+        guard selectedCategory == .models else { return false }
         return showsCloudVoiceCards || !filteredLocalVoiceModels.isEmpty
     }
 
     private var showsTextModelsSection: Bool {
-        guard selectedCategory == .text else { return false }
+        guard selectedCategory == .models else { return false }
         return !filteredTextModels.isEmpty || !filteredBYOKTextModels.isEmpty
+    }
+
+    private var showsModelsSection: Bool {
+        showsVoiceSection || showsTextModelsSection
     }
 
     private var showsBYOKSection: Bool {
@@ -1179,7 +1135,7 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var isEmptySearchResult: Bool {
-        !showsVoiceSection && !showsTextModelsSection && !showsBYOKSection
+        !showsModelsSection && !showsBYOKSection
     }
 
     private var activeVoiceLabel: String {
@@ -1447,10 +1403,7 @@ private extension DictationModel {
 private extension DictationTextModel {
     var capabilityDots: Int {
         switch self {
-        case .smolLM2: 2
-        case .s1Mini, .qwen25Small: 3
-        case .qwen3Small, .llama32OneB, .olmo2OneB: 4
-        case .gemma3OneB, .qwen35Small, .lfm25Instruct, .qwen25OneHalfB: 5
+        case .s1Mini: 3
         }
     }
 }

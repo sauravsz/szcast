@@ -23,6 +23,22 @@ final class DictationS1Downloader {
     @ObservationIgnored private var downloadCoordinator: DirectDownloadCoordinator?
 
     static let defaultModelID = "hf.co/superwhisper/s1-mini-gguf:Q4_K_M"
+    nonisolated private static let deprecatedCleanupStarted = OSAllocatedUnfairLock(initialState: false)
+    nonisolated private static let deprecatedGGUFFileNames: [String] = [
+        "smollm2-360m-instruct-q8_0.gguf",
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "Qwen3-0.6B-Q8_0.gguf",
+        "Llama-3.2-1B-Instruct-Q4_0.gguf",
+        "gemma-3-1b-it-Q4_K_M.gguf",
+        "LFM2.5-1.2B-Instruct-Q5_K_M.gguf",
+        "Qwen3.5-0.8B-Q8_0.gguf",
+        "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+        "OLMo-2-0425-1B-Instruct-Q4_K_M.gguf"
+    ]
+
+    init() {
+        scheduleDeprecatedModelCleanupIfNeeded()
+    }
 
     var isInstalled: Bool {
         if case .installedDirect = status { return true }
@@ -58,10 +74,36 @@ final class DictationS1Downloader {
     }
 
     func checkStatus() async {
+        scheduleDeprecatedModelCleanupIfNeeded()
         refreshInstalledModels()
         if case .downloading = status { return }
         status = .checking
         syncInstalledStatus()
+    }
+
+    private func scheduleDeprecatedModelCleanupIfNeeded() {
+        let shouldRun = Self.deprecatedCleanupStarted.withLock { started in
+            guard !started else { return false }
+            started = true
+            return true
+        }
+        guard shouldRun else { return }
+        Task.detached(priority: .utility) {
+            Self.removeDeprecatedTextModelsOffMain()
+        }
+    }
+
+    nonisolated static func removeDeprecatedTextModelsOffMain(modelsTextDirectory: URL? = nil) {
+        let fm = FileManager.default
+        let textDir = modelsTextDirectory
+            ?? fm.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support/szcast/Models/text", isDirectory: true)
+        guard fm.fileExists(atPath: textDir.path) else { return }
+        for fileName in deprecatedGGUFFileNames {
+            let fileURL = textDir.appendingPathComponent(fileName, isDirectory: false)
+            guard fm.fileExists(atPath: fileURL.path) else { continue }
+            try? fm.removeItem(at: fileURL)
+        }
     }
 
     private func syncInstalledStatus() {

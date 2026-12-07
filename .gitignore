@@ -95,3 +95,8 @@ Index.md
 
 .vercel
 .env*
+
+# Local upstream radar sync watermarks
+.enviouswispr-synced
+.macparakeet-synced
+.upstream-synced

@@ -77,7 +77,7 @@ actor GroqAudioService {
 
         // 4. Contextual vocabulary & surrounding snippet prompt (bounded to stay within Whisper limits)
         if let trimmedPrompt = prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedPrompt.isEmpty {
-            let safePrompt = trimmedPrompt.count > 700 ? String(trimmedPrompt.suffix(700)) : trimmedPrompt
+            let safePrompt = trimmedPrompt.count > 700 ? String(trimmedPrompt.prefix(700)) : trimmedPrompt
             body.append("--\(boundary)\r\n".data(using: .utf8)!)
             body.append("Content-Disposition: form-data; name=\"prompt\"\r\n\r\n".data(using: .utf8)!)
             body.append("\(safePrompt)\r\n".data(using: .utf8)!)

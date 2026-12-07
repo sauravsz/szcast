@@ -2036,6 +2036,22 @@ struct AIProviderTests {
         expect(reopened.defaultModel == nil, "clearing the default AI model stays unset cleanly")
         reopened.removeConnection(id: secondID)
         expect(reopened.cleanupModel == nil, "removing a connection clears its cleanup model")
+
+        let staleLocalSuite = "AIProviderTests.staleLocalText"
+        let staleLocalDefaults = isolatedDefaults(staleLocalSuite)
+        defer { discardSuite(staleLocalSuite, staleLocalDefaults) }
+        if let encoded = try? JSONEncoder().encode(AIModelSelection.localText(model: "qwen3-0.6b")) {
+            staleLocalDefaults.set(encoded, forKey: AppSettingsKey.aiDefaultModel.rawValue)
+            staleLocalDefaults.set(encoded, forKey: AppSettingsKey.aiCleanupModel.rawValue)
+        }
+        staleLocalDefaults.set(
+            ["localText": ["qwen3-0.6b", "s1-mini"]],
+            forKey: AppSettingsKey.aiShownModels.rawValue
+        )
+        let healed = AISettingsStore(defaults: staleLocalDefaults)
+        expect(healed.defaultModel != .localText(model: "qwen3-0.6b"), "removed localText defaultModel is repaired")
+        expect(healed.cleanupModel == nil, "removed localText cleanupModel is cleared")
+        expect(healed.shownModels["localText"] == nil, "stale localText entries are pruned cleanly")
     }
 
     static func installedModelLoadingPreferencePersists() {

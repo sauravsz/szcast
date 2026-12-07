@@ -478,10 +478,10 @@ struct AIProvidersPanel: View {
             )
         } else {
             DashboardSettingsCard(
-                title: "Local Text Models (GGUF)",
+                title: "S1-mini 1.0 (GGUF)",
                 footer: """
-                    Models downloaded under Model Library → Text Models serve both Dictation \
-                    cleanup and szcast AI (Chat, Quick Actions, Notetaker).
+                    S1-mini 1.0 downloaded under Model Library → Models serves Dictation \
+                    cleanup and szcast AI (Chat, Quick Actions).
                     """
             ) {
                 LabeledContent("Engine") {
@@ -489,8 +489,8 @@ struct AIProvidersPanel: View {
                         .foregroundStyle(DashboardPalette.muted)
                 }
                 DashboardDivider()
-                LabeledContent("Downloaded models") {
-                    Text("\(installed.count) installed")
+                LabeledContent("Model") {
+                    Text(installed.isEmpty ? "Not downloaded" : "S1-mini 1.0 ready")
                         .foregroundStyle(DashboardPalette.muted)
                 }
             }
@@ -976,7 +976,7 @@ struct AIProvidersPanel: View {
         switch route {
         case .appleIntelligence: return AppleIntelligence.title
         case .ollama: return "Ollama (Local)"
-        case .localText: return "Local Text Models"
+        case .localText: return "S1-mini 1.0"
         case .installed(let kind): return kind.title
         case .api(let id):
             return settings.connection(id: id)?.title ?? String(localized: "API Connection")
@@ -988,7 +988,7 @@ struct AIProvidersPanel: View {
         case .appleIntelligence: return String(localized: "On this Mac · No account needed")
         case .ollama:
             return "Local Ollama · \(OllamaHardwareCatalog.installedRAMGigabytes) GB Mac RAM"
-        case .localText: return String(localized: "On-device GGUF · Shared with Model Library")
+        case .localText: return String(localized: "On-device GGUF · Model Library → Models")
         case .installed(let kind): return String(localized: "Installed command · \(kind.command)")
         case .api(let id):
             let provider = settings.connection(id: id)?.provider.title ?? ""
@@ -1011,8 +1011,8 @@ struct AIProvidersPanel: View {
             return "Local · \(OllamaHardwareCatalog.installedRAMGigabytes) GB RAM"
         case .localText:
             guard settings.isRouteEnabled(.localText) else { return String(localized: "Off") }
-            let count = installedLocalTextModels.count
-            return count == 0 ? String(localized: "No GGUF downloaded") : modelCount(count)
+            return installedLocalTextModels.isEmpty
+                ? String(localized: "No GGUF downloaded") : String(localized: "Ready")
         case .installed(let kind):
             guard settings.enabledInstalledProviders.contains(kind) else {
                 return String(localized: "Off")
@@ -1241,6 +1241,7 @@ private struct AIProviderTile: View {
 extension AISettingsStore {
     /// Moves the default model off any route that just went away, or onto its current catalogue.
     func reconcile(subscription: ChatGPTSubscriptionManager, installedAI: InstalledAIManager) {
+        reconcileLocalTextModels()
         let enabled = enabledInstalledProviders
         reconcile(
             codexModels: enabled.contains(.codex) ? subscription.models : [],
