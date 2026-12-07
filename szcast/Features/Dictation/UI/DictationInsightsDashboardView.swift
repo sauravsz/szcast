@@ -121,6 +121,7 @@ struct DictationInsightsDashboardView: View {
 
     var body: some View {
         let _ = settings.appThemePreset
+        let vpStore = coordinator.voiceProfileStore
         ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 16) {
                 headerBand
@@ -136,7 +137,19 @@ struct DictationInsightsDashboardView: View {
                     subtitle: selectedWindow.cadenceSubtitle
                 )
 
-                // Row 3: Workflow by App & Recent Captures
+                // Row 3: Interactive Voice Profile Archetype Card
+                VoiceProfileSummaryCard(
+                    profile: vpStore.profile,
+                    totalWords: vpStore.totalWords,
+                    wordsRemaining: vpStore.wordsRemainingUntilNextUpdate,
+                    progressFraction: vpStore.progressFraction,
+                    isGenerating: vpStore.isGenerating
+                ) {
+                    coordinator.refreshVoiceProfileIfEligible()
+                    showingVoiceProfileSheet = true
+                }
+
+                // Row 4: Workflow by App & Recent Captures
                 bottomBentoRow
             }
             .padding(.horizontal, 20)
@@ -302,19 +315,9 @@ struct DictationInsightsDashboardView: View {
     // MARK: - Row 1: Bento Hero Row
 
     private var heroBentoRow: some View {
-        let vpStore = coordinator.voiceProfileStore
-        return HStack(alignment: .top, spacing: 12) {
-            VelocityHeroCard(
-                metrics: cachedMetrics,
-                voiceProfile: vpStore.profile,
-                totalWords: vpStore.totalWords,
-                isGeneratingProfile: vpStore.isGenerating,
-                onOpenVoiceProfile: {
-                    coordinator.refreshVoiceProfileIfEligible()
-                    showingVoiceProfileSheet = true
-                }
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(alignment: .top, spacing: 12) {
+            VelocityHeroCard(metrics: cachedMetrics)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             NeuralCraftCard(
                 metrics: cachedMetrics,
@@ -569,43 +572,10 @@ private struct HoverableStatRow<Trailing: View>: View {
 
 private struct VelocityHeroCard: View {
     let metrics: DictationIntelligenceMetrics
-    let voiceProfile: DictationVoiceProfile?
-    let totalWords: Int
-    let isGeneratingProfile: Bool
-    let onOpenVoiceProfile: () -> Void
     @State private var isComparingHover = false
-    @State private var isPillHovered = false
 
     private var wpmGain: Int {
         max(0, metrics.wordsPerMinute - 45)
-    }
-
-    private var isUnlocked: Bool {
-        totalWords >= DictationVoiceMilestones.unlockWords
-    }
-
-    private var pillSymbol: String {
-        voiceProfile?.archetype.systemSymbol ?? (isUnlocked ? "waveform" : "sparkles")
-    }
-
-    private var pillTitle: String {
-        if let voiceProfile, isUnlocked {
-            return voiceProfile.archetype.title
-        }
-        if isUnlocked && isGeneratingProfile {
-            return String(localized: "Building...")
-        }
-        if isUnlocked {
-            return String(localized: "Voice Profile")
-        }
-        return "\(totalWords)/\(DictationVoiceMilestones.unlockWords)"
-    }
-
-    private var pillHelp: String {
-        if let voiceProfile, isUnlocked {
-            return String(localized: "Open \(voiceProfile.archetype.title) Voice Profile")
-        }
-        return String(localized: "Open Voice Profile")
     }
 
     var body: some View {
@@ -620,46 +590,21 @@ private struct VelocityHeroCard: View {
 
                     Spacer(minLength: 4)
 
-                    Button(action: onOpenVoiceProfile) {
-                        HStack(spacing: 4) {
-                            if isUnlocked && isGeneratingProfile && voiceProfile == nil {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .scaleEffect(0.55)
-                                    .frame(width: 10, height: 10)
-                            } else {
-                                Image(systemName: pillSymbol)
-                                    .dashboardJakartaFont(size: 8.5, weight: .bold)
-                                    .foregroundStyle(DashboardPalette.rausch)
-                            }
-
-                            Text(pillTitle)
-                                .dashboardJakartaFont(size: 10, weight: .semibold)
-                                .foregroundStyle(DashboardPalette.ink)
-                                .lineLimit(1)
-                                .fixedSize()
-
-                            Image(systemName: "chevron.right")
-                                .dashboardJakartaFont(size: 7.5, weight: .bold)
-                                .foregroundStyle(isPillHovered ? DashboardPalette.rausch : DashboardPalette.muted)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(isPillHovered ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
-                        .clipShape(Capsule())
-                        .overlay(
-                            Capsule().stroke(
-                                isPillHovered ? DashboardPalette.rausch.opacity(0.45) : DashboardPalette.hairline,
-                                lineWidth: 1
-                            )
-                        )
-                        .scaleEffect(isPillHovered ? 1.03 : 1.0)
+                    HStack(spacing: 4) {
+                        Image(systemName: "bolt.fill")
+                            .dashboardJakartaFont(size: 8.5, weight: .bold)
+                            .foregroundStyle(DashboardPalette.rausch)
+                        Text(metrics.wordsPerMinute > 0 ? "\(metrics.speedMultiplier)x" : String(localized: "Ready"))
+                            .dashboardJakartaFont(size: 10, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
+                            .lineLimit(1)
+                            .fixedSize()
                     }
-                    .buttonStyle(.plain)
-                    .animation(DashboardMetricsMotion.pop, value: isPillHovered)
-                    .onHover { isPillHovered = $0 }
-                    .help(pillHelp)
-                    .accessibilityLabel(pillHelp)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(DashboardPalette.surfaceSoft)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
                 }
 
                 // Rating centerpiece flanked by laurel ornaments
@@ -698,7 +643,7 @@ private struct VelocityHeroCard: View {
                 // Interactive speed comparison track
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text(metrics.wordsPerMinute > 0 ? "vs 45 WPM · \(metrics.speedMultiplier)x" : "vs 45 WPM")
+                        Text("vs 45 WPM")
                             .dashboardJakartaFont(size: 10.5, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -748,6 +693,195 @@ private struct VelocityHeroCard: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+}
+
+// MARK: - Row 3: Dedicated Dynamic Voice Profile Card
+
+private struct VoiceProfileSummaryCard: View {
+    let profile: DictationVoiceProfile?
+    let totalWords: Int
+    let wordsRemaining: Int
+    let progressFraction: Double
+    let isGenerating: Bool
+    let onOpen: () -> Void
+
+    @State private var isHovered = false
+
+    private var isUnlocked: Bool {
+        totalWords >= DictationVoiceMilestones.unlockWords
+    }
+
+    private var accessibilityPrompt: String {
+        if let profile, isUnlocked {
+            return String(localized: "Open \(profile.archetype.title) Voice Profile")
+        }
+        return String(localized: "Open Voice Profile")
+    }
+
+    private var headlineText: String {
+        if let profile, isUnlocked {
+            return profile.archetype.title
+        }
+        if isUnlocked && isGenerating {
+            return String(localized: "Building...")
+        }
+        if isUnlocked {
+            return String(localized: "Voice Profile")
+        }
+        return String(localized: "Unlock Your Voice Profile")
+    }
+
+    private var subtitleText: String {
+        if let profile, isUnlocked {
+            return profile.profileBlurb
+        }
+        if isUnlocked {
+            return String(localized: "Analyzing spoken cadence, recurring catchphrases, and workflows on-device.")
+        }
+        let remStr = DashboardFormatters.number(wordsRemaining)
+        return String(
+            localized: """
+                Dictate \(remStr) more words to uncover your speaking archetype, recurring \
+                catchphrases, most corrected terms, and peak hours on this Mac.
+                """
+        )
+    }
+
+    var body: some View {
+        Button(action: onOpen) {
+            DashboardInteractiveCard(highlightBorderOnHover: true) {
+                HStack(alignment: .center, spacing: 16) {
+                    leadingArtwork
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 8) {
+                            Text(String(localized: "VOICE PROFILE"))
+                                .dashboardJakartaFont(size: 9.5, weight: .bold)
+                                .tracking(0.8)
+                                .foregroundStyle(DashboardPalette.muted)
+                                .lineLimit(1)
+
+                            statusPill
+                        }
+
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(headlineText)
+                                .dashboardJakartaFont(size: 18, weight: .semibold)
+                                .foregroundStyle(DashboardPalette.ink)
+                                .lineLimit(1)
+
+                            if isGenerating && profile != nil {
+                                ProgressView()
+                                    .controlSize(.mini)
+                            }
+                        }
+
+                        Text(subtitleText)
+                            .dashboardJakartaFont(size: 12)
+                            .foregroundStyle(DashboardPalette.body)
+                            .lineSpacing(2)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .multilineTextAlignment(.leading)
+
+                        if !isUnlocked {
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule()
+                                        .fill(DashboardPalette.surfaceSoft)
+                                        .frame(height: 4)
+                                    Capsule()
+                                        .fill(DashboardPalette.rausch)
+                                        .frame(width: max(8, geo.size.width * CGFloat(progressFraction)), height: 4)
+                                }
+                            }
+                            .frame(maxWidth: 260, maxHeight: 4)
+                            .padding(.top, 2)
+                        }
+                    }
+
+                    Spacer(minLength: 12)
+
+                    trailingOpenBadge
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .animation(DashboardMetricsMotion.pop, value: isHovered)
+        .help(accessibilityPrompt)
+        .accessibilityLabel(accessibilityPrompt)
+    }
+
+    @ViewBuilder
+    private var leadingArtwork: some View {
+        if let profile, isUnlocked {
+            VoiceArchetypeArtwork(archetype: profile.archetype)
+                .frame(width: 96, height: 96)
+                .scaleEffect(64.0 / 96.0)
+                .frame(width: 64, height: 64)
+        } else if isUnlocked && isGenerating {
+            ZStack {
+                Circle()
+                    .fill(DashboardPalette.rauschSoft.opacity(0.65))
+                    .frame(width: 64, height: 64)
+                ProgressView()
+                    .controlSize(.small)
+            }
+        } else {
+            VoiceArchetypeArtwork(archetype: .taskJuggler)
+                .frame(width: 96, height: 96)
+                .scaleEffect(64.0 / 96.0)
+                .frame(width: 64, height: 64)
+                .opacity(0.75)
+        }
+    }
+
+    @ViewBuilder
+    private var statusPill: some View {
+        if profile != nil, isUnlocked {
+            let remStr = DashboardFormatters.number(wordsRemaining)
+            DashboardStatusBadge(
+                text: String(localized: "Next update in \(remStr) more words"),
+                style: .neutral
+            )
+        } else if !isUnlocked {
+            let wordsDone = DashboardFormatters.number(totalWords)
+            let unlockGoal = DashboardFormatters.number(DictationVoiceMilestones.unlockWords)
+            DashboardStatusBadge(
+                text: String(localized: "\(wordsDone) / \(unlockGoal) dictated words"),
+                style: .neutral
+            )
+        }
+    }
+
+    private var trailingOpenBadge: some View {
+        HStack(spacing: 5) {
+            if let profile, isUnlocked {
+                Image(systemName: profile.archetype.systemSymbol)
+                    .dashboardJakartaFont(size: 9.5, weight: .bold)
+                    .foregroundStyle(DashboardPalette.rausch)
+            }
+            Text(String(localized: "Voice Profile"))
+                .dashboardJakartaFont(size: 11, weight: .semibold)
+                .foregroundStyle(DashboardPalette.ink)
+                .lineLimit(1)
+                .fixedSize()
+            Image(systemName: "chevron.right")
+                .dashboardJakartaFont(size: 8.5, weight: .bold)
+                .foregroundStyle(isHovered ? DashboardPalette.rausch : DashboardPalette.muted)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(isHovered ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
+        .clipShape(Capsule())
+        .overlay(
+            Capsule().stroke(
+                isHovered ? DashboardPalette.rausch.opacity(0.45) : DashboardPalette.hairline,
+                lineWidth: 1
+            )
+        )
     }
 }
 
