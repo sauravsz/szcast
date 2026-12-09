@@ -1759,9 +1759,9 @@
   }
   .cta-rings-grid {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
     align-items: center;
-    gap: clamp(32px, 5vw, 72px);
+    gap: clamp(32px, 5vw, 68px);
   }
   @media (max-width: 860px) { .cta-rings-grid { grid-template-columns: 1fr; } }
   .cta-rings-title {
@@ -1771,45 +1771,158 @@
     letter-spacing: -0.04em;
     margin: 0;
   }
-  .rings-wrap {
-    position: relative;
-    width: min(100%, 480px);
-    aspect-ratio: 1;
-    justify-self: center;
-  }
-  .rings-dots, .rings-orbit {
-    position: absolute;
-    inset: 0;
-  }
-  .rings-orbit { will-change: transform; }
-  .rings-dots circle {
-    fill: none;
-    stroke: var(--muted);
-    stroke-opacity: 0.38;
-    stroke-width: 2.5;
-    stroke-linecap: round;
-    stroke-dasharray: 0.1 16;
-  }
-  .rings-orbit svg { width: 100%; height: 100%; overflow: visible; }
-  .rings-orbit text {
-    fill: var(--body);
-    font-family: var(--font-mono);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-  .rings-orbit[data-accent] text { fill: var(--accent); }
-  .rings-disc {
-    position: absolute;
-    inset: 34%;
-    border-radius: 50%;
+  .cta-console-core {
+    padding: 20px;
     background: var(--card);
-    border: 2px solid var(--hairline);
+    display: grid;
+    gap: 18px;
+  }
+  .cta-console-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--hairline-soft);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .cta-console-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .cta-console-brand img {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+  }
+  .cta-console-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .cta-console-pill i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .cta-keystage {
+    position: relative;
+    min-height: 146px;
+    border-radius: 16px;
+    border: 1px solid var(--hairline-soft);
+    background:
+      radial-gradient(240px 140px at 50% 54%, var(--accent-glow), transparent 72%),
+      var(--canvas);
     display: grid;
     place-items: center;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+    overflow: hidden;
+    padding: 20px 14px;
   }
-  .rings-disc img { width: 56%; height: 56%; border-radius: 22%; }
+  .cta-keystroke-wave {
+    position: absolute;
+    width: 116px;
+    height: 116px;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    opacity: 0;
+    pointer-events: none;
+    transform: scale(0.6);
+  }
+  .cta-keystage.is-strike .cta-keystroke-wave {
+    animation: keyStrikeWave 0.65s var(--ease-out);
+  }
+  @keyframes keyStrikeWave {
+    0% { opacity: 0.72; transform: scale(0.55); }
+    100% { opacity: 0; transform: scale(2.15); }
+  }
+  .cta-keycap-row {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  .kbd-3d {
+    min-width: 58px;
+    height: 58px;
+    padding: 0 18px;
+    border-radius: 13px;
+    background: linear-gradient(180deg, var(--surface-alt) 0%, var(--surface) 100%);
+    border: 1px solid var(--hairline);
+    border-top-color: rgba(255, 255, 255, 0.2);
+    box-shadow: 0 6px 0 var(--surface), 0 14px 26px rgba(0, 0, 0, 0.65);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-mono);
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+    transition: transform 0.18s var(--ios-spring), box-shadow 0.18s var(--ios-spring), border-color 0.2s, color 0.2s;
+  }
+  .cta-keystage.is-strike .kbd-3d {
+    transform: translateY(4px);
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 2px 0 var(--surface), 0 6px 16px rgba(0, 0, 0, 0.5), 0 0 24px var(--accent-glow);
+  }
+  .cta-readout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 14px 16px;
+    border-radius: 13px;
+    background: var(--surface);
+    border: 1px solid var(--hairline-soft);
+    transition: border-color 0.25s;
+  }
+  .cta-readout b {
+    display: block;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 2px;
+  }
+  .cta-readout span {
+    display: block;
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.45;
+  }
+  .cta-readout-tag {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 5px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  @media (max-width: 520px) {
+    .cta-readout { flex-direction: column; align-items: flex-start; gap: 10px; }
+  }
+  .cta-key-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
 
   /* ── Canvas Dissolve Curtain & Oversized Wordmark Footer ── */
   .site-foot {
@@ -3271,16 +3384,39 @@ cd szcast
         </div>
       </div>
 
-      <div class="rings-wrap" id="cta-rings" aria-hidden="true">
-        <svg class="rings-dots" viewBox="0 0 1000 1000">
-          <circle cx="500" cy="500" r="418" />
-          <circle cx="500" cy="500" r="330" />
-          <circle cx="500" cy="500" r="246" />
-        </svg>
-        <div class="rings-orbit" data-ring="0"><svg viewBox="0 0 1000 1000"><defs><path id="r-p0" d="M 500 38 a 462 462 0 1 1 0 924 a 462 462 0 1 1 0 -924" /></defs><text font-size="29"><textPath href="#r-p0" textLength="2898" lengthAdjust="spacing">WORKS OFFLINE · ONE KEYSTROKE · PRIVATE ON MAC · WORKS OFFLINE · ONE KEYSTROKE · PRIVATE ON MAC · </textPath></text></svg></div>
-        <div class="rings-orbit" data-ring="1"><svg viewBox="0 0 1000 1000"><defs><path id="r-p1" d="M 500 128 a 372 372 0 1 1 0 744 a 372 372 0 1 1 0 -744" /></defs><text font-size="25"><textPath href="#r-p1" textLength="2332" lengthAdjust="spacing">VOICE DICTATION · FLOW NOTES · WORD ATLAS · VOICE DICTATION · FLOW NOTES · WORD ATLAS · </textPath></text></svg></div>
-        <div class="rings-orbit" data-ring="2" data-accent><svg viewBox="0 0 1000 1000"><defs><path id="r-p2" d="M 500 214 a 286 286 0 1 1 0 572 a 286 286 0 1 1 0 -572" /></defs><text font-size="22"><textPath href="#r-p2" textLength="1792" lengthAdjust="spacing">KEESZ VAULT · TOTP 2FA · S1-MINI POLISH · KEESZ VAULT · TOTP 2FA · S1-MINI POLISH · </textPath></text></svg></div>
-        <div class="rings-disc"><img src="docs-images/icon.png" alt="" /></div>
+      <div class="bezel" id="cta-console">
+        <div class="bezel-core cta-console-core">
+          <div class="cta-console-bar">
+            <div class="cta-console-brand">
+              <img src="docs-images/icon.png" alt="szcast icon" width="24" height="24" />
+              <span>szcast 2.0.1</span>
+            </div>
+            <span class="cta-console-pill mono"><i aria-hidden="true"></i>Apple silicon</span>
+          </div>
+
+          <div class="cta-keystage" id="cta-keystage">
+            <div class="cta-keystroke-wave" aria-hidden="true"></div>
+            <div class="cta-keycap-row" id="cta-keycaps" aria-live="polite">
+              <span class="kbd-3d">⌘</span>
+              <span class="kbd-3d">Space</span>
+            </div>
+          </div>
+
+          <div class="cta-readout">
+            <div>
+              <b id="cta-act-title">Open Command Palette</b>
+              <span id="cta-act-sub">Find apps, files, calculations, and saved links right over your active window.</span>
+            </div>
+            <span class="cta-readout-tag mono" id="cta-act-tag">Instant launch</span>
+          </div>
+
+          <div class="cta-key-tabs" id="cta-key-tabs" role="tablist" aria-label="Shortcut examples">
+            <button type="button" class="q-pill is-active" data-key-preset="launcher" role="tab" aria-selected="true">⌘ Space · Launcher</button>
+            <button type="button" class="q-pill" data-key-preset="dictate" role="tab" aria-selected="false">Fn · Dictation</button>
+            <button type="button" class="q-pill" data-key-preset="notes" role="tab" aria-selected="false">⌥ N · Notes</button>
+            <button type="button" class="q-pill" data-key-preset="clipboard" role="tab" aria-selected="false">⌘⇧V · Queue</button>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -3570,15 +3706,82 @@ cd szcast
     });
   }
 
-  /* Register Rotating Velocity Rings CTA (#cta-rings) */
-  var ringEls = document.querySelectorAll('#cta-rings [data-ring]');
-  var ringsWrap = document.getElementById('cta-rings');
-  var ringsVisible = false;
-  var ringCfg = [
-    { speed: 5.5, angle: -8 },
-    { speed: -8.5, angle: 30 },
-    { speed: 12.5, angle: 64 }
-  ];
+  /* Interactive Mac Shortcut & Response Console (#cta-console) */
+  var ctaConsole = document.getElementById('cta-console');
+  var ctaKeystage = document.getElementById('cta-keystage');
+  var ctaKeycaps = document.getElementById('cta-keycaps');
+  var ctaActTitle = document.getElementById('cta-act-title');
+  var ctaActSub = document.getElementById('cta-act-sub');
+  var ctaActTag = document.getElementById('cta-act-tag');
+  var ctaTabs = Array.from(document.querySelectorAll('#cta-key-tabs [data-key-preset]'));
+  var ctaConsoleVisible = false;
+  var ctaAutoTimer = null;
+  var ctaOrder = ['launcher', 'dictate', 'notes', 'clipboard'];
+  var ctaIdx = 0;
+  var ctaPresets = {
+    launcher: {
+      keys: ['⌘', 'Space'],
+      title: 'Open Command Palette',
+      sub: 'Find apps, files, calculations, and saved links right over your active window.',
+      tag: 'Instant launch'
+    },
+    dictate: {
+      keys: ['Fn'],
+      title: 'Speak & Polish Offline',
+      sub: 'Hold once anywhere to transcribe speech and clean formatting locally on Mac.',
+      tag: 'On-device AI'
+    },
+    notes: {
+      keys: ['⌥', 'N'],
+      title: 'Toggle Floating Notes',
+      sub: 'Write Markdown notes with callouts, tables, checklists, and links in seconds.',
+      tag: 'Live Markdown'
+    },
+    clipboard: {
+      keys: ['⌘', '⇧', 'V'],
+      title: 'Cycle Paste Queue',
+      sub: 'Step through copied lines, colors, and images in exact sequence across apps.',
+      tag: 'Local history'
+    }
+  };
+  function applyCtaPreset(name, withStrike) {
+    var cfg = ctaPresets[name];
+    if (!cfg || !ctaKeycaps) return;
+    ctaKeycaps.innerHTML = cfg.keys.map(function (k) { return '<span class="kbd-3d">' + k + '</span>'; }).join('');
+    if (ctaActTitle) ctaActTitle.textContent = cfg.title;
+    if (ctaActSub) ctaActSub.textContent = cfg.sub;
+    if (ctaActTag) ctaActTag.textContent = cfg.tag;
+    ctaTabs.forEach(function (btn) {
+      var active = btn.getAttribute('data-key-preset') === name;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+    if (withStrike && ctaKeystage && !reduced) {
+      ctaKeystage.classList.remove('is-strike');
+      void ctaKeystage.offsetWidth;
+      ctaKeystage.classList.add('is-strike');
+    }
+  }
+  ctaTabs.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (ctaAutoTimer) { clearInterval(ctaAutoTimer); ctaAutoTimer = null; }
+      var name = btn.getAttribute('data-key-preset');
+      ctaIdx = Math.max(0, ctaOrder.indexOf(name));
+      applyCtaPreset(name, true);
+    });
+  });
+  function syncCtaAuto() {
+    if (ctaConsoleVisible && !reduced && !ctaAutoTimer) {
+      ctaAutoTimer = setInterval(function () {
+        if (!ctaConsoleVisible || document.hidden) return;
+        ctaIdx = (ctaIdx + 1) % ctaOrder.length;
+        applyCtaPreset(ctaOrder[ctaIdx], true);
+      }, 3200);
+    } else if ((!ctaConsoleVisible || reduced) && ctaAutoTimer) {
+      clearInterval(ctaAutoTimer);
+      ctaAutoTimer = null;
+    }
+  }
 
   /* Register Canvas Pixel-Dissolve Footer (#foot-dissolve) */
   var disWrap = document.getElementById('foot-dissolve');
@@ -3766,16 +3969,19 @@ cd szcast
     var animVisObs = new IntersectionObserver(function (entries) {
       for (var k = 0; k < entries.length; k++) {
         var e = entries[k];
-        if (e.target === ringsWrap) ringsVisible = e.isIntersecting;
-        else if (e.target === disWrap) disVisible = e.isIntersecting;
+        if (e.target === disWrap) disVisible = e.isIntersecting;
+        else if (e.target === ctaConsole) {
+          ctaConsoleVisible = e.isIntersecting;
+          syncCtaAuto();
+        }
       }
-      if (ringsVisible || disVisible) scheduleMotion();
+      if (disVisible) scheduleMotion();
     }, { rootMargin: '180px 0px' });
-    if (ringsWrap) animVisObs.observe(ringsWrap);
     if (disWrap) animVisObs.observe(disWrap);
+    if (ctaConsole) animVisObs.observe(ctaConsole);
   } else {
-    ringsVisible = true;
     disVisible = true;
+    ctaConsoleVisible = true;
   }
 
   window.addEventListener('scroll', function () {
@@ -3783,10 +3989,11 @@ cd szcast
     scheduleMotion();
   }, { passive: true });
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && (ringsVisible || disVisible || dirtyScroll)) {
+    if (!document.hidden && (disVisible || dirtyScroll)) {
       lastTime = performance.now();
       scheduleMotion();
     }
+    syncCtaAuto();
   });
 
   function updateAllMotion(now) {
@@ -3863,21 +4070,12 @@ cd szcast
       }
     }
 
-    /* Velocity-driven Rotating Rings (only when visible) */
-    if (!reduced && ringsVisible && ringEls.length) {
-      var mult = 1 + Math.min(Math.abs(scrollVel) / 280, 7);
-      for (var r = 0; r < ringEls.length; r++) {
-        ringCfg[r].angle = (ringCfg[r].angle + ringCfg[r].speed * mult * dt) % 360;
-        ringEls[r].style.transform = 'rotate(' + ringCfg[r].angle.toFixed(2) + 'deg)';
-      }
-    }
-
     /* Fluid GPU-Sprite Canvas Dissolve Footer (only when visible) */
     if (!reduced && disVisible && disWrap) {
       drawDissolve(now);
     }
 
-    if (!reduced && (moved || counterActive || ringsVisible || disVisible || Math.abs(scrollVel) > 0.5)) {
+    if (!reduced && (moved || counterActive || disVisible || Math.abs(scrollVel) > 0.5)) {
       scheduleMotion();
     }
   }
