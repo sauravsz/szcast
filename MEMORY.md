@@ -578,6 +578,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 
 ## Session History
 
+### 2026-12-09 — Session 3 (22:18) · 60fps Fluid Canvas Dissolve & Zero-Thrash Scroll Loop (`29151457`)
+- **Commit / Deploy**: `29151457` on `origin/main` (`site/index.html` +248/-95), auto-deployed to `https://szcast.vercel.app/` (no GitHub Release, no changes to `/Applications/szcast.app`).
+- **Fluid Canvas Dissolve (`#foot-dissolve`, `site/index.html`)**: Replaced per-frame `getComputedStyle(root)` + 2,000+ CPU `fillText()` calls + discrete `Math.floor(now / 180)` 5.5fps snapping with a pre-rendered offscreen `<canvas>` 3-tint glyph sprite atlas (`buildDisAtlas()`, refreshed only on resize/theme change), single-path batched `fill()` floor tiles with cubic bottom-seam anchor (`py + py^3 * 0.35`), smooth continuous multi-frequency wave drift, and phase-locked cosine fades (`pulse = 0.5 - 0.5 * cos(phase)`) so character switches occur strictly at zero alpha.
+- **Scroll & Compositor Hardening (`updateAllMotion`, `.covered-stage`, `.nav-box`)**: Cached `trackedSections` geometry in `measureAll()`, gated scroll/nav DOM writes strictly on `scrollY` deltas, added `IntersectionObserver` (`180px` margin) + idle RAF sleep when `#cta-rings` and `#foot-dissolve` are offscreen, removed permanent full-page `will-change: transform` from `.covered-stage`, and trimmed fixed navbar blur (`22px -> 14px`) with `contain: layout style` (`contain: strict` on `.foot-dissolve`).
+- **Verification**: `./Scripts/lint.sh` (`✓ lint-clean`), headless Chromium CDP benchmark across `89` consecutive `2x` Retina frames with `#cta-rings` and `#foot-dissolve` live (`avgFrameMs: 16.67`, `p95FrameMs: 16.7`, `maxFrameMs: 16.8`, `estFps: 60`), zero desktop/mobile horizontal overflow, zero console/page errors, plus live theme-switch palette refresh visually verified.
+
 ### 2026-12-09 — Session 2 (22:07) · Clean Screenshot Retakes & Gallery Reframing (`61ed5ef7`)
 - **Commit / Deploy**: `61ed5ef7` on `origin/main` (7 files changed: `site/index.html`, `site/assets/{dictation,extended-features,model-library,notes,quicklinks,word-atlas}.webp`), auto-deployed to `https://szcast.vercel.app/` (no GitHub Release, no changes to `/Applications/szcast.app`).
 - **Isolated Dev Retakes (`com.sauravsz.szcast.dev`, temporary `build/` removed)**: Seeded synthetic developer dictation records (`652` words across 28 records unlocking `Systems Architect` Voice Profile), `5` auto-learned `CustomWord` entries (`Kubernetes`, `FastAPI`, `Parakeet`, `SwiftUI`, `PostgreSQL`) + `12` Word Atlas entries (with local folder/Markdown auto-scan disabled), clean `Notes/LaunchGuide.md`, and `8 of 9` active Extended Features toggles (`calendarEnabled` left dormant). Re-captured cleanly via `screencapture` (`cwebp -q 90`) and updated explicit `<img>` `width`/`height` dimensions in `site/index.html`:
@@ -650,7 +656,7 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 - **Verification**: Debug `xcodebuild` (`DEBUG_BUILD_OK`), `./Scripts/lint.sh` (`✓ lint-clean`), full `./Scripts/run-tests.sh` (`All 143 harness(es) passed in 273s`), signed Release `./Scripts/build-dmg.sh`, and `codesign --verify --deep --strict /Applications/szcast.app` passed.
 
 ## Active State & Next Steps
-- **Active State (`2026-12-09`)**: Website overhauled and screenshots retaken cleanly from isolated `szcast Dev` (`61ed5ef7` -> `https://szcast.vercel.app/`, no GitHub Release), `.enviouswispr-synced` & `.macparakeet-synced` untracked and gitignored, `./Scripts/lint.sh` (`✓ lint-clean`), `./Scripts/run-tests.sh` (`143/143` harnesses on `c3041fdc`), and signed Release `/Applications/szcast.app` (`2.0.1`) passing.
+- **Active State (`2026-12-09`)**: Website overhauled, clean isolated `szcast Dev` screenshots live, and fluid 60fps canvas/scroll motion pushed (`29151457` -> `https://szcast.vercel.app/`, no GitHub Release), `.enviouswispr-synced` & `.macparakeet-synced` untracked and gitignored, `./Scripts/lint.sh` (`✓ lint-clean`), `./Scripts/run-tests.sh` (`143/143` harnesses on `c3041fdc`), and signed Release `/Applications/szcast.app` (`2.0.1`) passing.
 - **Immediate Next Steps**:
   1. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
 
