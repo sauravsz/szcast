@@ -328,7 +328,6 @@
     position: relative;
     transform-origin: 50% 100%;
     transform: scale(calc(1 - var(--cover, 0) * 0.045));
-    will-change: transform;
   }
   .covered-stage::after {
     content: "";
@@ -385,7 +384,7 @@
     position: fixed;
     top: 14px;
     left: 50%;
-    transform: translateX(-50%);
+    transform: translate3d(-50%, 0, 0);
     z-index: 80;
     width: max-content;
     max-width: calc(100vw - 24px);
@@ -398,9 +397,10 @@
     padding: 6px;
     border-radius: 14px;
     background: var(--glass);
-    backdrop-filter: blur(22px) saturate(180%);
-    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
     border: 1px solid var(--hairline);
+    contain: layout style;
     box-shadow: 0 18px 40px -16px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     transition: background-color 0.4s var(--ios-sheet), border-color 0.4s var(--ios-sheet);
   }
@@ -1781,6 +1781,7 @@
     position: absolute;
     inset: 0;
   }
+  .rings-orbit { will-change: transform; }
   .rings-dots circle {
     fill: none;
     stroke: var(--muted);
@@ -1821,6 +1822,8 @@
     height: clamp(160px, 18vw, 240px);
     width: 100%;
     background: var(--backdrop);
+    contain: strict;
+    overflow: hidden;
   }
   .foot-dissolve canvas {
     display: block;
@@ -3569,6 +3572,8 @@ cd szcast
 
   /* Register Rotating Velocity Rings CTA (#cta-rings) */
   var ringEls = document.querySelectorAll('#cta-rings [data-ring]');
+  var ringsWrap = document.getElementById('cta-rings');
+  var ringsVisible = false;
   var ringCfg = [
     { speed: 5.5, angle: -8 },
     { speed: -8.5, angle: 30 },
@@ -3578,20 +3583,82 @@ cd szcast
   /* Register Canvas Pixel-Dissolve Footer (#foot-dissolve) */
   var disWrap = document.getElementById('foot-dissolve');
   var disCanvas = document.getElementById('dissolve-canvas');
-  var disCtx = disCanvas ? disCanvas.getContext('2d') : null;
+  var disCtx = disCanvas ? disCanvas.getContext('2d', { alpha: true }) : null;
   var disP = 0.45;
+  var disVisible = false;
   var disChars = 'SZCAST01·/*+⌘⌥⇧FN[]';
+  var disCell = 15;
+  var disDpr = 1;
+  var disW = 0;
+  var disH = 0;
+  var disGridCols = 0;
+  var disGridRows = 0;
+  var disRand = null;
+  var disAtlas = null;
+  var disPalette = { fg: '#141416', acc: '#ff4d6e', ink: '#f5f5f7' };
+
   function hashCell(x, y) {
     var n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
     return n - Math.floor(n);
   }
+  function smooth01(e0, e1, v) {
+    var t = clamp01((v - e0) / (e1 - e0));
+    return t * t * (3 - 2 * t);
+  }
+  function buildDisAtlas() {
+    if (!disCanvas) return;
+    var cs = getComputedStyle(root);
+    disPalette.fg = cs.getPropertyValue('--canvas').trim() || '#141416';
+    disPalette.acc = cs.getPropertyValue('--accent').trim() || '#ff4d6e';
+    disPalette.ink = cs.getPropertyValue('--ink').trim() || '#f5f5f7';
+
+    var atlas = document.createElement('canvas');
+    var slot = disCell;
+    atlas.width = Math.max(1, disChars.length * slot * disDpr);
+    atlas.height = Math.max(1, 3 * slot * disDpr);
+    var actx = atlas.getContext('2d');
+    if (!actx) return;
+    actx.setTransform(disDpr, 0, 0, disDpr, 0, 0);
+    actx.font = '600 10.5px ui-monospace, Menlo, monospace';
+    actx.textAlign = 'center';
+    actx.textBaseline = 'middle';
+    var tints = [disPalette.ink, disPalette.acc, disPalette.ink];
+    var alphas = [0.46, 0.92, 0.24];
+    for (var row = 0; row < 3; row++) {
+      actx.fillStyle = tints[row];
+      actx.globalAlpha = alphas[row];
+      for (var c = 0; c < disChars.length; c++) {
+        actx.fillText(disChars[c], c * slot + slot * 0.5, row * slot + slot * 0.5);
+      }
+    }
+    disAtlas = atlas;
+  }
+  function buildDisGrid() {
+    disGridCols = Math.ceil(disW / disCell);
+    disGridRows = Math.ceil(disH / disCell);
+    disRand = new Float32Array(disGridCols * disGridRows);
+    for (var y = 0; y < disGridRows; y++) {
+      for (var x = 0; x < disGridCols; x++) {
+        disRand[y * disGridCols + x] = hashCell(x, y);
+      }
+    }
+  }
   function resizeDissolve() {
     if (!disWrap || !disCanvas) return;
     var r = disWrap.getBoundingClientRect();
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    disCanvas.width = Math.max(1, Math.floor(r.width * dpr));
-    disCanvas.height = Math.max(1, Math.floor(r.height * dpr));
-    if (disCtx) disCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    disDpr = Math.min(window.devicePixelRatio || 1, 2);
+    disW = Math.max(1, Math.round(r.width));
+    disH = Math.max(1, Math.round(r.height));
+    disCanvas.width = Math.floor(disW * disDpr);
+    disCanvas.height = Math.floor(disH * disDpr);
+    if (disCtx) disCtx.setTransform(disDpr, 0, 0, disDpr, 0, 0);
+    buildDisGrid();
+    buildDisAtlas();
+    drawDissolve(performance.now());
+  }
+  function refreshDissolvePalette() {
+    buildDisAtlas();
+    drawDissolve(performance.now());
   }
   resizeDissolve();
   window.addEventListener('resize', resizeDissolve, { passive: true });
@@ -3601,95 +3668,193 @@ cd szcast
   });
 
   function drawDissolve(now) {
-    if (!disWrap || !disCtx) return;
-    var w = disWrap.clientWidth;
-    var h = disWrap.clientHeight;
-    if (!w || !h) return;
-    var cs = getComputedStyle(root);
-    var fg = cs.getPropertyValue('--canvas').trim() || '#141416';
-    var acc = cs.getPropertyValue('--accent').trim() || '#ff4d6e';
-    var ink = cs.getPropertyValue('--ink').trim() || '#f5f5f7';
+    if (!disWrap || !disCtx || !disW || !disH || !disAtlas || !disRand) return;
+    disCtx.clearRect(0, 0, disW, disH);
 
-    disCtx.clearRect(0, 0, w, h);
-    var cell = 14;
-    var cols = Math.ceil(w / cell);
-    var rows = Math.ceil(h / cell);
-    var shift = (disP - 0.5) * 0.18;
-    var tick = Math.floor(now / 180);
+    var cell = disCell;
+    var cols = disGridCols;
+    var rows = disGridRows;
+    var invRows = 1 / Math.max(1, rows);
+    var shift = (disP - 0.5) * 0.16;
+    var t = now * 0.0011;
+    var sCell = cell * disDpr;
 
-    disCtx.font = '600 10.5px ui-monospace, Menlo, monospace';
-    disCtx.textBaseline = 'middle';
-
+    /* Pass 1: Batch all merged footer floor tiles into one fill() call */
+    disCtx.fillStyle = disPalette.fg;
+    disCtx.globalAlpha = 1;
+    disCtx.beginPath();
     for (var y = 0; y < rows; y++) {
-      var py = (y + 0.5) / rows;
+      var py = (y + 0.5) * invRows;
+      var pyAnchor = py + py * py * py * 0.35;
+      var rowOffset = y * cols;
+      var pyRowTerm = y * 0.22;
       for (var x = 0; x < cols; x++) {
-        var r = hashCell(x, y);
-        var fl = hashCell(x + (tick % 9), y + Math.floor(disP * 10));
-        var d = py + (fl - 0.5) * 0.28 + (r - 0.5) * 0.24 - shift;
+        var r = disRand[rowOffset + x];
+        var wave = Math.sin(x * 0.27 - t * 1.25 + pyRowTerm) * 0.08 + Math.cos(x * 0.13 + t * 0.78 - y * 0.31) * 0.06;
+        var d = pyAnchor + wave + (r - 0.5) * 0.22 - shift;
         if (d > 0.62) {
-          disCtx.fillStyle = fg;
-          disCtx.fillRect(x * cell, y * cell, cell + 0.5, cell + 0.5);
-          if (fl > 0.72) {
-            disCtx.fillStyle = ink;
-            disCtx.globalAlpha = 0.25;
-            disCtx.fillText(disChars[(x + y * 7) % disChars.length], x * cell + 2, y * cell + cell / 2);
-            disCtx.globalAlpha = 1;
-          }
-        } else if (d > 0.36 && fl > 0.45) {
-          disCtx.fillStyle = fl > 0.85 ? acc : ink;
-          disCtx.globalAlpha = fl > 0.85 ? 0.85 : 0.38;
-          disCtx.fillText(disChars[(x * 3 + y * 11 + tick) % disChars.length], x * cell + 2, y * cell + cell / 2);
-          disCtx.globalAlpha = 1;
+          disCtx.rect(x * cell, y * cell, cell + 0.5, cell + 0.5);
         }
       }
     }
+    disCtx.fill();
+
+    /* Pass 2: Blit fluid glyph sprites cleanly with smooth continuous shimmer */
+    for (var y2 = 0; y2 < rows; y2++) {
+      var py2 = (y2 + 0.5) * invRows;
+      var pyAnchor2 = py2 + py2 * py2 * py2 * 0.35;
+      var rowOff2 = y2 * cols;
+      var pyRow2 = y2 * 0.22;
+      for (var x2 = 0; x2 < cols; x2++) {
+        var r2 = disRand[rowOff2 + x2];
+        var wave2 = Math.sin(x2 * 0.27 - t * 1.25 + pyRow2) * 0.08 + Math.cos(x2 * 0.13 + t * 0.78 - y2 * 0.31) * 0.06;
+        var d2 = pyAnchor2 + wave2 + (r2 - 0.5) * 0.22 - shift;
+        if (d2 <= 0.24) continue;
+
+        var phase = t * 1.7 + r2 * 6.283185 + x2 * 0.31 - y2 * 0.19;
+        var cycle = Math.floor(phase / 6.283185);
+        var pulse = 0.5 - 0.5 * Math.cos(phase);
+        var chIdx = ((x2 * 3 + y2 * 7 + cycle) & 1023) % disChars.length;
+        var dx = x2 * cell;
+        var dy = y2 * cell;
+
+        if (d2 > 0.62) {
+          if (pulse < 0.35) continue;
+          disCtx.globalAlpha = (pulse - 0.35) * 1.45;
+          disCtx.drawImage(disAtlas, chIdx * sCell, 2 * sCell, sCell, sCell, dx, dy, cell, cell);
+        } else {
+          var bandFade = smooth01(0.24, 0.48, d2) * (1 - smooth01(0.56, 0.72, d2) * 0.35);
+          var alpha = bandFade * (0.14 + 0.86 * pulse);
+          if (alpha < 0.04) continue;
+          var tintRow = (r2 > 0.84 && pulse > 0.48) ? 1 : 0;
+          disCtx.globalAlpha = alpha;
+          disCtx.drawImage(disAtlas, chIdx * sCell, tintRow * sCell, sCell, sCell, dx, dy, cell, cell);
+        }
+      }
+    }
+    disCtx.globalAlpha = 1;
   }
 
-  /* Active section highlight tracking */
+  /* Active section highlight tracking (cached geometry, zero per-frame DOM reads) */
   var navLinks = Array.from(document.querySelectorAll('#nav-links a[href^="#"]'));
   var trackedSections = navLinks.map(function (a) {
     var id = a.getAttribute('href').slice(1);
-    return { id: id, link: a, el: document.getElementById(id) };
+    return { id: id, link: a, el: document.getElementById(id), top: 0, bottom: 0 };
   }).filter(function (item) { return !!item.el; });
+  var lastActiveNavId = null;
+  var rafId = 0;
+  var lastAppliedSY = -999;
+  var dirtyScroll = true;
+
+  var origMeasureAll = measureAll;
+  measureAll = function () {
+    origMeasureAll();
+    for (var s = 0; s < trackedSections.length; s++) {
+      var item = trackedSections[s];
+      item.top = absTop(item.el);
+      item.bottom = item.top + item.el.offsetHeight;
+    }
+    dirtyScroll = true;
+  };
+  measureAll();
+
+  function scheduleMotion() {
+    if (!rafId && !document.hidden) rafId = requestAnimationFrame(updateAllMotion);
+  }
+
+  if ('IntersectionObserver' in window) {
+    var animVisObs = new IntersectionObserver(function (entries) {
+      for (var k = 0; k < entries.length; k++) {
+        var e = entries[k];
+        if (e.target === ringsWrap) ringsVisible = e.isIntersecting;
+        else if (e.target === disWrap) disVisible = e.isIntersecting;
+      }
+      if (ringsVisible || disVisible) scheduleMotion();
+    }, { rootMargin: '180px 0px' });
+    if (ringsWrap) animVisObs.observe(ringsWrap);
+    if (disWrap) animVisObs.observe(disWrap);
+  } else {
+    ringsVisible = true;
+    disVisible = true;
+  }
+
+  window.addEventListener('scroll', function () {
+    dirtyScroll = true;
+    scheduleMotion();
+  }, { passive: true });
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && (ringsVisible || disVisible || dirtyScroll)) {
+      lastTime = performance.now();
+      scheduleMotion();
+    }
+  });
 
   function updateAllMotion(now) {
+    rafId = 0;
+    if (document.hidden) return;
     var dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
     lastTime = now;
     var sy = window.scrollY;
     var vh = window.innerHeight || 900;
-    var instVel = (sy - lastScrollY) / dt;
-    scrollVel = lerp(scrollVel, instVel, 0.2);
-    lastScrollY = sy;
+    var moved = sy !== lastAppliedSY || dirtyScroll;
 
-    for (var i = 0; i < scrollTrackers.length; i++) {
-      var tr = scrollTrackers[i];
-      var b, e;
-      if (tr.mode === 'pin') {
-        b = tr.top;
-        e = tr.top + tr.h - vh;
-      } else if (tr.mode === 'exit') {
-        b = tr.top;
-        e = tr.top + tr.h;
-      } else if (tr.mode === 'enter') {
-        b = tr.top - vh;
-        e = tr.top;
-      } else if (tr.mode === 'cover') {
-        b = tr.top - vh;
-        e = tr.top;
-      } else {
-        b = tr.top - vh;
-        e = tr.top + tr.h;
+    if (moved) {
+      var instVel = (sy - lastScrollY) / dt;
+      scrollVel = lerp(scrollVel, instVel, 0.22);
+      lastScrollY = sy;
+      lastAppliedSY = sy;
+      dirtyScroll = false;
+
+      for (var i = 0; i < scrollTrackers.length; i++) {
+        var tr = scrollTrackers[i];
+        var b, e;
+        if (tr.mode === 'pin') {
+          b = tr.top;
+          e = tr.top + tr.h - vh;
+        } else if (tr.mode === 'exit') {
+          b = tr.top;
+          e = tr.top + tr.h;
+        } else if (tr.mode === 'enter' || tr.mode === 'cover') {
+          b = tr.top - vh;
+          e = tr.top;
+        } else {
+          b = tr.top - vh;
+          e = tr.top + tr.h;
+        }
+        var p = e <= b ? (sy >= e ? 1 : 0) : clamp01((sy - b) / (e - b));
+        if (Math.abs(p - tr.lastP) > 0.0004 || p === 0 || p === 1) {
+          tr.lastP = p;
+          if (tr.cssVar && tr.target) tr.target.style.setProperty(tr.cssVar, p.toFixed(4));
+          if (tr.onProgress) tr.onProgress(p);
+        }
       }
-      var p = e <= b ? (sy >= e ? 1 : 0) : clamp01((sy - b) / (e - b));
-      if (Math.abs(p - tr.lastP) > 0.0004 || p === 0 || p === 1) {
-        tr.lastP = p;
-        if (tr.cssVar && tr.target) tr.target.style.setProperty(tr.cssVar, p.toFixed(4));
-        if (tr.onProgress) tr.onProgress(p);
+
+      /* Cached nav highlight (zero DOM reads per frame) */
+      var probe = sy + vh * 0.4;
+      var activeId = null;
+      for (var s = 0; s < trackedSections.length; s++) {
+        var sec = trackedSections[s];
+        if (probe >= sec.top && probe < sec.bottom) {
+          activeId = sec.id;
+          break;
+        }
       }
+      if (activeId !== lastActiveNavId) {
+        lastActiveNavId = activeId;
+        trackedSections.forEach(function (item) {
+          if (item.id === activeId) item.link.setAttribute('aria-current', 'location');
+          else item.link.removeAttribute('aria-current');
+        });
+      }
+    } else if (Math.abs(scrollVel) > 0.5) {
+      scrollVel *= 0.88;
+      if (Math.abs(scrollVel) < 0.5) scrollVel = 0;
     }
 
     /* Smooth Counter Lerp (#tax-num) */
+    var counterActive = false;
     if (!reduced && taxNumEl && Math.abs(taxState.target - taxState.shown) > 0.05) {
+      counterActive = true;
       taxState.shown = lerp(taxState.shown, taxState.target, Math.min(1, dt * 8));
       var dVal = Math.round(taxState.shown);
       if (dVal !== taxState.drawn) {
@@ -3698,8 +3863,8 @@ cd szcast
       }
     }
 
-    /* Velocity-driven Rotating Rings */
-    if (!reduced && ringEls.length) {
+    /* Velocity-driven Rotating Rings (only when visible) */
+    if (!reduced && ringsVisible && ringEls.length) {
       var mult = 1 + Math.min(Math.abs(scrollVel) / 280, 7);
       for (var r = 0; r < ringEls.length; r++) {
         ringCfg[r].angle = (ringCfg[r].angle + ringCfg[r].speed * mult * dt) % 360;
@@ -3707,29 +3872,17 @@ cd szcast
       }
     }
 
-    /* Canvas Dissolve Footer */
-    if (!reduced && disWrap) {
-      var dr = disWrap.getBoundingClientRect();
-      if (dr.bottom > -120 && dr.top < vh + 120) drawDissolve(now);
+    /* Fluid GPU-Sprite Canvas Dissolve Footer (only when visible) */
+    if (!reduced && disVisible && disWrap) {
+      drawDissolve(now);
     }
 
-    /* Active nav section highlight */
-    var probe = sy + vh * 0.4;
-    var activeId = null;
-    for (var s = 0; s < trackedSections.length; s++) {
-      var secEl = trackedSections[s].el;
-      var top = absTop(secEl);
-      if (probe >= top && probe < top + secEl.offsetHeight) activeId = trackedSections[s].id;
+    if (!reduced && (moved || counterActive || ringsVisible || disVisible || Math.abs(scrollVel) > 0.5)) {
+      scheduleMotion();
     }
-    trackedSections.forEach(function (item) {
-      if (item.id === activeId) item.link.setAttribute('aria-current', 'location');
-      else item.link.removeAttribute('aria-current');
-    });
-
-    requestAnimationFrame(updateAllMotion);
   }
   if (!reduced) {
-    requestAnimationFrame(updateAllMotion);
+    scheduleMotion();
   } else {
     drawDissolve(0);
   }
@@ -3795,7 +3948,7 @@ cd szcast
   /* ── Live 6-Preset Theme Switcher ───────────────────────── */
   initSegBar('theme-bar', function (btn) {
     root.setAttribute('data-theme', btn.getAttribute('data-set-theme'));
-    if (reduced) drawDissolve(0);
+    refreshDissolvePalette();
   });
 
   /* ── Mobile Drawer ──────────────────────────────────────── */
