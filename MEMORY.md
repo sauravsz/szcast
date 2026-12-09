@@ -578,6 +578,11 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 
 ## Session History
 
+### 2026-12-09 — Session 4 (22:25) · Interactive Mac Shortcut Console CTA (`bfff7ec0`)
+- **Commit / Deploy**: `bfff7ec0` on `origin/main` (`site/index.html` +265/-67), auto-deployed to `https://szcast.vercel.app/` (no GitHub Release, no changes to `/Applications/szcast.app`).
+- **CTA Stage Replacement (`#cta-console`, `site/index.html`)**: Removed the velocity-driven rotating SVG text orbit rings (`.rings-wrap`, `ringEls`, `ringCfg`, `ringsVisible`) next to the bottom `#download` CTA and replaced them with an interactive Mac hardware bezel (`#cta-console`) featuring 3D animated aluminum keycaps (`⌘ Space · Launcher`, `Fn · Dictation`, `⌥ N · Notes`, `⌘⇧V · Queue`), CSS keystroke depression & sonar pulse wave (`keyStrikeWave`), live plain-English action readout, interactive tab selection + auto-cycle gated offscreen via `IntersectionObserver`, and responsive single-row header alignment on `390px` mobile.
+- **Verification**: `./Scripts/lint.sh` (`✓ lint-clean`), headless Chromium CDP check (`1440×900` desktop & `390×844` mobile, `avgFrameMs: 16.66`, `maxFrameMs: 16.8`, `estFps: 60`, `overflowDesktop: false`, `overflowMobile: false`, `0` console/page errors, visual confirmation on desktop and mobile).
+
 ### 2026-12-09 — Session 3 (22:18) · 60fps Fluid Canvas Dissolve & Zero-Thrash Scroll Loop (`29151457`)
 - **Commit / Deploy**: `29151457` on `origin/main` (`site/index.html` +248/-95), auto-deployed to `https://szcast.vercel.app/` (no GitHub Release, no changes to `/Applications/szcast.app`).
 - **Fluid Canvas Dissolve (`#foot-dissolve`, `site/index.html`)**: Replaced per-frame `getComputedStyle(root)` + 2,000+ CPU `fillText()` calls + discrete `Math.floor(now / 180)` 5.5fps snapping with a pre-rendered offscreen `<canvas>` 3-tint glyph sprite atlas (`buildDisAtlas()`, refreshed only on resize/theme change), single-path batched `fill()` floor tiles with cubic bottom-seam anchor (`py + py^3 * 0.35`), smooth continuous multi-frequency wave drift, and phase-locked cosine fades (`pulse = 0.5 - 0.5 * cos(phase)`) so character switches occur strictly at zero alpha.
@@ -656,7 +661,7 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 - **Verification**: Debug `xcodebuild` (`DEBUG_BUILD_OK`), `./Scripts/lint.sh` (`✓ lint-clean`), full `./Scripts/run-tests.sh` (`All 143 harness(es) passed in 273s`), signed Release `./Scripts/build-dmg.sh`, and `codesign --verify --deep --strict /Applications/szcast.app` passed.
 
 ## Active State & Next Steps
-- **Active State (`2026-12-09`)**: Website overhauled, clean isolated `szcast Dev` screenshots live, and fluid 60fps canvas/scroll motion pushed (`29151457` -> `https://szcast.vercel.app/`, no GitHub Release), `.enviouswispr-synced` & `.macparakeet-synced` untracked and gitignored, `./Scripts/lint.sh` (`✓ lint-clean`), `./Scripts/run-tests.sh` (`143/143` harnesses on `c3041fdc`), and signed Release `/Applications/szcast.app` (`2.0.1`) passing.
+- **Active State (`2026-12-09`)**: Website overhauled with clean isolated `szcast Dev` screenshots, fluid 60fps canvas dissolve, and interactive Mac Shortcut Console CTA (`bfff7ec0` -> `https://szcast.vercel.app/`, no GitHub Release), `.enviouswispr-synced` & `.macparakeet-synced` untracked and gitignored, `./Scripts/lint.sh` (`✓ lint-clean`), `./Scripts/run-tests.sh` (`143/143` harnesses on `c3041fdc`), and signed Release `/Applications/szcast.app` (`2.0.1`) passing.
 - **Immediate Next Steps**:
   1. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
 
