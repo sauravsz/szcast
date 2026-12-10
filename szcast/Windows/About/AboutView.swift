@@ -12,7 +12,7 @@ struct AboutView: View {
     }
 
     private var currentShortVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.2"
     }
 
     // Cached, and read from the bundle: the app icon is generic until LaunchServices registers.

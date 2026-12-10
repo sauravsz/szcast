@@ -15,6 +15,7 @@ struct ChangelogRelease: Identifiable, Sendable {
     let version: String
     let date: String
     let isLatest: Bool
+    var bannerImageName: String?
     let summary: String
     let categories: [ChangelogCategory]
 
@@ -40,10 +41,62 @@ struct ChangelogRelease: Identifiable, Sendable {
 enum ChangelogData {
     static let releases: [ChangelogRelease] = [
         ChangelogRelease(
+            id: "2.0.2",
+            version: "2.0.2",
+            date: "December 10, 2026",
+            isLatest: true,
+            bannerImageName: "Changelog202",
+            summary:
+                "Word Atlas vocabulary learning, personal Voice Profile insights, faster voice cleanup, "
+                + "Obsidian-style Live Preview notes, adaptive local search, and cleaner model settings.",
+            categories: [
+                ChangelogCategory(
+                    name: "Voice Dictation & Word Atlas",
+                    icon: "waveform.and.mic",
+                    items: [
+                        "Added a Word Atlas tab that learns custom terms from your edits, screen context, "
+                            + "Mac apps and files, priority folders, and optional Markdown or Obsidian notes.",
+                        "Added a personal Voice Profile banner and shareable summary card in Dictation Insights "
+                            + "after 500 spoken words.",
+                        "Faster dictation startup and text cleanup, plus silent learning from your edits "
+                            + "to improve future spelling and formatting.",
+                        "Long hold-to-dictate recordings keep all audio safely, terminal windows guard against "
+                            + "unwanted rewrite mode, and pasting into remote desktops and modern editors is more reliable.",
+                        "Added a second raw dictation shortcut that skips AI cleanup, "
+                            + "plus CSV import, export, and undo for Blocked Words."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Models, AI & Adaptive Search",
+                    icon: "sparkles",
+                    items: [
+                        "Combined voice engines and S1-mini text cleanup into one Models tab alongside BYOK & Routing, "
+                            + "and tucked advanced dictation options into collapsible sections.",
+                        "Added adaptive local search across apps, files, clipboard, snippets, quicklinks, notes, "
+                            + "emojis, and windows — stored only on your Mac, never tracking passwords or 2FA codes.",
+                        "Opening the launcher or AI Chat no longer plays an alert beep over terminal windows "
+                            + "or empty text selections."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Notes, Systems Reader & Fixes",
+                    icon: "note.text",
+                    items: [
+                        "Upgraded Notes with always-on Live Preview, callout boxes, highlighted text, interactive tables, "
+                            + "code copy buttons, slash and page-link menus, math formatting, and zoom shortcuts.",
+                        "Added Systems Reader in Extended Features to save browser tabs, copied links, "
+                            + "and selections with automatic YouTube transcript capture.",
+                        "Restored the dark app icon, made Plus Jakarta Sans the default font, and fixed 2FA Escape "
+                            + "closing, DuckDuckGo Email tokens, and extension scripts and Finder actions."
+                    ]
+                )
+            ]
+        ),
+        ChangelogRelease(
             id: "2.0.1",
             version: "2.0.1",
             date: "December 3, 2026",
-            isLatest: true,
+            isLatest: false,
             summary:
                 "Your opening sentences stay safe when you pause while speaking, "
                 + "self-corrections keep your sentence intact, and vault and 2FA previews are clearer.",
@@ -497,7 +550,7 @@ struct ChangelogSettingsView: View {
     private let filterOptions = ["All", "v2.0", "v1.1", "v1.0"]
 
     private var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "2.0.1"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "2.0.2"
     }
 
     private var filteredReleases: [ChangelogRelease] {
@@ -707,6 +760,19 @@ struct ChangelogSettingsView: View {
                         .foregroundStyle(DashboardPalette.ink)
                     }
                 }
+            }
+
+            if let bannerImageName = release.bannerImageName {
+                Image(bannerImageName)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+                    )
             }
 
             // Summary Callout

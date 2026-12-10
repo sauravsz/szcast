@@ -1,6 +1,6 @@
 <h1 align="center">
   <a href="https://szcast.vercel.app"><img src="docs/images/icon.png" alt="szcast app icon" width="128" height="128"></a><br>
-  szcast 2.0.1
+  szcast 2.0.2
 </h1>
 
 <p align="center">
@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://szcast.vercel.app"><strong>Website</strong></a> ·
-  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.1"><strong>Releases</strong></a> ·
+  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.2"><strong>Releases</strong></a> ·
   <a href="docs/"><strong>Docs</strong></a> ·
   <a href="https://github.com/sauravsz/szcast/issues"><strong>Issues</strong></a>
 </p>
@@ -31,14 +31,14 @@ Built directly for macOS so every window opens fast, matches your Mac's look, an
 
 | Area | What it does |
 |---|---|
-| **Voice Dictation** | Speak naturally instead of typing — offline voice models support 65+ languages (including Hinglish & Banglish), keep your opening words intact across pauses, and fix spoken mistakes like *"no wait"* or *"actually make that"* automatically. Includes a speaking speed & streak dashboard. |
+| **Voice Dictation** | Speak naturally instead of typing — offline voice models support 65+ languages (including Hinglish & Banglish), keep your opening words intact across pauses, fix spoken corrections cleanly, and learn project terms from **Word Atlas** and priority folders. Includes **Voice Profile** insights & streak charts, plus a raw mode shortcut. |
 | **Meeting Notes** | Automatically spots calls and records your mic plus call audio locally with speaker labels (zero cloud bots join your call). Ask *"What did I miss?"* live, extract action items, or transcribe audio/video files and podcasts. |
-| **AI Assistant & Search** | Open AI Chat (`⌘/`), rewrite or explain selected text in any app, search the live web with clickable source links, use AI to find the right emoji (`Tab`), or connect OpenAI, Gemini, Groq, Ollama, or local models. |
-| **Themes & Look** | Customize everything with 6 color themes that adapt to Light and Dark mode, adjust text sizes across Settings, and pick an optional rounded font. |
+| **AI Assistant & Unified Models** | Open AI Chat (`⌘/` or `⌥Space`), rewrite or explain selected text in any app, search the live web with clickable source links, find emojis by meaning (`Tab`), and manage voice engines, **S1-mini 1.0**, and OpenAI, Gemini, Groq, or Ollama keys in one **Model Library**. |
+| **Themes & Look** | Customize everything with 6 color themes that adapt to Light and Dark mode, adjust text sizes across Settings, and use the bundled **Plus Jakarta Sans** look (or switch to your Mac's font). |
 | **Display & Mac Stats** | Adjust screen warmth, deep shadows, and brightness per display beyond macOS limits, and watch CPU, memory, disk, battery, and internet upload/download speeds in your menu bar. |
 | **KeeSZ Password Vault** | Built-in encrypted password manager compatible with KeePass vault files (`.kdbx` / `.kdb`). Unlock fast with Touch ID, organize into folders, generate strong passwords, and auto-clear copied secrets. |
-| **TOTP 2FA & Everyday Tools** | Offline two-factor codes (`Hyper+T`) with countdown rings, QR scanning (from screen, file, or clipboard) & easy backup import — plus private `@duck.com` email aliases, Clean Keyboard mode for wiping your keys, screen text/QR grab (`⌥⇧2`), Focus Timer, Weather, Travel, and Flights. |
-| **Launcher, Files & Extensions** | Clean keyboard search (`⌘Space`) across apps, files (with Space Quick Look previews), clipboard history (search & paste in sequence), reusable snippet folders, formatted notes with images, window snapping, and support for Raycast Store extensions. |
+| **TOTP 2FA & Everyday Tools** | Offline two-factor codes (`Hyper+T`) with countdown rings, QR scanning (from screen, file, or clipboard) & easy backup import — plus **Systems Reader** link & YouTube transcript saving, private `@duck.com` email aliases, Clean Keyboard mode, screen text/QR grab (`⌥⇧2`), Focus Timer, Weather, Travel, and Flights. |
+| **Launcher, Notes & Extensions** | Private adaptive search (`⌘Space`) across apps, files (with Space Quick Look & Open With), clipboard history, reusable snippets, **Obsidian-style Live Preview notes** (callouts, tables, math, page links), window snapping, and Raycast Store extensions. |
 
 <p align="center">
   <img src="docs/images/appearance.png" alt="Appearance themes and Settings" width="415">
@@ -47,7 +47,7 @@ Built directly for macOS so every window opens fast, matches your Mac's look, an
 
 ## Quick Install
 
-1. Download **`szcast-2.0.1.dmg`** from the [v2.0.1 Release](https://github.com/sauravsz/szcast/releases/tag/v2.0.1).
+1. Download **`szcast-2.0.2.dmg`** from the [v2.0.2 Release](https://github.com/sauravsz/szcast/releases/tag/v2.0.2).
 2. Open the download and drag **szcast.app** into your **Applications** folder.
 3. Because szcast is free and self-signed (without a paid Apple developer fee), macOS will block it the first time. Run this one command in **Terminal** once, then open szcast normally:
 
@@ -65,7 +65,7 @@ Requires **macOS 26+** and **Xcode 27+**:
 ```bash
 git clone https://github.com/sauravsz/szcast.git && cd szcast
 xcodebuild -project Szcast.xcodeproj -scheme Szcast -configuration Debug build
-./Scripts/run-tests.sh     # runs all 141 test harnesses
+./Scripts/run-tests.sh     # runs all 143 test harnesses
 ./Scripts/build-dmg.sh     # packages signed Release .app, .dmg, and .zip
 ```
 
