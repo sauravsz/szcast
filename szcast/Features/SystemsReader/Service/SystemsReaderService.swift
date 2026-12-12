@@ -20,7 +20,7 @@ final class SystemsReaderService {
             case .missingAPIKey:
                 return String(localized: "Systems Reader API key is not configured. Add your sr_live_ key in Settings.")
             case .invalidBaseURL:
-                return String(localized: "Systems Reader URL must use https:// (or http://localhost).")
+                return String(localized: "Systems Reader URL must use https:// (or http://localhost or http://127.0.0.1).")
             case .invalidInput(let msg):
                 return msg
             case .httpError(let status, let msg):
@@ -60,11 +60,47 @@ final class SystemsReaderService {
         }
     }
 
+    private final class PendingTaskSet: @unchecked Sendable {
+        private let lock = NSLock()
+        private var tasks: [UUID: Task<Void, Never>] = [:]
+        private let maxEntries = 16
+
+        func insert(_ task: Task<Void, Never>, id: UUID = UUID()) -> UUID {
+            var evicted: Task<Void, Never>?
+            lock.withLock {
+                if tasks.count >= maxEntries, let oldestKey = tasks.keys.first {
+                    evicted = tasks.removeValue(forKey: oldestKey)
+                }
+                tasks[id] = task
+            }
+            evicted?.cancel()
+            return id
+        }
+
+        func remove(_ id: UUID) {
+            lock.withLock {
+                _ = tasks.removeValue(forKey: id)
+            }
+        }
+
+        func cancelAll() {
+            let active: [Task<Void, Never>] = lock.withLock {
+                let values = Array(tasks.values)
+                tasks.removeAll()
+                return values
+            }
+            for task in active {
+                task.cancel()
+            }
+        }
+    }
+
     private let keychain: KeychainSecretStore
     private let defaults: UserDefaults
     @ObservationIgnored private let transport: RequestTransport
     @ObservationIgnored private let ytDlpRunner: SystemsReaderYouTubeExtractor.CommandRunner
     @ObservationIgnored private let backgroundSyncBox = TaskBox()
+    @ObservationIgnored private let backfillTasks = PendingTaskSet()
     @ObservationIgnored private var isSyncingTranscripts = false
     @ObservationIgnored private var failedSyncCooldowns: [String: Date] = [:]
 
@@ -94,6 +130,7 @@ final class SystemsReaderService {
 
     deinit {
         backgroundSyncBox.cancel()
+        backfillTasks.cancelAll()
     }
 
     private static let sharedSession: URLSession = {
@@ -311,14 +348,33 @@ final class SystemsReaderService {
         }
     }
 
-    func saveFromSelection(frontmostApp: NSRunningApplication?) async -> SystemsReaderActionOutcome {
-        let context = SystemsReaderSourceDetector.readSelectedContext(frontmostApp: frontmostApp)
+    func saveFromSelection(
+        frontmostApp: NSRunningApplication?,
+        copySelection: ((NSRunningApplication?) async -> String?)? = nil
+    ) async -> SystemsReaderActionOutcome {
+        let context = await SystemsReaderSourceDetector.readSelectedContext(
+            frontmostApp: frontmostApp,
+            copySelection: copySelection ?? { _ in nil }
+        )
         do {
             if !context.urls.isEmpty {
-                let batch = try await saveMultipleURLsDetailed(context.urls, location: defaultLocation)
+                let batch = try await saveMultipleURLsDetailed(
+                    context.urls,
+                    selection: context.urls.count == 1 ? context.selectedText : nil,
+                    location: defaultLocation
+                )
                 return summarizeBatch(batch.responses, failures: batch.failures, location: defaultLocation)
             }
             guard let selected = context.selectedText else {
+                if case .automationDenied(let appName) = context.browserLookup {
+                    return SystemsReaderActionOutcome(
+                        success: false,
+                        message: "No selection found. Allow szcast to automate \(appName) "
+                            + "in System Settings > Privacy & Security > Automation.",
+                        savedTitle: nil,
+                        readerURL: nil
+                    )
+                }
                 return SystemsReaderActionOutcome(
                     success: false,
                     message: String(localized: "No text or URL currently selected."),
@@ -361,7 +417,18 @@ final class SystemsReaderService {
     }
 
     func saveFromActiveBrowserTab(frontmostApp: NSRunningApplication?) async -> SystemsReaderActionOutcome {
-        guard let tab = SystemsReaderSourceDetector.activeBrowserTab(in: frontmostApp ?? FrontmostApp.current) else {
+        let tab: SystemsReaderSourceDetector.BrowserTabInfo
+        switch SystemsReaderSourceDetector.lookupBrowserTab(in: frontmostApp ?? FrontmostApp.current) {
+        case .tab(let detected):
+            tab = detected
+        case .automationDenied(let appName):
+            return SystemsReaderActionOutcome(
+                success: false,
+                message: "Allow szcast to automate \(appName) in System Settings > Privacy & Security > Automation.",
+                savedTitle: nil,
+                readerURL: nil
+            )
+        case .unavailable:
             return SystemsReaderActionOutcome(
                 success: false,
                 message: String(localized: "No active browser tab URL detected."),
@@ -432,30 +499,20 @@ final class SystemsReaderService {
         }
 
         let endpoint = origin.appendingPathComponent("api/save")
-        var outgoingPayload = payload
-        if outgoingPayload.transcriptSegments == nil,
-           let rawURL = outgoingPayload.url,
-           SystemsReaderURLParser.extractYouTubeVideoID(from: rawURL) != nil {
-            if let extracted = await SystemsReaderYouTubeExtractor.extract(
-                for: rawURL,
-                gistlyAPIKey: gistlyAPIKey,
-                existingChapters: outgoingPayload.chapters ?? [],
-                transport: transport,
-                ytDlpRunner: ytDlpRunner
-            ), !extracted.segments.isEmpty {
-                outgoingPayload = SystemsReaderSavePayload(
-                    url: outgoingPayload.url,
-                    title: outgoingPayload.title,
-                    text: outgoingPayload.text,
-                    selection: outgoingPayload.selection,
-                    note: outgoingPayload.note,
-                    location: outgoingPayload.location,
-                    tags: outgoingPayload.tags,
-                    transcriptSegments: extracted.segments,
-                    chapters: extracted.chapters.isEmpty ? outgoingPayload.chapters : extracted.chapters
-                )
-            }
-        }
+        let shouldDeferExtraction = payload.deferExtraction
+            ?? (payload.url != nil && payload.text == nil && payload.transcriptSegments == nil)
+        let outgoingPayload = SystemsReaderSavePayload(
+            url: payload.url,
+            title: payload.title,
+            text: payload.text,
+            selection: payload.selection,
+            note: payload.note,
+            location: payload.location,
+            tags: payload.tags,
+            deferExtraction: shouldDeferExtraction ? true : nil,
+            transcriptSegments: payload.transcriptSegments,
+            chapters: payload.chapters
+        )
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
@@ -463,17 +520,95 @@ final class SystemsReaderService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONEncoder().encode(outgoingPayload)
 
-        let (data, http) = try await executeWithRateLimit(request)
+        let (data, http) = try await executeWithRetry(request)
         guard (200...299).contains(http.statusCode) else {
             throw ServiceError.httpError(http.statusCode, extractErrorMessage(from: data))
         }
 
-        guard let decoded = try? JSONDecoder().decode(SystemsReaderSaveResponse.self, from: data),
-              decoded.ok else {
+        guard let decoded = try? JSONDecoder().decode(SystemsReaderSaveResponse.self, from: data) else {
             throw ServiceError.decodingError
         }
+        guard decoded.ok else {
+            throw ServiceError.httpError(http.statusCode, decoded.error ?? String(localized: "Save failed."))
+        }
+
+        if outgoingPayload.transcriptSegments == nil,
+           let rawURL = outgoingPayload.url,
+           SystemsReaderURLParser.extractYouTubeVideoID(from: rawURL) != nil,
+           let savedID = decoded.id,
+           Self.isValidDocumentID(savedID) {
+            scheduleYouTubeTranscriptBackfill(
+                docID: savedID,
+                url: rawURL,
+                chapters: outgoingPayload.chapters ?? [],
+                origin: origin,
+                token: token
+            )
+        }
+
         Self.logger.info("Saved item to Systems Reader location=\(decoded.location ?? payload.location)")
         return decoded
+    }
+
+    private func scheduleYouTubeTranscriptBackfill(
+        docID: String,
+        url: String,
+        chapters: [SystemsReaderYouTubeChapter],
+        origin: URL,
+        token: String
+    ) {
+        let taskID = UUID()
+        let task = Task { [weak self] in
+            defer { self?.backfillTasks.remove(taskID) }
+            do {
+                try await Task.sleep(for: .seconds(4))
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+
+            let docURL = origin
+                .appendingPathComponent("api", isDirectory: true)
+                .appendingPathComponent("documents", isDirectory: true)
+                .appendingPathComponent(docID, isDirectory: false)
+            var checkRequest = URLRequest(url: docURL)
+            checkRequest.httpMethod = "GET"
+            checkRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+            if let (checkData, checkHTTP) = try? await self.transport(checkRequest),
+               (200...299).contains(checkHTTP.statusCode),
+               let detail = try? JSONDecoder().decode(SystemsReaderDocumentDetailResponse.self, from: checkData),
+               let existingTranscript = detail.document?.transcriptJson,
+               !existingTranscript.isEmpty {
+                return
+            }
+
+            guard !Task.isCancelled,
+                  let extracted = await SystemsReaderYouTubeExtractor.extract(
+                      for: url,
+                      gistlyAPIKey: self.gistlyAPIKey,
+                      existingChapters: chapters,
+                      transport: self.transport,
+                      ytDlpRunner: self.ytDlpRunner
+                  ),
+                  !extracted.segments.isEmpty,
+                  !Task.isCancelled else {
+                return
+            }
+
+            var patchRequest = URLRequest(url: docURL)
+            patchRequest.httpMethod = "PATCH"
+            patchRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            patchRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            let patchPayload = SystemsReaderPatchTranscriptPayload(
+                transcriptSegments: extracted.segments,
+                chapters: extracted.chapters.isEmpty ? nil : extracted.chapters
+            )
+            guard let encoded = try? JSONEncoder().encode(patchPayload) else { return }
+            patchRequest.httpBody = encoded
+            _ = try? await self.executeWithRetry(patchRequest)
+        }
+        _ = backfillTasks.insert(task, id: taskID)
     }
 
     // MARK: - Background YouTube Transcript Sync
@@ -586,7 +721,7 @@ final class SystemsReaderService {
             patchRequest.httpBody = encoded
 
             do {
-                let (_, patchHTTP) = try await executeWithRateLimit(patchRequest)
+                let (_, patchHTTP) = try await executeWithRetry(patchRequest)
                 if (200...299).contains(patchHTTP.statusCode) {
                     failedSyncCooldowns.removeValue(forKey: doc.id)
                     syncedCount += 1
@@ -718,18 +853,39 @@ final class SystemsReaderService {
         )
     }
 
-    private func executeWithRateLimit(
+    private func executeWithRetry(
         _ request: URLRequest,
         attempt: Int = 0
     ) async throws -> (Data, HTTPURLResponse) {
-        let (data, http) = try await transport(request)
-        if http.statusCode == 429, attempt == 0 {
-            let rawRetry = http.value(forHTTPHeaderField: "Retry-After") ?? "2"
-            let seconds = min(max(Double(rawRetry) ?? 2, 0.2), 10)
-            try await Task.sleep(for: .seconds(seconds))
-            return try await executeWithRateLimit(request, attempt: attempt + 1)
+        let maxAttempts = 3
+        do {
+            let (data, http) = try await transport(request)
+            if http.statusCode == 429, attempt + 1 < maxAttempts {
+                let rawRetry = http.value(forHTTPHeaderField: "Retry-After") ?? "2"
+                let seconds = min(max(Double(rawRetry) ?? 2, 0.2), 10)
+                try await Task.sleep(for: .seconds(seconds))
+                return try await executeWithRetry(request, attempt: attempt + 1)
+            }
+            if [502, 503, 504].contains(http.statusCode), attempt + 1 < maxAttempts {
+                let delay = 0.35 * pow(2.0, Double(attempt))
+                try await Task.sleep(for: .seconds(delay))
+                return try await executeWithRetry(request, attempt: attempt + 1)
+            }
+            return (data, http)
+        } catch let urlError as URLError where attempt + 1 < maxAttempts && Self.isTransientNetworkError(urlError) {
+            let delay = 0.35 * pow(2.0, Double(attempt))
+            try await Task.sleep(for: .seconds(delay))
+            return try await executeWithRetry(request, attempt: attempt + 1)
         }
-        return (data, http)
+    }
+
+    private static func isTransientNetworkError(_ error: URLError) -> Bool {
+        switch error.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .cannotFindHost:
+            return true
+        default:
+            return false
+        }
     }
 
     private func extractErrorMessage(from data: Data) -> String {

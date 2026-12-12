@@ -66,7 +66,8 @@ extension SettingsTab {
                 .convertTypeScript, .slackReply, .emailReply, .summarizeYouTube
             ]
         case .fileSearch: [.searchFiles]
-        case .notes: [.showNotes, .createNote, .searchNotes]
+        case .notes: [.showNotes, .createNote, .createDailyNote, .searchNotes]
+        case .widgets: [.manageWidgets, .hideWidgets, .showWidgets, .toggleWidgetVisibility]
         case .snippets: [.searchSnippets, .createSnippet]
         case .general: [.switchWindows, .switchWindowsBackwards, .searchMenuItems]
         case .windowManagement:

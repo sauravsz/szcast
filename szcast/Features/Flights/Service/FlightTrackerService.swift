@@ -6,7 +6,15 @@ import Observation
 public final class FlightTrackerService {
     public static let shared = FlightTrackerService()
 
+    public var isEnabled: Bool = true {
+        didSet {
+            if !isEnabled { activeResult = nil }
+        }
+    }
     public private(set) var activeResult: FlightResult?
+    public private(set) var widgetResult: FlightResult?
+    private var widgetKey: String?
+    private var widgetInFlightKey: String?
 
     private var cache: [String: (result: FlightResult, timestamp: Date)] = [:]
     private var inFlightQueries: Set<String> = []
@@ -54,7 +62,7 @@ public final class FlightTrackerService {
     }
 
     public func resolveFlight(query: String) -> FlightResult? {
-        guard let flightCode = parseFlightCode(from: query) else {
+        guard isEnabled, let flightCode = parseFlightCode(from: query) else {
             latestKey = nil
             activeResult = nil
             return nil
@@ -77,8 +85,51 @@ public final class FlightTrackerService {
         return activeResult
     }
 
+    public func resolveWidgetFlight(code rawCode: String) -> FlightResult? {
+        guard isEnabled else {
+            widgetResult = nil
+            return nil
+        }
+        let normalized = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: " ", with: "")
+            .uppercased()
+        guard isPlausibleFlightDesignator(normalized) else {
+            widgetKey = nil
+            widgetResult = nil
+            return nil
+        }
+        widgetKey = normalized
+        if let cached = cache[normalized], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
+            widgetResult = cached.result
+            return cached.result
+        }
+        if widgetInFlightKey != normalized {
+            widgetInFlightKey = normalized
+            Task {
+                await refreshWidgetFlight(code: normalized)
+            }
+        }
+        return widgetResult
+    }
+
+    private func refreshWidgetFlight(code: String) async {
+        defer {
+            if widgetInFlightKey == code { widgetInFlightKey = nil }
+        }
+        if let result = await fetchFlightResult(code: code), widgetKey == code {
+            widgetResult = result
+        }
+    }
+
     private func fetchFlight(code: String, key: String) async {
         defer { inFlightQueries.remove(key) }
+        if let result = await fetchFlightResult(code: code), latestKey == key {
+            activeResult = result
+        }
+    }
+
+    private func fetchFlightResult(code: String) async -> FlightResult? {
+        let key = code.uppercased()
 
         var components = URLComponents(string: "https://www.flightradar24.com/v1/search/web/find")
         components?.queryItems = [
@@ -86,7 +137,7 @@ public final class FlightTrackerService {
             URLQueryItem(name: "limit", value: "1")
         ]
         guard let url = components?.url else {
-            return
+            return nil
         }
 
         var request = URLRequest(url: url)
@@ -100,7 +151,7 @@ public final class FlightTrackerService {
                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let results = json["results"] as? [[String: Any]],
                   let first = results.first else {
-                return
+                return nil
             }
 
             let detail = first["detail"] as? [String: Any]
@@ -155,11 +206,9 @@ public final class FlightTrackerService {
                 }
             }
             cache[key] = (result, Date())
-            if latestKey == key {
-                activeResult = result
-            }
+            return result
         } catch {
-            // Flight lookup failed or offline; gracefully no-op
+            return nil
         }
     }
 }

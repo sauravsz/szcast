@@ -285,7 +285,7 @@ nonisolated enum DictationPatternAnalyzer {
             let editWordCount = editTrim.split(whereSeparator: \.isWhitespace).count
             guard origWordCount <= 2, editWordCount <= 2,
                   origTrim.count >= 3, editTrim.count <= 32,
-                  origTrim.first?.isNumber != true, editTrim.first?.isNumber != true
+                  isPlausiblePhrasePattern(source: origTrim, preferred: editTrim)
             else { continue }
 
             let key = origLower
@@ -862,6 +862,44 @@ nonisolated enum DictationPatternAnalyzer {
             }
         }
         return [(origMid.joined(separator: " "), editMid.joined(separator: " "))]
+    }
+
+    static func isPlausiblePhrasePattern(source: String, preferred: String) -> Bool {
+        let origTrim = source.trimmingCharacters(in: .whitespacesAndNewlines)
+        let editTrim = preferred.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !origTrim.isEmpty, !editTrim.isEmpty, origTrim != editTrim else { return false }
+        guard origTrim.first?.isNumber != true, editTrim.first?.isNumber != true else { return false }
+        guard !origTrim.contains("..."), !editTrim.contains("..."),
+              !origTrim.contains("…"), !editTrim.contains("…")
+        else { return false }
+        guard !DictationVocabularyExtractor.introducesDisallowedPunctuation(original: origTrim, edited: editTrim)
+        else { return false }
+
+        let origWordCount = origTrim.split(whereSeparator: \.isWhitespace).count
+        let editWordCount = editTrim.split(whereSeparator: \.isWhitespace).count
+        guard origWordCount <= 2, editWordCount <= 2,
+              origTrim.count >= 3, editTrim.count <= 32
+        else { return false }
+
+        let oLower = origTrim.lowercased()
+        let oCompact = oLower.filter { $0.isLetter || $0.isNumber }
+        let eCompact = editTrim.lowercased().filter { $0.isLetter || $0.isNumber }
+        guard !oCompact.isEmpty, !eCompact.isEmpty else { return false }
+        if oCompact == eCompact {
+            return true
+        }
+        if origWordCount == 1 && editWordCount == 1 && DictationVocabularyExtractor.isStopWord(oLower) {
+            return false
+        }
+        let minLen = min(oCompact.count, eCompact.count)
+        let maxLen = max(oCompact.count, eCompact.count)
+        guard maxLen <= minLen * 2,
+              maxLen - minLen <= max(4, minLen / 3)
+        else { return false }
+        let dist = DictationVocabularyExtractor.editDistance(oCompact, eCompact)
+        let isTransposition = oCompact.count >= 3 && oCompact.sorted() == eCompact.sorted()
+        let maxDist = minLen <= 4 ? 1 : max(2, minLen / 2)
+        return dist <= maxDist || isTransposition
     }
 
     private static func fnv1a64(_ text: String) -> UInt64 {

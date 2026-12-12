@@ -123,6 +123,7 @@ struct ExtensionLaunchContext: Sendable {
             "canAccess": false
         ]
         environment["ownerOrAuthorName"] = extensionTitle
+        environment["extensionTitle"] = extensionTitle
 
         var launchProps: [String: Any] = ["launchType": launchType.rawValue, "arguments": arguments]
         if let fallbackText { launchProps["fallbackText"] = fallbackText }

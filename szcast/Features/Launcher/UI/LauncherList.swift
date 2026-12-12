@@ -2,6 +2,10 @@ import SwiftUI
 
 struct LauncherList: View {
 
+    @Environment(AppCore.self) private var core
+    @Environment(PaletteState.self) private var palette
+    @Environment(RootWidgetStore.self) private var widgetStore
+    @Environment(ExtensionWidgetManager.self) private var widgetManager
     @Environment(\.metrics) private var metrics
     let results: [AppEntry]
     /// The flat row id the screen has selected, not an entry id: a fallback can repeat a result.
@@ -174,16 +178,65 @@ struct LauncherList: View {
     }
 
 
+    private var showWidgetsRow: Bool {
+        palette.mode == .launcher
+            && palette.query.trimmingCharacters(in: .whitespaces).isEmpty
+            && !widgetStore.visibleSlots().isEmpty
+    }
+
     var body: some View {
         let rows = rows
         let digits = digitsByRowID
+        let visibleWidgets = showWidgetsRow ? widgetStore.visibleSlots() : []
+        let suppressRowSelection = !visibleWidgets.isEmpty && palette.selectedWidgetIndex != nil
+        let effectiveSelectedRowID = suppressRowSelection ? nil : selectedRowID
+        let effectiveCardSelected = cardSelected && !suppressRowSelection
         return Group {
-            if results.isEmpty && favorites.isEmpty && card == nil && files == nil && fallbacks == nil {
+            if results.isEmpty && favorites.isEmpty && card == nil && files == nil
+                && fallbacks == nil && visibleWidgets.isEmpty
+            {
                 EmptyResults(text: String(localized: "No apps found"))
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 0) {
+                            if !visibleWidgets.isEmpty {
+                                WidgetRowView(
+                                    slots: visibleWidgets,
+                                    selectedIndex: palette.selectedWidgetIndex,
+                                    pagesByID: palette.widgetPageByID,
+                                    showSlotBadges: palette.optionCommandHeld
+                                        && palette.selectedWidgetIndex == nil,
+                                    showItemBadgesForSelected: palette.commandHeld
+                                        || palette.optionCommandHeld,
+                                    onSelectSlot: { idx in
+                                        palette.selectedWidgetIndex = idx
+                                    },
+                                    onSetPage: { widgetID, page in
+                                        palette.widgetPageByID[widgetID] = page
+                                    },
+                                    onConfigureSlot: { slot in
+                                        palette.selectedWidgetIndex = nil
+                                        core.paletteCoordinator.hidePalette(restoreFocus: false)
+                                        core.settingsCoordinator.showManageWidgets(
+                                            configuring: slot.id)
+                                    },
+                                    onShowError: { title, message in
+                                        Task {
+                                            _ = await core.reportFailure(
+                                                title: title, message: message,
+                                                symbol: "exclamationmark.triangle",
+                                                recovery: nil)
+                                        }
+                                    },
+                                    onRightClickSlot: { idx in
+                                        palette.selectedWidgetIndex = idx
+                                        palette.noteWidgetAction(.openActions)
+                                    }
+                                )
+                                .padding(.bottom, metrics.spacing.sm)
+                                .id("__widget_row")
+                            }
                             ForEach(rows) { row in
                                 switch row {
                                 case .header(let title):
@@ -194,16 +247,16 @@ struct LauncherList: View {
                                         configure: fallbacks?.onConfigure,
                                         configureHelp: String(localized: "Configure Fallbacks…"))
                                 case .card(let card):
-                                    LeadCardView(card: card, selected: cardSelected)
+                                    LeadCardView(card: card, selected: effectiveCardSelected)
                                         .contentShape(Rectangle())
                                         .onTapGesture(perform: onActivateCard)
                                         .onRightClick(perform: onCardActions)
                                         .padding(.bottom, metrics.spacing.xs)
-                                        .selectionFrame(cardSelected)
+                                        .selectionFrame(effectiveCardSelected)
                                 case .app(let app):
                                     AppRow(
                                         app: app,
-                                        selected: app.id == selectedRowID,
+                                        selected: app.id == effectiveSelectedRowID,
                                         running: runningApps.isRunning(app),
                                         slot: digits[row.id]
                                     )
@@ -237,7 +290,7 @@ struct LauncherList: View {
                                     .contentShape(Rectangle())
                                     .onTapGesture { fallbacks?.onActivate(index) }
                                     .onRightClick { fallbacks?.onActions(index) }
-                                    .selectionFrame(row.id == selectedRowID)
+                                    .selectionFrame(row.id == effectiveSelectedRowID)
                                 }
                             }
                         }
@@ -249,9 +302,10 @@ struct LauncherList: View {
                     }
                     .edgeDissolve()
                     .thinScrollbar()
-                    // Snap to the origin on the first row so its header shows too.
+                    // Snap to the origin on the first row or widget focus so its header shows too.
                     .scrollFollowsSelection(
-                        scroll, row: selectedRowID, atOrigin: firstRowSelected, proxy: proxy)
+                        scroll, row: effectiveSelectedRowID,
+                        atOrigin: firstRowSelected || palette.selectedWidgetIndex != nil, proxy: proxy)
                 }
             }
         }
@@ -263,11 +317,13 @@ struct LauncherList: View {
         switch favorite {
         case .entry(let entry):
             AppRow(
-                app: entry, selected: favorite.id == selectedRowID,
+                app: entry,
+                selected: palette.selectedWidgetIndex == nil && favorite.id == selectedRowID,
                 running: runningApps.isRunning(entry), slot: slot)
         case .file(let file):
             FileSearchRow(
-                result: file, selected: favorite.id == selectedRowID,
+                result: file,
+                selected: palette.selectedWidgetIndex == nil && favorite.id == selectedRowID,
                 showsLocation: true, slot: slot)
         }
     }

@@ -17,8 +17,9 @@ enum QuickActionPrompt {
 
 
                 Correct spelling, grammar and punctuation in the text. Preserve the writer's \
-                wording, voice, formatting and line breaks — change only what is wrong. If nothing \
-                is wrong, return the text unchanged.
+                wording, voice, formatting and line breaks — change only what is wrong. Do not \
+                introduce em dashes (—) or en dashes (–) that were not present in the original \
+                text. If nothing is wrong, return the text unchanged.
                 """
         case .rewrite:
             boundary + """

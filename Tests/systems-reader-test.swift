@@ -24,6 +24,7 @@ struct SystemsReaderTests {
         await testRateLimitAndAuthFailure()
         await testYouTubeExtractionCascadeAndSync()
         await testSubtitlePriorityTTMLAndGuardrails()
+        await testSaveFirstRetryAndSoftErrors()
 
         print("SystemsReaderTests: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -51,6 +52,17 @@ struct SystemsReaderTests {
         expect(
             SystemsReaderURLParser.normalizedBaseURL("http://localhost:3000/")?.absoluteString == "http://localhost:3000",
             "Allows http://localhost during local dev"
+        )
+        expect(
+            SystemsReaderURLParser.normalizedBaseURL("http://127.0.0.1:3000/")?.absoluteString == "http://127.0.0.1:3000",
+            "Allows http://127.0.0.1 during local dev"
+        )
+        let parenURLs = SystemsReaderURLParser.extractHTTPURLs(
+            from: "Read (https://en.wikipedia.org/wiki/System_(computing)), please!"
+        )
+        expect(
+            parenURLs == ["https://en.wikipedia.org/wiki/System_(computing)"],
+            "Preserves balanced parentheses while stripping enclosing wrappers"
         )
         expect(
             SystemsReaderURLParser.normalizedBaseURL("http://example.com") == nil,
@@ -599,6 +611,128 @@ struct SystemsReaderTests {
         // 4. Unsafe document IDs must never trigger PATCH requests.
         let unsafeSynced = await noteService.syncMissingYouTubeTranscripts(force: true)
         expect(unsafeSynced == 0 && patchedPathsBox.snapshot().isEmpty, "Skips path-traversal document IDs before PATCH")
+    }
+
+    static func testSaveFirstRetryAndSoftErrors() async {
+        let keychain = KeychainSecretStore(scope: "test.systemsreader.savefirst.\(UUID().uuidString)")
+        let suiteName = "test.systemsreader.savefirst.defaults.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. YouTube save-first: sends deferExtraction: true immediately without invoking ytDlpRunner inline.
+        let ytDlpCalls = LockedBox<Int>(0)
+        let savedBodyBox = LockedBox<Data?>(nil)
+        let saveFirstService = SystemsReaderService(
+            keychain: keychain,
+            defaults: defaults,
+            transport: { request in
+                guard let url = request.url else { throw SystemsReaderService.ServiceError.decodingError }
+                if url.path == "/api/save" {
+                    savedBodyBox.replace(request.httpBody)
+                    let ok201 = HTTPURLResponse(url: url, statusCode: 201, httpVersion: nil, headerFields: nil)!
+                    return (Data(#"{"ok":true,"id":"yt-fast-1","title":"Fast Video","location":"inbox"}"#.utf8), ok201)
+                }
+                throw SystemsReaderService.ServiceError.decodingError
+            },
+            ytDlpRunner: { _, _ in
+                _ = ytDlpCalls.increment()
+                return nil
+            }
+        )
+        saveFirstService.apiKey = "sr_live_savefirst"
+        do {
+            let res = try await saveFirstService.savePayload(
+                SystemsReaderSavePayload(
+                    url: "https://www.youtube.com/watch?v=c20j229cDGg",
+                    title: nil,
+                    text: nil,
+                    selection: nil,
+                    note: nil,
+                    location: "inbox",
+                    tags: nil
+                )
+            )
+            expect(res.id == "yt-fast-1", "Save-first returns saved document immediately")
+            expect(ytDlpCalls.value == 0, "Save-first does not block on yt-dlp before returning")
+            if let body = savedBodyBox.value,
+               let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                expect((json["deferExtraction"] as? Bool) == true, "Encodes deferExtraction: true for URL saves")
+            } else {
+                expect(false, "Expected encoded save body")
+            }
+        } catch {
+            expect(false, "Save-first YouTube save should not fail: \(error)")
+        }
+
+        // 2. Transient 503 then URLError(.timedOut) recover on retry.
+        let attemptsBox = LockedBox<Int>(0)
+        let retryService = SystemsReaderService(
+            keychain: KeychainSecretStore(scope: "test.systemsreader.retry503.\(UUID().uuidString)"),
+            defaults: defaults,
+            transport: { request in
+                guard let url = request.url else { throw SystemsReaderService.ServiceError.decodingError }
+                let attempt = attemptsBox.increment()
+                if attempt == 1 {
+                    let s503 = HTTPURLResponse(url: url, statusCode: 503, httpVersion: nil, headerFields: nil)!
+                    return (Data(#"{"ok":false,"error":"Overloaded"}"#.utf8), s503)
+                }
+                if attempt == 2 {
+                    throw URLError(.timedOut)
+                }
+                let ok200 = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                return (Data(#"{"ok":true,"id":"retry-ok","title":"Recovered","location":"inbox"}"#.utf8), ok200)
+            }
+        )
+        retryService.apiKey = "sr_live_retry"
+        do {
+            let recovered = try await retryService.savePayload(
+                SystemsReaderSavePayload(
+                    url: "https://example.com/retry",
+                    title: nil,
+                    text: nil,
+                    selection: nil,
+                    note: nil,
+                    location: "inbox",
+                    tags: nil
+                )
+            )
+            expect(
+                recovered.id == "retry-ok" && attemptsBox.value == 3,
+                "Retries transient 503 and timedOut URLError before succeeding"
+            )
+        } catch {
+            expect(false, "Transient retry should succeed on 3rd attempt: \(error)")
+        }
+
+        // 3. 2xx response with ok: false surfaces server error message instead of generic decoding error.
+        let softFailService = SystemsReaderService(
+            keychain: KeychainSecretStore(scope: "test.systemsreader.softfail.\(UUID().uuidString)"),
+            defaults: defaults,
+            transport: { request in
+                guard let url = request.url else { throw SystemsReaderService.ServiceError.decodingError }
+                let ok200 = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                return (Data(#"{"ok":false,"error":"Queue full"}"#.utf8), ok200)
+            }
+        )
+        softFailService.apiKey = "sr_live_softfail"
+        do {
+            _ = try await softFailService.savePayload(
+                SystemsReaderSavePayload(
+                    url: "https://example.com/softfail",
+                    title: nil,
+                    text: nil,
+                    selection: nil,
+                    note: nil,
+                    location: "inbox",
+                    tags: nil
+                )
+            )
+            expect(false, "Expected 2xx ok:false to throw ServiceError.httpError")
+        } catch SystemsReaderService.ServiceError.httpError(let status, let msg) {
+            expect(status == 200 && msg == "Queue full", "Surfaces 2xx ok:false server message cleanly")
+        } catch {
+            expect(false, "Unexpected error on 2xx ok:false: \(error)")
+        }
     }
 }
 

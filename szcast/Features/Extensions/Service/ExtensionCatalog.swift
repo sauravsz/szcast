@@ -33,8 +33,39 @@ struct InstalledExtension: Sendable, Hashable, Identifiable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    func bundleURL(for widget: ExtensionWidget) -> URL? {
+        guard ExtensionCatalog.isValidCommandName(widget.name) else { return nil }
+        let root = directory.standardizedFileURL
+        let candidates = [
+            root.appendingPathComponent("widgets", isDirectory: true)
+                .appendingPathComponent("\(widget.name).js").standardizedFileURL,
+            root.appendingPathComponent("\(widget.name).js").standardizedFileURL
+        ]
+        return candidates.first {
+            ExtensionCatalog.isResolvedStrictlyInside($0, parent: root)
+                && FileManager.default.fileExists(atPath: $0.path)
+        }
+    }
+
+    func iconPath(for iconName: String?) -> String? {
+        guard let iconName, !iconName.isEmpty else { return iconPath }
+        let root = directory.standardizedFileURL
+        let candidates = [
+            root.appendingPathComponent("assets").appendingPathComponent(iconName).standardizedFileURL,
+            root.appendingPathComponent(iconName).standardizedFileURL
+        ]
+        return candidates.first {
+            ExtensionCatalog.isResolvedStrictlyInside($0, parent: root)
+                && FileManager.default.fileExists(atPath: $0.path)
+        }?.path ?? iconPath
+    }
+
     func command(named name: String) -> ExtensionCommand? {
         manifest.commands.first { $0.name == name }
+    }
+
+    func widget(named name: String) -> ExtensionWidget? {
+        manifest.widgets.first { $0.name == name }
     }
 }
 

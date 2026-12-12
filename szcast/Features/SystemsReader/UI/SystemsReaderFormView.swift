@@ -22,6 +22,18 @@ struct SystemsReaderFormView: View {
                 FormRow("Tags") { tagsField }
                 FormRow("Note", alignment: .top) { noteField }
 
+                if draft.isSubmitting {
+                    FormRow {
+                        HStack(spacing: metrics.spacing.sm) {
+                            ProgressView()
+                                .controlSize(.small)
+                            Text("Saving to Systems Reader…")
+                                .font(metrics.typography.rowTrailing)
+                                .foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                    }
+                }
+
                 if let errorMessage = draft.errorMessage {
                     FormRow {
                         Text(errorMessage)

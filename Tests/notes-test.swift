@@ -26,6 +26,7 @@ struct NotesTests {
         try await testCollectionMutationsFlushTheDraft()
         try await testStoreRecoversFromFailures()
         try await testStoreRelocates()
+        try await testDailyNoteCreationAndReuse()
         try testImageAttachments()
         testObsidianSyntaxAndExport()
 
@@ -715,6 +716,30 @@ struct NotesTests {
                 && store.notesDirectory == second.notesDirectory)
         check("a folder that fails to load leaves no old note open", store.activeID == nil)
         store.stop()
+    }
+
+    private static func testDailyNoteCreationAndReuse() async throws {
+        let root = temporaryRoot("daily-note")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root, support: root.appendingPathComponent("support"))
+        try FileManager.default.createDirectory(at: repo.notesDirectory, withIntermediateDirectories: true)
+
+        let store = NotesStore(repository: repo)
+        _ = await store.start()
+        defer { store.stop() }
+
+        let fixedDate = Date(timeIntervalSince1970: 1_785_000_000)
+        let firstOpened = await store.openOrCreateDailyNote(on: fixedDate)
+        check("openOrCreateDailyNote creates daily note", firstOpened && store.activeID != nil)
+        let createdID = store.activeID
+
+        store.updateSource("# Daily Note Entry")
+        _ = await store.flush()
+
+        let countBefore = store.summaries.count
+        let reopened = await store.openOrCreateDailyNote(on: fixedDate)
+        check("openOrCreateDailyNote reuses existing daily note", reopened && store.activeID == createdID)
+        check("openOrCreateDailyNote does not create duplicate", store.summaries.count == countBefore)
     }
 
     private static func testImageAttachments() throws {

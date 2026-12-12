@@ -1141,6 +1141,21 @@ struct CalcTests {
             "crypto is absent from the generated fiat table", expected: "true",
             got: "\(CurrencyData.all.allSatisfy { !CalcCurrency.cryptoCodes.contains($0.code) })")
 
+        // Newly added crypto currencies (Raycast 2.16 parity)
+        expectDisplay("100 USDC to eur", "92.00 EUR")
+        expectDisplay("10 hype to usd", "200.00 USD")
+        expectDisplay("2 ZEC to usd", "100.00 USD")
+        expectDisplay("50 dai to usd", "50.00 USD")
+        expectDisplay("25 near to usd", "125.00 USD")
+        expectDisplay("40 sui to usd", "80.00 USD")
+        expectDisplay("1000 hbar to usd", "100.00 USD")
+        expectDisplay("2 tao to usd", "800.00 USD")
+        expectDisplay("500 cro to usd", "50.00 USD")
+        expectDisplay("3 qnt to usd", "300.00 USD")
+        expectBadges("1 hyperliquid to usd", source: "Hyperliquid", target: "US Dollar")
+        expectBadges("1 bittensor to usd", source: "Bittensor", target: "US Dollar")
+        expectBadges("1 zcash to usd", source: "Zcash", target: "US Dollar")
+
         // A bare amount answers in the Mac's region currency, which is injected, never read
         expectDisplay("1 usd", "83.50 INR", region: "INR")
         expectExpression("1 usd", "1 USD", region: "INR")
@@ -2707,7 +2722,9 @@ struct CalcTests {
             "USD": 1, "EUR": 0.92, "GBP": 0.79, "JPY": 157, "INR": 83.5, "CAD": 1.36,
             "KRW": 1330, "IDR": 18053, "CHF": 0.81, "AED": 3.6725, "SGD": 1.35,
             "XOF": 603.48, "XRP": 2,
-            "BTC": 1.0 / 60_000, "ETH": 1.0 / 2_000, "SOL": 1.0 / 100, "DOGE": 10
+            "BTC": 1.0 / 60_000, "ETH": 1.0 / 2_000, "SOL": 1.0 / 100, "DOGE": 10,
+            "USDC": 1, "HYPE": 0.05, "ZEC": 0.02, "DAI": 1, "NEAR": 0.2,
+            "SUI": 0.5, "HBAR": 10, "TAO": 0.0025, "CRO": 10, "QNT": 0.01
         ],
         fetchedAt: Date(timeIntervalSince1970: 1_785_000_000))
 

@@ -266,4 +266,10 @@ enum AppSettingsKey: String, CaseIterable {
     case notetakerDefaultTemplateID = "notetakerDefaultTemplateID"
     case notetakerAutonomy = "notetakerAutonomy"
     case notetakerUseFallbackProviders = "notetakerUseFallbackProviders"
+    case widgetsEnabled = "widgetsEnabled"
+    case rootWidgetSlotsJSON = "rootWidgetSlotsJSON"
+    case flightTrackerEnabled = "flightTrackerEnabled"
+    case weatherUseFahrenheit = "weatherUseFahrenheit"
+    case weatherDefaultCity = "weatherDefaultCity"
+    case notesPinnedIDs = "notesPinnedIDs"
 }

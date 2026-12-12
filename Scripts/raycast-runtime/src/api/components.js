@@ -127,6 +127,17 @@ export function setFieldCommandHandler(handler) {
   hostFieldCommand = handler;
 }
 
+let isWidgetMode = false;
+export function setComponentWidgetMode(active) {
+  isWidgetMode = active;
+}
+
+function assertNotWidgetAction(name) {
+  if (isWidgetMode) {
+    throw new Error(`${name} is not supported in widgets. Launch a command instead.`);
+  }
+}
+
 // ─── List ───────────────────────────────────────────────────────────
 
 /// `throttle` waits for typing to pause, so a slow reply for an older query can't land last.
@@ -451,6 +462,7 @@ Action.Trash = convenience("Action.Trash", (props) => ({
 }));
 
 Action.Push = function ActionPush(props) {
+  assertNotWidgetAction("Action.Push");
   const { push } = useNavigation();
   return h(Action, {
     title: props.title,
@@ -466,6 +478,7 @@ Action.Push = function ActionPush(props) {
 };
 
 Action.SubmitForm = function ActionSubmitForm(props) {
+  assertNotWidgetAction("Action.SubmitForm");
   const form = useContext(FormContext);
   return h(Action, {
     title: props.title ?? "Submit Form",
@@ -503,6 +516,7 @@ Action.ToggleQuickLook = convenience("Action.ToggleQuickLook", (props) => ({
 }));
 
 Action.PickDate = function ActionPickDate(props) {
+  assertNotWidgetAction("Action.PickDate");
   return h(Action, {
     title: props.title,
     icon: props.icon ?? Icon.Calendar,

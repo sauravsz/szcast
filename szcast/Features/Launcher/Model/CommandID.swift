@@ -44,7 +44,12 @@ enum CommandID: String, CaseIterable, Sendable {
     case openInCalendar = "command:open-in-calendar"
     case showNotes = "command:show-notes"
     case createNote = "command:create-note"
+    case createDailyNote = "command:create-daily-note"
     case searchNotes = "command:search-notes"
+    case manageWidgets = "command:manage-widgets"
+    case hideWidgets = "command:hide-widgets"
+    case showWidgets = "command:show-widgets"
+    case toggleWidgetVisibility = "command:toggle-widget-visibility"
     case createWindowLayout = "command:create-window-layout"
     case captureWindowLayout = "command:capture-window-layout"
     case switchRoom = "command:switch-room"
@@ -155,7 +160,12 @@ enum CommandID: String, CaseIterable, Sendable {
         case .openInCalendar: return "Open in Calendar"
         case .showNotes: return "Show Notes"
         case .createNote: return "Create Note"
+        case .createDailyNote: return "Create Daily Note"
         case .searchNotes: return "Search Notes"
+        case .manageWidgets: return "Manage Widgets"
+        case .hideWidgets: return "Hide Widgets"
+        case .showWidgets: return "Show Widgets"
+        case .toggleWidgetVisibility: return "Toggle Widget Visibility"
         case .createWindowLayout: return "Create Window Layout"
         case .captureWindowLayout: return "Create Layout from Current Windows"
         case .switchRoom: return "Switch Room"
@@ -241,7 +251,12 @@ enum CommandID: String, CaseIterable, Sendable {
         case .openInCalendar: return "calendar.badge.clock"
         case .showNotes: return "text.page"
         case .createNote: return "note.text.badge.plus"
+        case .createDailyNote: return "calendar.badge.plus"
         case .searchNotes: return "text.magnifyingglass"
+        case .manageWidgets: return "rectangle.3.group"
+        case .hideWidgets: return "eye.slash"
+        case .showWidgets: return "eye"
+        case .toggleWidgetVisibility: return "rectangle.3.group.fill"
         case .createWindowLayout: return "plus.rectangle.on.rectangle"
         case .captureWindowLayout: return "macwindow.badge.plus"
         case .switchRoom: return "door.left.hand.open"
@@ -362,6 +377,11 @@ enum CommandID: String, CaseIterable, Sendable {
         case .recordMeeting: ["record meeting", "notetaker", "meeting", "system audio"]
         case .transcribeMediaURL: ["youtube", "podcast", "apple podcasts", "url", "yt-dlp", "transcribe url"]
         case .showNotes: ["scratchpad", "notes", "notepad", "sticky note", "floating note"]
+        case .createDailyNote: ["daily note", "today", "journal", "notes"]
+        case .manageWidgets: ["widgets", "root search", "cards", "customize", "dashboard"]
+        case .hideWidgets: ["widgets", "hide", "root search"]
+        case .showWidgets: ["widgets", "show", "root search"]
+        case .toggleWidgetVisibility: ["widgets", "toggle", "hide", "show"]
         case .changelog: ["changelog", "whats new", "what's new", "release notes", "version", "changes", "updates"]
         case .fixGrammar: ["quick fix", "quickfix", "grammar", "spell", "spelling", "proofread", "typos"]
         case .rewrite: ["improve", "improve writing", "polish", "clarity", "rephrase"]

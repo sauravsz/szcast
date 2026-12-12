@@ -145,6 +145,49 @@ final class NotesStore {
         }
     }
 
+    private static let dailyTitleFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    @discardableResult
+    func openOrCreateDailyNote(on date: Date = Date()) async -> Bool {
+        let title = Self.dailyTitleFormatter.string(from: date)
+        if !isLoaded {
+            _ = await start()
+        }
+        if let existing = summaries.first(where: {
+            $0.title.caseInsensitiveCompare(title) == .orderedSame
+        }) {
+            return await select(existing.id)
+        }
+        guard await flush() else { return false }
+        cancelSearch()
+        let repository = repository
+        let result = await detached {
+            let list = try repository.list()
+            if let existing = list.first(where: {
+                $0.title.caseInsensitiveCompare(title) == .orderedSame
+            }) {
+                return (try repository.load(existing.id), list)
+            }
+            let created = try repository.create(title: title, source: "# \(title)\n\n")
+            return (created, try repository.list())
+        } recover: {
+            repository.notesDirectory
+        }
+        switch result {
+        case .success(let payload):
+            apply(payload.0, summaries: payload.1)
+            return true
+        case .failure(let failure):
+            publish(.operation(failure))
+            return false
+        }
+    }
+
     /// Writes imported notes as new files and re-lists, leaving the open draft where it was.
     func importNotes(_ notes: [NotesRepository.Incoming]) async -> Int {
         guard !notes.isEmpty else { return 0 }

@@ -1435,8 +1435,7 @@ final class DictationCoordinator {
                         } else {
                             lastDeliveryWasDirectAX = false
                             let restoreClipboard = !(destination.copies || settings.dictationAutoCopyToClipboard)
-                            let shouldReadBaseline = settings.dictationAutoLearnDictionary
-                                || !DictationInsertionContext.isEventOnlyTarget(app?.bundleIdentifier)
+                            let shouldReadBaseline = !DictationInsertionContext.isEventOnlyTarget(app?.bundleIdentifier)
                             let baselineFieldText = shouldReadBaseline
                                 ? DictationInsertionContext.readFieldText(in: target)
                                 : nil
@@ -1746,10 +1745,12 @@ final class DictationCoordinator {
     ) {
         autoLearnTask?.cancel()
         let pastedClean = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !pastedClean.isEmpty else { return }
+        guard !pastedClean.isEmpty, baselineText.count <= 8_000 else { return }
         let appBundleID = target?.externalApp?.bundleIdentifier
         let appName = target?.externalApp?.localizedName
-        guard !DictationVocabularyExtractor.isSensitiveApp(bundleID: appBundleID, appName: appName) else { return }
+        guard !DictationInsertionContext.isEventOnlyTarget(appBundleID),
+              !DictationVocabularyExtractor.isSensitiveApp(bundleID: appBundleID, appName: appName)
+        else { return }
         autoLearnTask = Task { @MainActor [weak self] in
             let activeBaseline = baselineText
             var expectedSegment = pastedClean
@@ -1758,11 +1759,18 @@ final class DictationCoordinator {
                 try? await Task.sleep(for: .seconds(delaySeconds))
                 guard let self, !Task.isCancelled, !DictationInsertionContext.isSecureInputActive else { return }
                 guard let updatedText = DictationInsertionContext.readFieldText(in: target),
-                      updatedText != activeBaseline
+                      updatedText != activeBaseline,
+                      updatedText.count + 4 >= activeBaseline.count
                 else { continue }
 
                 let editedSegment = Self.extractInsertedSegment(baseline: activeBaseline, updated: updatedText)
-                guard !editedSegment.isEmpty, editedSegment != expectedSegment else { continue }
+                let expectedWords = expectedSegment.split(whereSeparator: \.isWhitespace).count
+                let editedWords = editedSegment.split(whereSeparator: \.isWhitespace).count
+                guard !editedSegment.isEmpty,
+                      editedSegment != expectedSegment,
+                      editedWords <= max(expectedWords * 2 + 2, expectedWords + 4),
+                      editedSegment.count <= max(expectedSegment.count * 2 + 12, expectedSegment.count + 24)
+                else { continue }
 
                 patternStore.ingestPostPasteEdit(
                     pasted: expectedSegment,

@@ -284,8 +284,8 @@ enum DictationVocabularyExtractor {
         "light", "like", "likely", "line", "list", "little", "load", "local", "longer", "looking",
         "main", "make", "making", "maybe", "menu", "message", "messages", "might", "minute",
         "minutes", "mode", "model", "models", "moment", "money", "month", "months", "more",
-        "morning", "move", "moving", "much", "name", "names", "nearly", "never", "new", "next",
-        "night", "none", "notes", "nothing", "now", "number", "numbers", "often", "okay", "only",
+        "morning", "move", "moving", "much", "nah", "name", "names", "nearly", "never", "new", "next",
+        "night", "none", "nope", "notes", "nothing", "now", "number", "numbers", "often", "ok", "okay", "only",
         "open", "option", "options", "order", "other", "others", "output", "outside", "page",
         "pages", "panel", "paper", "part", "parts", "paste", "people", "person", "place", "please",
         "point", "power", "present", "pretty", "preview", "previous", "price", "print", "problem",
@@ -296,14 +296,14 @@ enum DictationVocabularyExtractor {
         "share", "short", "should", "show", "shown", "shows", "simple", "since", "single", "small",
         "someone", "something", "sometimes", "sorry", "source", "space", "speak", "special",
         "start", "started", "state", "status", "still", "stop", "story", "study", "stuff",
-        "submit", "summary", "support", "system", "table", "tabs", "take", "taking", "test", "text",
+        "such", "sum", "summary", "support", "sure", "system", "table", "tabs", "take", "taking", "test", "text",
         "thanks", "their", "theirs", "there", "these", "thing", "things", "think", "third", "those",
         "though", "thought", "three", "through", "time", "title", "today", "together", "tomorrow",
         "tonight", "total", "trying", "under", "untitled", "until", "update", "updated", "using",
         "usually", "value", "values", "version", "video", "view", "voice", "waiting", "want",
         "wanted", "week", "weeks", "welcome", "where", "whether", "which", "while", "window",
         "windows", "within", "without", "word", "words", "work", "working", "works", "world",
-        "would", "write", "wrong", "year", "years", "yesterday", "monday", "tuesday", "wednesday",
+        "would", "write", "wrong", "yeah", "year", "years", "yep", "yes", "yesterday", "monday", "tuesday", "wednesday",
         "thursday", "friday", "saturday", "sunday", "january", "february", "march", "april",
         "june", "july", "august", "september", "october", "november", "december"
     ]
@@ -917,6 +917,52 @@ enum DictationVocabularyExtractor {
         return pairs.count <= 3 ? pairs : []
     }
 
+    private static let leadingListPrefixRegex = try? NSRegularExpression(
+        pattern: #"^\d+[.)]"#,
+        options: []
+    )
+
+    static func isPlausibleLearnedCorrection(
+        original: String,
+        corrected: String,
+        allowSpacesInOrig: Bool = false,
+        allowSpacesInCorr: Bool = false
+    ) -> Bool {
+        validatedPair(
+            original: original,
+            corrected: corrected,
+            allowSpacesInOrig: allowSpacesInOrig || original.contains(" "),
+            allowSpacesInCorr: allowSpacesInCorr || corrected.contains(" ")
+        ) != nil
+    }
+
+    static func introducesDisallowedPunctuation(original: String, edited: String) -> Bool {
+        if let leadingListPrefixRegex {
+            let range = NSRange(edited.startIndex..<edited.endIndex, in: edited)
+            if leadingListPrefixRegex.firstMatch(in: edited, options: [], range: range) != nil {
+                return true
+            }
+        }
+        let origHasDigits = original.contains(where: \.isNumber)
+        if !origHasDigits && edited.contains(where: \.isNumber) {
+            return true
+        }
+        if !original.contains("...") && !original.contains("…")
+            && (edited.contains("...") || edited.contains("…"))
+        {
+            return true
+        }
+        for sep in [".", "/", "\\", ";", ":"] {
+            if !original.contains(sep) && edited.contains(sep) {
+                return true
+            }
+        }
+        if edited.hasSuffix("-") && !original.hasSuffix("-") {
+            return true
+        }
+        return false
+    }
+
     /// `optional_data_string_conversion`-clean helper for `DictationDictionaryStore` + extractors.
     private static func validatedPair(
         original: String,
@@ -924,11 +970,14 @@ enum DictationVocabularyExtractor {
         allowSpacesInOrig: Bool = false,
         allowSpacesInCorr: Bool = false
     ) -> LearnedWordCandidate? {
-        let oWord = original.trimmingCharacters(in: trimCharset)
-        let nWord = corrected.trimmingCharacters(in: trimCharset)
+        let oWord = stripControlCharacters(original, preserveNewlinesAndTabs: false)
+            .trimmingCharacters(in: trimCharset)
+        let nWord = stripControlCharacters(corrected, preserveNewlinesAndTabs: false)
+            .trimmingCharacters(in: trimCharset)
         guard oWord != nWord,
               oWord.rangeOfCharacter(from: .letters) != nil,
               nWord.rangeOfCharacter(from: .letters) != nil,
+              !introducesDisallowedPunctuation(original: oWord, edited: nWord),
               !isSensitiveTextOrPath(nWord),
               !looksLikeSecretValue(nWord)
         else { return nil }
@@ -942,22 +991,33 @@ enum DictationVocabularyExtractor {
         let nCompact = nWord.lowercased().filter { !$0.isWhitespace }
         guard !oCompact.isEmpty, !nCompact.isEmpty else { return nil }
 
-        // Avoid learning unrelated common-word synonym substitutions unless case-only fix.
+        if oCompact == nCompact {
+            return LearnedWordCandidate(original: oWord, corrected: nWord)
+        }
+
+        // Never auto-rewrite common stop-words into unrelated words on a single observation.
         if !allowSpacesInOrig && !allowSpacesInCorr,
-           oCompact != nCompact,
-           stopWords.contains(oCompact), stopWords.contains(nCompact)
+           stopWords.contains(oCompact) || uppercaseStopWords.contains(oCompact.uppercased())
         {
             return nil
         }
 
-        if oCompact == nCompact {
-            return LearnedWordCandidate(original: oWord, corrected: nWord)
-        }
+        let minLen = min(oCompact.count, nCompact.count)
+        let maxLen = max(oCompact.count, nCompact.count)
+        guard maxLen <= minLen * 2,
+              maxLen - minLen <= max(4, minLen / 3)
+        else { return nil }
+
         let sameInitial = oCompact.first == nCompact.first
         let dist = editDistance(oCompact, nCompact)
-        let maxDelta = max(3, oCompact.count / 2)
-        guard sameInitial || dist <= maxDelta else { return nil }
-        if !sameInitial && dist > max(2, min(oCompact.count, nCompact.count) / 2) { return nil }
+        let isTransposition = minLen >= 4 && oCompact.sorted() == nCompact.sorted()
+        if sameInitial {
+            let maxSameInitialDist = minLen <= 4 ? 1 : max(2, minLen / 2)
+            guard dist <= maxSameInitialDist || isTransposition else { return nil }
+        } else {
+            let maxDiffInitialDist = max(1, minLen / 3)
+            guard minLen >= 4, dist <= maxDiffInitialDist || isTransposition else { return nil }
+        }
         return LearnedWordCandidate(original: oWord, corrected: nWord)
     }
 

@@ -18,6 +18,7 @@ extension SettingsAnchor {
     static let generalSearch = Self(tab: .general, title: "Search")
     static let generalHyperKey = Self(tab: .general, title: "Hyper Key")
     static let generalCalculator = Self(tab: .general, title: "Calculator")
+    static let generalWeather = Self(tab: .general, title: "Weather")
     static let generalGeneral = Self(tab: .general, title: "General")
     static let generalFallbacks = Self(tab: .general, title: "Fallbacks")
     static let generalNavigation = Self(tab: .general, title: "Navigation")
@@ -106,6 +107,9 @@ extension SettingsAnchor {
         tab: .windowManagement, title: "Layout and Room Commands")
     static let windowManagementOptions = Self(tab: .windowManagement, title: "Options")
     static let windowManagementCustomSizes = Self(tab: .windowManagement, title: "Custom Sizes")
+
+    static let widgetsWidgets = Self(tab: .widgets, title: "Widgets")
+    static let widgetsCommands = Self(tab: .widgets, title: "Commands")
 
     static let clipboardClipboard = Self(tab: .clipboard, title: "Clipboard")
     static let clipboardCommands = Self(tab: .clipboard, title: "Commands")

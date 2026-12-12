@@ -114,7 +114,32 @@ final class DictationDictionaryStore {
             self.enabledPacks = [.tech, .brands]
         }
         if let stats = defaults.dictionary(forKey: Self.correctionStatsDefaultsKey) as? [String: Int] {
-            self.correctionHitCounts = stats
+            var cleanedStats: [String: Int] = [:]
+            var didMutateStats = false
+            for (rawKey, count) in stats where count > 0 {
+                let parts = rawKey.components(separatedBy: "→")
+                guard parts.count == 2 else {
+                    didMutateStats = true
+                    continue
+                }
+                let orig = Self.sanitizeTerm(parts[0])
+                let corr = Self.sanitizeTerm(parts[1])
+                let rawHadControl = rawKey.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+                guard !rawHadControl,
+                      !orig.isEmpty,
+                      !corr.isEmpty,
+                      orig.caseInsensitiveCompare(corr) != .orderedSame,
+                      DictationVocabularyExtractor.isPlausibleLearnedCorrection(original: orig, corrected: corr)
+                else {
+                    didMutateStats = true
+                    continue
+                }
+                cleanedStats["\(orig.lowercased())→\(corr)"] = count
+            }
+            self.correctionHitCounts = cleanedStats
+            if didMutateStats {
+                defaults.set(cleanedStats, forKey: Self.correctionStatsDefaultsKey)
+            }
         }
         loadPacks()
         loadWords()
@@ -240,6 +265,7 @@ final class DictationDictionaryStore {
         let origClean = Self.sanitizeTerm(original)
         let corrClean = Self.sanitizeTerm(corrected)
         guard !origClean.isEmpty, !corrClean.isEmpty, origClean.caseInsensitiveCompare(corrClean) != .orderedSame else { return }
+        guard DictationVocabularyExtractor.isPlausibleLearnedCorrection(original: origClean, corrected: corrClean) else { return }
         guard !isBlockedPair(heard: origClean, canonical: corrClean) else { return }
         let statKey = "\(origClean.lowercased())→\(corrClean)"
         correctionHitCounts[statKey, default: 0] += 1
@@ -361,6 +387,7 @@ final class DictationDictionaryStore {
         let regex: NSRegularExpression
         let template: String
         let lowercaseTrigger: String?
+        let isIdentity: Bool
     }
 
     private struct CompiledRuleSet {
@@ -525,7 +552,8 @@ final class DictationDictionaryStore {
                         CompiledReplacementRule(
                             regex: regex,
                             template: NSRegularExpression.escapedTemplate(for: rule.canonical),
-                            lowercaseTrigger: trigger
+                            lowercaseTrigger: trigger,
+                            isIdentity: trimmed.caseInsensitiveCompare(rule.canonical) == .orderedSame
                         )
                     )
                 }
@@ -542,6 +570,20 @@ final class DictationDictionaryStore {
     private static func applyCompiled(_ ruleSet: CompiledRuleSet, to text: String) -> String {
         guard !text.isEmpty else { return text }
         var result = text
+
+        var protectedSpans: [NSRange] = []
+        if !ruleSet.regexFallback.isEmpty {
+            let lowerResult = result.lowercased()
+            let fullNSRange = NSRange(result.startIndex..<result.endIndex, in: result)
+            for rule in ruleSet.regexFallback where rule.isIdentity {
+                if let trigger = rule.lowercaseTrigger, !lowerResult.contains(trigger) {
+                    continue
+                }
+                for match in rule.regex.matches(in: result, options: [], range: fullNSRange) {
+                    protectedSpans.append(match.range)
+                }
+            }
+        }
 
         // Fast O(tokens * maxPhraseWords) trie scan across word boundaries.
         let tokens = wordTokens(in: result)
@@ -566,8 +608,15 @@ final class DictationDictionaryStore {
                 }
                 if let hit = bestMatch {
                     let combined = NSUnionRange(tokens[idx].range, tokens[hit.endIdx].range)
-                    replacements.append((combined, hit.canonical))
-                    idx = hit.endIdx + 1
+                    let isCoveredByProtectedCanonical = protectedSpans.contains {
+                        NSIntersectionRange($0, combined).length == combined.length
+                    }
+                    if isCoveredByProtectedCanonical {
+                        idx += 1
+                    } else {
+                        replacements.append((combined, hit.canonical))
+                        idx = hit.endIdx + 1
+                    }
                 } else {
                     idx += 1
                 }
@@ -1554,8 +1603,18 @@ final class DictationDictionaryStore {
 
                 if word.isAutoLearned {
                     let canonicalLower = cleanCanonical.lowercased()
-                    let hasDistinctAlias = cleanAliases.contains { $0.lowercased() != canonicalLower }
-                    if !hasDistinctAlias {
+                    let filteredAliases = cleanAliases.filter { alias in
+                        alias.lowercased() != canonicalLower
+                            && DictationVocabularyExtractor.isPlausibleLearnedCorrection(
+                                original: alias,
+                                corrected: cleanCanonical
+                            )
+                    }
+                    if filteredAliases.count != cleanAliases.count {
+                        cleanAliases = filteredAliases
+                        didMutate = true
+                    }
+                    if cleanAliases.isEmpty {
                         didMutate = true
                         continue
                     }

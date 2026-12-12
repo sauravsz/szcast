@@ -59,6 +59,12 @@ final class SettingsCoordinator {
         showSettings(tab: .backup)
     }
 
+    func showManageWidgets(configuring widgetID: String? = nil) {
+        core.pendingConfigureWidgetID = widgetID
+        core.pendingManageWidgets = true
+        showSettings(tab: .widgets)
+    }
+
     /// ⌘Q and the window's close button land here; the app itself keeps running.
     func closeSettings() {
         editorPresenter?.dismissAll()

@@ -323,6 +323,8 @@ enum DictationInsertionContext {
             "vscode", "obsidian", "todesktop", "slack", "discord", "teams",
             "chrome", "safari", "arc", "zen", "firefox", "brave", "edgemac",
             "notion", "linear", "iterm", "terminal", "ghostty", "warp", "alacritty",
+            "hyper", "kitty", "wezterm", "tmux",
+            "claude", "openai", "chatgpt", "kerlig", "perplexity", "raycast",
             "electron", "cef", "webview", "thebrowser", "xcode", "antigravity", "screensharing"
         ]
         return markers.contains { lower.contains($0) }

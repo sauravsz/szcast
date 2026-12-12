@@ -263,20 +263,35 @@ struct ExtensionsSettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 10)
                 } else {
-                    ForEach(Array(matching.enumerated()), id: \.element.id) { index, installed in
-                        if index > 0 {
+                    ForEach(Array(groupedMatching.enumerated()), id: \.element.category) {
+                        groupIndex, group in
+                        if groupIndex > 0 {
                             DashboardDivider()
                         }
-                        let name = installed.manifest.name
-                        ExtensionDisclosure(
-                            installed: installed,
-                            isExpanded: expanded == name,
-                            isUpdating: core.extensions.updating.contains(name),
-                            onToggle: { expanded = expanded == name ? nil : name },
-                            onUpdate: core.extensions.updates[name] == nil ? nil : { update([name]) },
-                            onUninstall: {
-                                core.extensionCoordinator.confirmUninstall(installed)
-                            })
+                        Text(group.category)
+                            .dashboardFont(size: 11, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .textCase(.uppercase)
+                            .padding(.top, groupIndex > 0 ? 4 : 0)
+                            .padding(.bottom, 2)
+
+                        ForEach(Array(group.entries.enumerated()), id: \.element.id) {
+                            index, installed in
+                            if index > 0 {
+                                DashboardDivider()
+                            }
+                            let name = installed.manifest.name
+                            ExtensionDisclosure(
+                                installed: installed,
+                                isExpanded: expanded == name,
+                                isUpdating: core.extensions.updating.contains(name),
+                                onToggle: { expanded = expanded == name ? nil : name },
+                                onUpdate: core.extensions.updates[name] == nil
+                                    ? nil : { update([name]) },
+                                onUninstall: {
+                                    core.extensionCoordinator.confirmUninstall(installed)
+                                })
+                        }
                     }
                 }
             }
@@ -317,7 +332,28 @@ struct ExtensionsSettingsView: View {
                 || entry.manifest.commands.contains {
                     $0.title.localizedCaseInsensitiveContains(filter)
                 }
+                || entry.manifest.widgets.contains {
+                    $0.title.localizedCaseInsensitiveContains(filter)
+                }
+                || entry.manifest.categories.contains {
+                    $0.localizedCaseInsensitiveContains(filter)
+                }
         }
+    }
+
+    private var groupedMatching: [(category: String, entries: [InstalledExtension])] {
+        let other = String(localized: "Other")
+        var buckets: [String: [InstalledExtension]] = [:]
+        for entry in matching {
+            let primary = entry.manifest.categories.first?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = (primary?.isEmpty == false) ? primary! : other
+            buckets[key, default: []].append(entry)
+        }
+        return buckets.keys.sorted { lhs, rhs in
+            if lhs == other { return false }
+            if rhs == other { return true }
+            return lhs.localizedCaseInsensitiveCompare(rhs) == .orderedAscending
+        }.map { (category: $0, entries: buckets[$0] ?? []) }
     }
 
     /// Rows rather than a menu: each route installs differently.
@@ -898,13 +934,15 @@ private struct ExtensionIconRow: View {
 }
 
 /// One preference control, stored so a command reads it through `getPreferenceValues()`.
-private struct ExtensionPreferenceRow: View {
+struct ExtensionPreferenceRow: View {
     let extensionName: String
     let schema: ExtensionPreferenceSchema
     var indent: CGFloat = 0
+    var onSave: (() -> Void)?
     @Environment(AppCore.self) private var core
     @State private var text: String = ""
     @State private var flag: Bool = false
+    @State private var hasLoaded = false
 
     private var storage: ExtensionStorage { core.extensions.storage }
 
@@ -929,8 +967,10 @@ private struct ExtensionPreferenceRow: View {
             Toggle(schema.label ?? "", isOn: $flag)
                 .labelsHidden()
                 .onChange(of: flag) { _, value in
+                    guard hasLoaded else { return }
                     storage.setPreference(
                         extension: extensionName, key: schema.name, value: .bool(value))
+                    onSave?()
                 }
         case .dropdown:
             Picker("", selection: $text) {
@@ -969,10 +1009,13 @@ private struct ExtensionPreferenceRow: View {
             ?? schema.effectiveDefault
         text = value.stringValue
         flag = value.boolValue
+        hasLoaded = true
     }
 
     private func save(_ value: String) {
+        guard hasLoaded else { return }
         storage.setPreference(extension: extensionName, key: schema.name, value: .string(value))
+        onSave?()
     }
 
     private func choosePath() {

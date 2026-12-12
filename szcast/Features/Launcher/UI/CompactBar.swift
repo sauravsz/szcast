@@ -200,16 +200,34 @@ struct CompactBar: View {
     private func glyph(
         _ command: CommandID, at index: Int, geometry: CompactBarGeometry, revealed: Bool
     ) -> some View {
-        SymbolImage(
-            name: command.sfSymbol, size: metrics.scaled(Theme.Typography.headerIconSize),
-            monochrome: selection == command
-        )
-        .environment(\.symbolVariants, .none)
-        .foregroundStyle(
-            isFunUs
-                ? Color.white
-                : (selection == command ? Theme.Colors.compactShortcutSelectedInk : Theme.Colors.textSecondary)
-        )
+        ZStack(alignment: .bottomTrailing) {
+            SymbolImage(
+                name: command.sfSymbol, size: metrics.scaled(Theme.Typography.headerIconSize),
+                monochrome: selection == command
+            )
+            .environment(\.symbolVariants, .none)
+            .foregroundStyle(
+                isFunUs
+                    ? Color.white
+                    : (selection == command ? Theme.Colors.compactShortcutSelectedInk : Theme.Colors.textSecondary)
+            )
+            if revealed, palette.commandHeld, (0..<9).contains(index) {
+                Text("\(index + 1)")
+                    .font(.system(size: metrics.scaled(9), weight: .bold).monospacedDigit())
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .padding(.horizontal, metrics.scaled(3))
+                    .padding(.vertical, 0.5)
+                    .background(
+                        Capsule()
+                            .fill(Theme.Colors.panelOpaqueBackground.opacity(0.95))
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Theme.Colors.border, lineWidth: 0.75)
+                    )
+                    .offset(x: metrics.scaled(6), y: metrics.scaled(4))
+            }
+        }
         .animation(fade(index)) {
             $0.opacity(revealed ? 1 : 0).blur(radius: revealed ? 0 : BarMotion.glyphBlur)
         }

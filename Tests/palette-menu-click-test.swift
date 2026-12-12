@@ -14,6 +14,7 @@ final class PaletteState {
     func disarmHoverHighlight(pointerAt: CGPoint) {}
     func noteCommandHeld(_ held: Bool) {}
     func noteCommandChord() {}
+    func noteWidgetModifiers(optionCommand: Bool) {}
 }
 
 enum PaletteMode {

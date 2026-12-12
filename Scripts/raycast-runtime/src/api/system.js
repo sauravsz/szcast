@@ -7,9 +7,37 @@ import { nestedEnums } from "./enums.generated.js";
 const ToastStyle = nestedEnums.Toast.Style;
 
 let boot = { environment: {}, preferences: {}, launchProps: {} };
+const widgetGuard = { active: false, extensionTitle: "Extension", actionDepth: 0 };
 
 export function configureSystem(info) {
   boot = { ...boot, ...info };
+}
+
+export function setWidgetContext(active, extensionTitle) {
+  widgetGuard.active = !!active;
+  widgetGuard.extensionTitle = extensionTitle || boot.environment?.extensionTitle || "Extension";
+  if (!active) widgetGuard.actionDepth = 0;
+}
+
+export function withWidgetAction(fn) {
+  if (!widgetGuard.active) return fn();
+  widgetGuard.actionDepth += 1;
+  try {
+    return Promise.resolve(fn()).finally(() => {
+      widgetGuard.actionDepth = Math.max(0, widgetGuard.actionDepth - 1);
+    });
+  } catch (error) {
+    widgetGuard.actionDepth = Math.max(0, widgetGuard.actionDepth - 1);
+    throw error;
+  }
+}
+
+export function assertWidgetActionAllowed() {
+  if (widgetGuard.active && widgetGuard.actionDepth === 0) {
+    throw new Error(
+      `${widgetGuard.extensionTitle} cannot open feedback or setup UI automatically. Invoke it from a widget action, or launch a normal command to complete setup.`,
+    );
+  }
 }
 
 export function unsupported(what) {
@@ -170,10 +198,12 @@ export const environment = new Proxy(
 );
 
 export function openExtensionPreferences() {
+  assertWidgetActionAllowed();
   return hostCall("window", "openPreferences", ["extension"]);
 }
 
 export function openCommandPreferences() {
+  assertWidgetActionAllowed();
   return hostCall("window", "openPreferences", ["command"]);
 }
 
@@ -236,10 +266,16 @@ export function captureException(error) {
 }
 
 export function launchCommand(options) {
+  if (options?.type !== "background") {
+    assertWidgetActionAllowed();
+  }
   return hostCall("system", "launchCommand", [options]);
 }
 
 export function updateCommandMetadata(metadata) {
+  if (widgetGuard.active) {
+    return Promise.reject(new Error("updateCommandMetadata is not available in widgets."));
+  }
   return hostCall("system", "updateCommandMetadata", [metadata]);
 }
 
@@ -298,6 +334,7 @@ export class Toast {
   }
 
   async show() {
+    assertWidgetActionAllowed();
     this._id = await hostCall("feedback", "showToast", [this._serialize()]);
     return this;
   }
@@ -346,10 +383,11 @@ export function runToastAction(token) {
   const handler = toastActions.get(token);
   if (!handler) return;
   // Raycast hands the live Toast to the callback; the shim passes the token holder's own toast.
-  handler({ hide: () => {} });
+  return withWidgetAction(() => handler({ hide: () => {} }));
 }
 
 export async function showToast(optionsOrStyle, title, message) {
+  assertWidgetActionAllowed();
   const options =
     typeof optionsOrStyle === "object" && optionsOrStyle !== null
       ? optionsOrStyle
@@ -360,10 +398,12 @@ export async function showToast(optionsOrStyle, title, message) {
 }
 
 export function showHUD(title, options = {}) {
+  assertWidgetActionAllowed();
   return hostCall("feedback", "showHUD", [String(title), options]);
 }
 
 export function confirmAlert(options = {}) {
+  assertWidgetActionAllowed();
   return hostCall("feedback", "confirmAlert", [
     {
       title: options.title,

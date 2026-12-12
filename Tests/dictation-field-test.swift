@@ -787,6 +787,12 @@ struct DictationFieldTest {
             "Editable note/text apps are not treated as terminal emulators"
         )
         expect(
+            DictationInsertionContext.isEventOnlyTarget("com.googlecode.iterm2")
+                && DictationInsertionContext.isEventOnlyTarget("com.anthropic.claudefordesktop")
+                && !DictationInsertionContext.isEventOnlyTarget("com.apple.Notes"),
+            "Terminals and AI desktop chat apps are marked event-only so post-paste AX diffing stays off"
+        )
+        expect(
             DictationInsertionContext.stripControlCharacters(
                 "\0\0Hello\u{0007}\nWorld\t!",
                 preserveNewlinesAndTabs: true

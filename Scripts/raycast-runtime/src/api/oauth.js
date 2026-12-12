@@ -4,6 +4,7 @@ import { Buffer } from "../buffer.js";
 import { hostCall } from "../host.js";
 import { nodeModules } from "../node-shims.js";
 import { nestedEnums } from "./enums.generated.js";
+import { assertWidgetActionAllowed } from "./system.js";
 
 const RedirectMethod = nestedEnums.OAuth.RedirectMethod;
 const clientIdMetadataDocument = "https://www.raycast.com/.well-known/oauth-client-metadata/raycast.json";
@@ -70,6 +71,7 @@ class PKCEClient {
   }
 
   async authorize(request) {
+    assertWidgetActionAllowed();
     const url = typeof request.toURL === "function" ? request.toURL() : request.url;
     const sentState = new URL(url).searchParams.get("state");
     const redirect = await hostCall("oauth", "authorize", [url, redirects[this.redirectMethod].scheme]);

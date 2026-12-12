@@ -1197,6 +1197,24 @@ run focus-timer-test       szcast/Features/FocusTimer/Model/*.swift \
                            szcast/Features/FocusTimer/Service/*.swift
 run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \
                            szcast/Features/AI/Service/WebSearchService.swift
+run widgets-test           Szcast/Features/Widgets/Model/RootWidgetModels.swift
+run ext-widget-test        Szcast/Platform/Appearance.swift \
+                           Szcast/Platform/AppDisplayName.swift \
+                           Szcast/Platform/Compression/Zlib.swift \
+                           Szcast/Platform/ProcessExit.swift \
+                           Szcast/Features/Extensions/Model/ExtensionBootConfig.swift \
+                           Szcast/Features/Extensions/Model/ExtensionLaunchType.swift \
+                           Szcast/Features/Extensions/Model/ExtensionManifest.swift \
+                           Szcast/Features/Extensions/Model/ExtensionRefreshPolicy.swift \
+                           Szcast/Features/Extensions/Model/ExtensionRefreshState.swift \
+                           Szcast/Features/Extensions/Model/RenderNode.swift \
+                           Szcast/Features/Extensions/Service/ExtensionCatalog.swift \
+                           Szcast/Features/Extensions/Service/ExtensionFetcher.swift \
+                           Szcast/Features/Extensions/Service/ExtensionNodeShims.swift \
+                           Szcast/Features/Extensions/Service/ExtensionRuntime.swift \
+                           Szcast/Features/Widgets/Model/RootWidgetModels.swift \
+                           Szcast/Features/Widgets/Model/ExtensionWidgetModels.swift
+run now-playing-test       Szcast/Features/Widgets/Service/NowPlayingService.swift
 
 
 if [ "$emit_db" -eq 1 ]; then

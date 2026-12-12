@@ -13,8 +13,16 @@ public final class WeatherService {
                 current.isFahrenheit = useFahrenheit
                 activeResult = current
             }
+            if var widget = widgetResult {
+                widget.isFahrenheit = useFahrenheit
+                widgetResult = widget
+            }
         }
     }
+    public private(set) var widgetResult: WeatherResult?
+    public private(set) var widgetMissingLocation: Bool = false
+    private var widgetLastLocationKey: String?
+    private var widgetInFlightKey: String?
 
     private var cache: [String: (result: WeatherResult, timestamp: Date)] = [:]
     private var inFlightQueries: Set<String> = []
@@ -79,16 +87,56 @@ public final class WeatherService {
         return activeResult
     }
 
+    public func resolveWidgetWeather(defaultCity: String) -> WeatherResult? {
+        let city = defaultCity.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !city.isEmpty else {
+            widgetLastLocationKey = nil
+            widgetResult = nil
+            widgetMissingLocation = true
+            return nil
+        }
+        widgetMissingLocation = false
+        let key = city.lowercased()
+        widgetLastLocationKey = key
+        if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
+            var res = cached.result
+            res.isFahrenheit = useFahrenheit
+            widgetResult = res
+            return res
+        }
+        if widgetInFlightKey != key {
+            widgetInFlightKey = key
+            Task {
+                await refreshWidgetWeather(location: city, key: key)
+            }
+        }
+        return widgetResult
+    }
+
+    private func refreshWidgetWeather(location: String, key: String) async {
+        defer {
+            if widgetInFlightKey == key { widgetInFlightKey = nil }
+        }
+        if let result = await fetchWeatherResult(for: location, key: key), widgetLastLocationKey == key {
+            widgetResult = result
+        }
+    }
+
     private func fetchWeather(for location: String, key: String) async {
         defer { inFlightQueries.remove(key) }
+        if let result = await fetchWeatherResult(for: location, key: key), latestKey == key {
+            activeResult = result
+        }
+    }
 
+    private func fetchWeatherResult(for location: String, key: String) async -> WeatherResult? {
         var geoComponents = URLComponents(string: "https://geocoding-api.open-meteo.com/v1/search")
         geoComponents?.queryItems = [
             URLQueryItem(name: "name", value: location),
             URLQueryItem(name: "count", value: "1")
         ]
         guard let geoURL = geoComponents?.url else {
-            return
+            return nil
         }
 
         do {
@@ -100,7 +148,7 @@ public final class WeatherService {
                   let first = results.first,
                   let lat = first["latitude"] as? Double,
                   let lon = first["longitude"] as? Double else {
-                return
+                return nil
             }
 
             let cityName = (first["name"] as? String) ?? location.capitalized
@@ -109,14 +157,14 @@ public final class WeatherService {
 
             let forecastURLString = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto"
 
-            guard let forecastURL = URL(string: forecastURLString) else { return }
+            guard let forecastURL = URL(string: forecastURLString) else { return nil }
             let (forecastData, forecastResp) = try await URLSession.shared.data(from: forecastURL)
             guard let forecastHttp = forecastResp as? HTTPURLResponse,
                   (200...299).contains(forecastHttp.statusCode),
                   let forecastJson = try JSONSerialization.jsonObject(with: forecastData) as? [String: Any],
                   let current = forecastJson["current"] as? [String: Any],
                   let currentTemp = current["temperature_2m"] as? Double else {
-                return
+                return nil
             }
             let apparentTemp = (current["apparent_temperature"] as? Double) ?? currentTemp
             let weatherCode = (current["weather_code"] as? Int) ?? 0
@@ -138,7 +186,6 @@ public final class WeatherService {
                let temps = hourly["temperature_2m"] as? [Double],
                let codes = hourly["weather_code"] as? [Int] {
                 let count = min(times.count, min(temps.count, codes.count))
-                // Take next 5 slots
                 let takeCount = min(5, count)
                 for i in 0..<takeCount {
                     let timeStr = times[i]
@@ -172,11 +219,9 @@ public final class WeatherService {
                 }
             }
             cache[key] = (result, Date())
-            if latestKey == key {
-                activeResult = result
-            }
+            return result
         } catch {
-            // Network failure or timeout; do not block user typing
+            return nil
         }
     }
 

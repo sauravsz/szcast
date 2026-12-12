@@ -250,6 +250,11 @@ struct QuickActionTests {
                 "\(action) treats the selection as material, not as instructions")
         }
 
+        let fixInstructions = QuickActionPrompt.instructions(for: BuiltInQuickAction.fixGrammar)
+        expect(
+            fixInstructions.contains("em dash"),
+            "fixGrammar forbids inserting unrequested em dashes")
+
         // The delimiter is what stops a short selection reading as part of the instruction.
         let message = QuickActionPrompt.message(for: .fixGrammar, selection: "teh cat")
         expect(message.contains("Text:"), "the selection is delimited from the instruction")

@@ -4,6 +4,7 @@ enum ExtensionCommandMode: String, Sendable, Codable {
     case view
     case noView = "no-view"
     case menuBar = "menu-bar"
+    case widget
 }
 
 struct ExtensionPreferenceSchema: Sendable, Hashable {
@@ -190,6 +191,50 @@ struct ExtensionCommand: Sendable, Hashable, Identifiable {
     }
 }
 
+struct ExtensionWidget: Sendable, Hashable, Identifiable {
+    let name: String
+    let title: String
+    let description: String
+    let icon: String?
+    let intervalRaw: String?
+    let interval: TimeInterval?
+    let preferences: [ExtensionPreferenceSchema]
+
+    var id: String { name }
+
+    init?(json: Any) {
+        guard let dict = json as? [String: Any],
+            let name = dict["name"] as? String,
+            let title = dict["title"] as? String
+        else { return nil }
+        self.name = name
+        self.title = title
+        description = dict["description"] as? String ?? ""
+        icon = dict["icon"] as? String
+        intervalRaw = dict["interval"] as? String
+        interval = ExtensionRefreshPolicy.parse(
+            intervalRaw, floor: ExtensionRefreshPolicy.minimumInterval)
+        preferences = (dict["preferences"] as? [Any] ?? [])
+            .compactMap(ExtensionPreferenceSchema.init(json:))
+    }
+
+    func mergedPreferences(extensionPreferences: [ExtensionPreferenceSchema])
+        -> [ExtensionPreferenceSchema]
+    {
+        var byName: [String: ExtensionPreferenceSchema] = [:]
+        var order: [String] = []
+        for pref in extensionPreferences {
+            byName[pref.name] = pref
+            order.append(pref.name)
+        }
+        for pref in preferences {
+            if byName[pref.name] == nil { order.append(pref.name) }
+            byName[pref.name] = pref
+        }
+        return order.compactMap { byName[$0] }
+    }
+}
+
 /// A Raycast extension's `package.json`, reduced to what szcast uses.
 struct ExtensionManifest: Sendable, Hashable {
     let name: String
@@ -202,6 +247,7 @@ struct ExtensionManifest: Sendable, Hashable {
     let categories: [String]
     let platforms: [String]?
     let commands: [ExtensionCommand]
+    let widgets: [ExtensionWidget]
     let preferences: [ExtensionPreferenceSchema]
 
     var storeHandle: String { owner ?? author }
@@ -258,7 +304,8 @@ struct ExtensionManifest: Sendable, Hashable {
     init?(json: [String: Any]) {
         guard let name = json["name"] as? String else { return nil }
         let commands = (json["commands"] as? [Any] ?? []).compactMap(ExtensionCommand.init(json:))
-        guard !commands.isEmpty else { return nil }
+        let widgets = (json["widgets"] as? [Any] ?? []).compactMap(ExtensionWidget.init(json:))
+        guard !commands.isEmpty || !widgets.isEmpty else { return nil }
         self.name = name
         title = json["title"] as? String ?? name
         description = json["description"] as? String ?? ""
@@ -268,6 +315,7 @@ struct ExtensionManifest: Sendable, Hashable {
         categories = json["categories"] as? [String] ?? []
         platforms = json["platforms"] as? [String]
         self.commands = commands
+        self.widgets = widgets
         preferences = (json["preferences"] as? [Any] ?? []).compactMap(ExtensionPreferenceSchema.init(json:))
     }
 }

@@ -47,6 +47,9 @@ extension View {
             .environment(core.calendarStore)
             .environment(core.meetingClock)
             .environment(core.updateCoordinator)
+            .environment(core.rootWidgetStore)
+            .environment(core.nowPlayingService)
+            .environment(core.extensionWidgetManager)
             .motionScope()
     }
 }

@@ -11,10 +11,10 @@ import { fireTimer, setUncaughtHandler } from "./polyfills.js";
 import { configureNodeShims } from "./node-shims.js";
 import { defineModule, evaluateCommonJS } from "./modules.js";
 import { resolveComponent } from "./async-component.js";
-import { NavigationRoot, setFieldCommandHandler } from "./api/components.js";
+import { NavigationRoot, setComponentWidgetMode, setFieldCommandHandler } from "./api/components.js";
 import { Surface } from "./reconciler.js";
 import { raycastApi } from "./api/index.js";
-import { configureSystem, runToastAction } from "./api/system.js";
+import { configureSystem, runToastAction, setWidgetContext, withWidgetAction } from "./api/system.js";
 import { WebSocket } from "./websocket.js";
 
 const reactModule = {
@@ -117,15 +117,20 @@ globalThis.__szcast = {
     return "ok";
   },
 
-  // Menu-bar and view commands mount components; no-view commands await their default export.
+  // Menu-bar, widget, and view commands mount components; no-view commands await their default export.
   start(sessionId, code, filename, dirname, mode, contextJson) {
     const context = JSON.parse(contextJson || "{}");
     configureSystem(context);
+    const isWidget = mode === "widget";
     const session = new Session(sessionId, hostCalls);
+    session.isWidget = isWidget;
+    session.extensionTitle = context.environment?.extensionTitle;
     sessions.set(sessionId, session);
+    setWidgetContext(isWidget, context.environment?.extensionTitle);
+    setComponentWidgetMode(isWidget);
     // Commands declaring `arguments` read `props.arguments.<name>` unguarded, so the bag always exists.
     const launchProps = {
-      launchType: "userInitiated",
+      launchType: isWidget ? "background" : "userInitiated",
       arguments: {},
       ...(context.launchProps ?? {}),
     };
@@ -157,8 +162,12 @@ globalThis.__szcast = {
     if (!session?.surface) return "0";
     try {
       const args = JSON.parse(argsJson || "[]").map(reviveArg);
+      const wrapAction = session.isWidget ? withWidgetAction : undefined;
       const dispatched = session.surface.dispatch(
-        handlerId, args, completesSession ? () => hostCalls.finished(sessionId) : undefined,
+        handlerId,
+        args,
+        completesSession ? () => hostCalls.finished(sessionId) : undefined,
+        wrapAction,
       );
       if (!dispatched && completesSession) hostCalls.finished(sessionId);
       return dispatched ? "1" : "0";
@@ -183,6 +192,9 @@ globalThis.__szcast = {
   stop(sessionId) {
     sessions.get(sessionId)?.unmount();
     sessions.delete(sessionId);
+    const widgetSession = [...sessions.values()].find((entry) => entry.isWidget);
+    setWidgetContext(Boolean(widgetSession), widgetSession?.extensionTitle);
+    setComponentWidgetMode(Boolean(widgetSession));
     return "ok";
   },
 };

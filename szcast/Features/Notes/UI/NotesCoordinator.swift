@@ -8,6 +8,7 @@ final class NotesCoordinator {
     private enum Presentation: Equatable {
         case editor
         case create(source: String)
+        case daily
         case search
         case note(NoteID)
     }
@@ -131,7 +132,8 @@ final class NotesCoordinator {
     func applyEnabled() {
         enablementGeneration &+= 1
         let generation = enablementGeneration
-        appIndex.setCommandsVisible([.showNotes, .createNote, .searchNotes], settings.notesEnabled)
+        appIndex.setCommandsVisible(
+            [.showNotes, .createNote, .createDailyNote, .searchNotes], settings.notesEnabled)
         applyMenuBarItem()
         guard !settings.notesEnabled else { return }
         presentationGeneration &+= 1
@@ -176,6 +178,33 @@ final class NotesCoordinator {
 
     func createNote(text: String) {
         request(.create(source: text))
+    }
+
+    func openDailyNote() {
+        request(.daily)
+    }
+
+    func isNotePinned(_ id: NoteID) -> Bool {
+        settings.notesPinnedIDs.contains(id.rawValue)
+    }
+
+    func toggleNotePinned(_ id: NoteID) {
+        var pinned = settings.notesPinnedIDs
+        if let idx = pinned.firstIndex(of: id.rawValue) {
+            pinned.remove(at: idx)
+        } else {
+            pinned.insert(id.rawValue, at: 0)
+        }
+        settings.notesPinnedIDs = pinned
+    }
+
+    func widgetNotes() -> (pinned: [NoteSummary], recent: [NoteSummary]) {
+        let pinnedOrder = settings.notesPinnedIDs
+        let byID = Dictionary(uniqueKeysWithValues: store.summaries.map { ($0.id.rawValue, $0) })
+        let pinned = pinnedOrder.compactMap { byID[$0] }
+        let pinnedSet = Set(pinned.map(\.id))
+        let recent = store.summaries.filter { !pinnedSet.contains($0.id) }
+        return (pinned, recent)
     }
 
     func searchNotes() {
@@ -840,11 +869,13 @@ final class NotesCoordinator {
         let generation = enablementGeneration
         loadTask = Task { [weak self] in
             guard let self else { return }
-            // Create is its own load: the collection it would wait for is the one it adds to.
             let loaded =
-                if case .create(let source) = presentation {
+                switch presentation {
+                case .create(let source):
                     await store.create(source: source)
-                } else {
+                case .daily:
+                    await store.openOrCreateDailyNote()
+                case .editor, .search, .note:
                     await store.start()
                 }
             guard generation == enablementGeneration else {
@@ -853,10 +884,11 @@ final class NotesCoordinator {
             }
             loadTask = nil
             guard loaded, settings.notesEnabled, !Task.isCancelled else { return }
-            // The note this task just made satisfies a create still pending; never make a second.
             if case .create = presentation,
                 pendingPresentation == presentation || pendingPresentation == .create(source: "")
             {
+                pendingPresentation = .editor
+            } else if presentation == .daily, pendingPresentation == .daily {
                 pendingPresentation = .editor
             }
             guard let next = pendingPresentation else { return }
@@ -872,6 +904,8 @@ final class NotesCoordinator {
             windowController.show(focusEditor: true)
         case .create(let source):
             await showEditor { await store.create(source: source) }
+        case .daily:
+            await showEditor { await store.openOrCreateDailyNote() }
         case .note(let id):
             await showEditor { await store.select(id) }
         case .search:

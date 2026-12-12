@@ -111,7 +111,7 @@ enum SettingsSearchCatalog {
 
     static let entries: [SettingsSearchEntry] =
         general + appearance + applications + systemSettings + systemActions + commands + quicklinks
-        + appleShortcuts + clipboard + snippets + fileSearch + windowManagement
+        + appleShortcuts + clipboard + snippets + fileSearch + widgets + windowManagement
         + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
         + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
         + systemsReader + keesz + stats + extendedFeatures + changelog + about
@@ -154,6 +154,15 @@ enum SettingsSearchCatalog {
         .init(
             .generalCalculator, "Number format",
             keywords: ["decimal", "comma", "separator", "locale", "region", "thousands"]),
+        .init(
+            .generalCalculator, "Enable Flight Tracker",
+            keywords: ["flight", "tracker", "airline", "gate", "status", "widget"]),
+        .init(
+            .generalWeather, "Temperature unit",
+            keywords: ["weather", "celsius", "fahrenheit", "region", "degrees"]),
+        .init(
+            .generalWeather, "Default weather city",
+            keywords: ["weather", "location", "city", "widget"]),
         .init(
             .generalSearch, "Show suggestions",
             keywords: ["frequent", "recent", "recommended", "empty", "root search"]),
@@ -576,6 +585,21 @@ enum SettingsSearchCatalog {
         .init(
             .snippetsLibrary, "Snippets Folder",
             keywords: ["reveal", "finder", "markdown", "files", "location", "path", "dotfiles"])
+    ]
+
+    private static let widgets: [SettingsSearchEntry] = [
+        .init(
+            pane: .widgets,
+            keywords: ["widgets", "root search", "cards", "weather", "schedule", "now playing", "notes", "focus", "flight"]),
+        .init(
+            .widgetsWidgets, "Show widgets",
+            keywords: ["hide", "show", "toggle", "root search", "row"]),
+        .init(
+            .widgetsWidgets, "Manage Widgets",
+            keywords: ["add", "remove", "resize", "reorder", "configure"]),
+        .init(
+            group: .widgetsCommands, "Commands",
+            keywords: ["manage widgets", "toggle widget visibility", "shortcut", "alias", "hotkey"])
     ]
 
     private static let windowManagement: [SettingsSearchEntry] = [

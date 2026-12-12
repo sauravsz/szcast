@@ -841,6 +841,30 @@ final class AppSettings {
         didSet { defaults.set(notetakerUseFallbackProviders, forKey: Key.notetakerUseFallbackProviders.rawValue) }
     }
 
+    var widgetsEnabled: Bool {
+        didSet { defaults.set(widgetsEnabled, forKey: Key.widgetsEnabled.rawValue) }
+    }
+
+    var rootWidgetSlotsJSON: String {
+        didSet { defaults.set(rootWidgetSlotsJSON, forKey: Key.rootWidgetSlotsJSON.rawValue) }
+    }
+
+    var flightTrackerEnabled: Bool {
+        didSet { defaults.set(flightTrackerEnabled, forKey: Key.flightTrackerEnabled.rawValue) }
+    }
+
+    var weatherUseFahrenheit: Bool {
+        didSet { defaults.set(weatherUseFahrenheit, forKey: Key.weatherUseFahrenheit.rawValue) }
+    }
+
+    var weatherDefaultCity: String {
+        didSet { defaults.set(weatherDefaultCity, forKey: Key.weatherDefaultCity.rawValue) }
+    }
+
+    var notesPinnedIDs: [String] {
+        didSet { defaults.set(notesPinnedIDs, forKey: Key.notesPinnedIDs.rawValue) }
+    }
+
     private(set) var groqAPIKeyRevision: Int = 0
 
     var groqAPIKey: String {
@@ -1837,5 +1861,17 @@ final class AppSettings {
         focusTimerShowsInMenuBar =
             defaults.object(forKey: Key.focusTimerShowsInMenuBar.rawValue) == nil
             || defaults.bool(forKey: Key.focusTimerShowsInMenuBar.rawValue)
+        widgetsEnabled =
+            defaults.object(forKey: Key.widgetsEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.widgetsEnabled.rawValue)
+        rootWidgetSlotsJSON = defaults.string(forKey: Key.rootWidgetSlotsJSON.rawValue) ?? "[]"
+        flightTrackerEnabled =
+            defaults.object(forKey: Key.flightTrackerEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.flightTrackerEnabled.rawValue)
+        weatherUseFahrenheit =
+            defaults.object(forKey: Key.weatherUseFahrenheit.rawValue) as? Bool
+            ?? (Locale.current.measurementSystem == .us)
+        weatherDefaultCity = defaults.string(forKey: Key.weatherDefaultCity.rawValue) ?? ""
+        notesPinnedIDs = defaults.stringArray(forKey: Key.notesPinnedIDs.rawValue) ?? []
     }
 }

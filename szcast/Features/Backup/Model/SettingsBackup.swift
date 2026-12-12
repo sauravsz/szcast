@@ -103,6 +103,10 @@ struct SettingsBackup: Codable {
         var menuBarLinkedEventsOnly: Bool?
         var calendarMenuBarHidesWhenEmpty: Bool?
         var hideCurrentEvent: Int?
+        var widgetsEnabled: Bool?
+        var flightTrackerEnabled: Bool?
+        var weatherUseFahrenheit: Bool?
+        var weatherDefaultCity: String?
     }
 
     struct HotkeyBackup: Codable {
@@ -217,7 +221,11 @@ extension SettingsBackup {
             calendarMenuBarDisplay: s.calendarMenuBarDisplay.rawValue,
             menuBarLinkedEventsOnly: s.menuBarLinkedEventsOnly,
             calendarMenuBarHidesWhenEmpty: s.calendarMenuBarHidesWhenEmpty,
-            hideCurrentEvent: s.hideCurrentEvent.rawValue)
+            hideCurrentEvent: s.hideCurrentEvent.rawValue,
+            widgetsEnabled: s.widgetsEnabled,
+            flightTrackerEnabled: s.flightTrackerEnabled,
+            weatherUseFahrenheit: s.weatherUseFahrenheit,
+            weatherDefaultCity: s.weatherDefaultCity)
 
         let hk = core.hotKeys
         var hotkeys = HotkeyBackup()
@@ -629,6 +637,22 @@ extension SettingsBackup {
         }
         if let raw = s.hideCurrentEvent, let hide = HideCurrentEvent(rawValue: raw) {
             settings.hideCurrentEvent = hide
+            count += 1
+        }
+        if let flag = s.widgetsEnabled {
+            settings.widgetsEnabled = flag
+            count += 1
+        }
+        if let flag = s.flightTrackerEnabled {
+            settings.flightTrackerEnabled = flag
+            count += 1
+        }
+        if let flag = s.weatherUseFahrenheit {
+            settings.weatherUseFahrenheit = flag
+            count += 1
+        }
+        if let city = s.weatherDefaultCity {
+            settings.weatherDefaultCity = city
             count += 1
         }
         return count

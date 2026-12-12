@@ -1768,6 +1768,139 @@ struct DictationTest {
             "Blocking a multi-alias auto-learned word blocks every alias and removes it immediately"
         )
 
+        // Regression: reject & purge bogus UI/list-prefix auto-learn entries ("Yes" -> "2.Yes"),
+        // suffix-concatenation bloat, and preserve idempotency on punctuated canonicals.
+        assertTrue(
+            DictationDictionaryStore.detectEditedWordPairs(
+                original: "Yes, always do this",
+                edited: "2.Yes, always do this"
+            ).isEmpty,
+            "detectEditedWordPairs rejects list-prefix digit injection onto common words"
+        )
+        assertTrue(
+            DictationDictionaryStore.detectEditedWordPairs(
+                original: "AnthropicSansPrint font check",
+                edited: "AnthropicSansPrintinmymacos font check"
+            ).isEmpty,
+            "detectEditedWordPairs rejects same-initial suffix concatenation bloat"
+        )
+        assertTrue(
+            DictationDictionaryStore.detectEditedWordPairs(
+                original: "Search every folder",
+                edited: "Such every folder"
+            ).isEmpty,
+            "detectEditedWordPairs rejects single-word stopword rewrites"
+        )
+
+        let poisonedAutoURL = simpleWordTempDir.appendingPathComponent("poisoned-auto-words.json")
+        let poisonedAutoEntries = [
+            CustomWord(canonical: "2.Yes", aliases: ["Yes"], category: "learned", isAutoLearned: true),
+            CustomWord(
+                canonical: "AnthropicSansPrintinmymacos",
+                aliases: ["AnthropicSansPrint"],
+                category: "learned",
+                isAutoLearned: true
+            ),
+            CustomWord(canonical: "Bishal Sir", aliases: ["Bishalsar"], category: "learned", isAutoLearned: true)
+        ]
+        if let encodedPoison = try? JSONEncoder().encode(poisonedAutoEntries) {
+            try? encodedPoison.write(to: poisonedAutoURL, options: .atomic)
+        }
+        let healedAutoStore = DictationDictionaryStore(
+            fileURL: poisonedAutoURL,
+            snippetsFileURL: simpleWordTempDir.appendingPathComponent("healed-snippets.json"),
+            blockedWordsFileURL: simpleWordTempDir.appendingPathComponent("healed-blocked.json"),
+            defaults: crowdedDefaults
+        )
+        healedAutoStore.enabledPacks = []
+        assertTrue(
+            !healedAutoStore.words.contains(where: { $0.canonical == "2.Yes" })
+                && !healedAutoStore.words.contains(where: { $0.canonical == "AnthropicSansPrintinmymacos" })
+                && healedAutoStore.words.contains(where: { $0.canonical == "Bishal Sir" }),
+            "Dictionary init purges invalid auto-learned entries while keeping legitimate phonetic fixes"
+        )
+        healedAutoStore.learnCorrection(original: "Yes", corrected: "2.Yes")
+        assertTrue(
+            !healedAutoStore.words.contains(where: { $0.canonical == "2.Yes" }),
+            "learnCorrection rejects digit-prefixed corruption on Yes"
+        )
+        check(
+            healedAutoStore.applyDictionaryAndPacks("Yes, always do this"),
+            "Yes, always do this"
+        )
+
+        healedAutoStore.addWord(canonical: "Dr. Smith", aliases: ["Smith"])
+        let drOnce = healedAutoStore.applyDictionaryAndPacks("Ask Dr. Smith today")
+        let drTwice = healedAutoStore.applyDictionaryAndPacks(drOnce)
+        assertTrue(
+            drOnce == "Ask Dr. Smith today" && drTwice == "Ask Dr. Smith today",
+            "applyDictionaryAndPacks does not re-expand dotted canonical suffixes"
+        )
+
+        let poisonedRepoURL = simpleWordTempDir.appendingPathComponent("poisoned-repo.json")
+        let poisonedRepoEntries = [
+            DictationWordEntry(
+                id: "2.yes",
+                canonical: "2.Yes",
+                sources: [.learned],
+                aliases: ["Yes"],
+                seenCount: 1,
+                confirmationCount: 5,
+                editLearnCount: 1,
+                appBundleIDs: ["com.googlecode.iterm2"],
+                lastSeenAt: Date()
+            ),
+            DictationWordEntry(
+                id: "bishal sir",
+                canonical: "Bishal Sir",
+                sources: [.learned],
+                aliases: ["Bishalsar"],
+                seenCount: 1,
+                confirmationCount: 1,
+                editLearnCount: 1,
+                appBundleIDs: [],
+                lastSeenAt: Date()
+            )
+        ]
+        if let encodedRepoPoison = try? JSONEncoder().encode(poisonedRepoEntries) {
+            try? encodedRepoPoison.write(to: poisonedRepoURL, options: .atomic)
+        }
+        let healedRepo = DictationWordRepository(fileURL: poisonedRepoURL, maxEntries: 50)
+        healedRepo.learnCorrection(original: "Yes", corrected: "2.Yes")
+        let repoRecovered = healedRepo.acousticRecoveryCandidates(for: nil, screenTerms: [], transcript: "Yes, do it")
+        assertTrue(
+            !repoRecovered.contains(where: { $0.canonical == "2.Yes" }),
+            "WordRepository purges poisoned '2.Yes' learned entries and blocks re-adding them"
+        )
+
+        let noisePatternStore = DictationPatternStore(
+            fileURL: simpleWordTempDir.appendingPathComponent("noise-patterns.json")
+        )
+        for _ in 0..<3 {
+            noisePatternStore.ingestPostPasteEdit(
+                pasted: "Working... on it",
+                edited: "Loading... on it",
+                appBundleID: notesApp,
+                appName: "Obsidian"
+            )
+            noisePatternStore.ingestPostPasteEdit(
+                pasted: "Check answers.",
+                edited: "Check answers.output inpdfand",
+                appBundleID: notesApp,
+                appName: "Obsidian"
+            )
+        }
+        await noisePatternStore.flushForTesting()
+        check(
+            noisePatternStore.applyLearnedFormatting(
+                "Working... Check answers.",
+                bundleID: notesApp,
+                isRawMode: false,
+                isCodeOrNotes: false
+            ),
+            "Working... Check answers."
+        )
+
         print("Dictation text formatting passed")
     }
 

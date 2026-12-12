@@ -76,7 +76,11 @@ enum SettingsBackupCoverage {
         "calendarMenuBarDisplay": .calendarMenuBarDisplay,
         "menuBarLinkedEventsOnly": .menuBarLinkedEventsOnly,
         "calendarMenuBarHidesWhenEmpty": .calendarMenuBarHidesWhenEmpty,
-        "hideCurrentEvent": .hideCurrentEvent
+        "hideCurrentEvent": .hideCurrentEvent,
+        "widgetsEnabled": .widgetsEnabled,
+        "flightTrackerEnabled": .flightTrackerEnabled,
+        "weatherUseFahrenheit": .weatherUseFahrenheit,
+        "weatherDefaultCity": .weatherDefaultCity
     ]
 
     /// The `SettingsData` fields no `AppSettings` key stands behind, and what they read instead.
@@ -442,6 +446,10 @@ enum SettingsBackupCoverage {
         AppSettingsKey.appThemePreset.rawValue:
             "Active visual theme preset for launcher and windows.",
         AppSettingsKey.extendedFeaturesV1Migrated.rawValue:
-            "One-time migration marker for extended feature defaults."
+            "One-time migration marker for extended feature defaults.",
+        AppSettingsKey.rootWidgetSlotsJSON.rawValue:
+            "Widget layout may reference installed extensions local to this Mac.",
+        AppSettingsKey.notesPinnedIDs.rawValue:
+            "Pinned note identifiers reference local note files in this Mac's Notes folder."
     ]
 }

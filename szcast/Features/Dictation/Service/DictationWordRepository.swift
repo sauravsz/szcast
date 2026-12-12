@@ -178,6 +178,12 @@ final class DictationWordRepository {
               !DictationVocabularyExtractor.isSensitiveTextOrPath(corrClean),
               !DictationVocabularyExtractor.looksLikeSecretValue(corrClean)
         else { return }
+        if origClean.caseInsensitiveCompare(corrClean) != .orderedSame {
+            guard DictationVocabularyExtractor.isPlausibleLearnedCorrection(
+                original: origClean,
+                corrected: corrClean
+            ) else { return }
+        }
 
         let commonWordCheck: @Sendable (String) -> Bool = { DictationCommonEnglishLexicon.isCommonWord($0) }
         if origClean.caseInsensitiveCompare(corrClean) == .orderedSame,
@@ -1133,6 +1139,7 @@ final class DictationWordRepository {
                 continue
             }
 
+            let isLearnedOnly = entry.sources.contains(.learned) && entry.sources.count == 1
             var seenAliases = Set<String>()
             var cleanAliases: [String] = []
             for rawAlias in entry.aliases {
@@ -1144,7 +1151,21 @@ final class DictationWordRepository {
                     didMutate = true
                     continue
                 }
+                if entry.editLearnCount > 0 || entry.sources.contains(.learned) {
+                    guard DictationVocabularyExtractor.isPlausibleLearnedCorrection(
+                        original: cleanAlias,
+                        corrected: cleanCanonical
+                    ) else {
+                        didMutate = true
+                        continue
+                    }
+                }
                 cleanAliases.append(cleanAlias)
+            }
+
+            if isLearnedOnly && cleanAliases.isEmpty {
+                didMutate = true
+                continue
             }
 
             let isProtectedLearned = entry.editLearnCount > 0 && !cleanAliases.isEmpty

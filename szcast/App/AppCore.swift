@@ -74,6 +74,9 @@ final class AppCore {
     let uninstall = UninstallSession()
     let notesStore: NotesStore
     let extensions: ExtensionManager
+    let nowPlayingService = NowPlayingService()
+    let rootWidgetStore: RootWidgetStore
+    let extensionWidgetManager: ExtensionWidgetManager
     let chatHistory: ChatHistoryStore
     let aiChats: AIChatSurfacesState
     let aiSettings = AISettingsStore(
@@ -93,6 +96,8 @@ final class AppCore {
     /// Set when a layout editor should open with Settings; the pane consumes it.
     var pendingWindowLayoutEdit: WindowLayoutEditRequest?
     var pendingExtensionStoreInstall: ExtensionDeepLink.StoreInstall?
+    var pendingManageWidgets = false
+    var pendingConfigureWidgetID: String?
 
     @ObservationIgnored private(set) lazy var snippetCoordinator = SnippetCoordinator(
         store: snippetsStore, listener: snippetListener, injector: textInjector,
@@ -428,7 +433,9 @@ final class AppCore {
         service.onDraftSubmitted = { [weak self] outcome in
             guard let self else { return }
             if outcome.success {
-                self.paletteCoordinator.hidePalette(restoreFocus: false)
+                if self.paletteCoordinator.isShowing(.systemsReaderSave) {
+                    self.paletteCoordinator.hidePalette(restoreFocus: false)
+                }
                 self.showMessage(outcome.message, tone: .success)
             } else {
                 self.showMessage(outcome.message, tone: .danger)
@@ -521,6 +528,9 @@ final class AppCore {
         }
         self.clipboardManager = clipboardManager
         extensions = ExtensionManager(clipboardStore: clipboardStore)
+        rootWidgetStore = RootWidgetStore(settings: settings, extensions: extensions)
+        extensionWidgetManager = ExtensionWidgetManager(
+            extensions: extensions, clipboardStore: clipboardStore, settings: settings)
         snippetsStore = SnippetsStore(repository: Self.snippetsRepository(for: settings))
         textInjector = TextInjector(
             clipboardManager: clipboardManager,
@@ -598,6 +608,10 @@ final class AppCore {
             }
 
             appIndex.start(settings: settings)
+            rootWidgetStore.attach(appIndex: appIndex)
+            configureWidgetManager()
+            WeatherService.shared.useFahrenheit = settings.weatherUseFahrenheit
+            FlightTrackerService.shared.isEnabled = settings.flightTrackerEnabled
             clipboardCoordinator.applyEnabled()
             extensions.start(appIndex: appIndex, coordinator: extensionCoordinator)
             extensionCoordinator.applyEnabled()
@@ -643,9 +657,11 @@ final class AppCore {
             quicklinkCoordinator.applyQuicklinksPresence()
             appleShortcutCoordinator.applyPresence()
             paletteCoordinator.onLauncherShown = { [weak self] in
-                self?.appleShortcutCoordinator.refresh()
-                self?.aiChatCoordinator.prepareSelectionForLauncher(
-                    from: self?.paletteCoordinator.targetApp)
+                guard let self else { return }
+                self.appleShortcutCoordinator.refresh()
+                self.aiChatCoordinator.prepareSelectionForLauncher(
+                    from: self.paletteCoordinator.targetApp)
+                self.onLauncherShownForWidgets()
             }
             paletteCoordinator.onScreenOpening = { [weak self] mode in
                 switch mode {
@@ -749,6 +765,11 @@ final class AppCore {
             }
             extensions.onDidUninstall = { [weak self] entryIDs in
                 self?.extensionCoordinator.removeExtensionReferences(entryIDs: entryIDs)
+                let names = Set(entryIDs.compactMap { ExtensionCommandRef(entryID: $0)?.extensionName })
+                for name in names {
+                    self?.rootWidgetStore.purgeRemovedExtensionWidgets(extensionName: name)
+                    self?.extensionWidgetManager.purgeRemovedExtension(name: name)
+                }
             }
             // A schedule runs with nobody watching, so it is asked for rather than assumed.
             extensions.onBackgroundConsent = { [weak self] extensionName, commandTitle, interval
@@ -1285,6 +1306,42 @@ final class AppCore {
         track(
             { _ = $0.extensionsShowInLauncher },
             reproject: { $0.extensionCoordinator.applyExtensionsLauncherPresence() })
+        track(
+            { _ = $0.weatherUseFahrenheit },
+            reproject: { WeatherService.shared.useFahrenheit = $0.settings.weatherUseFahrenheit })
+        track(
+            { _ = $0.flightTrackerEnabled },
+            reproject: {
+                FlightTrackerService.shared.isEnabled = $0.settings.flightTrackerEnabled
+                $0.rootWidgetStore.syncCommandVisibility()
+            })
+        track(
+            {
+                _ = $0.widgetsEnabled
+                _ = $0.rootWidgetSlotsJSON
+            },
+            reproject: {
+                $0.rootWidgetStore.reloadFromSettings()
+                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
+            })
+        track(
+            {
+                _ = $0.calendarEnabled
+                _ = $0.aiEnabled
+                _ = $0.notesEnabled
+                _ = $0.extensionsEnabled
+            },
+            reproject: {
+                $0.rootWidgetStore.syncCommandVisibility()
+                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
+            })
+        track(
+            extensions,
+            { _ = $0.installed },
+            reproject: {
+                $0.rootWidgetStore.syncCommandVisibility()
+                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
+            })
         track({ _ = $0.snippetsFolder }, reproject: { $0.applySnippetsFolder() })
         track({ _ = $0.notesFolder }, reproject: { $0.applyNotesFolder() })
         track(
@@ -2299,6 +2356,70 @@ final class AppCore {
             }
             return (focusedTexts, regularTexts)
         }
+    }
+
+    private func configureWidgetManager() {
+        extensionWidgetManager.onOpenPreferences = { [weak self] _, widgetID in
+            self?.settingsCoordinator.showManageWidgets(configuring: widgetID)
+        }
+        extensionWidgetManager.onDeepLink = { [weak self] link in
+            self?.extensionCoordinator.runDeepLink(link)
+        }
+        extensionWidgetManager.onShowHUD = { [weak self] message in
+            self?.showMessage(message)
+        }
+        extensionWidgetManager.onConfirmAlert = { [weak self] alert in
+            await self?.extensionCoordinator.confirmExtensionAlert(alert) ?? false
+        }
+        extensionWidgetManager.onOpenWith = { [weak self] fileName, appNames in
+            await self?.extensionCoordinator.chooseOpenWithOption(
+                fileName: fileName, appNames: appNames)
+        }
+        extensionWidgetManager.onClosePalette = { [weak self] clearRootSearch in
+            if clearRootSearch { self?.palette.query = "" }
+            self?.paletteCoordinator.hidePalette(restoreFocus: false)
+        }
+        extensionWidgetManager.onReopenPalette = { [weak self] in
+            self?.paletteCoordinator.showPalette(mode: .launcher)
+        }
+        extensionWidgetManager.onPasteTarget = { [weak self] in
+            self?.paletteCoordinator.targetApp
+        }
+        extensionWidgetManager.onApplicationURLs = { [weak self] in
+            self?.extensionCoordinator.applicationURLs ?? []
+        }
+        extensionWidgetManager.onRunCommand = { [weak self] entry, arguments, fallbackText, launchType, launchContext in
+            self?.extensionCoordinator.runExtensionCommand(
+                entry, arguments: arguments, fallbackText: fallbackText,
+                launchType: launchType, launchContext: launchContext)
+        }
+        extensionWidgetManager.reconcile(slots: rootWidgetStore.visibleSlots())
+    }
+
+    func onLauncherShownForWidgets() {
+        let slots = rootWidgetStore.visibleSlots()
+        if slots.contains(where: { $0.descriptor == .builtIn(.nowPlaying) }) {
+            nowPlayingService.beginObserving()
+        } else {
+            nowPlayingService.endObserving()
+        }
+        if let weatherSlot = slots.first(where: { $0.descriptor == .builtIn(.weather) }) {
+            let cityPref = rootWidgetStore.preference("city", for: weatherSlot.id)
+            let effective = cityPref.isEmpty ? settings.weatherDefaultCity : cityPref
+            _ = WeatherService.shared.resolveWidgetWeather(defaultCity: effective)
+        }
+        if settings.flightTrackerEnabled,
+            let flightSlot = slots.first(where: { $0.descriptor == .builtIn(.flightTracker) })
+        {
+            let code = rootWidgetStore.preference("flightCode", for: flightSlot.id)
+            _ = FlightTrackerService.shared.resolveWidgetFlight(code: code)
+        }
+        extensionWidgetManager.onLauncherShown(slots: slots)
+    }
+
+    func onLauncherHiddenForWidgets() {
+        nowPlayingService.endObserving()
+        extensionWidgetManager.onLauncherHidden()
     }
 
     func configureSnippetFolder(

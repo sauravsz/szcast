@@ -1,6 +1,6 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
-        clipboard, snippets, fileSearch, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
+        clipboard, snippets, fileSearch, widgets, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
         dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp, duckDuckGoEmail, keesz, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
@@ -32,6 +32,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .clipboard: "clipboard"
         case .snippets: "snippets"
         case .fileSearch: "file-search"
+        case .widgets: "widgets"
         case .windowManagement: "window-management"
         case .displayTweaks: "display-tweaks"
         case .notes: "notes"
@@ -72,6 +73,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .notetaker: return String(localized: "Notetaker")
         case .modelLibrary: return String(localized: "Model Library")
         case .fileSearch: return String(localized: "File Search")
+        case .widgets: return String(localized: "Widgets")
         case .notes: return String(localized: "Notes")
         case .snippets: return String(localized: "Snippets")
         case .windowManagement: return String(localized: "Window Management")
@@ -109,6 +111,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .notetaker: return "captions.bubble"
         case .modelLibrary: return "square.stack.3d.down.right"
         case .fileSearch: return "doc.text.magnifyingglass"
+        case .widgets: return "rectangle.3.group"
         case .notes: return "text.page"
         case .snippets: return "curlybraces"
         case .windowManagement: return "macwindow"
@@ -162,6 +165,7 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .notes,
                 .quicklinks,
                 .snippets,
+                .widgets,
                 .windowManagement
             ]
         case .extendedFeatures:

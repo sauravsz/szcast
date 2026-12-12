@@ -86,6 +86,7 @@ struct SystemsReaderSavePayload: Codable, Equatable, Sendable {
     let note: String?
     let location: String
     let tags: [String]?
+    let deferExtraction: Bool?
     let transcriptSegments: [SystemsReaderYouTubeSegment]?
     let chapters: [SystemsReaderYouTubeChapter]?
 
@@ -97,6 +98,7 @@ struct SystemsReaderSavePayload: Codable, Equatable, Sendable {
         note: String?,
         location: String,
         tags: [String]?,
+        deferExtraction: Bool? = nil,
         transcriptSegments: [SystemsReaderYouTubeSegment]? = nil,
         chapters: [SystemsReaderYouTubeChapter]? = nil
     ) {
@@ -107,9 +109,25 @@ struct SystemsReaderSavePayload: Codable, Equatable, Sendable {
         self.note = note
         self.location = location
         self.tags = tags
+        self.deferExtraction = deferExtraction
         self.transcriptSegments = transcriptSegments
         self.chapters = chapters
     }
+}
+
+struct SystemsReaderDocumentDetailResponse: Decodable, Equatable, Sendable {
+    struct DocumentStatus: Decodable, Equatable, Sendable {
+        let id: String
+        let transcriptJson: [SystemsReaderYouTubeSegment]?
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case transcriptJson = "transcript_json"
+        }
+    }
+
+    let ok: Bool?
+    let document: DocumentStatus?
 }
 
 struct SystemsReaderPendingTranscriptDoc: Codable, Equatable, Sendable {
@@ -167,7 +185,7 @@ enum SystemsReaderURLParser {
     static let defaultBaseURL = "https://systems-reader.vercel.app"
 
     private static let linkRegex: NSRegularExpression? = {
-        try? NSRegularExpression(pattern: #"https?://[^\s<>"'\)\]]+"#, options: [.caseInsensitive])
+        try? NSRegularExpression(pattern: #"https?://[^\s<>"']+"#, options: [.caseInsensitive])
     }()
 
     /// Validates an HTTP or HTTPS URL string and normalizes trailing whitespace.
@@ -176,7 +194,7 @@ enum SystemsReaderURLParser {
         guard !trimmed.isEmpty,
               let components = URLComponents(string: trimmed),
               let scheme = components.scheme?.lowercased(),
-              scheme == "http" || scheme == "https",
+              scheme == "https" || scheme == "http",
               let host = components.host,
               !host.isEmpty else {
             return nil
@@ -196,8 +214,18 @@ enum SystemsReaderURLParser {
         for match in regex.matches(in: normalized, options: [], range: nsRange) {
             guard let range = Range(match.range, in: normalized) else { continue }
             var candidate = String(normalized[range])
-            while let last = candidate.last, [".", ",", ";", ":", "!", "?"].contains(last) {
-                candidate.removeLast()
+            while let last = candidate.last {
+                if [".", ",", ";", ":", "!", "?"].contains(last) {
+                    candidate.removeLast()
+                } else if last == ")",
+                          candidate.filter({ $0 == ")" }).count > candidate.filter({ $0 == "(" }).count {
+                    candidate.removeLast()
+                } else if last == "]",
+                          candidate.filter({ $0 == "]" }).count > candidate.filter({ $0 == "[" }).count {
+                    candidate.removeLast()
+                } else {
+                    break
+                }
             }
             if let valid = cleanHTTPURL(candidate), seen.insert(valid).inserted {
                 results.append(valid)
@@ -216,9 +244,9 @@ enum SystemsReaderURLParser {
         let candidate = trimmed.isEmpty ? defaultBaseURL : trimmed
         guard var components = URLComponents(string: candidate),
               let scheme = components.scheme?.lowercased(),
-              scheme == "https" || (scheme == "http" && components.host == "localhost"),
               let host = components.host,
-              !host.isEmpty else {
+              !host.isEmpty,
+              scheme == "https" || (scheme == "http" && ["localhost", "127.0.0.1"].contains(host.lowercased())) else {
             return nil
         }
         components.path = ""

@@ -157,6 +157,60 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 200)
                 }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.generalCalculator, "Enable Flight Tracker")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Look up flight status in Root Search and the Flight Tracker widget.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Toggle("", isOn: $settings.flightTrackerEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
+                }
+            }
+
+            DashboardSettingsCard(anchor: .generalWeather) {
+                DashboardLabeledRow {
+                    SettingsRowTitle(.generalWeather, "Temperature unit")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Shared by Weather in Root Search and the Weather widget.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: $settings.weatherUseFahrenheit) {
+                        Text("Celsius (°C)").tag(false)
+                        Text("Fahrenheit (°F)").tag(true)
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 160)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.generalWeather, "Default weather city")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Shown in the Weather widget when location access is unavailable.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    TextField(
+                        "",
+                        text: $settings.weatherDefaultCity,
+                        prompt: Text(String(localized: "e.g. San Francisco"))
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .labelsHidden()
+                    .frame(maxWidth: 200)
+                }
             }
 
             DashboardSettingsCard(anchor: .generalSearch) {

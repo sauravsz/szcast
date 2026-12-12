@@ -175,10 +175,11 @@ export class Surface {
     this.onTree({ children });
   }
 
-  dispatch(handlerId, args, onComplete) {
+  dispatch(handlerId, args, onComplete, wrapAction) {
     const handler = this.handlers.get(handlerId);
     if (!handler) return false;
-    Promise.resolve(handler(...args)).then(() => onComplete?.(), (error) => this.onError(error));
+    const run = () => (wrapAction ? wrapAction(() => handler(...args)) : handler(...args));
+    Promise.resolve(run()).then(() => onComplete?.(), (error) => this.onError(error));
     return true;
   }
 

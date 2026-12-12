@@ -278,9 +278,21 @@ final class LauncherCoordinator {
         case .createNote:
             dismissPalette()
             notesCoordinator.createNote()
+        case .createDailyNote:
+            dismissPalette()
+            notesCoordinator.openDailyNote()
         case .searchNotes:
             dismissPalette()
             notesCoordinator.searchNotes()
+        case .manageWidgets:
+            dismissPalette()
+            settingsCoordinator.showManageWidgets()
+        case .hideWidgets:
+            core.rootWidgetStore.setWidgetsEnabled(false)
+        case .showWidgets:
+            core.rootWidgetStore.setWidgetsEnabled(true)
+        case .toggleWidgetVisibility:
+            core.rootWidgetStore.toggleVisibility()
         case .searchQuicklinks:
             paletteCoordinator.togglePalette(mode: .quicklinks, seeding: searchQuery)
         case .searchSnippets:
@@ -383,18 +395,19 @@ final class LauncherCoordinator {
             }
         case .saveToSystemsReader:
             guard core.settings.systemsReaderEnabled else { return }
-            let targetApp = windowController.previousApp
+            let targetApp = paletteCoordinator.targetApp
             _ = core.systemsReaderService.prepareDraft(frontmostApp: targetApp)
             paletteCoordinator.togglePalette(mode: .systemsReaderSave)
         case .saveBrowserTabToSystemsReader:
             guard core.settings.systemsReaderEnabled else { return }
-            let targetApp = windowController.previousApp
+            let targetApp = paletteCoordinator.targetApp
             if !core.systemsReaderService.hasAPIKey {
                 _ = core.systemsReaderService.prepareDraft(frontmostApp: targetApp)
                 paletteCoordinator.togglePalette(mode: .systemsReaderSave)
                 return
             }
             dismissPalette()
+            core.showProgress(String(localized: "Saving to Systems Reader…"))
             Task {
                 let outcome = await core.systemsReaderService.saveFromActiveBrowserTab(frontmostApp: targetApp)
                 core.showMessage(outcome.message, tone: outcome.success ? .success : .danger)
@@ -412,21 +425,26 @@ final class LauncherCoordinator {
                 return
             }
             dismissPalette()
+            core.showProgress(String(localized: "Saving to Systems Reader…"))
             Task {
                 let outcome = await core.systemsReaderService.saveFromClipboard()
                 core.showMessage(outcome.message, tone: outcome.success ? .success : .danger)
             }
         case .saveSelectionToSystemsReader:
             guard core.settings.systemsReaderEnabled else { return }
-            let targetApp = windowController.previousApp
+            let targetApp = paletteCoordinator.targetApp
             if !core.systemsReaderService.hasAPIKey {
                 _ = core.systemsReaderService.prepareDraft(frontmostApp: targetApp)
                 paletteCoordinator.togglePalette(mode: .systemsReaderSave)
                 return
             }
             dismissPalette()
+            core.showProgress(String(localized: "Saving to Systems Reader…"))
             Task {
-                let outcome = await core.systemsReaderService.saveFromSelection(frontmostApp: targetApp)
+                let outcome = await core.systemsReaderService.saveFromSelection(
+                    frontmostApp: targetApp,
+                    copySelection: { app in await core.textInjector.copySelection(from: app) }
+                )
                 core.showMessage(outcome.message, tone: outcome.success ? .success : .danger)
             }
         case .cleanKeyboard:

@@ -221,6 +221,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         core.inputSourceSwitcher.endSession()
         core.calendarCoordinator.paletteDidHide()
         core.roomCoordinator.paletteDidHide()
+        core.onLauncherHiddenForWidgets()
         core.palette.noteVisible(false)
         core.clipboardStore.setTextSearchActive(false)
         // Forms are transient, and stale composition would swallow later Escape keys.
@@ -566,6 +567,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             {
                 return true
             }
+            if self.core.palette.mode == .launcher,
+                self.core.palette.query.trimmingCharacters(in: .whitespaces).isEmpty,
+                !self.core.paletteCoordinator.paletteIsCollapsed,
+                self.handleLauncherWidgetShortcut(event: event)
+            {
+                return true
+            }
             guard Self.commandCharacter(from: event) != nil else { return false }
             if let index = FavoriteSlots.index(forKeyCode: event.keyCode) {
                 self.core.palette.noteFavoriteSlot(index)
@@ -647,6 +655,76 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         PalettePlacement.defaultAnchor(
             in: screen.visibleFrame, width: metrics.size.panelWidth,
             topMarginFraction: Theme.Size.paletteTopMarginFraction)
+    }
+
+    private func handleLauncherWidgetShortcut(event: NSEvent) -> Bool {
+        guard !event.isARepeat else { return false }
+        let slots = core.rootWidgetStore.visibleSlots()
+        guard !slots.isEmpty else { return false }
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let char =
+            ASCIIKeyboardLayout.character(for: event)?.lowercased()
+            ?? event.charactersIgnoringModifiers?.lowercased()
+        let digitIndex: Int? = {
+            if let idx = FavoriteSlots.index(forKeyCode: event.keyCode) { return idx }
+            return event.keyCode == 29 ? 9 : nil
+        }()
+
+        if mods == [.command, .shift], event.specialKey == .upArrow {
+            core.palette.noteWidgetAction(.selectSlot(0))
+            return true
+        }
+        if mods == [.command, .shift], event.specialKey == .downArrow,
+            core.palette.selectedWidgetIndex != nil
+        {
+            core.palette.noteWidgetAction(.selectSlot(-1))
+            return true
+        }
+        if mods == [.command, .option], let digitIndex {
+            if core.palette.selectedWidgetIndex != nil {
+                core.palette.noteWidgetAction(.activateItem(digitIndex))
+                return true
+            }
+            if slots.indices.contains(digitIndex) {
+                core.palette.noteWidgetAction(.selectSlot(digitIndex))
+                return true
+            }
+        }
+        guard core.palette.selectedWidgetIndex != nil else { return false }
+
+        if mods == .command, let digitIndex {
+            core.palette.noteWidgetAction(.activateItem(digitIndex))
+            return true
+        }
+        if mods == [.command, .option], event.specialKey == .leftArrow {
+            core.palette.noteWidgetAction(.reorder(-1))
+            return true
+        }
+        if mods == [.command, .option], event.specialKey == .rightArrow {
+            core.palette.noteWidgetAction(.reorder(1))
+            return true
+        }
+        if mods == .command || mods == [.command, .shift], char == "+" || char == "=" {
+            core.palette.noteWidgetAction(.resize(1))
+            return true
+        }
+        if mods == .command, char == "-" {
+            core.palette.noteWidgetAction(.resize(-1))
+            return true
+        }
+        if mods == [.command, .shift], char == "," {
+            core.palette.noteWidgetAction(.configure)
+            return true
+        }
+        if mods == .command, char == "r" {
+            core.palette.noteWidgetAction(.refresh)
+            return true
+        }
+        if mods == .command, event.specialKey == .downArrow {
+            core.palette.noteWidgetAction(.selectSlot(-1))
+            return true
+        }
+        return false
     }
 
     private var metrics: InterfaceMetrics { core.settings.interfaceSize.metrics }

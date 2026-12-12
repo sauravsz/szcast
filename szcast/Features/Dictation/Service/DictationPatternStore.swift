@@ -301,6 +301,7 @@ final class DictationPatternStore {
                 || srcTrim.isEmpty
                 || prefTrim.isEmpty
                 || srcTrim == prefTrim
+                || !DictationPatternAnalyzer.isPlausiblePhrasePattern(source: srcTrim, preferred: prefTrim)
             {
                 changed = true
                 continue

@@ -194,7 +194,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     /// One command as a row; a chosen appearance replaces the shipped icon for all of them.
-    private func entry(for command: ExtensionCommand, in owner: InstalledExtension) -> AppEntry {
+    func entry(for command: ExtensionCommand, in owner: InstalledExtension) -> AppEntry {
         let appearance = appearances.appearance(for: owner.manifest.name)
         let reference = ExtensionCommandRef(
             extensionName: owner.manifest.name, commandName: command.name)

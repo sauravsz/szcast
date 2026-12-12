@@ -24,6 +24,8 @@ struct RootPaletteView: View {
     @Environment(QuicklinkStore.self) private var quicklinks
     @Environment(SnippetsStore.self) private var snippets
     @Environment(ExtensionManager.self) private var extensions
+    @Environment(RootWidgetStore.self) private var widgetStore
+    @Environment(ExtensionWidgetManager.self) private var widgetManager
     @Environment(AppSettings.self) private var settings
     @Environment(\.metrics) private var metrics
     @Environment(\.openURL) private var openURL
@@ -48,6 +50,22 @@ struct RootPaletteView: View {
 
     /// Compact vs. full; the source of truth is on `AppCore`, so the two can't disagree.
     private var isCollapsed: Bool { core.paletteCoordinator.paletteIsCollapsed }
+
+    private var isLauncherEmptyQuery: Bool {
+        vm.mode == .launcher && vm.query.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var visibleWidgetSlots: [WidgetSlot] {
+        guard !isCollapsed, isLauncherEmptyQuery else { return [] }
+        return widgetStore.visibleSlots()
+    }
+
+    private var selectedWidgetSlot: (index: Int, slot: WidgetSlot)? {
+        guard let idx = vm.selectedWidgetIndex else { return nil }
+        let slots = visibleWidgetSlots
+        guard slots.indices.contains(idx) else { return nil }
+        return (idx, slots[idx])
+    }
 
     private var renderingOutset: CGFloat { isCollapsed ? Theme.Size.paletteGlassOutset : 0 }
 
@@ -267,6 +285,38 @@ struct RootPaletteView: View {
     private var menuContent: PaletteMenuContent? {
         switch openMenu {
         case .actions:
+            if let (widgetIndex, slot) = selectedWidgetSlot {
+                let page = vm.widgetPageByID[slot.id] ?? 0
+                let rawMenu = WidgetActionPanelBuilder.menuContent(
+                    for: slot,
+                    index: widgetIndex,
+                    page: page,
+                    core: core,
+                    widgetStore: widgetStore,
+                    extensions: extensions,
+                    widgetManager: widgetManager,
+                    onConfigure: { configureWidgetSlot(slot) },
+                    onShowError: { message in
+                        Task {
+                            _ = await core.reportFailure(
+                                title: String(localized: "Widget Error"),
+                                message: message,
+                                symbol: "exclamationmark.triangle",
+                                recovery: nil)
+                        }
+                    })
+                let filtered = rawMenu.matching(
+                    ActionMenuSearchQuery(vm.menuQuery),
+                    rawQuery: vm.menuQuery,
+                    learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
+                    learningContext: core.currentLearningContext())
+                return PaletteMenuContent(
+                    popover: filtered.content, selection: $menuSelection,
+                    visibleRows: Theme.Size.appMenuVisibleRows,
+                    search: PopoverMenu.Search(
+                        placeholder: String(localized: "Search actions…"), placement: .bottom),
+                    onActivate: activateMenuItem, preferredSelection: filtered.bestMatch)
+            }
             let screen = screen
             return screen.menuContent(
                 at: selection(in: screen), searchQuery: ActionMenuSearchQuery(vm.menuQuery),
@@ -349,10 +399,11 @@ struct RootPaletteView: View {
         let screen = screen
         let count = screen.rows.count
         let sel = selection(count: count)
+        let widgetSelected = selectedWidgetSlot != nil
         // An extension's Form has no rows to count, but ↵ still acts.
         let showActionGroup =
-            (count > 0 || screen.actsWithoutRows)
-            && screen.hasPrimaryAction(at: sel)
+            widgetSelected
+            || ((count > 0 || screen.actsWithoutRows) && screen.hasPrimaryAction(at: sel))
 
         // One header position, so focus survives the swap. See docs/features/palette.md.
         return keyHandlers(
@@ -368,10 +419,14 @@ struct RootPaletteView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !isCollapsed {
                         bottomBar(
-                            pillLabel: screen.primaryActionTitle, showActionGroup: showActionGroup,
-                            formPrimaryShortcut: screen.hidesSearchField && screen.actsWithoutRows,
-                            primaryActionEnabled: screen.isPrimaryActionEnabled(at: sel),
-                            showActions: screen.hasActions(at: sel))
+                            pillLabel: widgetSelected
+                                ? String(localized: "Open") : screen.primaryActionTitle,
+                            showActionGroup: showActionGroup,
+                            formPrimaryShortcut: !widgetSelected
+                                && screen.hidesSearchField && screen.actsWithoutRows,
+                            primaryActionEnabled: widgetSelected
+                                || screen.isPrimaryActionEnabled(at: sel),
+                            showActions: widgetSelected || screen.hasActions(at: sel))
                     }
                 }
                 // No title bar, so this thin top margin is the only place left to grab the panel.
@@ -512,6 +567,11 @@ struct RootPaletteView: View {
             .modifier(PaletteHideObserver { if menuOpen { closeMenus() } })
             .onChange(of: vm.query) {
                 resetCompactSelection()
+                if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty,
+                    vm.selectedWidgetIndex != nil
+                {
+                    vm.selectedWidgetIndex = nil
+                }
                 if vm.collapseQueryLineBreaks() { return }
                 // Alfred's quick search: a leading space opens the file search screen.
                 if vm.mode == .launcher,
@@ -611,7 +671,18 @@ struct RootPaletteView: View {
                 Task { @MainActor in (hostWindow as? PalettePanel)?.moveFieldEditorCaretToEnd() }
             }
             .onChange(of: vm.favoriteSlotToken) {
-                if let index = vm.favoriteSlotIndex { performShortcut(.favoriteSlot(index)) }
+                if let index = vm.favoriteSlotIndex {
+                    if isCollapsed {
+                        if compactCommands.indices.contains(index) {
+                            runCompactCommand(compactCommands[index])
+                        }
+                    } else {
+                        performShortcut(.favoriteSlot(index))
+                    }
+                }
+            }
+            .onChange(of: vm.widgetCommandToken) {
+                handleWidgetCommandAction()
             }
             // One optional makes "exactly one menu" structural; this only presents it.
             .onChange(of: openMenu) {
@@ -668,17 +739,41 @@ struct RootPaletteView: View {
                     core.paletteCoordinator.expandFromCompact()
                     return .handled
                 }
+                if selectedWidgetSlot != nil {
+                    vm.selectedWidgetIndex = nil
+                    vm.selection = screen.landingSelection
+                    scroll = ScrollIntent(kind: .top)
+                    return .handled
+                }
                 return moveVertically(1)
             }
             .onKeyPress(keys: [.upArrow], phases: [.down, .repeat]) { press in
                 if let reorder = movePinnedOrFavorite(-1, modifiers: press.modifiers) { return reorder }
                 if vm.isControlListOpen { return .ignored }
-                if isCollapsed { return .ignored }
+                if isCollapsed {
+                    if press.modifiers.contains([.command, .shift]),
+                        !widgetStore.visibleSlots().isEmpty
+                    {
+                        vm.query = ""
+                        vm.selectedWidgetIndex = 0
+                        core.paletteCoordinator.expandFromCompact()
+                        return .handled
+                    }
+                    return .ignored
+                }
                 if menuOpen {
                     moveMenu(-1)
                     return .handled
                 }
                 if vm.isComposing { return .ignored }
+                if !visibleWidgetSlots.isEmpty,
+                    press.modifiers.contains([.command, .shift]) || vm.selectedWidgetIndex != nil
+                        || sel <= 0
+                {
+                    let slots = visibleWidgetSlots
+                    vm.selectedWidgetIndex = min(vm.selectedWidgetIndex ?? 0, slots.count - 1)
+                    return .handled
+                }
                 return moveVertically(-1)
             }
             .onKeyPress(keys: [.leftArrow], phases: [.down, .repeat]) { press in
@@ -686,6 +781,16 @@ struct RootPaletteView: View {
                 if menuOpen { return .handled }
                 if vm.isComposing { return .ignored }
                 if moveCompactSelection(-1, modifiers: press.modifiers) { return .handled }
+                if let (idx, slot) = selectedWidgetSlot {
+                    if press.modifiers.contains([.command, .option]) {
+                        reorderSelectedWidget(slot: slot, index: idx, delta: -1)
+                        return .handled
+                    }
+                    if press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) {
+                        stepWidgetHorizontal(index: idx, slot: slot, delta: -1)
+                        return .handled
+                    }
+                }
                 return moveHorizontally(-1, modifiers: press.modifiers) ? .handled : .ignored
             }
             .onKeyPress(keys: [.rightArrow], phases: [.down, .repeat]) { press in
@@ -693,7 +798,25 @@ struct RootPaletteView: View {
                 if menuOpen { return .handled }
                 if vm.isComposing { return .ignored }
                 if moveCompactSelection(1, modifiers: press.modifiers) { return .handled }
+                if let (idx, slot) = selectedWidgetSlot {
+                    if press.modifiers.contains([.command, .option]) {
+                        reorderSelectedWidget(slot: slot, index: idx, delta: 1)
+                        return .handled
+                    }
+                    if press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) {
+                        stepWidgetHorizontal(index: idx, slot: slot, delta: 1)
+                        return .handled
+                    }
+                }
                 return moveHorizontally(1, modifiers: press.modifiers) ? .handled : .ignored
+            }
+            .onKeyPress(keys: [.space], phases: .down) { press in
+                guard !isCollapsed, !menuOpen, !vm.isComposing, !vm.isControlListOpen,
+                    press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
+                    let (_, slot) = selectedWidgetSlot
+                else { return .ignored }
+                activateWidgetSlot(slot)
+                return .handled
             }
             // Plain ↵ runs an open menu's row or non-form selection; ⌘↵ submits forms.
             .onKeyPress(keys: [.return, KeyEquivalent("\u{3}")], phases: .down) { press in
@@ -785,12 +908,23 @@ struct RootPaletteView: View {
                 // The Actions menu has no anchor in the compact bar, so swallow ⌘K there.
                 guard !isCollapsed else { return .handled }
                 let screen = screen
-                guard !screen.rows.isEmpty || screen.actsWithoutRows else { return .handled }
-                // An error calc card has no actions, so don't open an empty panel.
-                guard screen.hasPrimaryAction(at: selection(in: screen)) else { return .handled }
-                // ⌘K opens exactly what the footer advertises, never a menu it doesn't offer.
-                guard screen.hasActions(at: selection(in: screen)) else { return .handled }
+                if !isWidgetSelectionActive(screen: screen) {
+                    guard !screen.rows.isEmpty || screen.actsWithoutRows else { return .handled }
+                    // An error calc card has no actions, so don't open an empty panel.
+                    guard screen.hasPrimaryAction(at: selection(in: screen)) else { return .handled }
+                    // ⌘K opens exactly what the footer advertises, never a menu it doesn't offer.
+                    guard screen.hasActions(at: selection(in: screen)) else { return .handled }
+                }
                 toggleActions()
+                return .handled
+            }
+            .onKeyPress(phases: .down) { press in
+                guard !isCollapsed, !menuOpen, !vm.isComposing,
+                    press.modifiers.intersection([.command, .control, .option, .shift]) == .control,
+                    ASCIIKeyboardLayout.matches(press.key, character: "x"),
+                    selectedWidgetSlot != nil
+                else { return .ignored }
+                removeSelectedWidget()
                 return .handled
             }
             // The screen answers row chords; a bare backspace is intercepted in `sendEvent`.
@@ -1015,7 +1149,12 @@ struct RootPaletteView: View {
                     accessory, isOpen: openMenu == .extensionAccessory,
                     action: toggleExtensionSearchAccessory)
             }
-            if isCollapsed { UpdatePill() }
+            if isCollapsed {
+                if let meeting = core.calendarCoordinator.cardedMeeting {
+                    CompactNextMeetingPill(meeting: meeting)
+                }
+                UpdatePill()
+            }
             // The slack above and below, so the pill stays concentric with the capsule.
             headerGutter(width: isCollapsed ? metrics.size.headerPadding : metrics.spacing.md * 2)
         }
@@ -1791,6 +1930,10 @@ struct RootPaletteView: View {
 
     private func activateSelection() {
         guard !isCollapsed else { return }
+        if let (_, slot) = selectedWidgetSlot {
+            activateWidgetSlot(slot)
+            return
+        }
         // An unfilled field blocks the launch; focus it instead of acting on a half-typed row.
         if let incomplete = headerAccessory?.firstIncompleteField {
             argumentFocused = incomplete
@@ -1801,6 +1944,149 @@ struct RootPaletteView: View {
         screen.activate(at: selection(in: screen))
     }
 
+    private func isWidgetSelectionActive(screen: any PaletteScreen) -> Bool {
+        selectedWidgetSlot != nil
+    }
+
+    private func activateWidgetSlot(_ slot: WidgetSlot, itemIndex: Int? = nil) {
+        let page = vm.widgetPageByID[slot.id] ?? 0
+        WidgetActionPanelBuilder.activatePrimaryAction(
+            slot: slot,
+            page: page,
+            itemIndex: itemIndex,
+            core: core,
+            widgetManager: widgetManager,
+            onConfigure: { configureWidgetSlot(slot) },
+            onShowError: { message in
+                Task {
+                    _ = await core.reportFailure(
+                        title: String(localized: "Widget Error"),
+                        message: message,
+                        symbol: "exclamationmark.triangle",
+                        recovery: nil)
+                }
+            })
+    }
+
+    private func configureWidgetSlot(_ slot: WidgetSlot) {
+        vm.selectedWidgetIndex = nil
+        core.paletteCoordinator.hidePalette(restoreFocus: false)
+        core.settingsCoordinator.showManageWidgets(configuring: slot.id)
+    }
+
+    private func stepWidgetHorizontal(index: Int, slot: WidgetSlot, delta: Int) {
+        let slots = visibleWidgetSlots
+        if slots.count <= 1 {
+            let current = vm.widgetPageByID[slot.id] ?? 0
+            vm.widgetPageByID[slot.id] = max(0, current + delta)
+            return
+        }
+        let next = (index + delta + slots.count) % slots.count
+        vm.selectedWidgetIndex = next
+    }
+
+    private func reorderSelectedWidget(slot: WidgetSlot, index: Int, delta: Int) {
+        widgetStore.reorder(id: slot.id, delta: delta)
+        let updated = visibleWidgetSlots
+        if let movedIndex = updated.firstIndex(where: { $0.id == slot.id }) {
+            vm.selectedWidgetIndex = movedIndex
+        } else {
+            vm.selectedWidgetIndex = min(max(0, index + delta), max(0, updated.count - 1))
+        }
+    }
+
+    private func removeSelectedWidget() {
+        guard let (index, slot) = selectedWidgetSlot else { return }
+        widgetStore.remove(id: slot.id)
+        let remaining = visibleWidgetSlots
+        vm.selectedWidgetIndex = remaining.isEmpty ? nil : min(index, remaining.count - 1)
+    }
+
+    private func handleWidgetCommandAction() {
+        guard let action = vm.widgetCommandAction else { return }
+        switch action {
+        case .selectSlot(let index):
+            if index < 0 {
+                vm.selectedWidgetIndex = nil
+                vm.selection = screen.landingSelection
+            } else if visibleWidgetSlots.indices.contains(index) {
+                vm.selectedWidgetIndex = index
+            }
+        case .activateItem(let itemIndex):
+            if let (_, slot) = selectedWidgetSlot {
+                activateWidgetSlot(slot, itemIndex: itemIndex)
+            }
+        case .resize(let delta):
+            if let (_, slot) = selectedWidgetSlot {
+                widgetStore.resize(id: slot.id, delta: delta)
+            }
+        case .reorder(let delta):
+            if let (index, slot) = selectedWidgetSlot {
+                reorderSelectedWidget(slot: slot, index: index, delta: delta)
+            }
+        case .configure:
+            if let (_, slot) = selectedWidgetSlot {
+                configureWidgetSlot(slot)
+            }
+        case .refresh:
+            if let (_, slot) = selectedWidgetSlot {
+                if case .extensionWidget = slot.descriptor {
+                    widgetManager.refresh(widgetID: slot.id, forceRestart: true)
+                } else if slot.descriptor == .builtIn(.weather) {
+                    let cityPref = widgetStore.preference("city", for: slot.id)
+                    let city = cityPref.isEmpty ? settings.weatherDefaultCity : cityPref
+                    _ = WeatherService.shared.resolveWidgetWeather(defaultCity: city)
+                } else if slot.descriptor == .builtIn(.flightTracker) {
+                    let code = widgetStore.preference("flightCode", for: slot.id)
+                    _ = FlightTrackerService.shared.resolveWidgetFlight(code: code)
+                }
+            }
+        case .remove:
+            removeSelectedWidget()
+        case .openActions:
+            if selectedWidgetSlot != nil, !menuOpen {
+                openActions()
+            }
+        }
+    }
+
+}
+
+private struct CompactNextMeetingPill: View {
+    @Environment(AppCore.self) private var core
+    @Environment(MeetingClock.self) private var clock
+    @Environment(\.metrics) private var metrics
+    let meeting: MeetingEvent
+
+    var body: some View {
+        let pill = UpcomingWindow.rowPill(
+            for: meeting, now: clock.now, calendar: .current, locale: .current)
+        Button {
+            core.calendarCoordinator.activateMeeting(id: meeting.id)
+        } label: {
+            HStack(spacing: metrics.spacing.xs) {
+                CalendarBar(color: meeting.calendarColor)
+                Text(meeting.title)
+                    .font(metrics.typography.rowTrailing.weight(.medium))
+                    .foregroundStyle(Theme.Colors.textPrimary)
+                    .lineLimit(1)
+                    .frame(maxWidth: metrics.scaled(120))
+                if let pill {
+                    Text(pill.text)
+                        .font(metrics.typography.rowTrailing.weight(.medium).monospacedDigit())
+                        .foregroundStyle(pill.isImminent ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                }
+            }
+            .padding(.horizontal, metrics.spacing.sm)
+            .padding(.vertical, metrics.spacing.xs)
+            .background(
+                Capsule().fill(Theme.Colors.controlSurface)
+            )
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, metrics.spacing.xs)
+        .help(meeting.title)
+    }
 }
 
 /// The palette's in-window menus. One optional of these is the whole "only one is open" invariant.

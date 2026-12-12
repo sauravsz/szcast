@@ -479,7 +479,7 @@ function summarize(value) {
 
 // ─── CLI ────────────────────────────────────────────────────────────
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (decodeURI(import.meta.url) === `file://${process.argv[1]}`) {
   const [dir, command] = process.argv.slice(2);
   if (dir) {
     await runExtension(dir, command);
