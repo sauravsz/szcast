@@ -443,7 +443,7 @@ final class LauncherCoordinator {
             Task {
                 let outcome = await core.systemsReaderService.saveFromSelection(
                     frontmostApp: targetApp,
-                    copySelection: { app in await core.textInjector.copySelection(from: app) }
+                    copySelection: { app in await self.core.textInjector.copySelection(from: app) }
                 )
                 core.showMessage(outcome.message, tone: outcome.success ? .success : .danger)
             }

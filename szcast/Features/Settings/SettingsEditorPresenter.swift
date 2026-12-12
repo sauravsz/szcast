@@ -420,6 +420,7 @@ extension View {
             .environment(core.aiChatCoordinator)
             .environment(core.chatGPTSubscription)
             .environment(core.installedAI)
+            .environment(core.extensions)
             .environment(core.rootWidgetStore)
             .environment(core.nowPlayingService)
             .environment(core.extensionWidgetManager)
