@@ -588,6 +588,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 
 ## Session History
 
+### 2026-12-12 — Session 2 (19:26) · Manage Widgets Crash Fix & Debug Build Compile Fix (`627de931`)
+- **Commit / Install**: `627de931` pushed to `origin/main` (2 files changed), signed Release (`Szcast Self-Signed`, `com.sauravsz.szcast`, version `2.0.2`) installed live at `/Applications/szcast.app` (`PID 5949`, temporary `build/` and `/tmp/szcast-dd` cleaned up, no GitHub Release per distribution invariant).
+- **Root Cause & Crash Fix (`SettingsEditorPresenter.swift`, `ManageWidgetsPanel.swift`)**: Running `Manage Widgets` opened `ManageWidgetsPanel` inside `View.settingsEnvironment(core:navigation:editorPresenter:)`, where `ManageWidgetsPanel` read `@Environment(ExtensionManager.self)` while `settingsEnvironment` injected `core.rootWidgetStore`, `core.nowPlayingService`, and `core.extensionWidgetManager` without `core.extensions`. Added `.environment(core.extensions)` in `SettingsEditorPresenter.settingsEnvironment`.
+- **Debug Build Fix (`LauncherCoordinator.swift`)**: Added explicit `self.core` capture inside the nested `copySelection` closure of `.saveSelectionToSystemsReader` so non-WMO Debug builds compile without closure capture errors.
+- **Verification**: `./Scripts/lint.sh` (`✓ lint-clean`), Debug `xcodebuild` (`** BUILD SUCCEEDED **`), full `./Scripts/run-tests.sh` (`All 146 harness(es) passed in 256s`), Release `./Scripts/build-dmg.sh` (`** BUILD SUCCEEDED **`), `codesign --verify --deep --strict --verbose=2 /Applications/szcast.app` (`valid on disk`, `satisfies its Designated Requirement`), and live relaunch (`PID 5949`, `llama-server` `PID 93855`) passed.
+
 ### 2026-12-12 — Session 1 (13:15) · Raycast v2.16 Widgets/Root Search/Crypto, SystemsReader Updates & Dictation `"2."` Fix (`f514d73e`)
 - **Commit / Install**: `f514d73e` pushed to `origin/main` (82 files changed), signed Release (`Szcast Self-Signed`, `com.sauravsz.szcast`, version `2.0.2`, hardened `Runtime Version=27.2.0`) installed live at `/Applications/szcast.app` (`PID 93439`, temporary `build/` cleaned up, no GitHub Release per distribution invariant).
 - **Dictation `"2."` / `"2. 2."` Prefix Root Cause & Fix (`DictationInsertionContext.swift`, `DictationCoordinator.swift`, `DictationVocabularyExtractor.swift`, `DictationDictionaryStore.swift`, `DictationWordRepository.swift`, `DictationUserPatterns.swift`, `DictationPatternStore.swift`, `Tests/dictation-test.swift`, `Tests/dictation-field-test.swift`)**:
@@ -685,7 +691,7 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 - **Verification**: Debug `xcodebuild` (`DEBUG_BUILD_OK`), `./Scripts/lint.sh` (`✓ lint-clean`), full `./Scripts/run-tests.sh` (`All 143 harness(es) passed in 273s`), signed Release `./Scripts/build-dmg.sh`, and `codesign --verify --deep --strict /Applications/szcast.app` passed.
 
 ## Active State & Next Steps
-- **Active State (`2026-12-12`)**: Commit `f514d73e` + memory sync pushed to `origin/main` (no GitHub Release), and signed Release `/Applications/szcast.app` (`com.sauravsz.szcast`, `2.0.2`, `PID 93439`) is running cleanly with Raycast v2.16 root search/widgets/crypto, `SystemsReader` updates, and the hardened dictation auto-learn / `"2."` fix. `./Scripts/lint.sh` (`✓ lint-clean`), `146/146` test harnesses, and Release `./Scripts/build-dmg.sh` passing cleanly.
+- **Active State (`2026-12-12`)**: Commit `627de931` (`Manage Widgets` `ExtensionManager` crash fix + `LauncherCoordinator` Debug capture fix) + memory sync pushed to `origin/main` (no GitHub Release), and signed Release `/Applications/szcast.app` (`com.sauravsz.szcast`, `2.0.2`, `PID 5949`) is running cleanly. `./Scripts/lint.sh` (`✓ lint-clean`), `146/146` test harnesses, Debug `xcodebuild`, and Release `./Scripts/build-dmg.sh` passing cleanly.
 - **Immediate Next Steps**:
   1. Point external DNS records/nameservers for `szcast.dev` to Vercel when ready to activate the custom domain.
 
