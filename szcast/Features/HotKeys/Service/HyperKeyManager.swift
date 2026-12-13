@@ -29,6 +29,7 @@ final class HyperKeyManager: HealthCheckable {
     @ObservationIgnored private var observers: [NotificationToken] = []
     @ObservationIgnored private var darwinObservers: [DarwinNotificationToken] = []
     @ObservationIgnored private var runningAppsObservation: NSKeyValueObservation?
+    @ObservationIgnored private var seenBlockingApps: Set<String> = []
     @ObservationIgnored private var permissionRetry: Task<Void, Never>?
     @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
 
@@ -291,16 +292,30 @@ final class HyperKeyManager: HealthCheckable {
 
     /// KVO, because launch notifications skip menu-bar apps such as the known blockers.
     private func observeBlockingApps() {
+        seenBlockingApps = currentBlockingAppBundleIDs()
         runningAppsObservation = NSWorkspace.shared.observe(
-            \.runningApplications, options: [.old, .new]
-        ) { [weak self] _, change in
-            let bundleIDs = ((change.newValue ?? []) + (change.oldValue ?? [])).compactMap(\.bundleIdentifier)
-            MainActor.assumeIsolated {
-                let isBlocker = { HyperKeyConflictPolicy.severity(ofBundleID: $0) == .blocking }
-                guard bundleIDs.contains(where: isBlocker) else { return }
-                self?.apply()
+            \.runningApplications, options: []
+        ) { [weak self] _, _ in
+            // Defer workspace inspection off the KVO callout onto the next main-queue turn.
+            DispatchQueue.main.async { [weak self] in
+                self?.reconcileBlockingApps()
             }
         }
+    }
+
+    private func reconcileBlockingApps() {
+        let now = currentBlockingAppBundleIDs()
+        guard now != seenBlockingApps else { return }
+        seenBlockingApps = now
+        apply()
+    }
+
+    private func currentBlockingAppBundleIDs() -> Set<String> {
+        Set(
+            NSWorkspace.shared.runningApplications
+                .compactMap(\.bundleIdentifier)
+                .filter { HyperKeyConflictPolicy.severity(ofBundleID: $0) == .blocking }
+        )
     }
 
     private func name(

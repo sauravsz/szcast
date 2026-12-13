@@ -8,10 +8,14 @@ final class RunningAppsMonitor {
     @ObservationIgnored private var observation: NSKeyValueObservation?
 
     init() {
+        refresh()
         observation = NSWorkspace.shared.observe(
-            \.runningApplications, options: .initial
+            \.runningApplications, options: []
         ) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            // Read runningApplications on a later main-queue turn to avoid KVO removeApplication: races.
+            DispatchQueue.main.async { [weak self] in
+                self?.refresh()
+            }
         }
     }
 

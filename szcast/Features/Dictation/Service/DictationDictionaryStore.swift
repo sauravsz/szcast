@@ -62,7 +62,8 @@ final class DictationDictionaryStore {
     private var packTerms: [VocabularyPackType: [String: [String]]] = [:] {
         didSet { invalidatePackCaches() }
     }
-    @ObservationIgnored private var cachedCustomRules: CompiledRuleSet?
+    @ObservationIgnored private var cachedManualCustomRules: CompiledRuleSet?
+    @ObservationIgnored private var cachedLearnedCustomRules: CompiledRuleSet?
     @ObservationIgnored private var cachedPackRules: CompiledRuleSet?
     @ObservationIgnored private var cachedSnippetRules: CompiledRuleSet?
     @ObservationIgnored private var cachedPhoneticTargets: [PhoneticTarget]?
@@ -82,7 +83,8 @@ final class DictationDictionaryStore {
     private(set) var correctionHitCounts: [String: Int] = [:]
 
     private func invalidateWordCaches() {
-        cachedCustomRules = nil
+        cachedManualCustomRules = nil
+        cachedLearnedCustomRules = nil
         cachedPhoneticTargets = nil
         cachedKnownCanonicalTerms = nil
         cachedProtectedNormalizedKeys = nil
@@ -568,10 +570,20 @@ final class DictationDictionaryStore {
     }
 
     private static func applyCompiled(_ ruleSet: CompiledRuleSet, to text: String) -> String {
-        guard !text.isEmpty else { return text }
-        var result = text
+        applyCompiled(ruleSet, to: text, protectedSpans: [], recordWrittenSpans: false).text
+    }
 
-        var protectedSpans: [NSRange] = []
+    private static func applyCompiled(
+        _ ruleSet: CompiledRuleSet,
+        to text: String,
+        protectedSpans: [NSRange],
+        recordWrittenSpans: Bool
+    ) -> (text: String, protectedSpans: [NSRange]) {
+        guard !text.isEmpty else { return (text, protectedSpans) }
+        var result = text
+        var trackedProtected = protectedSpans
+
+        var identitySpans: [NSRange] = []
         if !ruleSet.regexFallback.isEmpty {
             let lowerResult = result.lowercased()
             let fullNSRange = NSRange(result.startIndex..<result.endIndex, in: result)
@@ -580,7 +592,7 @@ final class DictationDictionaryStore {
                     continue
                 }
                 for match in rule.regex.matches(in: result, options: [], range: fullNSRange) {
-                    protectedSpans.append(match.range)
+                    identitySpans.append(match.range)
                 }
             }
         }
@@ -588,7 +600,7 @@ final class DictationDictionaryStore {
         // Fast O(tokens * maxPhraseWords) trie scan across word boundaries.
         let tokens = wordTokens(in: result)
         if !tokens.isEmpty, !ruleSet.trieRoot.children.isEmpty {
-            var replacements: [(range: NSRange, canonical: String)] = []
+            var replacements: [(range: NSRange, replacement: String)] = []
             var idx = 0
             while idx < tokens.count {
                 var node: HotwordTrieNode? = ruleSet.trieRoot
@@ -608,10 +620,13 @@ final class DictationDictionaryStore {
                 }
                 if let hit = bestMatch {
                     let combined = NSUnionRange(tokens[idx].range, tokens[hit.endIdx].range)
-                    let isCoveredByProtectedCanonical = protectedSpans.contains {
+                    let intersectsProtected = trackedProtected.contains {
+                        NSIntersectionRange($0, combined).length > 0
+                    }
+                    let isCoveredByIdentity = identitySpans.contains {
                         NSIntersectionRange($0, combined).length == combined.length
                     }
-                    if isCoveredByProtectedCanonical {
+                    if intersectsProtected || isCoveredByIdentity {
                         idx += 1
                     } else {
                         replacements.append((combined, hit.canonical))
@@ -622,11 +637,12 @@ final class DictationDictionaryStore {
                 }
             }
             if !replacements.isEmpty {
-                let mutable = NSMutableString(string: result)
-                for rep in replacements.reversed() {
-                    mutable.replaceCharacters(in: rep.range, with: rep.canonical)
-                }
-                result = mutable as String
+                applyTrackedReplacements(
+                    replacements,
+                    to: &result,
+                    protectedSpans: &trackedProtected,
+                    recordWrittenSpans: recordWrittenSpans
+                )
             }
         }
 
@@ -637,22 +653,59 @@ final class DictationDictionaryStore {
                     continue
                 }
                 let range = NSRange(result.startIndex..<result.endIndex, in: result)
-                let updated = rule.regex.stringByReplacingMatches(
-                    in: result, options: [], range: range, withTemplate: rule.template
-                )
-                if updated != result {
-                    result = updated
+                let matches = rule.regex.matches(in: result, options: [], range: range)
+                guard !matches.isEmpty else { continue }
+                var ruleReplacements: [(range: NSRange, replacement: String)] = []
+                for match in matches {
+                    if trackedProtected.contains(where: { NSIntersectionRange($0, match.range).length > 0 }) {
+                        continue
+                    }
+                    let replacement = rule.regex.replacementString(
+                        for: match, in: result, offset: 0, template: rule.template
+                    )
+                    ruleReplacements.append((match.range, replacement))
+                }
+                if !ruleReplacements.isEmpty {
+                    applyTrackedReplacements(
+                        ruleReplacements,
+                        to: &result,
+                        protectedSpans: &trackedProtected,
+                        recordWrittenSpans: recordWrittenSpans
+                    )
                     lowerResult = result.lowercased()
                 }
             }
         }
-        return result
+        return (result, trackedProtected)
     }
 
-    private func customRules() -> CompiledRuleSet {
-        if let cachedCustomRules { return cachedCustomRules }
+    private static func applyTrackedReplacements(
+        _ replacements: [(range: NSRange, replacement: String)],
+        to text: inout String,
+        protectedSpans: inout [NSRange],
+        recordWrittenSpans: Bool
+    ) {
+        let mutable = NSMutableString(string: text)
+        for rep in replacements.reversed() {
+            let replacementLen = (rep.replacement as NSString).length
+            let delta = replacementLen - rep.range.length
+            let repEnd = NSMaxRange(rep.range)
+            if delta != 0 {
+                for index in protectedSpans.indices where protectedSpans[index].location >= repEnd {
+                    protectedSpans[index].location += delta
+                }
+            }
+            mutable.replaceCharacters(in: rep.range, with: rep.replacement)
+            if recordWrittenSpans && replacementLen > 0 {
+                protectedSpans.append(NSRange(location: rep.range.location, length: replacementLen))
+            }
+        }
+        text = mutable as String
+    }
+
+    private static func compileWordRules(_ entries: [CustomWord]) -> CompiledRuleSet {
         var rules: [ReplacementRule] = []
-        for word in words {
+        for word in entries {
             let canon = word.canonical.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !canon.isEmpty else { continue }
             for alias in word.aliases {
@@ -663,8 +716,20 @@ final class DictationDictionaryStore {
             }
             rules.append(ReplacementRule(phrase: canon, canonical: canon))
         }
-        let compiled = Self.compileRules(rules, normalizeApostrophes: true)
-        cachedCustomRules = compiled
+        return compileRules(rules, normalizeApostrophes: true)
+    }
+
+    private func manualCustomRules() -> CompiledRuleSet {
+        if let cachedManualCustomRules { return cachedManualCustomRules }
+        let compiled = Self.compileWordRules(words.filter { !$0.isAutoLearned })
+        cachedManualCustomRules = compiled
+        return compiled
+    }
+
+    private func learnedCustomRules() -> CompiledRuleSet {
+        if let cachedLearnedCustomRules { return cachedLearnedCustomRules }
+        let compiled = Self.compileWordRules(words.filter { $0.isAutoLearned })
+        cachedLearnedCustomRules = compiled
         return compiled
     }
 
@@ -703,9 +768,25 @@ final class DictationDictionaryStore {
     }
 
     func applyDictionaryAndPacks(_ text: String) -> String {
-        var result = Self.applyCompiled(customRules(), to: text)
-        result = Self.applyCompiled(packRules(), to: result)
-        return applyPhoneticRecovery(to: result)
+        let manualPass = Self.applyCompiled(
+            manualCustomRules(),
+            to: text,
+            protectedSpans: [],
+            recordWrittenSpans: true
+        )
+        let learnedPass = Self.applyCompiled(
+            learnedCustomRules(),
+            to: manualPass.text,
+            protectedSpans: manualPass.protectedSpans,
+            recordWrittenSpans: false
+        )
+        let packPass = Self.applyCompiled(
+            packRules(),
+            to: learnedPass.text,
+            protectedSpans: learnedPass.protectedSpans,
+            recordWrittenSpans: false
+        )
+        return applyPhoneticRecovery(to: packPass.text, protectedSpans: packPass.protectedSpans)
     }
 
     func promptVocabularyHint(for transcript: String? = nil, maxTerms: Int = 40) -> [String] {
@@ -866,7 +947,7 @@ final class DictationDictionaryStore {
         return keys
     }
 
-    private func applyPhoneticRecovery(to text: String) -> String {
+    private func applyPhoneticRecovery(to text: String, protectedSpans: [NSRange] = []) -> String {
         guard !text.isEmpty else { return text }
         let targets = phoneticTargets()
         guard !targets.isEmpty else { return text }
@@ -883,6 +964,9 @@ final class DictationDictionaryStore {
             for span in [3, 2, 1] where idx + span <= tokens.count {
                 let slice = tokens[idx..<(idx + span)]
                 let combinedNSRange = NSUnionRange(slice[slice.startIndex].range, slice[slice.endIndex - 1].range)
+                if protectedSpans.contains(where: { NSIntersectionRange($0, combinedNSRange).length > 0 }) {
+                    continue
+                }
                 let surface = (text as NSString).substring(with: combinedNSRange)
                 let lowerSurface = surface.lowercased()
 

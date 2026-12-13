@@ -167,7 +167,8 @@ final class ClipboardCoordinator {
                 title: String(localized: "Delete All Entries"),
                 message: String(
                     localized: """
-                        Are you sure you want to proceed with deleting all clipboard history entries?
+                        Are you sure you want to delete all clipboard history entries? Pinned entries \
+                        are kept.
                         """),
                 symbol: PaletteMode.clipboard.systemImage, confirmTitle: String(localized: "Delete All"))
         else { return }

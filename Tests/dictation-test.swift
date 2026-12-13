@@ -1901,6 +1901,41 @@ struct DictationTest {
             "Working... Check answers."
         )
 
+        // Manual (hard) swaps always beat overlapping/newer auto-learned rules and stay protected.
+        let priorityDir = simpleWordTempDir.appendingPathComponent("manual-vs-learned")
+        try? FileManager.default.createDirectory(at: priorityDir, withIntermediateDirectories: true)
+        let priorityStore = DictationDictionaryStore(
+            fileURL: priorityDir.appendingPathComponent("words.json"),
+            snippetsFileURL: priorityDir.appendingPathComponent("snippets.json"),
+            blockedWordsFileURL: priorityDir.appendingPathComponent("blocked.json"),
+            defaults: crowdedDefaults
+        )
+        priorityStore.enabledPacks = []
+        priorityStore.addWord(canonical: "AirPods Pro", aliases: ["air pods"])
+        priorityStore.addWord(
+            canonical: "Airpod",
+            aliases: ["air pods"],
+            category: "learned",
+            isAutoLearned: true
+        )
+        priorityStore.addWord(canonical: "CustomAPI pro", aliases: ["custom api"])
+        priorityStore.addWord(
+            canonical: "WrongPro",
+            aliases: ["pro"],
+            category: "learned",
+            isAutoLearned: true
+        )
+        priorityStore.addWord(
+            canonical: "Saurav",
+            aliases: ["sourav"],
+            category: "learned",
+            isAutoLearned: true
+        )
+        check(
+            priorityStore.applyDictionaryAndPacks("air pods and custom api with sourav"),
+            "AirPods Pro and CustomAPI pro with Saurav"
+        )
+
         print("Dictation text formatting passed")
     }
 

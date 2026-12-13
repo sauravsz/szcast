@@ -104,7 +104,7 @@ struct ClipboardSettingsView: View {
                     SettingsRowTitle(.clipboardDisabledApplications, "Clear history")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Removes every item in the history.")
+                    Text("Removes every entry except pinned ones.")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
