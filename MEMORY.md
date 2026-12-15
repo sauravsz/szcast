@@ -30,10 +30,13 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint (`9aeff2f8`):** Reliability fixes and initial Context Intelligence settings verified in unsigned Debug only. No replacement of the installed app or new GitHub Release. Next: measure R13, verify live insertion and provider behavior with permission, then continue incremental context indexing and performance work.
+- **Source checkpoint (`9aeff2f8`):** Reliability fixes and initial Context Intelligence settings verified in unsigned Debug only. No replacement of the installed app or new GitHub Release. The R13 synthetic baseline is in `9f63495a`. Next: reduce Word Atlas matching work and launcher ranking time, then verify live UI and insertion latency with permission.
 
 ## Session History (Day-Wise / Session-Wise)
 
+### 2026-12-15 — Session 3 (23:06) · R13 synthetic profiling (`9f63495a`)
+- Added `Scripts/benchmark-latency.sh` and `Tests/latency-performance.swift`. Recorded a serial comparison of `f4b9e0eb` and `140df8c5` in `docs/reliability-baseline.md`. At 5,000 entries, launcher ranking p95 was 24.220 ms, Accurate candidate ranking 90.740 ms. At 100,000 indexed files, request-to-ready p95 was 2.021 ms; stale results 0/109 vs 109/109. Same-executor transcript matching added 32.190 ms median. These are component timings only.
+- Both builds of the standalone benchmark, lint and three targeted harnesses passed. No app launch, live profiling, signed installation or release.
 ### 2026-12-15 — Session 2 (22:55) · Reliability and local-first dictation (`9aeff2f8`)
 - Protected drafts on quit, retired stale search and network results, serialized extension teardown, guarded delayed pastes, surfaced shortcut failures and added full-audio retries for incomplete streams. Added Accurate/Instant insertion, opt-in cloud spelling hints, off-main recovery ranking and Markdown mirror boundaries.
 - Final verification: all 144 eligible harnesses passed in 289 s, including quit veto and retry before and after cleanup. Three sensitive integration harnesses excluded. Lint and clean unsigned `Szcast` Debug build passed with warnings. Three unchanged model files retain AppKit imports. No performance or accuracy claims; see `docs/reliability-baseline.md`.
