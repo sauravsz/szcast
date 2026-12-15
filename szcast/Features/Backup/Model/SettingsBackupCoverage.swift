@@ -309,6 +309,10 @@ enum SettingsBackupCoverage {
             "Whisper mode microphone gain preference stays local to this Mac.",
         AppSettingsKey.dictationAutoLearnDictionary.rawValue:
             "Auto-learning dictionary preference stays local to this Mac.",
+        AppSettingsKey.dictationInstantInsertion.rawValue:
+            "Dictation timing stays local to this Mac.",
+        AppSettingsKey.dictationShareVocabulary.rawValue:
+            "Consent to share vocabulary cannot be imported or exported.",
         AppSettingsKey.dictationScreenContextEnabled.rawValue:
             "Screen context dictation preference stays local to this Mac.",
         AppSettingsKey.dictationScreenOCREnabled.rawValue:

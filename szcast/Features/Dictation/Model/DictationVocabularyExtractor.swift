@@ -11,6 +11,14 @@ struct DictationScreenContext: Sendable, Equatable {
     let terms: [String]
     let usedOCR: Bool
 
+    /// AX returns `.empty` for a protected field or document. Never use OCR to fill that gap.
+    var permitsOCR: Bool {
+        self != .empty && (bundleID != nil || appName != nil)
+            && !DictationVocabularyExtractor.isSensitiveApp(bundleID: bundleID, appName: appName)
+            && !DictationVocabularyExtractor.isSensitiveTextOrPath(windowTitle)
+            && !DictationVocabularyExtractor.isSensitiveTextOrPath(documentURL)
+    }
+
     static let empty = DictationScreenContext(
         appName: nil, bundleID: nil, windowTitle: nil, documentURL: nil,
         selectedText: nil, surroundingText: nil, visibleScreenText: nil,
@@ -59,6 +67,24 @@ struct DictationWordRepoFolderScope: Codable, Sendable, Equatable, Hashable, Ide
     var mode: DictationWordFolderFocus
 
     var id: String { path }
+
+    static func mirror(in workspace: URL) -> URL {
+        workspace.appending(path: "AIOS — 3. Resources/Vault", directoryHint: .isDirectory)
+    }
+
+    /// Call for both the requested and resolved URL before opening a Markdown source.
+    static func allowsMarkdown(_ url: URL, in workspace: URL, includeMirror: Bool) -> Bool {
+        let root = workspace.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
+        guard path == root || path.hasPrefix(root + "/"),
+              !DictationVocabularyExtractor.isSensitiveTextOrPath(path) else { return false }
+        let relative = path.dropFirst(root.count).split(separator: "/")
+        guard !relative.contains(where: { DictationVocabularyExtractor.isIgnoredVocabularyDirectoryName(String($0)) })
+        else { return false }
+        let mirrorPath = mirror(in: workspace).standardizedFileURL.path.lowercased()
+        let lower = path.lowercased()
+        return includeMirror || (lower != mirrorPath && !lower.hasPrefix(mirrorPath + "/"))
+    }
 
     static func abbreviate(
         _ rawPath: String,

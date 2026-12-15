@@ -19,6 +19,7 @@ struct DictationFieldTest {
         try await testBluetoothStartCue()
         try await testHoldAndDoubleTapHandsFree()
         try await testWisprVoiceSubmitRestoreAndEnumerations()
+        try await testNewerClipboardWriteWins()
         try await testFailureRecoveryAndSpeculativePauseChunk()
         try await testPhase3VoiceMetaCommandsAndSyntax()
         try await testPhase4InjectionAndPillHUD()
@@ -334,6 +335,29 @@ struct DictationFieldTest {
             ) == "Saurav Sharma",
             "Auto-learn segment extractor isolates mid-sentence edited span"
         )
+    }
+
+    private static func testNewerClipboardWriteWins() async throws {
+        let fixture = Fixture()
+        let wasTrusted = Permissions.accessibilityTrusted
+        Permissions.accessibilityTrusted = true
+        defer {
+            Permissions.accessibilityTrusted = wasTrusted
+            Paster.simulateNewerWrite = false
+            fixture.cleanup()
+        }
+        fixture.settings.dictationMode = .toggle
+        fixture.settings.dictationDestination = .paste
+        fixture.settings.dictationAutoCopyToClipboard = true
+        fixture.settings.dictationInstantInsertion = true
+        Paster.simulateNewerWrite = true
+        fixture.coordinator.pressed()
+        try await wait { fixture.capture.isRecording }
+        fixture.coordinator.pressed()
+        try await wait { fixture.models.pending != nil }
+        fixture.models.finish("draft for review")
+        try await wait { !Paster.simulateNewerWrite }
+        expect(Paster.copies.last == "newer user copy", "Suppression must not copy the transcript again")
     }
 
     private static func testFailureRecoveryAndSpeculativePauseChunk() async throws {
@@ -1057,6 +1081,8 @@ final class AppSettings {
     var dictationAutoAppRouting = true
     var dictationWhisperMode = false
     var dictationAutoLearnDictionary = true
+    var dictationInstantInsertion = false
+    var dictationShareVocabulary = false
     var dictationScreenContextEnabled = true
     var dictationScreenOCREnabled = false
     var dictationMacWordRepoEnabled = true
@@ -1293,6 +1319,7 @@ enum Permissions {
 enum Paster {
     static let szcastEventTag: Int64 = 0x54494E59
     static var copies: [String] = []
+    static var simulateNewerWrite = false
     static var lastRestorePasteboard = false
     static var lastPressReturn = false
     @MainActor
@@ -1318,8 +1345,16 @@ enum Paster {
         plainTextOnly: Bool,
         remotePasteMode: RemoteDesktopPasteMode,
         cursorOffset: Int? = nil,
+        isValid: @escaping @MainActor () -> Bool = { true },
         completion: @escaping @MainActor (DictationPasteOutcome) -> Void
     ) {
+        guard isValid() else { return }
+        if simulateNewerWrite {
+            simulateNewerWrite = false
+            copies.append("newer user copy")
+            completion(.fallback(.suppressedByNewerWrite))
+            return
+        }
         copies.append(text)
         lastRestorePasteboard = restorePasteboard
         lastPressReturn = pressReturnAfter

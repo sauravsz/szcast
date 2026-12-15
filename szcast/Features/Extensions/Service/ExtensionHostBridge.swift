@@ -229,11 +229,15 @@ final class ExtensionHostBridge: ExtensionHostAPI {
                 if method == "paste" { context?.closeMainWindow(clearRootSearch: false) }
                 writeFileToPasteboard(path, concealed: method == "copy" && concealed)
                 guard method == "paste" else { return nil }
-                target?.activate()
+                guard let target, !target.isTerminated else { return nil }
+                let written = NSPasteboard.general.changeCount
+                target.activate()
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled else { return }
-                    Paster.postCommandV()
+                    guard !Task.isCancelled, !target.isTerminated, target.isActive,
+                        NSPasteboard.general.changeCount == written
+                    else { return }
+                    Paster.postCommandV(toPid: target.processIdentifier)
                 }
                 return nil
             }

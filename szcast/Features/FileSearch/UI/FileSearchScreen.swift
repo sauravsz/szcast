@@ -8,7 +8,9 @@ struct FileSearchScreen: PaletteScreen {
 
     private var metrics: InterfaceMetrics { core.settings.interfaceSize.metrics }
 
-    var rows: [FileSearchResult] { session.results }
+    var rows: [FileSearchResult] {
+        session.results(for: vm.query, filter: vm.fileSearchFilter)
+    }
 
     private var isShowingRecents: Bool {
         vm.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -28,7 +30,8 @@ struct FileSearchScreen: PaletteScreen {
     }
 
     private func result(at selection: Int) -> FileSearchResult? {
-        rows.indices.contains(selection) ? rows[selection] : nil
+        let current = rows
+        return current.indices.contains(selection) ? current[selection] : nil
     }
 
     func hasActions(at selection: Int) -> Bool { result(at: selection) != nil }
@@ -74,10 +77,17 @@ struct FileSearchScreen: PaletteScreen {
                     results: rows,
                     selectedID: selected?.id,
                     scroll: scroll,
-                    onSelect: { result in vm.selection = rows.firstIndex(of: result) ?? 0 },
-                    onActivate: { core.fileSearchCoordinator.open($0) },
+                    onSelect: { result in
+                        guard let index = rows.firstIndex(of: result) else { return }
+                        vm.selection = index
+                    },
+                    onActivate: { result in
+                        guard rows.contains(result) else { return }
+                        core.fileSearchCoordinator.open(result)
+                    },
                     onActions: { result in
-                        if let index = rows.firstIndex(of: result) { vm.selection = index }
+                        guard let index = rows.firstIndex(of: result) else { return }
+                        vm.selection = index
                         openActions()
                     },
                     onDropped: {

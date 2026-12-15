@@ -702,6 +702,14 @@ final class AppSettings {
         didSet { defaults.set(dictationAutoLearnDictionary, forKey: Key.dictationAutoLearnDictionary.rawValue) }
     }
 
+    var dictationInstantInsertion: Bool {
+        didSet { defaults.set(dictationInstantInsertion, forKey: Key.dictationInstantInsertion.rawValue) }
+    }
+
+    var dictationShareVocabulary: Bool {
+        didSet { defaults.set(dictationShareVocabulary, forKey: Key.dictationShareVocabulary.rawValue) }
+    }
+
     var dictationScreenContextEnabled: Bool {
         didSet { defaults.set(dictationScreenContextEnabled, forKey: Key.dictationScreenContextEnabled.rawValue) }
     }
@@ -1636,6 +1644,8 @@ final class AppSettings {
         dictationWhisperMode = defaults.bool(forKey: Key.dictationWhisperMode.rawValue)
         dictationAutoLearnDictionary = defaults.object(forKey: Key.dictationAutoLearnDictionary.rawValue) == nil
             || defaults.bool(forKey: Key.dictationAutoLearnDictionary.rawValue)
+        dictationInstantInsertion = defaults.bool(forKey: Key.dictationInstantInsertion.rawValue)
+        dictationShareVocabulary = defaults.bool(forKey: Key.dictationShareVocabulary.rawValue)
         dictationScreenContextEnabled = defaults.object(forKey: Key.dictationScreenContextEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.dictationScreenContextEnabled.rawValue)
         dictationScreenOCREnabled = defaults.bool(forKey: Key.dictationScreenOCREnabled.rawValue)

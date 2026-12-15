@@ -47,15 +47,25 @@ final class FileSearchSession {
         self.searchOperation = searchOperation
     }
 
-    /// An empty query is a request too: the blank screen lists what changed recently.
+    /// The field can change before its SwiftUI search callback runs.
+    func results(for rawQuery: String, filter: FileSearchFilter = .all) -> [FileSearchResult] {
+        guard let request, request.filter == filter,
+            request.query == rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        else { return [] }
+        return results
+    }
+
     func search(_ rawQuery: String, filter: FileSearchFilter = .all) {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let request = Request(query: query, filter: filter)
         guard request != self.request else { return }
+        if request == .recent, let recent {
+            results = recent
+        } else if !results.isEmpty {
+            results = []
+        }
         enqueue(request)
-        guard request == .recent, let recent else { return }
-        results = recent
-        state = .ready
+        if request == .recent, recent != nil { state = .ready }
     }
 
     /// Re-runs the published request; Recent's kept rows follow even behind a typed query.
@@ -71,8 +81,7 @@ final class FileSearchSession {
 
     /// Idle already means no results and nothing that can publish, so it notifies no observer.
     func cancel() {
-        workerTask?.cancel()
-        workerTask = nil
+        // Let the single worker drain its in-flight read before taking a reopened query.
         guard request != nil else { return }
         revision &+= 1
         pending = nil

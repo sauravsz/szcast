@@ -10,7 +10,7 @@ public final class TravelTimeService {
     public private(set) var activeResult: TravelResult?
 
     private var cache: [String: (result: TravelResult, timestamp: Date)] = [:]
-    private var inFlightQueries: Set<String> = []
+    @ObservationIgnored private var inFlightQueries: Set<String> = []
     private var latestKey: String?
     private let cacheTTL: TimeInterval = 1800 // 30 minutes
 
@@ -65,7 +65,10 @@ public final class TravelTimeService {
         }
 
         let key = "\(endpoints.origin) -> \(endpoints.destination)".lowercased()
-        latestKey = key
+        if latestKey != key {
+            latestKey = key
+            activeResult = nil
+        }
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             activeResult = cached.result
             return cached.result
@@ -85,12 +88,14 @@ public final class TravelTimeService {
         defer { inFlightQueries.remove(key) }
 
         do {
-            let origins = try await CLGeocoder().geocodeAddressString(origin)
-            let dests = try await CLGeocoder().geocodeAddressString(destination)
-            guard let originItem = origins.first, let destItem = dests.first else { return }
-
-            let originMapItem = MKMapItem(placemark: MKPlacemark(placemark: originItem))
-            let destMapItem = MKMapItem(placemark: MKPlacemark(placemark: destItem))
+            try await Task.sleep(for: .milliseconds(220))
+            guard latestKey == key,
+                  let originRequest = MKGeocodingRequest(addressString: origin),
+                  let originMapItem = try await originRequest.mapItems.first,
+                  latestKey == key,
+                  let destinationRequest = MKGeocodingRequest(addressString: destination),
+                  let destMapItem = try await destinationRequest.mapItems.first,
+                  latestKey == key else { return }
 
             let modes: [(TravelMode, MKDirectionsTransportType)] = [
                 (.driving, .automobile),
@@ -101,6 +106,7 @@ public final class TravelTimeService {
             var routeOptions: [TravelRouteOption] = []
 
             for (mode, transportType) in modes {
+                guard latestKey == key, !Task.isCancelled else { return }
                 let request = MKDirections.Request()
                 request.source = originMapItem
                 request.destination = destMapItem
@@ -122,8 +128,8 @@ public final class TravelTimeService {
 
             let fastest = routeOptions.min(by: { $0.durationSeconds < $1.durationSeconds })?.mode ?? .driving
 
-            let originDisplayName = originItem.locality ?? originItem.name ?? origin
-            let destDisplayName = destItem.locality ?? destItem.name ?? destination
+            let originDisplayName = originMapItem.addressRepresentations?.cityName ?? originMapItem.name ?? origin
+            let destDisplayName = destMapItem.addressRepresentations?.cityName ?? destMapItem.name ?? destination
 
             let result = TravelResult(
                 originName: originDisplayName,

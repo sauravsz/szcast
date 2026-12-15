@@ -92,9 +92,11 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     @ObservationIgnored private var backgroundSessionID: String?
     @ObservationIgnored private var backgroundRef: ExtensionCommandRef?
     @ObservationIgnored private var backgroundContinuation: CheckedContinuation<Bool, Never>?
+    @ObservationIgnored private var backgroundResult: Bool?
     @ObservationIgnored private var backgroundFailure: String?
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
     @ObservationIgnored private var runGeneration = 0
+    @ObservationIgnored private var stoppingSession: Task<Void, Never>?
     @ObservationIgnored private var nextToastID = 1
     @ObservationIgnored private var searchState = ExtensionSearchState()
 
@@ -459,7 +461,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         }
         runGeneration &+= 1
         let activeRun = runGeneration
-        await stop()
+        await endSession()
         guard isEnabled, activeRun == runGeneration else { return }
         let schemas = owner.manifest.preferences + command.preferences
         let missing = storage.missingRequiredPreferences(
@@ -563,20 +565,41 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     func stop() async {
-        guard let sessionID else {
-            resetSessionState()
+        runGeneration &+= 1
+        await endSession()
+    }
+
+    private func endSession() async {
+        resetSessionState()
+        if let stoppingSession {
+            await stoppingSession.value
             return
         }
+        guard let sessionID else { return }
         self.sessionID = nil
-        await runtime.stop(session: sessionID)
-        // Discard the context outright, so nothing left behind reaches the next run.
-        runtime.shutdown()
-        storage.flush()
-        resetSessionState()
-        prewarmRuntimeIfNeeded()
+        await tearDownRuntime(sessionID, prewarm: true)
+    }
+
+    private func tearDownRuntime(_ sessionID: String, prewarm: Bool) async {
+        let teardown = Task { @MainActor in
+            await runtime.stop(session: sessionID)
+            guard !Task.isCancelled else { return }
+            runtime.shutdown()
+            storage.flush()
+            stoppingSession = nil
+            if prewarm { prewarmRuntimeIfNeeded() }
+        }
+        stoppingSession = teardown
+        await teardown.value
     }
 
     func prepareForTermination() {
+        runGeneration &+= 1
+        stoppingSession?.cancel()
+        stoppingSession = nil
+        resumeBackground(with: true)
+        backgroundSessionID = nil
+        backgroundRef = nil
         backgroundTask?.cancel()
         backgroundTask = nil
         menuBars?.stop()
@@ -769,7 +792,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     /// A headless `no-view` run: the palette never moves and no feedback fires, only the subtitle can.
     private func runInBackground(_ owner: InstalledExtension, command: ExtensionCommand) async {
-        guard backgroundSessionID == nil, running == nil, let interval = command.interval else {
+        guard backgroundSessionID == nil, stoppingSession == nil, running == nil, let interval = command.interval else {
             return
         }
         guard let bundle = owner.bundleURL(for: command) else { return }
@@ -782,34 +805,26 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         backgroundSessionID = session
         backgroundRef = reference
         backgroundFailure = nil
+        backgroundResult = nil
         var succeeded = false
         defer {
-            // Gone mid-run means uninstalled: recording would resurrect its storage file.
-            if extensionNamed(reference.extensionName) != nil {
-                commandMetadata.recordBackgroundResult(
-                    extension: reference.extensionName, command: reference.commandName,
-                    success: succeeded,
-                    error: succeeded ? nil : (backgroundFailure ?? String(localized: "Timed out.")),
-                    now: Date())
+            // Only the owner can retire a session. A superseded boot may resume much later.
+            if backgroundSessionID == session {
+                finishBackgroundSession(reference, succeeded: succeeded)
             }
-            backgroundSessionID = nil
-            backgroundRef = nil
-            backgroundFailure = nil
-            backgroundContinuation = nil
-            publishLauncherEntries()
-            storage.flush()
-            commandMetadata.flush()
         }
 
         do {
             try await runtime.boot(config: .current(supportDirectory: supportPath))
         } catch {
-            backgroundFailure = error.localizedDescription
+            if backgroundSessionID == session { backgroundFailure = error.localizedDescription }
             return
         }
+        guard backgroundSessionID == session, !Task.isCancelled else { return }
         let code = await Task.detached(priority: .utility) {
             (try? String(contentsOf: bundle, encoding: .utf8)) ?? ""
         }.value
+        guard backgroundSessionID == session, !Task.isCancelled else { return }
         guard !code.isEmpty else {
             backgroundFailure = ExtensionLaunchError.notBuilt(command.title).localizedDescription
             return
@@ -819,51 +834,67 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             launchType: .background)
         await runtime.start(
             session: session, code: code, file: bundle, mode: command.mode, context: context)
-        succeeded = await waitForBackgroundResult(
-            timeout: ExtensionRefreshPolicy.timeout(interval: interval))
-        // An abort already tore the session down; touching the runtime here would take the
-        // manual run's fresh context with it.
         guard backgroundSessionID == session else { return }
-        await runtime.stop(session: session)
-        runtime.shutdown()
+        succeeded = await waitForBackgroundResult(
+            session: session, timeout: ExtensionRefreshPolicy.timeout(interval: interval))
+        guard backgroundSessionID == session else { return }
+        finishBackgroundSession(reference, succeeded: succeeded)
+        await tearDownRuntime(session, prewarm: false)
     }
 
-    private func waitForBackgroundResult(timeout: TimeInterval) async -> Bool {
-        await withTaskGroup(of: Bool.self, returning: Bool.self) { group in
-            group.addTask { [weak self] in await self?.backgroundSettled() ?? false }
-            group.addTask { [weak self] in
-                do {
-                    try await Task.sleep(for: .seconds(timeout))
-                } catch {
-                    // Cancelling the loop preempts the tick; only a real timeout is a failure.
-                    await self?.resumeBackground(with: true)
-                    return true
-                }
-                await self?.resumeBackground(with: false)
-                return false
-            }
-            defer { group.cancelAll() }
-            return await group.next() ?? false
+    private func finishBackgroundSession(_ reference: ExtensionCommandRef, succeeded: Bool) {
+        // Gone mid-run means uninstalled: recording would resurrect its storage file.
+        if extensionNamed(reference.extensionName) != nil {
+            commandMetadata.recordBackgroundResult(
+                extension: reference.extensionName, command: reference.commandName,
+                success: succeeded,
+                error: succeeded ? nil : (backgroundFailure ?? String(localized: "Timed out.")),
+                now: Date())
         }
+        backgroundSessionID = nil
+        backgroundRef = nil
+        backgroundFailure = nil
+        backgroundResult = nil
+        publishLauncherEntries()
+        storage.flush()
+        commandMetadata.flush()
     }
 
-    /// Suspends until the run settles, times out, or is preempted; `resumeBackground` is every exit.
-    private func backgroundSettled() async -> Bool {
-        await withCheckedContinuation { continuation in backgroundContinuation = continuation }
+    private func waitForBackgroundResult(session: String, timeout: TimeInterval) async -> Bool {
+        // A fast command can finish before runtime.start returns.
+        if let backgroundResult { return backgroundResult }
+        let timer = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
+            guard let self, backgroundSessionID == session else { return }
+            resumeBackground(with: false)
+        }
+        defer { timer.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if let backgroundResult { continuation.resume(returning: backgroundResult) }
+                else if backgroundSessionID != session || Task.isCancelled { continuation.resume(returning: true) }
+                else { backgroundContinuation = continuation }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                guard let self, backgroundSessionID == session else { return }
+                resumeBackground(with: true)
+            }
+        }
     }
 
     /// Ends the in-flight background run as a success so its schedule survives the preemption.
     private func abortBackgroundRun() async {
-        guard let session = backgroundSessionID else { return }
-        backgroundSessionID = nil
-        backgroundRef = nil
-        await runtime.stop(session: session)
-        runtime.shutdown()
+        guard let session = backgroundSessionID, let reference = backgroundRef else { return }
         resumeBackground(with: true)
+        finishBackgroundSession(reference, succeeded: true)
+        await tearDownRuntime(session, prewarm: false)
     }
 
     /// Main-actor serial, so no two of those exits can resume the same continuation.
     private func resumeBackground(with result: Bool) {
+        guard backgroundSessionID != nil, backgroundResult == nil else { return }
+        backgroundResult = result
         guard let continuation = backgroundContinuation else { return }
         backgroundContinuation = nil
         continuation.resume(returning: result)
@@ -968,7 +999,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard session == sessionID else { return }
         // A no-view command is done: the palette is already closing, so just release the session.
         state = .finished
-        Task { await stop() }
+        Task { [weak self] in
+            guard let self, self.sessionID == session else { return }
+            await self.stop()
+        }
     }
 
     func runtime(_ runtime: ExtensionRuntime, log level: String, message: String) {

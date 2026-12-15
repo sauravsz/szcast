@@ -18,6 +18,8 @@ struct RelaunchTests {
             do {
                 try await testTermination(relaunch: false)
                 try await testTermination(relaunch: true)
+                try await testTermination(relaunch: false, failOnFlush: 1)
+                try await testTermination(relaunch: false, failOnFlush: 2)
             } catch {
                 check("fixture completed", false)
                 print(error)
@@ -32,9 +34,10 @@ struct RelaunchTests {
         if !condition { failures += 1; print("FAIL: \(name)") }
     }
 
-    private static func testTermination(relaunch: Bool) async throws {
+    private static func testTermination(relaunch: Bool, failOnFlush: Int = 0) async throws {
         let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent("szcast-relaunch-\(UUID())")
+        let temporary = ProcessInfo.processInfo.environment["TMPDIR"].map { URL(filePath: $0, directoryHint: .isDirectory) }
+        let root = (temporary ?? files.temporaryDirectory).appendingPathComponent("szcast-relaunch-\(UUID())")
         let app = root.appendingPathComponent("Fixture's App.app", isDirectory: true)
         let macOS = app.appendingPathComponent("Contents/MacOS", isDirectory: true)
         let bundleID = "com.sauravsz.szcast.relaunch-test.\(UUID().uuidString.lowercased())"
@@ -52,7 +55,8 @@ struct RelaunchTests {
             "CFBundleIdentifier": bundleID, "CFBundleExecutable": "Fixture",
             "CFBundleName": "Relaunch Fixture", "CFBundlePackageType": "APPL",
             "LSUIElement": true, "NSPrincipalClass": "NSApplication",
-            "RelaunchFixtureRoot": root.path, "RelaunchFixtureEnabled": relaunch
+            "RelaunchFixtureRoot": root.path, "RelaunchFixtureEnabled": relaunch,
+            "RelaunchFixtureFailOnFlush": failOnFlush
         ]
         try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
             .write(to: app.appendingPathComponent("Contents/Info.plist"))
@@ -66,21 +70,24 @@ struct RelaunchTests {
         process.standardError = FileHandle.nullDevice
         try process.run()
         let exited = await waitUntil { !process.isRunning }
-        check("the original process terminates after async cleanup", exited)
-        guard exited else { return }
-        check("the original process exits successfully", process.terminationStatus == 0)
         func events() -> [String] {
             (try? String(contentsOf: root.appendingPathComponent("events"), encoding: .utf8))?
                 .split(separator: "\n").map(String.init) ?? []
         }
         let first = events().filter { $0.hasPrefix("first.") }
-        check(
-            "repeated termination runs cleanup and teardown once",
-            first == [
-                "first.start", "first.request-returned", "first.cleanup-start", "first.repeat-deferred",
-                "first.heartbeat", "first.cleanup-end", "first.flush-start", "first.flush-end",
-                "first.teardown"
-            ])
+        let flush = ["first.flush-start", "first.flush-end"]
+        let cleanup = ["first.cleanup-start", "first.repeat-deferred", "first.heartbeat", "first.cleanup-end"]
+        check("the original process terminates after async cleanup (failure \(failOnFlush)): \(first)", exited)
+        guard exited else { return }
+        check("the original process exits successfully", process.terminationStatus == 0)
+        var expected = ["first.start", "first.request-returned"]
+        if failOnFlush != 0 {
+            if failOnFlush == 2 { expected += flush + cleanup }
+            expected += ["first.flush-start", "first.flush-failed", "first.retry"]
+        }
+        expected += flush + cleanup + flush + ["first.teardown"]
+        check("quit respects both saves, defers duplicates and allows retry (failure \(failOnFlush)): \(first)",
+              first == expected)
         guard relaunch else { return }
         let responsive = await waitUntil { events().contains("second.heartbeat") }
         check("the relaunched process responds on the main actor", responsive)
@@ -170,10 +177,28 @@ final class AppCore {
         record("cleanup-end")
     }
 
-    func flushNotesForTermination() async {
+    private var flushCount = 0
+
+    func flushNotesForTermination() async -> Bool {
+        flushCount += 1
         record("flush-start")
         try? await Task.sleep(for: .milliseconds(50))
+        if stage == "first", Bundle.main.infoDictionary?["RelaunchFixtureFailOnFlush"] as? Int == flushCount {
+            record("flush-failed")
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(100))
+                // AppKit spins a nested run loop. Enter it outside the main-actor task, as for the first quit.
+                RunLoop.main.perform(inModes: [.common]) {
+                    MainActor.assumeIsolated {
+                        self.record("retry")
+                        NSApp.terminate(nil)
+                    }
+                }
+            }
+            return false
+        }
         record("flush-end")
+        return true
     }
 
     func prepareForTermination() {

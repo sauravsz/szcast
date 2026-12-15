@@ -142,8 +142,8 @@ enum DictationScreenContextService {
               let pid,
               hasScreenRecordingAccess,
               !isSecureInputActive,
-              !DictationVocabularyExtractor.isSensitiveApp(bundleID: base.bundleID, appName: base.appName),
-              !DictationVocabularyExtractor.isSensitiveTextOrPath(base.windowTitle)
+              base.permitsOCR,
+              !Task.isCancelled
         else {
             return base
         }
@@ -153,7 +153,7 @@ enum DictationScreenContextService {
             return base
         }
 
-        let cacheKey = "\(base.bundleID ?? "")|\(base.windowTitle ?? "")|\(pid)"
+        let cacheKey = "\(base.bundleID ?? "")|\(base.windowTitle ?? "")|\(base.documentURL ?? "")|\(pid)"
         if let cached = cachedOCRResult(for: cacheKey) {
             let merged = mergeTerms(base.terms, cached.terms, limit: 36)
             return DictationScreenContext(
@@ -170,7 +170,7 @@ enum DictationScreenContextService {
         }
 
         guard let ocrText = await captureActiveWindowOCR(pid: pid),
-              !ocrText.isEmpty,
+              !Task.isCancelled, !ocrText.isEmpty,
               !DictationVocabularyExtractor.isSensitiveTextOrPath(ocrText)
         else {
             return base

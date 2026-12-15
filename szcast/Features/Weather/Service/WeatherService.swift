@@ -22,10 +22,16 @@ public final class WeatherService {
     public private(set) var widgetResult: WeatherResult?
     public private(set) var widgetMissingLocation: Bool = false
     private var widgetLastLocationKey: String?
-    private var widgetInFlightKey: String?
+    @ObservationIgnored private var widgetInFlightKey: String?
 
     private var cache: [String: (result: WeatherResult, timestamp: Date)] = [:]
-    private var inFlightQueries: Set<String> = []
+    @ObservationIgnored private var inFlightQueries: Set<String> = []
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 10
+        return URLSession(configuration: config)
+    }()
     private var latestKey: String?
     private let cacheTTL: TimeInterval = 900 // 15 minutes
 
@@ -69,7 +75,10 @@ public final class WeatherService {
         }
 
         let key = location.lowercased()
-        latestKey = key
+        if latestKey != key {
+            latestKey = key
+            activeResult = nil
+        }
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             var res = cached.result
             res.isFahrenheit = useFahrenheit
@@ -80,6 +89,11 @@ public final class WeatherService {
         if !inFlightQueries.contains(key) {
             inFlightQueries.insert(key)
             Task {
+                try? await Task.sleep(for: .milliseconds(180))
+                guard latestKey == key, !Task.isCancelled else {
+                    inFlightQueries.remove(key)
+                    return
+                }
                 await fetchWeather(for: location, key: key)
             }
         }
@@ -97,7 +111,10 @@ public final class WeatherService {
         }
         widgetMissingLocation = false
         let key = city.lowercased()
-        widgetLastLocationKey = key
+        if widgetLastLocationKey != key {
+            widgetLastLocationKey = key
+            widgetResult = nil
+        }
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             var res = cached.result
             res.isFahrenheit = useFahrenheit
@@ -140,7 +157,7 @@ public final class WeatherService {
         }
 
         do {
-            let (geoData, geoResp) = try await URLSession.shared.data(from: geoURL)
+            let (geoData, geoResp) = try await session.data(from: geoURL)
             guard let geoHttp = geoResp as? HTTPURLResponse,
                   (200...299).contains(geoHttp.statusCode),
                   let geoJson = try JSONSerialization.jsonObject(with: geoData) as? [String: Any],
@@ -158,7 +175,7 @@ public final class WeatherService {
             let forecastURLString = "https://api.open-meteo.com/v1/forecast?latitude=\(lat)&longitude=\(lon)&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto"
 
             guard let forecastURL = URL(string: forecastURLString) else { return nil }
-            let (forecastData, forecastResp) = try await URLSession.shared.data(from: forecastURL)
+            let (forecastData, forecastResp) = try await session.data(from: forecastURL)
             guard let forecastHttp = forecastResp as? HTTPURLResponse,
                   (200...299).contains(forecastHttp.statusCode),
                   let forecastJson = try JSONSerialization.jsonObject(with: forecastData) as? [String: Any],

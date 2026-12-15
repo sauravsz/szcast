@@ -10,6 +10,8 @@ extension AppCore {
 enum CalcMemo {
     private struct Cache {
         let query: String
+        let second: Int
+        let timeZone: TimeZone
         let stamp: Date?
         let region: String?
         let format: CalcNumberFormat
@@ -21,14 +23,19 @@ enum CalcMemo {
     /// The answer stays canonical, so history keeps one spelling whatever the format becomes.
     static func evaluate(_ query: String, rates: CurrencyRates?, format: CalcNumberFormat) -> CalcResult? {
         let region = RegionCurrency.code
+        let now = Date()
+        let second = Int(now.timeIntervalSinceReferenceDate)
+        let calendar = Calendar.current
         if let cache, cache.query == query, cache.stamp == rates?.fetchedAt, cache.region == region,
-            cache.format == format
+            cache.format == format, cache.second == second, cache.timeZone == calendar.timeZone
         {
             return cache.result
         }
         let result = CalcEngine.evaluate(
-            query, now: Date(), calendar: .current, rates: rates, region: region, format: format)
-        cache = Cache(query: query, stamp: rates?.fetchedAt, region: region, format: format, result: result)
+            query, now: now, calendar: calendar, rates: rates, region: region, format: format)
+        cache = Cache(
+            query: query, second: second, timeZone: calendar.timeZone, stamp: rates?.fetchedAt,
+            region: region, format: format, result: result)
         return result
     }
 }

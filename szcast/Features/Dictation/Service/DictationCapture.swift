@@ -1084,6 +1084,8 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             self.onAutoStopSilence = onAutoStopSilence
             self.preRollOnly = false
             self.isFinished = false
+            // Keep the live stream aligned with the recording returned by stop().
+            if !prefix.isEmpty { onSamples?(prefix) }
         }
     }
 

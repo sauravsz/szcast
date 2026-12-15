@@ -8,16 +8,27 @@ public final class FlightTrackerService {
 
     public var isEnabled: Bool = true {
         didSet {
-            if !isEnabled { activeResult = nil }
+            if !isEnabled {
+                latestKey = nil
+                widgetKey = nil
+                activeResult = nil
+                widgetResult = nil
+            }
         }
     }
     public private(set) var activeResult: FlightResult?
     public private(set) var widgetResult: FlightResult?
     private var widgetKey: String?
-    private var widgetInFlightKey: String?
+    @ObservationIgnored private var widgetInFlightKey: String?
 
     private var cache: [String: (result: FlightResult, timestamp: Date)] = [:]
-    private var inFlightQueries: Set<String> = []
+    @ObservationIgnored private var inFlightQueries: Set<String> = []
+    private let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 10
+        return URLSession(configuration: config)
+    }()
     private var latestKey: String?
     private let cacheTTL: TimeInterval = 600 // 10 minutes
 
@@ -69,7 +80,10 @@ public final class FlightTrackerService {
         }
 
         let key = flightCode.uppercased()
-        latestKey = key
+        if latestKey != key {
+            latestKey = key
+            activeResult = nil
+        }
         if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             activeResult = cached.result
             return cached.result
@@ -78,6 +92,11 @@ public final class FlightTrackerService {
         if !inFlightQueries.contains(key) {
             inFlightQueries.insert(key)
             Task {
+                try? await Task.sleep(for: .milliseconds(180))
+                guard isEnabled, latestKey == key, !Task.isCancelled else {
+                    inFlightQueries.remove(key)
+                    return
+                }
                 await fetchFlight(code: flightCode, key: key)
             }
         }
@@ -98,7 +117,10 @@ public final class FlightTrackerService {
             widgetResult = nil
             return nil
         }
-        widgetKey = normalized
+        if widgetKey != normalized {
+            widgetKey = normalized
+            widgetResult = nil
+        }
         if let cached = cache[normalized], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
             widgetResult = cached.result
             return cached.result
@@ -145,7 +167,7 @@ public final class FlightTrackerService {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200...299).contains(http.statusCode),
                   let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],

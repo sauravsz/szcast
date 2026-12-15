@@ -41,6 +41,10 @@ struct HotKeyDispatchTest {
         let control = KeyShortcut(carbonKeyCode: kVK_ANSI_G, carbonModifiers: controlKey)
         manager.setBinding(.combo(hyper), for: .dictation)
         let normal = center.entries[HotKeyAction.dictation.defaultsKey]!
+        var failedChord: KeyShortcut?
+        manager.onRegistrationFailure = { failedChord = $0 }
+        center.onRegistrationFailure?(normal.shortcut)
+        check("registration failure identifies the exact shortcut", failedChord == hyper)
         normal.onKeyDown(0)
         normal.onKeyUp?()
         check("normal dictation has both callbacks", presses == 1 && releases == 1)

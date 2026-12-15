@@ -39,10 +39,45 @@ struct WordAtlasSection: View {
     var body: some View {
         @Bindable var bSettings = settings
 
+        contextCard(settings: settings, bSettings: $bSettings)
         learnFromCard(settings: settings, bSettings: $bSettings)
         autoLearnedCard
         WordRepositoryFoldersCard(settings: settings, coordinator: coordinator)
         wordRepositoryCard(settings: settings)
+    }
+
+    @ViewBuilder
+    private func contextCard(settings: AppSettings, bSettings: Bindable<AppSettings>) -> some View {
+        DashboardSettingsCard(title: "Context Intelligence") {
+            DashboardLabeledRow {
+                SettingsRowTitle(.dictationOutput, "Insertion mode")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                Text("Accurate waits up to 300 ms for context, or 500 ms with OCR. Instant skips the wait and automatic AI polish.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Picker("Insertion mode", selection: bSettings.dictationInstantInsertion) {
+                    Text("Accurate").tag(false)
+                    Text("Instant").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .fixedSize()
+            }
+            DashboardDivider()
+            DashboardLabeledRow {
+                SettingsRowTitle(.dictationOutput, "Share spelling hints")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                Text("Allow external transcription and cleanup services to receive selected vocabulary. Audio and transcript settings are separate.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                Toggle("Share spelling hints", isOn: bSettings.dictationShareVocabulary)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
+            }
+        }
     }
 
     @ViewBuilder
@@ -478,7 +513,6 @@ private struct WordRepositoryFoldersCard: View {
 
     @State private var missingPaths: Set<String> = []
     @State private var missingMarkdownPaths: Set<String> = []
-    @State private var detectedObsidianVaultCount: Int = 0
     @State private var refreshDebounceTask: Task<Void, Never>?
 
     private var focusedCount: Int {
@@ -579,7 +613,7 @@ private struct WordRepositoryFoldersCard: View {
                 SettingsRowTitle(.dictationOutput, "Learn from Markdown files")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Extract terms, headings, and [[wikilinks]] from .md notes in Obsidian vaults or chosen folders.")
+                Text("Read headings, links and vocabulary from selected Markdown folders inside AIOS.")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
@@ -593,18 +627,14 @@ private struct WordRepositoryFoldersCard: View {
                 DashboardDivider()
 
                 DashboardLabeledRow {
-                    Text("Include Obsidian vaults")
+                    Text("Include Obsidian mirror")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(
-                        detectedObsidianVaultCount > 0
-                            ? "Automatically reads .md files from your \(detectedObsidianVaultCount) Obsidian vault(s)."
-                            : "Automatically scans vaults configured in Obsidian when present."
-                    )
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
+                    Text("Use the sanitized AIOS copy, not the live vault.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
-                    Toggle("", isOn: $bSettings.dictationWordRepoIncludeObsidianVaults)
+                    Toggle("Include Obsidian mirror", isOn: $bSettings.dictationWordRepoIncludeObsidianVaults)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
@@ -626,7 +656,7 @@ private struct WordRepositoryFoldersCard: View {
                 HStack(spacing: 10) {
                     Button("Add Markdown Folder…", action: addMarkdownFolders)
                         .buttonStyle(.brandSecondary(compact: true))
-                        .help("Choose an Obsidian vault or Markdown notes folder.")
+                        .help("Choose a Markdown folder inside AIOS.")
 
                     if !settings.dictationWordRepoMarkdownFolders.isEmpty {
                         Button("Clear") {
@@ -643,7 +673,6 @@ private struct WordRepositoryFoldersCard: View {
         .opacity(settings.dictationMacWordRepoEnabled ? 1 : 0.6)
         .onAppear {
             refreshMissing()
-            refreshObsidianVaultCount()
         }
         .onDisappear {
             refreshDebounceTask?.cancel()
@@ -668,28 +697,6 @@ private struct WordRepositoryFoldersCard: View {
         }
     }
 
-    private func refreshObsidianVaultCount() {
-        let fm = FileManager.default
-        let configURL = fm.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/obsidian/obsidian.json")
-        guard let data = try? Data(contentsOf: configURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let vaults = json["vaults"] as? [String: [String: Any]]
-        else {
-            detectedObsidianVaultCount = 0
-            return
-        }
-        detectedObsidianVaultCount = vaults.values.filter { entry in
-            guard let rawPath = entry["path"] as? String, !rawPath.isEmpty else { return false }
-            let url = URL(fileURLWithPath: rawPath, isDirectory: true).standardizedFileURL
-            let name = url.lastPathComponent
-            return !name.hasPrefix(".")
-                && !DictationVocabularyExtractor.isIgnoredVocabularyDirectoryName(name)
-                && !DictationVocabularyExtractor.isSensitiveTextOrPath(url.path)
-                && fm.fileExists(atPath: url.path)
-        }.count
-    }
-
     private func refreshMissing() {
         let fm = FileManager.default
         missingPaths = Set(
@@ -697,10 +704,13 @@ private struct WordRepositoryFoldersCard: View {
                 .map(\.path)
                 .filter { !fm.fileExists(atPath: DictationWordRepoFolderScope.expand($0).path) }
         )
-        missingMarkdownPaths = Set(
-            settings.dictationWordRepoMarkdownFolders
-                .filter { !fm.fileExists(atPath: DictationWordRepoFolderScope.expand($0).path) }
-        )
+        let workspace = fm.homeDirectoryForCurrentUser.appending(path: "AIOS", directoryHint: .isDirectory)
+        missingMarkdownPaths = Set(settings.dictationWordRepoMarkdownFolders.filter {
+            let url = DictationWordRepoFolderScope.expand($0)
+            return !DictationWordRepoFolderScope.allowsMarkdown(url, in: workspace, includeMirror: true)
+                || url.resolvingSymlinksInPath().standardizedFileURL.path != url.path
+                || !fm.fileExists(atPath: url.path)
+        })
     }
 
     private func addMarkdownFolders() {
@@ -709,11 +719,17 @@ private struct WordRepositoryFoldersCard: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Add")
-        panel.message = String(localized: "Choose an Obsidian vault or folder containing Markdown (.md) notes.")
+        let workspace = FileManager.default.homeDirectoryForCurrentUser.appending(path: "AIOS", directoryHint: .isDirectory)
+        panel.directoryURL = workspace
+        panel.message = String(localized: "Choose a Markdown folder inside AIOS.")
         NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK else { return }
-            let paths = panel.urls.map(\.path)
+            let paths = panel.urls.filter {
+                DictationWordRepoFolderScope.allowsMarkdown($0, in: workspace, includeMirror: true)
+                    && $0.standardizedFileURL.path == $0.resolvingSymlinksInPath().standardizedFileURL.path
+            }.map(\.path)
+            guard paths.count == panel.urls.count else { NSSound.beep(); return }
             Task { @MainActor in
                 settings.dictationWordRepoMarkdownFolders = DictationWordRepoFolderScope.normalizePaths(
                     settings.dictationWordRepoMarkdownFolders + paths

@@ -33,6 +33,7 @@ final class HotKeyCenter {
         var ref: EventHotKeyRef?
     }
 
+    var onRegistrationFailure: ((KeyShortcut) -> Void)?
     private var entries: [String: Entry] = [:]
     private var idToKey: [UInt32: String] = [:]
     private var nextCarbonID: UInt32 = 0
@@ -84,6 +85,7 @@ final class HotKeyCenter {
         // Another app may own the combo; the binding stays visible but doesn't fire.
         guard error == noErr, let ref else {
             NSLog("szcast: could not register hotkey for %@ (OSStatus %d)", id, error)
+            onRegistrationFailure?(entry.shortcut)
             return
         }
         entry.ref = ref

@@ -66,6 +66,8 @@ struct FileSearchSessionTests {
     static func main() async {
         await coalescesQueuedQueries()
         await serializesRunningQueries()
+        await changedQueryRetiresPreviousRows()
+        await reopenWhileDrainingKeepsOneWorker()
         await cancellationPreventsPendingWork()
         await idleCancellationKeepsTheSessionUsable()
         await refreshRerunsThePublishedQuery()
@@ -121,6 +123,38 @@ struct FileSearchSessionTests {
         expect(snapshot.maximumActive == 1, "searches never overlap")
     }
 
+    static func changedQueryRetiresPreviousRows() async {
+        let probe = FileSearchProbe(pausing: "second")
+        let session = makeSession(probe: probe)
+        session.search("first")
+        await waitUntil { session.state == .ready }
+        expect(session.results(for: " first ").first?.name == "first", "the field uses trimmed queries")
+        expect(session.results(for: "second").isEmpty, "changed text rejects old rows before enqueue")
+        session.search("second")
+        expect(session.results.isEmpty, "Return cannot open the previous query's file")
+        guard await probe.waitUntilPaused() else { return expect(false, "the second query starts") }
+        expect(session.results(for: "second").isEmpty, "a pending query has no old hits")
+        await probe.resumePausedSearch()
+        await waitUntil { session.state == .ready }
+        expect(session.results(for: "second").first?.name == "second", "the matching rows become available")
+    }
+
+    static func reopenWhileDrainingKeepsOneWorker() async {
+        let probe = FileSearchProbe(pausing: "closing")
+        let session = makeSession(probe: probe)
+        session.search("closing")
+        guard await probe.waitUntilPaused() else { return expect(false, "the closing query starts") }
+        session.cancel()
+        session.search("reopened")
+        session.search("latest")
+        await probe.resumePausedSearch()
+        await waitUntil { session.state == .ready }
+        let snapshot = await probe.snapshot()
+        expect(snapshot.calls == ["closing", "latest"], "reopening coalesces pending requests")
+        expect(snapshot.maximumActive == 1, "the old worker cannot overlap a reopened search")
+        expect(session.results.first?.name == "latest", "only the reopened query publishes")
+    }
+
     static func cancellationPreventsPendingWork() async {
         let probe = FileSearchProbe(pausing: "running")
         let session = makeSession(probe: probe)
@@ -160,6 +194,7 @@ struct FileSearchSessionTests {
         session.search("report")
         await waitUntil { session.state == .ready }
         session.refresh()
+        expect(!session.results(for: "report").isEmpty, "refreshing the same request keeps its rows")
         await waitUntil { session.state == .ready }
         try? await Task.sleep(for: .milliseconds(20))
 
@@ -183,9 +218,7 @@ struct FileSearchSessionTests {
         session.search("")
         expect(!session.results.isEmpty, "recents survive the palette closing")
         session.search("report")
-        expect(
-            session.results.first?.name != "report",
-            "a typed query still waits for its own results")
+        expect(session.results.isEmpty, "typing retires the cached Recent rows immediately")
     }
 
     static func recentRefreshLeavesTheOpenListAlone() async {
@@ -220,9 +253,13 @@ struct FileSearchSessionTests {
         let session = makeSession(probe: probe)
         session.search("report")
         await waitUntil { session.state == .ready }
+        expect(session.results(for: "report", filter: .images).isEmpty, "a new filter rejects old rows")
         session.search("report", filter: .images)
+        expect(session.results.isEmpty, "narrowing retires unfiltered rows immediately")
         await waitUntil { session.state == .ready }
+        expect(session.results(for: "report").isEmpty, "the launcher cannot borrow filtered rows")
         session.search("report", filter: .images)
+        expect(!session.results(for: "report", filter: .images).isEmpty, "restoring keeps matching rows")
         try? await Task.sleep(for: .milliseconds(40))
 
         let snapshot = await probe.snapshot()

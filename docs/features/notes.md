@@ -336,8 +336,9 @@ belong to the editor surface, so neither appears when no note is active.
 
 Editor changes update the main-actor draft immediately and debounce save for 300 milliseconds. Only the
 active source is retained. A successful save refreshes metadata ordering; switching waits for the same
-flush before loading another source. Termination awaits that flush before the app exits, but never
-vetoes the quit.
+flush before loading another source. Quit retries saving before stopping dictation and checks again
+afterward in case the draft changed during shutdown. If either save fails, szcast cancels the quit
+and brings the editor forward with the unsaved draft intact.
 
 **A save overwrites whatever is on disk.** There is no watcher, no revision comparison and no conflict
 state: editing the *active* note in another app while szcast has it open loses that edit the next time

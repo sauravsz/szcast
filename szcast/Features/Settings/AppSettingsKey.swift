@@ -179,6 +179,8 @@ enum AppSettingsKey: String, CaseIterable {
     case dictationAutoAppRouting = "dictationAutoAppRouting"
     case dictationWhisperMode = "dictationWhisperMode"
     case dictationAutoLearnDictionary = "dictationAutoLearnDictionary"
+    case dictationInstantInsertion = "dictationInstantInsertion"
+    case dictationShareVocabulary = "dictationShareVocabulary"
     case dictationScreenContextEnabled = "dictationScreenContextEnabled"
     case dictationScreenOCREnabled = "dictationScreenOCREnabled"
     case dictationMacWordRepoEnabled = "dictationMacWordRepoEnabled"

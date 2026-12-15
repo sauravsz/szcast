@@ -169341,6 +169341,138 @@
         }
       }
     },
+    "Context Intelligence": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Kontexterkennung"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Inteligencia contextual"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Analyse du contexte"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "文脈の分析"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "문맥 분석"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Análise de contexto"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Анализ контекста"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "上下文分析"}}
+      }
+    },
+    "Insertion mode": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Einfügemodus"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Modo de inserción"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Mode d’insertion"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "入力モード"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "삽입 모드"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Modo de inserção"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Режим вставки"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "插入模式"}}
+      }
+    },
+    "Accurate": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Präzise"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Preciso"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Précis"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "精度優先"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "정확도 우선"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Preciso"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Точно"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "准确"}}
+      }
+    },
+    "Instant": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Sofort"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Instantáneo"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Instantané"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "即時"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "즉시"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Instantâneo"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Сразу"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "即时"}}
+      }
+    },
+    "Include Obsidian mirror": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Obsidian-Kopie einbeziehen"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Incluir la copia de Obsidian"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Inclure la copie d’Obsidian"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "Obsidian のコピーを含める"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "Obsidian 사본 포함"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Incluir cópia do Obsidian"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Включить копию Obsidian"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "包含 Obsidian 镜像"}}
+      }
+    },
+    "Use the sanitized AIOS copy, not the live vault.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Die bereinigte AIOS-Kopie statt des Original-Tresors verwenden."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Usa la copia depurada de AIOS, no la bóveda original."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Utilise la copie filtrée d’AIOS, pas le coffre d’origine."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "元の保管庫ではなく、機密情報を除いた AIOS のコピーを使用します。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "원본 보관함 대신 민감한 정보를 제거한 AIOS 사본을 사용합니다."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Usa a cópia filtrada do AIOS, não o cofre original."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Использовать очищенную копию в AIOS вместо исходного хранилища."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "使用 AIOS 中已脱敏的副本，不读取原始知识库。"}}
+      }
+    },
+    "Choose a Markdown folder inside AIOS.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Wähle einen Markdown-Ordner in AIOS."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Elige una carpeta Markdown dentro de AIOS."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Choisissez un dossier Markdown dans AIOS."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "AIOS 内の Markdown フォルダを選択してください。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "AIOS 안에서 Markdown 폴더를 선택하세요."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Escolha uma pasta Markdown no AIOS."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Выберите папку Markdown в AIOS."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "选择 AIOS 内的 Markdown 文件夹。"}}
+      }
+    },
+    "Read headings, links and vocabulary from selected Markdown folders inside AIOS.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Überschriften, Links und Begriffe aus ausgewählten Markdown-Ordnern in AIOS lesen."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Lee títulos, enlaces y vocabulario de las carpetas Markdown elegidas en AIOS."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Lit les titres, les liens et les termes des dossiers Markdown choisis dans AIOS."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "AIOS 内で選択した Markdown フォルダから見出し、リンク、用語を読み取ります。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "AIOS에서 선택한 Markdown 폴더의 제목, 링크 및 어휘를 읽습니다."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Lê títulos, links e termos das pastas Markdown selecionadas no AIOS."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Читать заголовки, ссылки и термины из выбранных папок Markdown в AIOS."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "从 AIOS 中选定的 Markdown 文件夹读取标题、链接和词汇。"}}
+      }
+    },
+    "Accurate waits up to 300 ms for context, or 500 ms with OCR. Instant skips the wait and automatic AI polish.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Nicht auf Kontext warten und automatische KI-Korrektur überspringen. Sonst bis zu 300 ms auf Kontext warten, mit OCR bis zu 500 ms."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Omite la espera de contexto y la corrección automática con IA. De lo contrario, espera hasta 300 ms o 500 ms con OCR."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Ignore l’attente du contexte et la correction automatique par IA. Sinon, attend jusqu’à 300 ms, ou 500 ms avec OCR."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "文脈の取得待ちと AI による自動校正を省略します。通常は最大 300 ミリ秒、OCR 使用時は最大 500 ミリ秒待ちます。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "문맥 대기와 자동 AI 교정을 건너뜁니다. 끄면 최대 300ms, OCR 사용 시 최대 500ms 동안 문맥을 기다립니다."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Pula a espera pelo contexto e a revisão automática por IA. Caso contrário, aguarda até 300 ms ou 500 ms com OCR."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Не ждать контекст и пропустить автоматическую правку ИИ. Иначе ожидание контекста занимает до 300 мс или до 500 мс с OCR."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "跳过上下文等待和 AI 自动润色。否则最多等待 300 毫秒，使用 OCR 时最多等待 500 毫秒。"}}
+      }
+    },
+    "Share spelling hints": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Rechtschreibhilfen teilen"}},
+        "es": {"stringUnit": {"state": "translated", "value": "Compartir sugerencias ortográficas"}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Partager des indications orthographiques"}},
+        "ja": {"stringUnit": {"state": "translated", "value": "表記のヒントを共有"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "맞춤법 힌트 공유"}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Compartilhar dicas de ortografia"}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Делиться подсказками по написанию"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "分享拼写提示"}}
+      }
+    },
+    "Allow external transcription and cleanup services to receive selected vocabulary. Audio and transcript settings are separate.": {
+      "localizations": {
+        "de": {"stringUnit": {"state": "translated", "value": "Externe Transkriptions- und Korrekturdienste dürfen ausgewählte Begriffe erhalten. Einstellungen für Audio und Transkripte sind separat."}},
+        "es": {"stringUnit": {"state": "translated", "value": "Permite que los servicios externos de transcripción y corrección reciban vocabulario seleccionado. El audio y las transcripciones se configuran por separado."}},
+        "fr": {"stringUnit": {"state": "translated", "value": "Autorise les services externes de transcription et de correction à recevoir les termes sélectionnés. L’audio et les transcriptions se règlent séparément."}},
+        "ja": {"stringUnit": {"state": "translated", "value": "外部の文字起こし・校正サービスに選択した語彙を送信できます。音声と文字起こしの設定は別です。"}},
+        "ko": {"stringUnit": {"state": "translated", "value": "외부 음성 변환 및 교정 서비스에 선택한 어휘를 보낼 수 있습니다. 오디오와 변환문 설정은 별도입니다."}},
+        "pt": {"stringUnit": {"state": "translated", "value": "Permite que serviços externos de transcrição e revisão recebam termos selecionados. O áudio e as transcrições têm configurações separadas."}},
+        "ru": {"stringUnit": {"state": "translated", "value": "Разрешить внешним сервисам транскрипции и правки получать выбранные слова. Аудио и текст настраиваются отдельно."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "允许外部转写和润色服务接收选定的词汇。音频和转写文本另行设置。"}}
+      }
+    },
     "Screen context awareness": {
       "localizations": {
         "de": {

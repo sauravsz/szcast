@@ -22,6 +22,14 @@ CPU/GPU to avoid multi-minute Neural Engine compilation of 2-bit weights, while 
 - The enable switch is consent. It explains microphone and Accessibility access before enabling,
   and, like every Dictation preference, is excluded from backups so importing settings cannot arm
   a global recording shortcut.
+- Word Atlas → Context Intelligence defaults to Accurate. The context deadline starts at stop and
+  overlaps recognition (300 ms, or 500 ms with OCR). Instant skips the wait, repository recovery
+  and automatic AI polish. Explicit voice commands and transforms can still take time.
+- Share spelling hints is off by default. Selecting a cloud speech provider does not turn it on.
+  The setting applies to live speech, file transcription, meetings, media and external cleanup.
+  It does not control sending audio, transcripts or text explicitly selected for a command.
+  A rejected Accessibility snapshot cannot trigger OCR. Markdown content comes only from eligible
+  AIOS folders and the optional sanitized Obsidian mirror, never from live vault discovery.
 - Microphone status appears in Permissions and the Dictation pane. Neither pane prompts on display;
   only a user action requests access, while revoked access is refreshed from macOS.
 - `HotKeyAction.dictation` uses the shared recorder and conflict handling. Toggle mode accepts any

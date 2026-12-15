@@ -535,9 +535,12 @@ final class DictationCoordinator {
         releaseGraceTask = nil
         autoLearnTask?.cancel()
         autoLearnTask = nil
-        let shouldReadSelection = settings.dictationCommandModeEnabled && !rawModeSession
+        let sourceApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
+        let sensitiveApp = DictationVocabularyExtractor.isSensitiveApp(
+            bundleID: sourceApp?.bundleIdentifier, appName: sourceApp?.localizedName)
+        let shouldReadSelection = settings.dictationCommandModeEnabled && !rawModeSession && !sensitiveApp
         let shouldReadCaret = settings.dictationPillPosition == .nearCaret && target?.ownEditor == nil
-        let checkSecurity = (field == nil && settings.dictationDestination == .paste)
+        let checkSecurity = field == nil
         let wakeSnapshot = (checkSecurity || shouldReadSelection || shouldReadCaret)
             ? DictationInsertionContext.readWakeSnapshot(
                 in: target,
@@ -568,7 +571,7 @@ final class DictationCoordinator {
                 return
             }
         }
-        if settings.dictationS1Enabled,
+        if settings.dictationS1Enabled, !settings.dictationInstantInsertion,
            DictationPolishProvider.resolved(
                preferred: settings.dictationPolishProvider,
                groqAPIKey: effectiveGroqAPIKey,
@@ -620,6 +623,7 @@ final class DictationCoordinator {
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
         pendingStartCue = settings.dictationPlaysSounds ? current : nil
         if pendingStartCue == nil { audioDucker.begin(mode: effectiveOtherAudioMode) }
+        startScreenContextCapture(for: target?.externalApp ?? NSWorkspace.shared.frontmostApplication)
         if settings.dictationTranscriptionProvider == .cloud,
            settings.dictationCloudSpeechProvider == .deepgram,
            !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -633,9 +637,15 @@ final class DictationCoordinator {
             let dgKey = settings.deepgramAPIKey
             let dgModel = settings.dictationDeepgramModel
             let dgLang = settings.dictationLanguage
-            let dgTerms = mergedVocabularyHints()
-            Task {
-                await stream.start(apiKey: dgKey, model: dgModel, language: dgLang, keyterms: dgTerms)
+            Task { [weak self] in
+                guard let self, token == current else { return }
+                if settings.dictationShareVocabulary, !settings.dictationInstantInsertion {
+                    _ = await resolvedScreenContextForCurrentSession(
+                        until: ContinuousClock.now.advanced(by: .milliseconds(100)), acceptEarlyTerms: true)
+                }
+                guard token == current, deepgramStream === stream, deepgramStreamActive else { return }
+                let hints = settings.dictationShareVocabulary ? mergedVocabularyHints() : []
+                await stream.start(apiKey: dgKey, model: dgModel, language: dgLang, keyterms: hints)
             }
         } else {
             deepgramStream = nil
@@ -665,13 +675,11 @@ final class DictationCoordinator {
                 }
                 if finishWhenStarted { accept() }
             } catch {
-                activeTranscriptionSamples = []
                 guard token == current else { return }
                 reset()
                 showMessage(error.localizedDescription, .danger)
             }
         }
-        startScreenContextCapture(for: target?.externalApp ?? NSWorkspace.shared.frontmostApplication)
     }
 
     private func handlePauseBoundary(candidateEndSample: Int) {
@@ -814,10 +822,12 @@ final class DictationCoordinator {
         let whisperMode = settings.dictationWhisperMode
         transcriptionTask = Task { [weak self] in
             guard let self else { return }
+            let deadline = ContinuousClock.now.advanced(by: .milliseconds(settings.dictationScreenOCREnabled ? 500 : 300))
             let rawSamples = await capture.stop()
+            guard token == current, !Task.isCancelled else { return }
             await speculativeTask?.value
+            guard token == current, !Task.isCancelled else { return }
             speculativeTask = nil
-            guard token == current else { return }
             activeTranscriptionSamples = rawSamples
             let destination = field == nil ? settings.dictationDestination : .paste
             if rawSamples.count < 1_600 {
@@ -829,13 +839,7 @@ final class DictationCoordinator {
             }
 
             let frontApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
-            let resolvedScreenContext = await resolvedScreenContextForCurrentSession()
-            activeScreenContext = resolvedScreenContext
-            if settings.dictationMacWordRepoEnabled,
-               settings.dictationScreenContextEnabled,
-               !resolvedScreenContext.terms.isEmpty {
-                wordRepository.ingestScreenContext(resolvedScreenContext)
-            }
+            // Let context capture overlap audio conditioning and recognition.
             let hasContiguousCoverage: Bool = {
                 guard speculativeCoveredSample > 0,
                       speculativeCoveredSample <= rawSamples.count,
@@ -931,7 +935,8 @@ final class DictationCoordinator {
                     var streamText: String?
                     if settings.dictationCloudSpeechProvider == .deepgram, deepgramStreamActive, let stream = deepgramStream {
                         deepgramStreamActive = false
-                        streamText = await stream.finish()
+                        streamText = await stream.finish(expectedSamples: rawSamples.count)
+                        guard token == current, !Task.isCancelled else { return }
                         if deepgramStream === stream {
                             deepgramStream = nil
                         }
@@ -940,7 +945,11 @@ final class DictationCoordinator {
                         timed = TimedTranscript(text: streamText)
                     } else {
                         do {
-                            let hints = mergedVocabularyHints()
+                            if settings.dictationShareVocabulary {
+                                _ = await resolvedScreenContextForCurrentSession(until: deadline)
+                                guard token == current, !Task.isCancelled else { return }
+                            }
+                            let hints = settings.dictationShareVocabulary ? mergedVocabularyHints() : []
                             let result = try await DictationCloudSpeechService.transcribe(
                                 provider: settings.dictationCloudSpeechProvider,
                                 samples: conditionedTail,
@@ -956,6 +965,7 @@ final class DictationCoordinator {
                             )
                             timed = TimedTranscript(text: result.text)
                         } catch {
+                            guard token == current, !Task.isCancelled else { throw CancellationError() }
                             if error is CancellationError { throw error }
                             guard let fallbackModel = installedFallbackLocalModel() else { throw error }
                             Self.logger.warning(
@@ -978,17 +988,23 @@ final class DictationCoordinator {
                     )
                 }
                 let wallAsrMs = (CFAbsoluteTimeGetCurrent() - asrStart) * 1000
+                guard token == current, !Task.isCancelled else { return }
                 let formatStart = CFAbsoluteTimeGetCurrent()
                 let transcript = DictationInsertionContext.stripControlCharacters(timed.text)
-                guard token == current else { return }
+                let resolvedScreenContext = await resolvedScreenContextForCurrentSession(until: deadline)
+                guard token == current, !Task.isCancelled else { return }
+                if settings.dictationMacWordRepoEnabled, !resolvedScreenContext.terms.isEmpty {
+                    wordRepository.ingestScreenContext(resolvedScreenContext)
+                }
 
                 var processed = transcript
                 processed = DictationTextFormatter.stripHallucinations(processed)
+                let usePolish = settings.dictationS1Enabled && !settings.dictationInstantInsertion
                 let willRunAIPolish = !rawModeSession && (
                     self.commandModeSelectedText != nil
                         || (settings.dictationVoiceCommandsEnabled && DictationTextFormatter.extractAskAIQuery(processed) != nil)
                         || (settings.dictationAutoApplyTransform && transformStore.transform(with: settings.dictationActiveTransformID) != nil)
-                        || settings.dictationS1Enabled
+                        || usePolish
                 )
                 if !willRunAIPolish && settings.dictationDeterministicBacktracks {
                     processed = DictationTextFormatter.resolveBacktracks(processed)
@@ -1003,13 +1019,17 @@ final class DictationCoordinator {
                 if settings.dictationRemoveFillerWords {
                     processed = DictationTextFormatter.removeFillerWords(processed)
                 }
-                processed = dictionaryStore.applyDictionaryAndPacks(processed)
-                processed = dictionaryStore.applySnippets(processed)
+                // Consent to spelling hints does not include expanded snippets.
+                let deferExpansion = willRunAIPolish && !settings.dictationPolishProvider.permitsVocabulary(sharing: false)
+                if !deferExpansion {
+                    processed = dictionaryStore.applyDictionaryAndPacks(processed)
+                    processed = dictionaryStore.applySnippets(processed)
+                }
 
                 let bundleID = frontApp?.bundleIdentifier
                 let effectiveApp: NSRunningApplication? = target?.ownEditor == nil ? frontApp : nil
                 let effectiveBundleID = target?.ownEditor == nil ? bundleID : nil
-                let windowMeta = DictationInsertionContext.readWindowMetadata(for: effectiveApp)
+                let windowMeta = (windowTitle: resolvedScreenContext.windowTitle, documentURL: resolvedScreenContext.documentURL)
                 let appCategory = AppStyleRouter.category(
                     for: effectiveBundleID,
                     windowTitle: windowMeta.windowTitle,
@@ -1084,6 +1104,7 @@ final class DictationCoordinator {
                     hasOllamaModel: !ollamaConfig.model.isEmpty
                 )
 
+                var expandedAfterPolish = false
                 if settings.dictationCommandModeEnabled,
                    !rawModeSession,
                    let selectedText = self.commandModeSelectedText,
@@ -1104,6 +1125,7 @@ final class DictationCoordinator {
                     ) {
                         processed = rewritten
                     } else {
+                        guard token == current, !Task.isCancelled else { return }
                         processed = await s1Polisher.transform(text: selectedText, instruction: processed, settings: s1)
                     }
                 } else if settings.dictationVoiceCommandsEnabled,
@@ -1124,7 +1146,7 @@ final class DictationCoordinator {
                     ), !answer.isEmpty {
                         processed = answer
                     }
-                } else if settings.dictationAutoApplyTransform,
+                } else if !rawModeSession, settings.dictationAutoApplyTransform,
                           let transform = transformStore.transform(with: settings.dictationActiveTransformID) {
                     // Custom Transform applied to dictation
                     if let transformed = await TranscriptAIService.runTransform(
@@ -1142,14 +1164,16 @@ final class DictationCoordinator {
                     ) {
                         processed = transformed
                     } else {
+                        guard token == current, !Task.isCancelled else { return }
                         processed = await s1Polisher.transform(text: processed, instruction: transform.systemPrompt, settings: s1)
                     }
-                } else if settings.dictationS1Enabled, !rawModeSession {
+                } else if usePolish, !rawModeSession {
                     processed = await TranscriptAIService.polishLongTranscript(
                         processed,
                         provider: polishProvider,
                         s1Settings: s1,
-                        vocabularyTerms: mergedVocabularyHints(for: processed),
+                        vocabularyTerms: polishProvider.permitsVocabulary(sharing: settings.dictationShareVocabulary)
+                            ? mergedVocabularyHints(for: processed) : [],
                         groqAPIKey: groqKey,
                         groqModel: settings.dictationGroqPolishModel,
                         ollamaModel: ollamaConfig.model,
@@ -1158,6 +1182,7 @@ final class DictationCoordinator {
                         groq: groqPolish,
                         aiCleanup: aiTextCompletion
                     )
+                    guard token == current, !Task.isCancelled else { return }
                     // Resolve any leftover explicit restart cues if AI Polish skipped or couldn't run.
                     if DictationTextFormatter.hasExplicitBacktrackCue(processed) {
                         processed = DictationTextFormatter.resolveBacktracks(processed)
@@ -1165,6 +1190,7 @@ final class DictationCoordinator {
                     // Authoritative post-pass: ensure user custom words, vocabulary packs, snippets, and symbols survive normalization
                     processed = dictionaryStore.applyDictionaryAndPacks(processed)
                     processed = dictionaryStore.applySnippets(processed)
+                    expandedAfterPolish = true
                     if settings.dictationCodeAndMarkdownSyntax {
                         processed = DictationTextFormatter.formatSyntaxCommands(
                             processed,
@@ -1177,6 +1203,11 @@ final class DictationCoordinator {
                     }
                 }
 
+                guard token == current, !Task.isCancelled else { return }
+                if deferExpansion, !expandedAfterPolish {
+                    processed = dictionaryStore.applyDictionaryAndPacks(processed)
+                    processed = dictionaryStore.applySnippets(processed)
+                }
                 processed = DictationInsertionContext.stripControlCharacters(processed)
                 processed = AvroPhoneticConverter.normalizeIfNeeded(
                     processed,
@@ -1194,10 +1225,14 @@ final class DictationCoordinator {
                     map[canon, default: []].append(heard)
                 }
                 let lowerProcessed = processed.lowercased()
-                let contextualCandidates = wordRepository.acousticRecoveryCandidates(
-                    for: contextBundleID,
-                    screenTerms: settings.dictationScreenContextEnabled ? resolvedScreenContext.terms : []
-                ).compactMap { candidate -> (canonical: String, aliases: [String])? in
+                let screenTerms = settings.dictationScreenContextEnabled ? resolvedScreenContext.terms : []
+                let ranked = await DictationWordRepository.rankRecoveryCandidates(
+                    entries: wordRepository.isEnabled && !settings.dictationInstantInsertion && !rawModeSession
+                        ? wordRepository.entries : [],
+                    for: contextBundleID, screenTerms: rawModeSession ? [] : screenTerms,
+                    transcript: transcript)
+                guard token == current, !Task.isCancelled else { return }
+                let contextualCandidates = ranked.compactMap { candidate -> (canonical: String, aliases: [String])? in
                     guard !dictionaryStore.isBlockedPair(heard: "", canonical: candidate.canonical) else {
                         return nil
                     }
@@ -1234,6 +1269,11 @@ final class DictationCoordinator {
                 }
 
                 // A mic belongs to its field: the text goes in there, never to the clipboard.
+                if destination.pastes, DictationInsertionContext.isFocusedFieldSecure(in: target) {
+                    reset(cancelTranscription: false)
+                    showMessage(String(localized: "Dictation is paused inside password fields"), .neutral)
+                    return
+                }
                 let context = destination.pastes ? insertionContext() : nil
                 var text = DictationTextFormatter.format(
                     processed, context: context,
@@ -1355,7 +1395,7 @@ final class DictationCoordinator {
                             isValid: { [weak self] in self?.token == current },
                             onDelivered: { [weak self] in
                                 guard let self, token == current else { return }
-                                if destination.copies || settings.dictationAutoCopyToClipboard {
+                                if field == nil, destination.copies || settings.dictationAutoCopyToClipboard {
                                     Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                                 }
                                 reset(cancelTranscription: false, keepPanel: true)
@@ -1447,19 +1487,19 @@ final class DictationCoordinator {
                                 pressReturnAfter: submitSplit.shouldSubmit,
                                 plainTextOnly: plainTextOnly,
                                 remotePasteMode: settings.remoteDesktopPasteMode,
-                                cursorOffset: cursorOffset
+                                cursorOffset: cursorOffset,
+                                isValid: { [weak self] in self?.token == current }
                             ) { [weak self] outcome in
                                 guard let self, token == current else { return }
                                 switch outcome {
                                 case .pasted:
-                                    if !RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: app?.bundleIdentifier),
+                                    if app?.isActive == true,
+                                       !RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: app?.bundleIdentifier),
                                        let cursorOffset, cursorOffset > 0
                                     {
                                         Self.postLeftArrows(count: cursorOffset, toPid: app?.processIdentifier)
                                     }
-                                    if destination.copies || settings.dictationAutoCopyToClipboard {
-                                        Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                                    }
+                                    // Paster already made the persistent copy before posting the keystroke.
                                     panel.showSuccessAndClose()
                                     if let baselineFieldText {
                                         scheduleAutoLearnCheck(
@@ -1470,9 +1510,6 @@ final class DictationCoordinator {
                                     }
                                     reset(cancelTranscription: false, keepPanel: true)
                                 case .fallback(let reason):
-                                    if destination.copies || settings.dictationAutoCopyToClipboard {
-                                        Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                                    }
                                     switch reason {
                                     case .remoteCopied:
                                         let msg = String(localized: "Copied — paste in remote session")
@@ -1521,8 +1558,8 @@ final class DictationCoordinator {
                     reset(cancelTranscription: false, keepPanel: true)
                 }
             } catch {
-                activeTranscriptionSamples = []
                 guard token == current else { return }
+                activeTranscriptionSamples = []
                 if !(error is CancellationError), rawSamples.count >= 12_800 {
                     historyStore.addAsync(
                         text: "[Dictation Recovery — failed transcription]",
@@ -2054,7 +2091,9 @@ final class DictationCoordinator {
     private func startScreenContextCapture(for app: NSRunningApplication?) {
         screenContextTask?.cancel()
         activeScreenContext = .empty
-        guard let app, !app.isTerminated, !DictationInsertionContext.isSecureInputActive else {
+        guard settings.dictationScreenContextEnabled, !rawModeSession,
+            let app, !app.isTerminated, !DictationInsertionContext.isSecureInputActive
+        else {
             screenContextTask = nil
             return
         }
@@ -2068,8 +2107,9 @@ final class DictationCoordinator {
         let includeAXContext = settings.dictationScreenContextEnabled
         let includeOCR = includeAXContext && settings.dictationScreenOCREnabled
         let hasScreenRecording = includeOCR ? Permissions.hasScreenRecordingAccess() : false
+        let current = token
         screenContextTask = Task { [weak self] in
-            defer { self?.screenContextTask = nil }
+            defer { if self?.token == current { self?.screenContextTask = nil } }
             let fast = await Task.detached(priority: .utility) {
                 DictationScreenContextService.captureFastAXContextOffMain(
                     pid: pid,
@@ -2078,10 +2118,12 @@ final class DictationCoordinator {
                     includeVisibleTree: includeAXContext
                 )
             }.value
-            if let self, !Task.isCancelled {
-                self.activeScreenContext = fast
-            }
-            guard !Task.isCancelled, includeOCR, hasScreenRecording else { return fast }
+            guard let self, token == current, !Task.isCancelled, settings.dictationScreenContextEnabled,
+                  !DictationInsertionContext.isSecureInputActive else { return .empty }
+            activeScreenContext = fast
+            guard includeOCR, hasScreenRecording, settings.dictationScreenOCREnabled,
+                  fast.permitsOCR, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  !DictationInsertionContext.isFocusedFieldSecure(in: target) else { return fast }
             let enriched = await DictationScreenContextService.enrichWithOCRFallbackIfNeeded(
                 base: fast,
                 pid: pid,
@@ -2089,36 +2131,41 @@ final class DictationCoordinator {
                 hasScreenRecordingAccess: true,
                 isSecureInputActive: false
             )
-            if let self, !Task.isCancelled {
-                self.activeScreenContext = enriched
-            }
+            guard token == current, !Task.isCancelled, settings.dictationScreenContextEnabled,
+                  settings.dictationScreenOCREnabled, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+                  !DictationInsertionContext.isFocusedFieldSecure(in: target) else { return fast }
+            activeScreenContext = enriched
             return enriched
         }
     }
 
-    private func resolvedScreenContextForCurrentSession() async -> DictationScreenContext {
-        if screenContextTask == nil {
-            return activeScreenContext
+    private func resolvedScreenContextForCurrentSession(
+        until deadline: ContinuousClock.Instant, acceptEarlyTerms: Bool = false
+    ) async -> DictationScreenContext {
+        guard settings.dictationScreenContextEnabled, !rawModeSession else { return .empty }
+        let current = token
+        while !settings.dictationInstantInsertion, screenContextTask != nil, ContinuousClock.now < deadline {
+            guard token == current, !Task.isCancelled else { return .empty }
+            if activeScreenContext.usedOCR || (acceptEarlyTerms && !activeScreenContext.terms.isEmpty) { break }
+            let next = min(deadline, ContinuousClock.now.advanced(by: .milliseconds(10)))
+            do { try await Task.sleep(until: next, clock: .continuous) }
+            catch { return .empty }
         }
-        let maxWaitMs = settings.dictationScreenOCREnabled ? 140 : 80
-        var waitedMs = 0
-        while screenContextTask != nil && waitedMs < maxWaitMs {
-            if settings.dictationScreenOCREnabled && activeScreenContext.usedOCR { break }
-            try? await Task.sleep(for: .milliseconds(20))
-            waitedMs += 20
-        }
+        guard token == current, settings.dictationScreenContextEnabled,
+              !DictationInsertionContext.isSecureInputActive,
+              !activeScreenContext.usedOCR || settings.dictationScreenOCREnabled else { return .empty }
         return activeScreenContext
     }
 
     private func mergedVocabularyHints(for transcript: String? = nil) -> [String] {
         let contextApp = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
-        let bundleID = activeScreenContext.bundleID ?? contextApp?.bundleIdentifier
-        let screenTerms: [String] = {
-            guard settings.dictationScreenContextEnabled else { return [] }
-            if !activeScreenContext.terms.isEmpty { return activeScreenContext.terms }
-            return focusedWindowVocabularyTerms()
-        }()
-        let repoTerms = settings.dictationMacWordRepoEnabled
+        guard !rawModeSession, !DictationInsertionContext.isSecureInputActive,
+              !DictationVocabularyExtractor.isSensitiveApp(
+                  bundleID: contextApp?.bundleIdentifier, appName: contextApp?.localizedName) else { return [] }
+        let bundleID = contextApp?.bundleIdentifier
+        let screenTerms = settings.dictationScreenContextEnabled
+            && (!activeScreenContext.usedOCR || settings.dictationScreenOCREnabled) ? activeScreenContext.terms : []
+        let repoTerms = settings.dictationMacWordRepoEnabled && !settings.dictationInstantInsertion
             ? wordRepository.relevantTerms(
                 forTranscript: transcript,
                 activeBundleID: bundleID,
@@ -2162,10 +2209,16 @@ final class DictationCoordinator {
 
         var unusedScreen: [String] = []
         var unusedPatterns: [String] = []
-        takeUnique(from: screenTerms, upTo: 12, overflow: &unusedScreen)
-        takeUnique(from: customTerms, upTo: 16, overflow: &leftoverCustom)
-        takeUnique(from: repoTerms, upTo: 20, overflow: &leftoverRepo)
-        takeUnique(from: learnedPatternTerms, upTo: 8, overflow: &unusedPatterns)
+        // All four sources get a turn even when the recognizer keeps only 25 terms.
+        takeUnique(from: customTerms, upTo: 8, overflow: &leftoverCustom)
+        takeUnique(from: screenTerms, upTo: 7, overflow: &unusedScreen)
+        takeUnique(from: learnedPatternTerms, upTo: 4, overflow: &unusedPatterns)
+        takeUnique(from: repoTerms, upTo: 6, overflow: &leftoverRepo)
+        var discarded: [String] = []
+        takeUnique(from: leftoverCustom, upTo: 8, overflow: &discarded)
+        takeUnique(from: unusedScreen, upTo: 5, overflow: &discarded)
+        takeUnique(from: unusedPatterns, upTo: 4, overflow: &discarded)
+        takeUnique(from: leftoverRepo, upTo: 6, overflow: &discarded)
 
         if merged.count < totalCap {
             var ignored: [String] = []
@@ -2176,14 +2229,6 @@ final class DictationCoordinator {
             takeUnique(from: leftoverRepo, upTo: totalCap - merged.count, overflow: &ignored)
         }
         return merged
-    }
-
-    private func focusedWindowVocabularyTerms() -> [String] {
-        let app = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
-        guard let title = DictationInsertionContext.readWindowMetadata(for: app).windowTitle else {
-            return []
-        }
-        return DictationDictionaryStore.extractContextVocabulary(fromWindowTitle: title)
     }
 
     func copyLastDictation() {
@@ -2267,6 +2312,7 @@ final class DictationCoordinator {
             var timed = TimedTranscript(text: "")
             var usedModelID = settings.dictationModel.rawValue
             if settings.dictationTranscriptionProvider == .cloud {
+                let hints = settings.dictationShareVocabulary ? dictionaryStore.promptVocabularyHint() : []
                 let result = try await DictationCloudSpeechService.transcribe(
                     provider: settings.dictationCloudSpeechProvider,
                     samples: samples,
@@ -2277,8 +2323,8 @@ final class DictationCoordinator {
                     groqModel: settings.dictationGroqTranscriptionModel,
                     deepgramModel: settings.dictationDeepgramModel,
                     language: language,
-                    keyterms: dictionaryStore.promptVocabularyHint(),
-                    groqPrompt: buildGroqPrompt()
+                    keyterms: hints,
+                    groqPrompt: buildGroqPrompt(extraTerms: hints)
                 )
                 timed = TimedTranscript(text: result.text)
                 usedModelID = result.modelID
@@ -2314,8 +2360,10 @@ final class DictationCoordinator {
             if settings.dictationRemoveFillerWords {
                 processed = DictationTextFormatter.removeFillerWords(processed)
             }
-            processed = dictionaryStore.applyDictionaryAndPacks(processed)
-            processed = dictionaryStore.applySnippets(processed)
+            if !settings.dictationS1Enabled || settings.dictationPolishProvider.permitsVocabulary(sharing: false) {
+                processed = dictionaryStore.applyDictionaryAndPacks(processed)
+                processed = dictionaryStore.applySnippets(processed)
+            }
 
             if settings.dictationS1Enabled {
                 let s1 = DictationS1Settings(
@@ -2338,7 +2386,8 @@ final class DictationCoordinator {
                     processed,
                     provider: polishProvider,
                     s1Settings: s1,
-                    vocabularyTerms: dictionaryStore.promptVocabularyHint(for: processed),
+                    vocabularyTerms: polishProvider.permitsVocabulary(sharing: settings.dictationShareVocabulary)
+                        ? dictionaryStore.promptVocabularyHint(for: processed) : [],
                     groqAPIKey: groqKey,
                     groqModel: settings.dictationGroqPolishModel,
                     ollamaModel: ollamaConfig.model,
@@ -2430,9 +2479,8 @@ final class DictationCoordinator {
         return (model, language)
     }
 
-    private func buildGroqPrompt(extraTerms: [String]? = nil) -> String? {
-        let terms = extraTerms ?? mergedVocabularyHints()
-        guard !terms.isEmpty else { return nil }
+    private func buildGroqPrompt(extraTerms terms: [String]) -> String? {
+        guard settings.dictationShareVocabulary, !terms.isEmpty else { return nil }
         return "Vocabulary: " + terms.joined(separator: ", ")
     }
 }

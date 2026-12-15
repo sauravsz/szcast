@@ -75,7 +75,7 @@ final class FileSearchCoordinator {
         }
         let learned = showsFilesInLauncher ? learnedLauncherFiles(for: query) : []
         let results =
-            showsFilesInLauncher && FileSearchQuery.answersLauncher(query) ? session.results : []
+            showsFilesInLauncher && FileSearchQuery.answersLauncher(query) ? session.results(for: query) : []
         return FileSearchQuery.launcherResults(
             query, favorites: favoriteFiles, learned: learned, indexed: results)
     }

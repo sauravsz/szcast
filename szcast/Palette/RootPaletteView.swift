@@ -618,6 +618,7 @@ struct RootPaletteView: View {
             .onChange(of: vm.clipboardFilter) { land(restoringSelection: true) }
             // The filter is part of the query, so narrowing re-runs it rather than thinning rows.
             .onChange(of: vm.fileSearchFilter) {
+                guard vm.mode == .fileSearch else { return }
                 land()
                 fileSearch.search(vm.query, filter: vm.fileSearchFilter)
             }

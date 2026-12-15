@@ -175,6 +175,8 @@ actor DeepgramStreamingSession {
     private var started = false
     private var closed = false
     private var isFinishing = false
+    private var receivedSummary = false
+    private var sampleCount = 0
     private var pendingFrames: [Data] = []
     private var pendingBytes = 0
     private var droppedEarlyAudio = false
@@ -207,6 +209,7 @@ actor DeepgramStreamingSession {
         self.failed = false
         self.started = true
         self.isFinishing = false
+        self.receivedSummary = false
         self.transcripts = []
         ws.resume()
 
@@ -226,11 +229,10 @@ actor DeepgramStreamingSession {
                     let message = try await ws.receive()
                     switch message {
                     case .string(let text):
-                        await self.handleMessageText(text)
+                        if await self.handleMessageText(text) { return }
                     case .data(let data):
-                        if let text = String(data: data, encoding: .utf8) {
-                            await self.handleMessageText(text)
-                        }
+                        if let text = String(data: data, encoding: .utf8),
+                            await self.handleMessageText(text) { return }
                     @unknown default:
                         break
                     }
@@ -253,7 +255,8 @@ actor DeepgramStreamingSession {
     }
 
     func sendPCM(_ samples: [Float]) {
-        guard !closed, !failed, !samples.isEmpty else { return }
+        guard !closed, !failed, !isFinishing, !samples.isEmpty else { return }
+        sampleCount += samples.count
         let data = Self.pcm16Data(from: samples)
         if !started {
             guard !droppedEarlyAudio else { return }
@@ -278,26 +281,21 @@ actor DeepgramStreamingSession {
         }
     }
 
-    func finish() async -> String? {
-        guard !closed else { return nil }
-        guard !failed, !droppedEarlyAudio, let ws = task else {
-            let partial = joinedTranscripts()
-            cancel()
-            return partial
-        }
+    func finish(expectedSamples: Int) async -> String? {
+        guard !closed, !isFinishing else { return nil }
+        defer { cancel() }
+        guard !failed, !droppedEarlyAudio, sampleCount == expectedSamples,
+              let ws = task, let reader = receiveTask else { return nil }
         isFinishing = true
         do {
             try await ws.send(.string("{\"type\":\"CloseStream\"}"))
         } catch {
-            let partial = joinedTranscripts()
-            cancel()
-            return partial
+            return nil
         }
 
-        let reader = receiveTask
-        _ = await withTaskGroup(of: Bool.self) { group in
+        let completed = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
-                await reader?.value
+                await reader.value
                 return true
             }
             group.addTask {
@@ -305,13 +303,17 @@ actor DeepgramStreamingSession {
                 return false
             }
             let first = await group.next() ?? false
+            if !first {
+                reader.cancel()
+                ws.cancel(with: .goingAway, reason: nil)
+            }
             group.cancelAll()
             return first
         }
 
-        let out = joinedTranscripts()
-        cancel()
-        return out
+        // A final segment alone does not confirm the end of the recording.
+        guard completed, receivedSummary, !failed, !closed, !Task.isCancelled else { return nil }
+        return joinedTranscripts()
     }
 
     private func joinedTranscripts() -> String? {
@@ -345,8 +347,9 @@ actor DeepgramStreamingSession {
         failed = true
     }
 
-    private func handleMessageText(_ json: String) {
+    private func handleMessageText(_ json: String) -> Bool {
         struct StreamPayload: Decodable {
+            let type: String?
             struct Channel: Decodable {
                 struct Alternative: Decodable { let transcript: String? }
                 let alternatives: [Alternative]?
@@ -355,14 +358,17 @@ actor DeepgramStreamingSession {
             let channel: Channel?
         }
         guard let data = json.data(using: .utf8),
-              let payload = try? JSONDecoder().decode(StreamPayload.self, from: data),
-              payload.is_final == true,
-              let piece = payload.channel?.alternatives?.first?.transcript
-        else { return }
-        let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            transcripts.append(trimmed)
+              let payload = try? JSONDecoder().decode(StreamPayload.self, from: data)
+        else { return false }
+        if isFinishing, payload.type == "Metadata" {
+            receivedSummary = true
+            return true
         }
+        guard payload.is_final == true, let piece = payload.channel?.alternatives?.first?.transcript
+        else { return false }
+        let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { transcripts.append(trimmed) }
+        return false
     }
 }
 

@@ -72,6 +72,13 @@ enum DictationPolishProvider: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    func permitsVocabulary(sharing: Bool) -> Bool {
+        switch self {
+        case .localS1, .appleIntelligence: true
+        case .aiDefault, .ollama, .groq: sharing
+        }
+    }
+
     var shortTitle: String {
         switch self {
         case .localS1: return "Local GGUF"

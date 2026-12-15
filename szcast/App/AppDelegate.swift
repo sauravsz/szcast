@@ -33,11 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !terminationRequestInFlight else { return .terminateLater }
         terminationRequestInFlight = true
         Task { @MainActor [weak self] in
+            guard await AppCore.shared.flushNotesForTermination() else {
+                self?.terminationRequestInFlight = false
+                sender.reply(toApplicationShouldTerminate: false)
+                return
+            }
             await AppCore.shared.stopDictationForTermination()
-            // A 300 ms-debounced draft still has to reach disk, but it can no longer veto the quit.
-            await AppCore.shared.flushNotesForTermination()
+            // An edit can arrive while audio or the model worker is shutting down.
+            let saved = await AppCore.shared.flushNotesForTermination()
             self?.terminationRequestInFlight = false
-            sender.reply(toApplicationShouldTerminate: true)
+            sender.reply(toApplicationShouldTerminate: saved)
         }
         return .terminateLater
     }

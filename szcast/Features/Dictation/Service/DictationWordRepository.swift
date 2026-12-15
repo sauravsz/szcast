@@ -526,6 +526,24 @@ final class DictationWordRepository {
         maxCount: Int = 400,
         blockedKeys: Set<String> = []
     ) -> [(canonical: String, aliases: [String])] {
+        Self.recoveryCandidates(
+            entries: isEnabled ? entries : [], for: activeBundleID, screenTerms: screenTerms,
+            transcript: transcript, maxCount: maxCount, blockedKeys: blockedKeys)
+    }
+
+    @concurrent
+    nonisolated static func rankRecoveryCandidates(
+        entries: [DictationWordEntry], for activeBundleID: String?, screenTerms: [String], transcript: String
+    ) async -> [(canonical: String, aliases: [String])] {
+        recoveryCandidates(
+            entries: entries, for: activeBundleID, screenTerms: screenTerms,
+            transcript: transcript, maxCount: 400, blockedKeys: [])
+    }
+
+    private nonisolated static func recoveryCandidates(
+        entries: [DictationWordEntry], for activeBundleID: String?, screenTerms: [String],
+        transcript: String?, maxCount: Int, blockedKeys: Set<String>
+    ) -> [(canonical: String, aliases: [String])] {
         var candidates: [(canonical: String, aliases: [String], priority: Double)] = []
         var seen = Set<String>()
 
@@ -588,8 +606,9 @@ final class DictationWordRepository {
                 .filter { $0.count >= 2 }
         )
 
-        if isEnabled {
+        if !entries.isEmpty {
             for entry in entries {
+                guard !Task.isCancelled else { return [] }
                 let hasCamelCase = entry.canonical.contains(where: \.isLowercase)
                     && entry.canonical.dropFirst().contains(where: \.isUppercase)
                 let isStrongLearned = entry.editLearnCount >= 1 || entry.confirmationCount >= 2
@@ -643,7 +662,10 @@ final class DictationWordRepository {
         }
 
         return candidates
-            .sorted { $0.priority > $1.priority }
+            .sorted { lhs, rhs in
+                if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
+                return lhs.canonical < rhs.canonical
+            }
             .prefix(maxCount)
             .map { ($0.canonical, $0.aliases) }
     }
@@ -1071,7 +1093,6 @@ final class DictationWordRepository {
 
     private func finishMutation() {
         pruneIfNeeded()
-        rebuildIndexes()
         entries.sort { lhs, rhs in
             if lhs.editLearnCount != rhs.editLearnCount { return lhs.editLearnCount > rhs.editLearnCount }
             if lhs.isFocused != rhs.isFocused { return lhs.isFocused }

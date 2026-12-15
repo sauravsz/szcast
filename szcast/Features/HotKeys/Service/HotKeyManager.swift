@@ -70,6 +70,10 @@ final class HotKeyManager {
 
     private let defaults: UserDefaults
     private let center = HotKeyCenter()
+    var onRegistrationFailure: ((KeyShortcut) -> Void)? {
+        get { center.onRegistrationFailure }
+        set { center.onRegistrationFailure = newValue }
+    }
     private var modifierTaps: [HotKeyBinding: HotKeyAction] = [:]
     /// Include Shift for the chord whose combos also answer to ⌃+key; nil when none should.
     private var secureInputEquivalentsIncludeShift: Bool?

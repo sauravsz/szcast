@@ -809,6 +809,27 @@ struct DictationTest {
             "First item. Call Sarah at 3:15 PM, because v2.0 in (Column I). "
         )
 
+        for provider in DictationPolishProvider.allCases {
+            let onDevice = provider == .localS1 || provider == .appleIntelligence
+            assertTrue(provider.permitsVocabulary(sharing: false) == onDevice,
+                       "External cleanup gets no spelling hints without explicit consent")
+            assertTrue(provider.permitsVocabulary(sharing: true), "Explicit consent permits vocabulary hints")
+        }
+        assertTrue(!DictationScreenContext.empty.permitsOCR, "A rejected AX capture must not trigger OCR")
+        let safeContext = DictationScreenContext(
+            appName: "Editor", bundleID: "org.example.editor", windowTitle: "Essay", documentURL: nil,
+            selectedText: nil, surroundingText: nil, visibleScreenText: nil, terms: [], usedOCR: false)
+        assertTrue(safeContext.permitsOCR, "An allowed but sparse AX snapshot may use OCR")
+        let workspace = URL(filePath: "/example/AIOS", directoryHint: .isDirectory)
+        let mirror = DictationWordRepoFolderScope.mirror(in: workspace).appending(path: "Essay.md")
+        func eligible(_ url: URL, mirror: Bool = true) -> Bool {
+            DictationWordRepoFolderScope.allowsMarkdown(url, in: workspace, includeMirror: mirror)
+        }
+        assertTrue(eligible(mirror) && !eligible(mirror, mirror: false), "Mirror consent applies even under a parent scan")
+        assertTrue(eligible(workspace.appending(path: "Research/Report.md")), "Allow workspace research")
+        assertTrue(!eligible(workspace.appending(path: "../AIOS-copy/Report.md")), "Reject sibling paths")
+        assertTrue(!eligible(workspace.appending(path: "Research/.private/Report.md")), "Reject hidden subtrees")
+
         // Screen context extraction & privacy/secret redaction
         let screenCorpus = """
         Design review with Subramanian for LiquidAI and Parakeet_Ultra in szcast.
@@ -914,6 +935,13 @@ struct DictationTest {
             ),
             appBundleID: "com.tinyspeck.slackmacgap"
         )
+        let ranked = await DictationWordRepository.rankRecoveryCandidates(
+            entries: repo.entries, for: "com.tinyspeck.slackmacgap", screenTerms: ["Subramanian"],
+            transcript: "ping sarab")
+        let reference = repo.acousticRecoveryCandidates(
+            for: "com.tinyspeck.slackmacgap", screenTerms: ["Subramanian"], transcript: "ping sarab")
+        assertTrue(!ranked.isEmpty && ranked.map(\.canonical) == reference.map(\.canonical),
+                   "Background ranking preserves transcript-aware recovery order")
         let recoveryCandidates = repo.acousticRecoveryCandidates(
             for: "com.tinyspeck.slackmacgap",
             screenTerms: ["Subramanian", "Antigravity"]

@@ -160,8 +160,10 @@ final class NotesCoordinator {
     }
 
     /// Quit waits on this so the 300 ms autosave debounce cannot swallow the last edit.
-    func prepareForTermination() async {
-        await store.flush()
+    func prepareForTermination() async -> Bool {
+        let saved = await store.retrySave()
+        if !saved { windowController.show(focusEditor: true) }
+        return saved
     }
 
     func toggle() {

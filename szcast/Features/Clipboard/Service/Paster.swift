@@ -21,8 +21,10 @@ enum Paster {
         store.promote(item)
         previousApp?.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + activationDelay) {
-            guard NSPasteboard.general.changeCount == expectedChangeCount else { return }
-            postCommandV()
+            guard NSPasteboard.general.changeCount == expectedChangeCount,
+                previousApp?.isTerminated != true
+            else { return }
+            postCommandV(toPid: previousApp?.processIdentifier)
         }
         return true
     }
@@ -151,8 +153,11 @@ enum Paster {
         plainTextOnly: Bool,
         remotePasteMode: RemoteDesktopPasteMode,
         cursorOffset: Int? = nil,
+        isValid: @escaping @MainActor () -> Bool = { true },
         completion: @escaping @MainActor (DictationPasteOutcome) -> Void
     ) {
+        guard isValid() else { return }
+        let initialChange = NSPasteboard.general.changeCount
         let text = stripNullBytes(text)
         let app = previousApp ?? NSWorkspace.shared.frontmostApplication
         let bundleID = app?.bundleIdentifier
@@ -174,25 +179,35 @@ enum Paster {
             let delay = app == nil ? directPostDelay : 0.12
             let restoreDelay = max(pasteboardRestoreDelay(for: bundleID), pressReturnAfter ? 0.24 : 0.0)
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard isValid() else {
+                    if let snapshot { restorePasteboardIfUnchanged(snapshot, expectedChangeCount: writtenChangeCount) }
+                    return
+                }
                 guard NSPasteboard.general.changeCount == writtenChangeCount else {
                     completion(.fallback(.suppressedByNewerWrite))
                     return
                 }
+                guard let app, !app.isTerminated, app.isActive else {
+                    completion(.fallback(.standard))
+                    return
+                }
                 if remotePasteMode == .controlV {
-                    postControlV(toPid: app?.processIdentifier)
+                    postControlV(toPid: app.processIdentifier)
                 } else {
-                    postCommandV(toPid: app?.processIdentifier)
+                    postCommandV(toPid: app.processIdentifier)
                 }
                 if let cursorOffset, cursorOffset > 0 {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.03) {
+                        guard isValid(), app.isActive, NSPasteboard.general.changeCount == writtenChangeCount else { return }
                         for _ in 0..<cursorOffset {
-                            postLeftArrow(toPid: app?.processIdentifier)
+                            postLeftArrow(toPid: app.processIdentifier)
                         }
                     }
                 }
                 if pressReturnAfter {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                        postReturn(toPid: app?.processIdentifier)
+                        guard isValid(), app.isActive, NSPasteboard.general.changeCount == writtenChangeCount else { return }
+                        postReturn(toPid: app.processIdentifier)
                     }
                 }
                 DispatchQueue.main.asyncAfter(deadline: .now() + (pressReturnAfter ? 0.08 : 0.04)) {
@@ -212,6 +227,11 @@ enum Paster {
                 let state = await Task.detached(priority: .userInitiated) {
                     AccessibilityText.checkScreenSharingSharedClipboard(pid: pid)
                 }.value
+                guard isValid() else { return }
+                guard NSPasteboard.general.changeCount == initialChange else {
+                    completion(.fallback(.suppressedByNewerWrite))
+                    return
+                }
                 switch state {
                 case .disabled:
                     writeString(text, concealed: false, transient: false, plainTextOnly: true)
@@ -234,15 +254,24 @@ enum Paster {
                 )
                 app?.activate()
                 try? await Task.sleep(for: .milliseconds(120))
-                guard !Task.isCancelled else { return }
+                guard isValid(), !Task.isCancelled else {
+                    if let snapshot { restorePasteboardIfUnchanged(snapshot, expectedChangeCount: writtenChangeCount) }
+                    return
+                }
                 guard NSPasteboard.general.changeCount == writtenChangeCount else {
                     completion(.fallback(.suppressedByNewerWrite))
+                    return
+                }
+                guard app?.isActive == true else {
+                    completion(.fallback(.standard))
                     return
                 }
                 postCommandV(toPid: pid)
                 if pressReturnAfter {
                     try? await Task.sleep(for: .milliseconds(40))
-                    postReturn(toPid: pid)
+                    if isValid(), app?.isActive == true, NSPasteboard.general.changeCount == writtenChangeCount {
+                        postReturn(toPid: pid)
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(pressReturnAfter ? 80 : 40))
                 completion(.pasted)
@@ -266,6 +295,11 @@ enum Paster {
                 baselineSignature = nil
             }
 
+            guard isValid() else { return }
+            guard NSPasteboard.general.changeCount == initialChange else {
+                completion(.fallback(.suppressedByNewerWrite))
+                return
+            }
             let snapshot = restorePasteboard ? snapshotPasteboard() : nil
             let writtenChangeCount = writeStringReturningChangeCount(
                 text,
@@ -276,19 +310,29 @@ enum Paster {
             app?.activate()
             let delayMs = (app == nil || app?.bundleIdentifier == Bundle.main.bundleIdentifier) ? 50 : 120
             try? await Task.sleep(for: .milliseconds(delayMs))
-            guard !Task.isCancelled else { return }
+            guard isValid(), !Task.isCancelled else {
+                if let snapshot { restorePasteboardIfUnchanged(snapshot, expectedChangeCount: writtenChangeCount) }
+                return
+            }
             guard NSPasteboard.general.changeCount == writtenChangeCount else {
                 completion(.fallback(.suppressedByNewerWrite))
                 return
             }
 
-            postCommandV(toPid: app?.processIdentifier)
+            guard let app, !app.isTerminated, app.isActive else {
+                completion(.fallback(.standard))
+                return
+            }
+            postCommandV(toPid: app.processIdentifier)
             if pressReturnAfter {
                 try? await Task.sleep(for: .milliseconds(40))
-                postReturn(toPid: app?.processIdentifier)
+                if isValid(), app.isActive, NSPasteboard.general.changeCount == writtenChangeCount {
+                    postReturn(toPid: app.processIdentifier)
+                }
             }
 
-            if isAntigravity, let baseline = baselineSignature, let pid = app?.processIdentifier {
+            if isAntigravity, let baseline = baselineSignature {
+                let pid = app.processIdentifier
                 // Witness probe off main verifies whether the Antigravity editor/agent box grew cleanly (#5137).
                 try? await Task.sleep(for: .milliseconds(80))
                 let afterSig = await Task.detached(priority: .userInitiated) {
@@ -402,11 +446,9 @@ enum Paster {
         up.setIntegerValueField(.eventSourceUserData, value: szcastEventTag)
         if let pid {
             down.postToPid(pid)
-            Thread.sleep(forTimeInterval: 0.015)
             up.postToPid(pid)
         } else {
             down.post(tap: .cgAnnotatedSessionEventTap)
-            Thread.sleep(forTimeInterval: 0.015)
             up.post(tap: .cgAnnotatedSessionEventTap)
         }
     }
@@ -417,8 +459,10 @@ enum Paster {
         let expectedChangeCount = NSPasteboard.general.changeCount
         previousApp?.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + activationDelay) {
-            guard NSPasteboard.general.changeCount == expectedChangeCount else { return }
-            postCommandV()
+            guard NSPasteboard.general.changeCount == expectedChangeCount,
+                previousApp?.isTerminated != true
+            else { return }
+            postCommandV(toPid: previousApp?.processIdentifier)
         }
     }
 
@@ -638,11 +682,9 @@ enum Paster {
 
         if let pid {
             down.postToPid(pid)
-            Thread.sleep(forTimeInterval: 0.02)
             up.postToPid(pid)
         } else {
             down.post(tap: .cgAnnotatedSessionEventTap)
-            Thread.sleep(forTimeInterval: 0.02)
             up.post(tap: .cgAnnotatedSessionEventTap)
         }
     }

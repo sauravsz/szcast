@@ -237,7 +237,9 @@ struct DictationSettingsView: View {
                     selectedSection = .general
                     showGeneralAdvanced = true
                 case "Self-Learning Dictionary", "Screen context awareness",
-                    "Screen OCR fallback", "Mac word repository", "Blocked words",
+                    "Context Intelligence", "Insertion mode", "Accurate", "Instant", "Share spelling hints",
+                    "Include Obsidian mirror", "Screen OCR fallback",
+                    "Mac word repository", "Blocked words",
                     "Automatic Mac scan", "Priority folders", "Learn from Markdown files":
                     selectedSection = .wordAtlas
                 case "Audio archive retention":
