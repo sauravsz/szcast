@@ -1,6 +1,6 @@
 # szcast — MEMORY
 
-Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
+Standalone root repository (`sauravsz/szcast`). Clone: `AIOS - 2. Areas/Github Repos/szcast`.
 
 ## Layout
 - Source root `szcast/`, Xcode package `szcast.xcodeproj`, scheme `szcast`, entry `szcast/App/szcastApp.swift`, icon `szcast/Assets.xcassets/AppIcon.appiconset` (`szcast/Resources/szcast.icns`).
@@ -23,14 +23,24 @@ Standalone root repository (`sauravsz/szcast`). Clone: `Github Repos/szcast`.
 
 ## Build / verify (macOS 27, Xcode 27.2)
 - `xcodebuild -project Szcast.xcodeproj -scheme Szcast -configuration Release -derivedDataPath "build/DerivedData" CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Szcast Self-Signed" OTHER_CODE_SIGN_FLAGS="--timestamp=none" -quiet build`
-- `Scripts/run-tests.sh` — all 143 harnesses pass cleanly (`learning-test`, `notes-test`, `notes-editor-test`, etc.).
+- `Scripts/run-tests.sh` — all 147 harnesses pass cleanly (`bitwarden-test`, `learning-test`, `notes-test`, `notes-editor-test`, etc.).
 - `node Scripts/check-settings-search.js` — 0 errors.
 - `./Scripts/benchmark-dictation.sh --ci` — synthetic 30s DSP + Mel + NLP/hotword RTF & latency check.
 
 ## Active State & Next Steps
-- **Clean Release Live (`3fd07472`, `2.0.2`):** Signed Release installed at `/Applications/szcast.app` (`PID 29728`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
+- **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-15 — Session 1 (13:06) · Notes Markdown Overhaul, Native Bitwarden/Vaultwarden Extension, KeeSZ 1-Day Unlock & Audit Fixes (`b46f3495`)
+- **Commit / Install**: `b46f3495` on `origin/main` (91 files changed, 8,929 insertions, 287 deletions), signed Release (`Szcast Self-Signed`, `2.0.2`, `build/szcast-2.0.2.dmg` + `.zip`) installed live at `/Applications/szcast.app` (`PID 67387`, no GitHub Release).
+- **Notes Markdown Formatting & Editor Fixes (`NoteMarkdownEditing.swift`, `NoteObsidianSyntax.swift`, `NoteMarkdownRenderer.swift`, `NoteMarkdownStyler.swift`, `NoteTextView.swift`, `NoteEditorView.swift`, `NotesStore.swift`)**: Fixed list/checkbox insertion, live Markdown formatting interactions, and editor/test assertions (`Tests/notes-test.swift`, `Tests/notes-editor-test.swift`).
+- **Native Bitwarden / Vaultwarden Extension & 1-Day Unlock (`szcast/Features/Bitwarden/`, `KeeSZService.swift`, `KeeSZSettingsView.swift`, `ExtendedFeaturesSettingsView.swift`, `Tests/bitwarden-test.swift`, `Tests/keesz-test.swift`)**: Built native Bitwarden integration alongside KeeSZ with custom Vaultwarden server URL support (stripping `#`/`?` components), `twoFactorToken` persistence, Touch ID/unlock duration options including 1-day unlock in both Bitwarden and KeeSZ, raw/unknown field preservation (`fido2Credentials`, `passwordHistory`, `uriMatches`), revealable/masked `SSN`, `Passport Number`, and `License Number` Identity fields (with 8-language `Localizable.xcstrings` coverage), `reprompt` + `org.nspasteboard.ConcealedType` concealed copy, and `http`/`https` scheme enforcement on per-URI `Open` buttons.
+- **Repo-Wide Bug & Security Audit Fixes**:
+  - Encapsulated `FileIndexer.swift` `activeProcess`/`activeLock` in `@unchecked Sendable` `ActiveProcessSlot` and fixed `AppSettings.swift` `init()` stored-property pre-initialization access for Swift 6 strict concurrency.
+  - Bridged `CleanKeyboardService.swift` `CGEventTapCallBack` across `@MainActor` with `Sendable` primitives, cleared `escapeHoldTimer` on tap-disable events, and added sleep/screen-sleep teardown observers.
+  - Hardened `AgentWorkspaceContext.swift` / `AgentWorkspaceToolService.swift` (stripped quotes/backslashes before sensitive command checks; added dangling symlink escape check and 2 MB read limit), `ExtensionFetcher.swift` (`http`/`https` scheme restriction), `ClipboardManager.swift` (64 KB HTML cap), `AppCore.swift` (`recentSpotlightEntries` semaphore timeout + `SIGTERM`/`SIGKILL` escalation), `DictationLlamaServerManager.swift` (pipe drain + `isLlamaServerProcess` check), `StatsMonitor.swift` (single `.common` timer), and `SnippetsStore.swift` / `SnippetRepository.swift` (generation sync + symlink/depth guards).
+- **Verification**: `./Scripts/lint.sh` (`✓ lint-clean`), `node Scripts/check-localizations.js` (0 errors), `node Scripts/check-settings-search.js` (0 errors), `./Scripts/check-migrations.sh` (0 errors), Debug `xcodebuild` (`BUILD SUCCEEDED`), full `./Scripts/run-tests.sh` (`All 147 harness(es) passed in 281s`), signed Release `./Scripts/build-dmg.sh` (`2.0.2`), `codesign --verify --deep --strict /Applications/szcast.app`, and live `/Applications/szcast.app` relaunch (`PID 67387`) passed.
 
 ### 2026-12-13 — Session 1 (13:20 IST) · Upstream Radar Audit & Ports (Tinycast `e2de7cbf` + EnviousWispr `1377b640`, `dc6771b1`) (`3fd07472`)
 - **Commit / Install**: `3fd07472` on `origin/main` (7 files changed), `.enviouswispr-synced` updated to `64031fc9a76ed1fb9e34876e0e9df74758c9b7b8`, `.macparakeet-synced` at `0c63fca5b74225b9022a3f1ee9c88222578e8da4`; signed Release (`Szcast Self-Signed`, `2.0.2`) installed live at `/Applications/szcast.app` (`PID 29728`, no GitHub Release).
