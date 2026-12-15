@@ -561,17 +561,29 @@ struct SnippetRepository: Sendable {
         return urls
     }
 
-    private func maxRelativeSubfolderDepth(in directory: URL) -> Int {
+    private func maxRelativeSubfolderDepth(
+        in directory: URL,
+        depth: Int = 0,
+        visited: Set<String> = []
+    ) -> Int {
+        guard depth < 16 else { return 0 }
+        let canonicalDir = directory.resolvingSymlinksInPath().path
+        var nextVisited = visited
+        guard nextVisited.insert(canonicalDir).inserted else { return 0 }
+
         guard let items = try? FileManager.default.contentsOfDirectory(
             at: directory,
-            includingPropertiesForKeys: [.isDirectoryKey],
+            includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],
             options: [.skipsHiddenFiles]
         ) else { return 0 }
         var maxDepth = 0
         for item in items {
-            var isDir: ObjCBool = false
-            if FileManager.default.fileExists(atPath: item.path, isDirectory: &isDir), isDir.boolValue {
-                maxDepth = max(maxDepth, 1 + maxRelativeSubfolderDepth(in: item))
+            let values = try? item.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            if values?.isSymbolicLink == true { continue }
+            if values?.isDirectory == true {
+                maxDepth = max(
+                    maxDepth,
+                    1 + maxRelativeSubfolderDepth(in: item, depth: depth + 1, visited: nextVisited))
             }
         }
         return maxDepth

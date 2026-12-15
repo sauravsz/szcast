@@ -114,7 +114,7 @@ enum SettingsSearchCatalog {
         + appleShortcuts + clipboard + snippets + fileSearch + widgets + windowManagement
         + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
         + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
-        + systemsReader + keesz + stats + extendedFeatures + changelog + about
+        + systemsReader + keesz + bitwarden + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
         .init(pane: .general, keywords: ["preferences", "settings", "fallbacks", "navigation", "permissions"]),
@@ -477,7 +477,7 @@ enum SettingsSearchCatalog {
         .init(group: .modelLibrarySpeech, "Deepgram model", keywords: ["deepgram", "nova-3", "nova-2", "cloud", "stt"]),
         .init(group: .modelLibrarySpeech, "Deepgram API key", keywords: ["deepgram", "cloud", "byok", "api", "stt"]),
         .init(
-            .modelLibraryTextModels, "S1-mini 1.0",
+            group: .modelLibraryTextModels, "Local Text Models",
             keywords: ["text models", "s1-mini", "gguf", "download", "import", "offline", "cleanup"]),
         .init(
             .modelLibraryAIModels, "Bring Your Own Key (BYOK)",
@@ -859,6 +859,15 @@ enum SettingsSearchCatalog {
         .init(
             pane: .keesz,
             keywords: ["keesz", "password", "kdbx", "kdb", "vault", "credentials", "manager"])
+    ]
+
+    private static let bitwarden: [SettingsSearchEntry] = [
+        .init(
+            pane: .bitwarden,
+            keywords: ["bitwarden", "vaultwarden", "bw", "password", "vault", "2fa", "sync", "api key"]),
+        .init(
+            group: .bitwardenAccount, "Account & Sync",
+            keywords: ["bitwarden", "vaultwarden", "server", "api key", "email", "sync"])
     ]
 
     private static let stats: [SettingsSearchEntry] = [

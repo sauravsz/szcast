@@ -201,6 +201,7 @@ final class DeepLinkCoordinator {
     }
 
     private func openNewChat(_ chatInput: DeepLinkChatInput, source: DeepLinkSource) {
+        guard isAllowed(.command(.aiChat)) else { return }
         let previewInput = chatInput.summary.isEmpty ? DeepLinkInput.none : DeepLinkInput(fallbackText: chatInput.summary)
         runAfterConsent(
             name: String(localized: "AI Chat"),
@@ -209,7 +210,7 @@ final class DeepLinkCoordinator {
             asks: !chatInput.isEmpty,
             source: source
         ) { [weak self] in
-            guard let self else { return }
+            guard let self, isAllowed(.command(.aiChat)) else { return }
             hidePalette()
             Task {
                 await core.aiChatCoordinator.openNewChat(from: chatInput)
@@ -226,11 +227,23 @@ final class DeepLinkCoordinator {
         runAfterConsent(
             name: name, input: .none, key: DeepLink.windowSizeHost, asks: true, source: source
         ) { [weak self] in
-            self?.core.windowCommandCoordinator.runWindowSize(size)
+            guard let self, settings.windowManagementEnabled else { return }
+            core.windowCommandCoordinator.runWindowSize(size)
         }
     }
 
-    /// One question at a time; a link arriving meanwhile is dropped, since nobody saw it.
+    private struct PendingConsentRequest {
+        let name: String
+        let input: DeepLinkInput
+        let key: String
+        let source: DeepLinkSource
+        let body: @MainActor () -> Void
+    }
+
+    private static let maxPendingConsentQueue = 8
+    private var pendingConsents: [PendingConsentRequest] = []
+
+    /// One question at a time; links arriving meanwhile wait in a bounded FIFO queue.
     private func runAfterConsent(
         name: String, input: DeepLinkInput, key: String, asks: Bool, source: DeepLinkSource,
         _ body: @escaping @MainActor () -> Void
@@ -239,18 +252,34 @@ final class DeepLinkCoordinator {
             return body()
         }
         guard !isAskingConsent else {
-            Self.logger.notice("Dropped a link that arrived while another awaited consent")
+            if pendingConsents.count < Self.maxPendingConsentQueue {
+                pendingConsents.append(
+                    PendingConsentRequest(name: name, input: input, key: key, source: source, body: body))
+            } else {
+                Self.logger.notice("Dropped a link because the pending consent queue is full")
+            }
             return
         }
         isAskingConsent = true
-        Task {
+        Task { @MainActor in
             let choice = await askConsent(name: name, input: input)
             isAskingConsent = false
-            guard choice != .cancel else { return }
-            if choice == .alwaysAllow, !settings.allowedDeepLinks.contains(key) {
-                settings.allowedDeepLinks.append(key)
+            if choice != .cancel {
+                if choice == .alwaysAllow, !settings.allowedDeepLinks.contains(key) {
+                    settings.allowedDeepLinks.append(key)
+                }
+                body()
             }
-            body()
+            drainNextPendingConsent()
+        }
+    }
+
+    private func drainNextPendingConsent() {
+        while !isAskingConsent, !pendingConsents.isEmpty {
+            let next = pendingConsents.removeFirst()
+            runAfterConsent(
+                name: next.name, input: next.input, key: next.key, asks: true, source: next.source,
+                next.body)
         }
     }
 
@@ -345,11 +374,15 @@ final class DeepLinkCoordinator {
     /// One object fills the editor, a list is a batch that asks first; `fallbackText` is the link.
     private func createQuicklinks(from input: DeepLinkInput) -> Bool {
         if case .list(let list) = input.context {
-            let offered = list.map {
-                Quicklink(
-                    name: $0["name"] ?? "", link: $0["link"] ?? "",
-                    openWithBundleID: installedBundleID($0["openWith"]))
+            let offered = list.compactMap { fields -> Quicklink? in
+                let name = fields["name"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let link = fields["link"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !name.isEmpty, !link.isEmpty else { return nil }
+                return Quicklink(
+                    name: name, link: link,
+                    openWithBundleID: installedBundleID(fields["openWith"]))
             }
+            guard !offered.isEmpty else { return false }
             Task { await core.quicklinkCoordinator.importQuicklinks(offered: offered) }
             return true
         }

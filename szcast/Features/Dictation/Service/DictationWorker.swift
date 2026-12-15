@@ -130,16 +130,23 @@ final class DictationWorker: Sendable {
     }
 
     func terminate() {
-        if process.isRunning { process.terminate() }
+        let p = process
+        if p.isRunning {
+            p.terminate()
+            let pid = p.processIdentifier
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.3) {
+                if p.isRunning { kill(pid, SIGKILL) }
+            }
+        }
+        try? input.close()
+        try? output.close()
     }
 
     func stop() async {
         terminate()
         await withCheckedContinuation { continuation in
-            queue.async {
+            DispatchQueue.global(qos: .userInitiated).async {
                 self.exit.wait()
-                try? self.input.close()
-                try? self.output.close()
                 continuation.resume()
             }
         }

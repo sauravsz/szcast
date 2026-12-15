@@ -7,7 +7,7 @@ enum NoteMarkdownExport {
         let ns = source as NSString
         var output: [String] = []
         output.reserveCapacity(markdown.lines.count)
-        for line in markdown.lines {
+        for (index, line) in markdown.lines.enumerated() {
             if case .frontmatter = line.kind { continue }
             if line.kind == .rule {
                 output.append("---")
@@ -15,7 +15,7 @@ enum NoteMarkdownExport {
             }
             if case .fenceOpen = line.kind { continue }
             if line.kind == .fenceClose { continue }
-            if let tableInfo = markdown.tableLines[markdown.lines.firstIndex(of: line) ?? -1],
+            if let tableInfo = markdown.tableLines[index],
                 tableInfo.isDelimiter
             {
                 continue
@@ -82,16 +82,23 @@ enum NoteMarkdownExport {
                 }
                 htmlLines.append("<blockquote>\(quoteLines.joined(separator: "<br>"))</blockquote>")
             case .callout(let kind, _, _, _):
+                var heading = escapeHTML(kind.defaultTitle)
                 var calloutBody: [String] = []
+                var isFirst = true
                 while index < markdown.lines.count, case .callout = markdown.lines[index].kind {
-                    calloutBody.append(inlineHTML(for: markdown.lines[index], markdown: markdown, ns: ns))
+                    let lineHTML = inlineHTML(for: markdown.lines[index], markdown: markdown, ns: ns)
+                    if isFirst {
+                        isFirst = false
+                        if !lineHTML.isEmpty { heading = lineHTML }
+                    } else {
+                        calloutBody.append(lineHTML)
+                    }
                     index += 1
                 }
-                let heading = escapeHTML(kind.defaultTitle)
-                let bodyHTML = calloutBody.joined(separator: "<br>")
+                let bodySection = calloutBody.isEmpty ? "" : "<br>\(calloutBody.joined(separator: "<br>"))"
                 htmlLines.append(
                     "<blockquote class=\"callout callout-\(kind.rawValue)\">"
-                        + "<strong>\(heading)</strong><br>\(bodyHTML)</blockquote>")
+                        + "<strong>\(heading)</strong>\(bodySection)</blockquote>")
             case .fenceOpen(let lang):
                 var codeRows: [String] = []
                 index += 1

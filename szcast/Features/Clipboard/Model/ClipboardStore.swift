@@ -193,6 +193,9 @@ final class ClipboardStore {
     /// Rotated whenever the history is replaced, so a helper's late answer lands on nothing.
     @ObservationIgnored private(set) var extractionGeneration = UUID()
     @ObservationIgnored private(set) var captureGeneration = UUID()
+    @ObservationIgnored private var nextImageSequence: UInt64 = 0
+    @ObservationIgnored private var nextInsertSequence: UInt64 = 0
+    @ObservationIgnored private var pendingImageCaptures: [UInt64: (item: ClipboardItem?, capture: UUID)] = [:]
     /// The only thing a view observes for search freshness; `items` cannot speak for OCR.
     private var searchRevision = 0
     @ObservationIgnored private(set) var textSearchEnabled = false
@@ -215,6 +218,7 @@ final class ClipboardStore {
     /// Longest text history holds; a longer copy is skipped, since truncation would lose the tail.
     nonisolated static let maxTextLength = 32_000
     nonisolated private static let memoryWindow = 1000
+    nonisolated private static let maxStoredRows = 5_000
     /// The most unpinned rows any one query answers with, ordinary and OCR-only alike.
     nonisolated private static let searchLimit = 200
 
@@ -380,9 +384,21 @@ final class ClipboardStore {
     func addFiles(_ paths: [String], sourceBundleID: String?) {
         // Only a single file can be a ⌘C repeat, which is the case `addText` also guards.
         if paths.count == 1, items.first?.kind == .file, items.first?.text == paths[0] { return }
-        for path in paths {
-            let item = ClipboardItem(filePath: path, sourceBundleID: sourceBundleID)
-            if let stmt = insertStmt { Self.bindAndInsert(stmt, item) }
+        let newItems = paths.map { ClipboardItem(filePath: $0, sourceBundleID: sourceBundleID) }
+        if db != nil, let stmt = insertStmt {
+            guard sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return }
+            for item in newItems {
+                guard Self.bindAndInsert(stmt, item) else {
+                    sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+                    return
+                }
+            }
+            guard sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
+                sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+                return
+            }
+        }
+        for item in newItems {
             items.insert(item, at: 0)
             trimWindow()
         }
@@ -391,21 +407,28 @@ final class ClipboardStore {
 
     func addImage(_ data: Data, sourceBundleID: String?, capture: UUID) {
         guard capture == captureGeneration else { return }
+        let sequence = nextImageSequence
+        nextImageSequence &+= 1
         let url = imagesDir.appendingPathComponent(UUID().uuidString + ".png")
         let item = ClipboardItem(imagePath: url.path, sourceBundleID: sourceBundleID)
-        // The blob write is multi-MB I/O; only the row insert returns to the main actor.
+        // The blob write is multi-MB I/O; only the row insert returns to the main actor in capture order.
         Task.detached(priority: .utility) { [weak self] in
-            guard (try? data.write(to: url, options: .atomic)) != nil else { return }
-            await self?.insertCapture(item, from: capture)
+            let written = (try? data.write(to: url, options: .atomic)) != nil
+            await self?.insertCapture(written ? item : nil, from: capture, sequence: sequence)
         }
     }
 
-    private func insertCapture(_ item: ClipboardItem, from capture: UUID) {
-        guard capture == captureGeneration else {
-            deleteBlob(item)
-            return
+    private func insertCapture(_ item: ClipboardItem?, from capture: UUID, sequence: UInt64) {
+        pendingImageCaptures[sequence] = (item, capture)
+        while let ready = pendingImageCaptures.removeValue(forKey: nextInsertSequence) {
+            nextInsertSequence &+= 1
+            guard let captured = ready.item else { continue }
+            guard ready.capture == captureGeneration else {
+                deleteBlob(captured)
+                continue
+            }
+            insert(captured)
         }
-        insert(item)
     }
 
     /// Bulk-insert from an import: original timestamps, external image paths, deduped.
@@ -865,7 +888,8 @@ final class ClipboardStore {
         prune()
     }
 
-    nonisolated private static func bindAndInsert(_ stmt: OpaquePointer, _ item: ClipboardItem) {
+    @discardableResult
+    nonisolated private static func bindAndInsert(_ stmt: OpaquePointer, _ item: ClipboardItem) -> Bool {
         sqlite3_bind_text(stmt, 1, item.id.uuidString, -1, SQLITE_TRANSIENT)
         sqlite3_bind_text(stmt, 2, item.kind.rawValue, -1, SQLITE_TRANSIENT)
         if let text = item.text {
@@ -889,9 +913,10 @@ final class ClipboardStore {
         } else {
             sqlite3_bind_null(stmt, 7)
         }
-        sqlite3_step(stmt)
+        let status = sqlite3_step(stmt)
         sqlite3_reset(stmt)
         sqlite3_clear_bindings(stmt)
+        return status == SQLITE_DONE
     }
 
     /// Whether a path is inside our images directory; only those are ours to delete.
@@ -928,6 +953,33 @@ final class ClipboardStore {
                 }
             }
         }
+        // Cap total unpinned stored rows so repeated imports/long sessions stay bounded.
+        if let db,
+            let overflowStmt = prepare(
+                """
+                DELETE FROM items
+                WHERE pinned_at IS NULL
+                  AND rowid NOT IN (
+                    SELECT rowid FROM items WHERE pinned_at IS NULL ORDER BY rowid DESC LIMIT \(Self.maxStoredRows)
+                  )
+                RETURNING image_path
+                """)
+        {
+            var overflowPaths: [String] = []
+            while sqlite3_step(overflowStmt) == SQLITE_ROW {
+                if let path = Self.columnString(overflowStmt, 0), owns(path) {
+                    overflowPaths.append(path)
+                }
+            }
+            sqlite3_finalize(overflowStmt)
+            if !overflowPaths.isEmpty {
+                invalidateSearch(preservingMatches: true)
+                searchRevision += 1
+                Task.detached(priority: .utility) {
+                    for path in overflowPaths { Self.removeBlob(atPath: path) }
+                }
+            }
+        }
         // Against the oldest unpinned row: an exempt pin would make this permanently true.
         if items.last(where: { !$0.isPinned }).map({ $0.createdAt < cutoff }) == true {
             items.removeAll { $0.createdAt < cutoff && !$0.isPinned }
@@ -948,7 +1000,10 @@ final class ClipboardStore {
     private func openDatabase() -> Bool {
         guard
             sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
-                == SQLITE_OK,
+                == SQLITE_OK
+        else { return false }
+        sqlite3_busy_timeout(db, 5_000)
+        guard
             sqlite3_exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
                 == SQLITE_OK,
             sqlite3_exec(db, Self.schema, nil, nil, nil) == SQLITE_OK

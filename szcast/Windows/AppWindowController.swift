@@ -161,7 +161,13 @@ final class AppWindowController: NSObject, NSWindowDelegate {
             window.setFrameAutosaveName(autosaveName)
             let restored = window.setFrameUsingName(autosaveName)
             let minFrameSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: minimumSize)).size
-            if !restored || window.frame.width < minFrameSize.width || window.frame.height < minFrameSize.height {
+            let isVisibleOnScreen = NSScreen.screens.contains {
+                $0.visibleFrame.intersects(window.frame)
+            }
+            if !restored || !isVisibleOnScreen
+                || window.frame.width < minFrameSize.width
+                || window.frame.height < minFrameSize.height
+            {
                 window.setContentSize(CGSize(
                     width: max(contentSize.width, minimumSize.width),
                     height: max(contentSize.height, minimumSize.height)

@@ -48,7 +48,9 @@ enum QuicklinkLauncher {
         }
 
         let configuration = NSWorkspace.OpenConfiguration()
-        if inNewWindow { configuration.arguments = [newWindowArgument] }
+        if inNewWindow, case .web = destination {
+            configuration.arguments = [newWindowArgument]
+        }
 
         var application: URL?
         if let openWithBundleID {

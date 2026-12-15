@@ -150,9 +150,16 @@ enum SnippetTemplateEngine {
         }
         // Expansion falls back per occurrence, so one without a `default=` leaves the field owed.
         let owed = Set(tokens.filter { $0.defaultValue == nil }.map(\.name))
+        var optionsByName: [String: [String]] = [:]
+        for token in tokens where optionsByName[token.name]?.isEmpty != false && !token.options.isEmpty {
+            optionsByName[token.name] = token.options
+        }
         var seen = Set<String>()
         return tokens.filter { seen.insert($0.name).inserted }.map {
-            DeclaredArgument(name: $0.name, options: $0.options, isOptional: !owed.contains($0.name))
+            DeclaredArgument(
+                name: $0.name,
+                options: optionsByName[$0.name] ?? $0.options,
+                isOptional: !owed.contains($0.name))
         }
     }
 
@@ -197,6 +204,11 @@ enum SnippetTemplateEngine {
         mutating func addMissingArgument(_ argument: MissingArgument) {
             if missingArgumentNames.insert(argument.name).inserted {
                 missingArguments.append(argument)
+            } else if !argument.options.isEmpty,
+                let index = missingArguments.firstIndex(where: { $0.name == argument.name }),
+                missingArguments[index].options.isEmpty
+            {
+                missingArguments[index] = argument
             }
         }
     }
@@ -375,7 +387,7 @@ enum SnippetTemplateEngine {
             if position < opening {
                 segments.append(.literal(String(source[position..<opening])))
             }
-            guard let closing = source[source.index(after: opening)...].firstIndex(of: "}") else {
+            guard let closing = closingBraceIndex(in: source, after: opening) else {
                 segments.append(.literal(String(source[opening...])))
                 return segments
             }
@@ -396,6 +408,30 @@ enum SnippetTemplateEngine {
             segments.append(.literal(String(source[position...])))
         }
         return segments
+    }
+
+    private static func closingBraceIndex(in source: String, after opening: String.Index) -> String.Index? {
+        var index = source.index(after: opening)
+        var quote: Character?
+        var escaped = false
+        while index < source.endIndex {
+            let char = source[index]
+            if escaped {
+                escaped = false
+            } else if quote != nil {
+                if char == "\\" {
+                    escaped = true
+                } else if char == quote {
+                    quote = nil
+                }
+            } else if char == "\"" || char == "'" {
+                quote = char
+            } else if char == "}" {
+                return index
+            }
+            index = source.index(after: index)
+        }
+        return nil
     }
 
     private static func segment(for body: String, source: String) -> Segment? {

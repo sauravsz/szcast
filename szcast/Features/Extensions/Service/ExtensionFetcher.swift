@@ -37,7 +37,10 @@ final class ExtensionFetcher: Sendable {
     func request(_ spec: RenderValue?) async throws -> [String: Any] {
         let fields = spec?.objectValue ?? [:]
         let urlString = fields["url"]?.stringValue ?? ""
-        guard let url = URL(string: urlString), url.scheme != nil else {
+        guard let url = URL(string: urlString),
+            let scheme = url.scheme?.lowercased(),
+            scheme == "http" || scheme == "https"
+        else {
             throw FetchError.badURL(urlString)
         }
 
@@ -125,7 +128,17 @@ final class ExtensionFetcher: Sendable {
                                 if process.isRunning { process.terminate() }
                                 exit.wait()
                             }
-                            let bytes = try output.fileHandleForReading.readToEnd() ?? Data()
+                            let maxSocketBytes = 16 * 1024 * 1024
+                            var bytes = Data()
+                            while let chunk = try output.fileHandleForReading.read(upToCount: 65_536),
+                                !chunk.isEmpty
+                            {
+                                if bytes.count + chunk.count > maxSocketBytes {
+                                    if process.isRunning { process.terminate() }
+                                    throw URLError(.dataLengthExceedsMaximum)
+                                }
+                                bytes.append(chunk)
+                            }
                             exit.wait()
                             return bytes
                         })

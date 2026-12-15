@@ -98,7 +98,7 @@ enum BackupActions {
             let backup = try? SettingsBackup(json: data)
         {
             let commands = backup.customCommands?.count ?? 0
-            let shortcuts = backup.hotkeys?.customCommands?.count ?? 0
+            let shortcuts = hotkeyCount(backup.hotkeys)
             guard await confirmExecutableImport(core: core, commands: commands, shortcuts: shortcuts)
             else { return nil }
         }
@@ -155,11 +155,21 @@ enum BackupActions {
         if !result.snippets.isEmpty {
             do {
                 // Start the store first, so imported snippets reach the launcher at once.
+                let existingRecords: [StoredSnippet]
                 if core.settings.snippetsEnabled {
                     await core.snippetsStore.start()
+                    existingRecords = core.snippetsStore.snippets
+                } else {
+                    let repo = SnippetRepository(snippetsDirectory: core.snippetsStore.snippetsDirectory)
+                    existingRecords = (try? repo.load().records) ?? []
+                }
+                struct SnippetIdentity: Hashable { let name: String; let text: String }
+                let existing = Set(existingRecords.map { SnippetIdentity(name: $0.snippet.name, text: $0.snippet.text) })
+                let fresh = result.snippets.filter {
+                    !existing.contains(SnippetIdentity(name: $0.name, text: $0.text))
                 }
                 snippetsImported =
-                    try await core.snippetsStore.importSnippets(result.snippets).count
+                    fresh.isEmpty ? 0 : try await core.snippetsStore.importSnippets(fresh).count
             } catch {
                 snippetsError = error.localizedDescription
             }
@@ -195,6 +205,21 @@ enum BackupActions {
     static let raycastBundleIDPrefix = "com.raycast"
 
     static func isRaycastBundleID(_ id: String) -> Bool { id.hasPrefix(raycastBundleIDPrefix) }
+
+    private static func hotkeyCount(_ hotkeys: SettingsBackup.HotkeyBackup?) -> Int {
+        guard let hotkeys else { return 0 }
+        return (hotkeys.togglePalette == nil ? 0 : 1)
+            + (hotkeys.commands?.count ?? 0)
+            + (hotkeys.apps?.count ?? 0)
+            + (hotkeys.panes?.count ?? 0)
+            + (hotkeys.customCommands?.count ?? 0)
+            + (hotkeys.systemActions?.count ?? 0)
+            + (hotkeys.windowCommands?.count ?? 0)
+            + (hotkeys.quicklinks?.count ?? 0)
+            + (hotkeys.windowLayouts?.count ?? 0)
+            + (hotkeys.windowRooms?.count ?? 0)
+            + (hotkeys.customWindowSizes?.count ?? 0)
+    }
 
     /// Quit any running Raycast so its hotkeys stop clashing; background helpers stay.
     static func quitRaycast() {

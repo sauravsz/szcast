@@ -42,7 +42,7 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
         markdown = NoteMarkdownParser.parse(units: Self.units(of: storage))
         revealed = nextRevealed()
         apply(IndexSet(integersIn: markdown.lines.indices))
-        textView.typingAttributes = NoteMarkdownStyler.literal(baseSize: fontSize)
+        textView.typingAttributes = currentTypingAttributes()
     }
 
     func setFontSize(_ size: CGFloat) {
@@ -97,7 +97,13 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
         }
         revealed = next
         if !changed.isEmpty { apply(changed) }
-        textView.typingAttributes = NoteMarkdownStyler.literal(baseSize: fontSize)
+        textView.typingAttributes = currentTypingAttributes()
+    }
+
+    func currentTypingAttributes() -> NoteMarkdownStyler.Attributes {
+        guard isEnabled, let textView else { return NoteMarkdownStyler.literal(baseSize: fontSize) }
+        return NoteMarkdownStyler.typingAttributes(
+            at: textView.selectedRange(), in: markdown, baseSize: fontSize)
     }
 
     /// Left alone mid-edit: a pending edit means the parse no longer matches the text.
@@ -129,6 +135,8 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
         let oldLines = old.lineIndexes(intersecting: edit.old)
         let newLines = markdown.lineIndexes(intersecting: edit.new)
         revealed = NoteRevealPolicy.shifted(revealed, editedOldLines: oldLines, editedNewLines: newLines)
+        foldState.shift(
+            noteID: noteID, oldRange: edit.old, delta: edit.new.length - edit.old.length)
         apply(restyleScope(old: old, oldLines: oldLines, newLines: newLines))
     }
 
@@ -321,7 +329,13 @@ final class NoteMarkdownRenderer: NSObject, @MainActor NSTextStorageDelegate {
 /// In-memory cache and resolver for note inline images.
 @MainActor
 enum NoteImageCache {
-    private static let cache = NSCache<NSString, NSImage>()
+    private static let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 48
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
+    private static var missingDestinations: Set<String> = []
     static var notesDirectory: URL? {
         didSet {
             clear()
@@ -330,25 +344,50 @@ enum NoteImageCache {
 
     /// Resolves an image destination (relative or absolute) to an `NSImage`, caching the result.
     static func image(for destination: String) -> NSImage? {
-        let key = destination as NSString
+        let cleaned = cleanDestination(destination)
+        guard !cleaned.isEmpty else { return nil }
+        let key = cleaned as NSString
         if let cached = cache.object(forKey: key) {
             return cached
         }
+        if missingDestinations.contains(cleaned) {
+            return nil
+        }
         let url: URL?
-        if destination.hasPrefix("/") || destination.hasPrefix("file://") {
-            url = URL(string: destination) ?? URL(fileURLWithPath: destination)
+        if cleaned.hasPrefix("file://") {
+            url = URL(string: cleaned)
+        } else if cleaned.hasPrefix("/") {
+            url = URL(fileURLWithPath: cleaned)
         } else if let notesDir = notesDirectory {
-            url = notesDir.appendingPathComponent(destination)
+            url = notesDir.appendingPathComponent(cleaned)
         } else {
             url = nil
         }
         guard let url, FileManager.default.fileExists(atPath: url.path),
             let image = NSImage(contentsOf: url)
         else {
+            if missingDestinations.count < 256 {
+                missingDestinations.insert(cleaned)
+            }
             return nil
         }
-        cache.setObject(image, forKey: key)
+        cache.setObject(image, forKey: key, cost: pixelCost(of: image))
         return image
+    }
+
+    private static func cleanDestination(_ raw: String) -> String {
+        var result = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let hash = result.firstIndex(of: "#") {
+            result = String(result[..<hash])
+        }
+        if let query = result.firstIndex(of: "?") {
+            result = String(result[..<query])
+        }
+        return result.removingPercentEncoding ?? result
+    }
+
+    private static func pixelCost(of image: NSImage) -> Int {
+        max(1, Int(image.size.width * image.size.height * 4))
     }
 
     /// Saves image data into `<notesDirectory>/assets/` and caches the loaded image.
@@ -371,8 +410,10 @@ enum NoteImageCache {
             let destination = assetsDir.appendingPathComponent(filename)
             try data.write(to: destination, options: .atomic)
             let relativePath = "assets/\(filename)"
+            missingDestinations.remove(relativePath)
+            missingDestinations.remove(destination.path)
             if let img = NSImage(data: data) {
-                cache.setObject(img, forKey: relativePath as NSString)
+                cache.setObject(img, forKey: relativePath as NSString, cost: pixelCost(of: img))
             }
             return (relativePath, destination)
         } catch {
@@ -383,5 +424,6 @@ enum NoteImageCache {
     /// Evicts all cached images.
     static func clear() {
         cache.removeAllObjects()
+        missingDestinations.removeAll()
     }
 }

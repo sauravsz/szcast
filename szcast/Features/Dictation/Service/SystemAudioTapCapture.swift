@@ -66,14 +66,17 @@ final class SystemAudioTapCapture {
 
             let step = sourceSampleRate / Double(DictationWire.sampleRate)
             guard step > 0 else { return }
+            let maxSamples = DictationWire.sampleRate * 3_600 * 2
             var chunk = [Float]()
             while Int(phase) < frameCount {
                 let idx = Int(phase)
                 let frac = Float(phase - Double(idx))
-                let s0 = idx == 0 ? lastSample : mono[idx - 1]
-                let s1 = mono[idx]
+                let s0 = mono[idx]
+                let s1 = idx + 1 < frameCount ? mono[idx + 1] : mono[idx]
                 let sample = s0 + (s1 - s0) * frac
-                samples.append(sample)
+                if samples.count < maxSamples {
+                    samples.append(sample)
+                }
                 chunk.append(sample)
                 phase += step
             }

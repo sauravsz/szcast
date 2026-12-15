@@ -669,13 +669,56 @@ struct NotesEditorTests {
             "an empty bullet keeps its dot",
             decoration(in: editor.textView, at: 8)?.shape == .bullet(level: 0))
         check(
-            "an empty bullet keeps normal text metrics",
-            font(in: editor.textView, at: 8) == NoteMarkdownTypography.body)
+            "an empty bullet keeps its hidden marker compact instead of pushing the caret right",
+            font(in: editor.textView, at: 8)?.pointSize == 0.01)
         check("an empty bullet keeps list spacing", style(at: 8)?.paragraphSpacing == Theme.Spacing.md)
         editor.textView.setSelectedRange(NSRange(location: 10, length: 0))
         check(
             "an active empty bullet keeps its dot",
             decoration(in: editor.textView, at: 8)?.shape == .bullet(level: 0))
+        let emptyBulletCaret = editor.textView.firstRect(
+            forCharacterRange: NSRange(location: 10, length: 0), actualRange: nil)
+        editor.textView.setSelectedRange(NSRange(location: 2, length: 0))
+        let filledBulletCaret = editor.textView.firstRect(
+            forCharacterRange: NSRange(location: 2, length: 0), actualRange: nil)
+        check(
+            "an empty bullet places the caret at the exact same column and height as a filled bullet",
+            abs(emptyBulletCaret.minX - filledBulletCaret.minX) < 1
+                && abs(emptyBulletCaret.height - filledBulletCaret.height) < 1)
+
+        editor.coordinator.update(
+            NoteEditorInput(id: NoteID(rawValue: "EmptyTask.md"), source: "- [ ] ", epoch: 4))
+        editor.textView.setSelectedRange(NSRange(location: 6, length: 0))
+        let emptyTaskCaret = editor.textView.firstRect(
+            forCharacterRange: NSRange(location: 6, length: 0), actualRange: nil)
+        let emptyTaskFragment = layoutFragments(in: editor.textView)[0] as? NoteBlockLayoutFragment
+        editor.textView.insertText("s", replacementRange: editor.textView.selectedRange())
+        let filledTaskCaret = editor.textView.firstRect(
+            forCharacterRange: NSRange(location: 6, length: 0), actualRange: nil)
+        let filledTaskFragment = layoutFragments(in: editor.textView)[0] as? NoteBlockLayoutFragment
+        check(
+            "an empty task places the caret right beside its checkbox with zero jump when typing",
+            emptyTaskFragment != nil && filledTaskFragment != nil
+                && abs(emptyTaskCaret.minX - filledTaskCaret.minX) < 1
+                && abs(emptyTaskCaret.height - filledTaskCaret.height) < 1)
+
+        editor.coordinator.update(
+            NoteEditorInput(id: NoteID(rawValue: "EmptyOrdered.md"), source: "1. ", epoch: 5))
+        editor.textView.setSelectedRange(NSRange(location: 3, length: 0))
+        let emptyOrderedFrag = layoutFragments(in: editor.textView)[0] as? NoteBlockLayoutFragment
+        let emptyOrderedCaret = editor.textView.firstRect(
+            forCharacterRange: NSRange(location: 3, length: 0), actualRange: nil)
+        editor.textView.insertText("a", replacementRange: editor.textView.selectedRange())
+        let filledOrderedFrag = layoutFragments(in: editor.textView)[0] as? NoteBlockLayoutFragment
+        let filledOrderedCaret = editor.textView.firstRect(
+            forCharacterRange: NSRange(location: 3, length: 0), actualRange: nil)
+        let emptyBaseline = emptyOrderedFrag?.firstBaseline ?? -1
+        let filledBaseline = filledOrderedFrag?.firstBaseline ?? -2
+        check(
+            "an empty ordered item keeps the same label baseline and caret column as a filled one",
+            emptyOrderedFrag != nil && filledOrderedFrag != nil
+                && abs(emptyOrderedCaret.minX - filledOrderedCaret.minX) < 1
+                && abs(emptyBaseline - filledBaseline) < 1)
         editor.coordinator.update(
             NoteEditorInput(id: NoteID(rawValue: "Spacing.md"), source: source, epoch: 4))
         editor.textView.setSelectedRange(NSRange(location: text.length, length: 0))
@@ -1310,6 +1353,45 @@ struct NotesEditorTests {
         check(
             "slash trigger after 2-UTF16-unit emoji starts at UTF-16 offset 3",
             slashMatch?.range == NSRange(location: 3, length: 3))
+
+        testLiveMarkdownKeystrokes()
+    }
+
+    private static func testLiveMarkdownKeystrokes() {
+        let editor = makeEditor(
+            input: NoteEditorInput(id: NoteID(rawValue: "LiveKeys.md"), source: "", epoch: 1),
+            rendersMarkdown: true)
+        func typeString(_ chars: String) {
+            for ch in chars {
+                let s = String(ch)
+                let event = keyDown(s, keyCode: 0, modifiers: [], in: editor.window)
+                editor.textView.keyDown(with: event)
+            }
+        }
+
+        typeString("- [ ] buy milk")
+        check(
+            "typing - [ ] buy milk produces a task item without trapping text inside brackets",
+            editor.textView.string == "- [ ] buy milk"
+                && editor.coordinator.renderer.markdown.lines.first?.kind == .task(checked: false))
+
+        editor.coordinator.update(
+            NoteEditorInput(id: NoteID(rawValue: "LiveFence.md"), source: "", epoch: 2))
+        typeString("```swift")
+        editor.textView.insertNewline(nil)
+        typeString("let x = 1")
+        editor.textView.insertNewline(nil)
+        typeString("```")
+        check(
+            "typing ```swift opens and closes a real fenced code block",
+            editor.textView.string == "```swift\nlet x = 1\n```"
+                && editor.coordinator.renderer.markdown.fenceBlocks == [0...2])
+
+        editor.coordinator.update(
+            NoteEditorInput(id: NoteID(rawValue: "LiveHeading.md"), source: "# ", epoch: 3))
+        editor.textView.setSelectedRange(NSRange(location: 2, length: 0))
+        editor.textView.deleteBackward(nil)
+        check("Backspace on an empty heading clears the marker", editor.textView.string == "")
     }
 }
 

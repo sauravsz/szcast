@@ -51,7 +51,7 @@ enum DeepLinkConsentPolicy {
             .explain, .findActionItems, .convertTypeScript, .slackReply, .emailReply, .summarizeYouTube,
             .pasteSequentially, .openCamera,
             .joinNextMeeting, .copyMeetingLink, .openInCalendar, .captureWindowLayout, .captureScreenText, .askAIAboutScreenArea, .scanQRCode, .openInBrowser,
-            .runShellCommand, .totp, .generateDuckAddress, .cleanKeyboard, .keesz, .recordMeeting,
+            .runShellCommand, .totp, .generateDuckAddress, .cleanKeyboard, .keesz, .bitwarden, .recordMeeting,
             .saveToSystemsReader, .saveBrowserTabToSystemsReader,
             .saveClipboardToSystemsReader, .saveSelectionToSystemsReader,
             .switchToPreviousRoom, .tidyCurrentRoom, .quit:

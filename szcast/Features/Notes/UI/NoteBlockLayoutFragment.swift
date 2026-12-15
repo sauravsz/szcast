@@ -109,8 +109,14 @@ final class NoteBlockLayoutFragment: NSTextLayoutFragment {
     }
 
     var firstBaseline: CGFloat {
-        guard let line = firstTextLine else { return layoutFragmentFrame.height }
-        return line.typographicBounds.minY + line.glyphOrigin.y
+        if let line = firstTextLine,
+            line.glyphOrigin.y >= decoration.bodyPointSize * 0.4,
+            line.glyphOrigin.y < line.typographicBounds.height - 0.5
+        {
+            return line.typographicBounds.minY + line.glyphOrigin.y
+        }
+        let font = NSFont.systemFont(ofSize: decoration.bodyPointSize)
+        return firstLine.minY + ceil(font.ascender)
     }
 
     /// A word too wide for the first line wraps, leaving the hidden marker alone on a hairline.

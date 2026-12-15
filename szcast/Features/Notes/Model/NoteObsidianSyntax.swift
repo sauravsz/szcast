@@ -133,7 +133,7 @@ enum NoteObsidianBlockParser {
                 }
                 if case .heading = line.kind { return }
                 let text = substring(line.range, units: units)
-                if text.contains(":") { hasKeyValue = true }
+                if isYAMLKeyValueLine(text) { hasKeyValue = true }
             }
         }
         guard let closeIndex, hasKeyValue else { return }
@@ -145,6 +145,18 @@ enum NoteObsidianBlockParser {
                 markerRange: index == 0 || index == closeIndex ? line.contentRange : nil,
                 checkboxRange: nil, level: 0)
         }
+    }
+
+    private static func isYAMLKeyValueLine(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !trimmed.hasPrefix("#"), let colon = trimmed.firstIndex(of: ":") else {
+            return false
+        }
+        let key = trimmed[..<colon]
+        guard !key.isEmpty, key.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" || $0 == "." })
+        else { return false }
+        let after = trimmed.index(after: colon)
+        return after == trimmed.endIndex || trimmed[after].isWhitespace
     }
 
     private static func refineMathBlocks(lines: inout [NoteMarkdown.Line], units: [UInt16]) {
@@ -485,6 +497,26 @@ struct NoteFoldState: Sendable, Equatable {
     mutating func unfoldAll(for noteID: NoteID) {
         foldedLineOffsetsByNote.removeValue(forKey: noteID.rawValue)
     }
+
+    mutating func shift(noteID: NoteID, oldRange: NSRange, delta: Int) {
+        guard let offsets = foldedLineOffsetsByNote[noteID.rawValue], !offsets.isEmpty else { return }
+        guard delta != 0 || oldRange.length > 0 else { return }
+        let oldEnd = NSMaxRange(oldRange)
+        var updated = Set<Int>()
+        for offset in offsets {
+            if offset < oldRange.location {
+                updated.insert(offset)
+            } else if offset == oldRange.location {
+                if oldRange.length == 0 {
+                    updated.insert(offset)
+                }
+            } else if offset >= oldEnd {
+                let shifted = offset + delta
+                if shifted >= 0 { updated.insert(shifted) }
+            }
+        }
+        foldedLineOffsetsByNote[noteID.rawValue] = updated.isEmpty ? nil : updated
+    }
 }
 
 /// Interactive slash commands invoked with `/` at line start or word boundary in Notes.
@@ -630,7 +662,7 @@ enum NoteAutoPair {
     ) -> NoteEditPlan? {
         guard typed.count == 1 else { return nil }
         if let lineIndex = markdown.lineIndex(at: selection.location),
-            markdown.lines[lineIndex].kind.isFenced
+            isInsideCodeFence(lineIndex: lineIndex, markdown: markdown)
         {
             return nil
         }
@@ -677,14 +709,27 @@ enum NoteAutoPair {
         if typed == "\"" && caret > 0 && isWordUnit(units[caret - 1]) {
             return nil
         }
-        if typed == "[" && caret > 0 && units[caret - 1] == 0x5B {
-            // Completing `[[` keeps balanced `[[|]]` for wikilinks.
+        if typed == "`", caret > 0, units[caret - 1] == NoteMarkdownParser.Unit.backtick {
+            return nil
+        }
+        if typed == "[", caret > 0, units[caret - 1] == 0x5B {
+            if caret >= 2, units[caret - 2] == 0x5B {
+                return nil
+            }
+            // Completing `[[` keeps balanced `[[|]]` for wikilinks whether the first `[` auto-paired or not.
             if caret < units.count && units[caret] == 0x5D {
                 return NoteEditPlan(
                     range: NSRange(location: caret, length: 0),
                     replacement: "[]",
                     selection: NSRange(location: caret + 1, length: 0))
             }
+            return NoteEditPlan(
+                range: selection,
+                replacement: "[]]",
+                selection: NSRange(location: caret + 1, length: 0))
+        }
+        if typed == "[", isCheckboxPrefixPosition(caret: caret, in: units, markdown: markdown) {
+            return nil
         }
         return NoteEditPlan(
             range: selection,
@@ -692,17 +737,63 @@ enum NoteAutoPair {
             selection: NSRange(location: caret + 1, length: 0))
     }
 
+    private static func isInsideCodeFence(lineIndex: Int, markdown: NoteMarkdown) -> Bool {
+        let line = markdown.lines[lineIndex]
+        if line.kind.isFenced { return true }
+        guard line.kind == .blank, lineIndex > 0,
+            markdown.lines[lineIndex - 1].kind.isFenced,
+            let block = markdown.fenceBlocks.first(where: { $0.contains(lineIndex - 1) })
+        else { return false }
+        return markdown.lines[block.upperBound].kind != .fenceClose
+    }
+
+    /// Avoids auto-inserting `]` where the user is likely typing `[ ] ` or `- [ ] ` for a task list.
+    private static func isCheckboxPrefixPosition(
+        caret: Int, in units: [UInt16], markdown: NoteMarkdown
+    ) -> Bool {
+        guard let lineIndex = markdown.lineIndex(at: caret) else { return false }
+        let line = markdown.lines[lineIndex]
+        if line.kind == .bullet {
+            return caret == line.contentRange.location
+        }
+        guard line.kind == .paragraph || line.kind == .blank else { return false }
+        return units[line.range.location..<caret].allSatisfy(NoteMarkdownParser.Unit.isSpaceOrTab)
+    }
+
+    private static let emptySymmetricPairs: [[UInt16]] = [
+        Array("**".utf16),
+        Array("~~".utf16),
+        Array("==".utf16),
+        Array("_".utf16)
+    ]
+
     static func planBackspace(selection: NSRange, in units: [UInt16]) -> NoteEditPlan? {
         guard selection.length == 0, selection.location > 0, selection.location < units.count else {
             return nil
         }
         let prev = String(decoding: [units[selection.location - 1]], as: UTF16.self)
         let next = String(decoding: [units[selection.location]], as: UTF16.self)
-        guard pairs[prev] == next else { return nil }
-        return NoteEditPlan(
-            range: NSRange(location: selection.location - 1, length: 2),
-            replacement: "",
-            selection: NSRange(location: selection.location - 1, length: 0))
+        if pairs[prev] == next {
+            return NoteEditPlan(
+                range: NSRange(location: selection.location - 1, length: 2),
+                replacement: "",
+                selection: NSRange(location: selection.location - 1, length: 0))
+        }
+        for pair in emptySymmetricPairs {
+            let count = pair.count
+            let start = selection.location - count
+            let end = selection.location + count
+            guard start >= 0, end <= units.count else { continue }
+            if Array(units[start..<selection.location]) == pair
+                && Array(units[selection.location..<end]) == pair
+            {
+                return NoteEditPlan(
+                    range: NSRange(location: start, length: count * 2),
+                    replacement: "",
+                    selection: NSRange(location: start, length: 0))
+            }
+        }
+        return nil
     }
 
     private static func isWordUnit(_ unit: UInt16) -> Bool {

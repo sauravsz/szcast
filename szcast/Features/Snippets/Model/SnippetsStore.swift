@@ -434,14 +434,21 @@ final class SnippetsStore {
         watcherRetryTask = nil
 
         var changed = false
+        let rootPath = snippetsDirectory.standardizedFileURL.path
+        if directoryWatchers[rootPath] == nil,
+            !directoryWatchers.isEmpty || !fileWatchers.isEmpty
+        {
+            stopWatchers()
+            changed = true
+        }
         let desiredDirectories = Set(
-            [snippetsDirectory.standardizedFileURL.path]
+            [rootPath]
                 + snapshot.folders.map { folderURL(for: $0.path).standardizedFileURL.path })
         for path in Array(directoryWatchers.keys) where !desiredDirectories.contains(path) {
             directoryWatchers.removeValue(forKey: path)?.cancel()
             changed = true
         }
-        for path in desiredDirectories where directoryWatchers[path] == nil {
+        for path in desiredDirectories.sorted() where directoryWatchers[path] == nil {
             changed = armDirectoryWatcher(path: path) || changed
         }
 
@@ -452,7 +459,7 @@ final class SnippetsStore {
             fileWatchers.removeValue(forKey: path)?.cancel()
             changed = true
         }
-        for path in desiredPaths where fileWatchers[path] == nil {
+        for path in desiredPaths.sorted() where fileWatchers[path] == nil {
             changed = armFileWatcher(path: path) || changed
         }
 
@@ -470,9 +477,6 @@ final class SnippetsStore {
         let descriptor = Darwin.open(path, O_EVTONLY)
         guard descriptor >= 0 else { return false }
 
-        if path == snippetsDirectory.standardizedFileURL.path {
-            watcherGeneration &+= 1
-        }
         let installedGeneration = watcherGeneration
         let source = DispatchSource.makeFileSystemObjectSource(
             fileDescriptor: descriptor,

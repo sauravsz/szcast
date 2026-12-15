@@ -95,18 +95,25 @@ enum BackupArchive {
 
     /// LZFSE, not LZMA: the payload is dominated by PNGs that are already compressed.
     static func seal(directory: URL, into file: URL) throws {
-        guard let keySet,
+        guard let keySet else { throw ArchiveError.cannotWrite }
+        let tempURL = file.deletingLastPathComponent().appendingPathComponent(
+            ".\(file.lastPathComponent).tmp-\(UUID().uuidString)")
+        guard
             let destination = ArchiveByteStream.fileStream(
-                path: FilePath(file.path), mode: .writeOnly, options: [.create, .truncate],
+                path: FilePath(tempURL.path), mode: .writeOnly, options: [.create, .truncate],
                 permissions: FilePermissions(rawValue: 0o600)),
             let compressor = ArchiveByteStream.compressionStream(
                 using: .lzfse, writingTo: destination)
-        else { throw ArchiveError.cannotWrite }
+        else {
+            try? FileManager.default.removeItem(at: tempURL)
+            throw ArchiveError.cannotWrite
+        }
         var sealed = false
         defer {
             if !sealed {
                 try? compressor.close()
                 try? destination.close()
+                try? FileManager.default.removeItem(at: tempURL)
             }
         }
         try ArchiveStream.withEncodeStream(writingTo: compressor) { encoder in
@@ -116,6 +123,11 @@ enum BackupArchive {
         // Explicit, not `try?`: the last block flushes in `close`, so a truncated write must throw.
         try compressor.close()
         try destination.close()
+        if FileManager.default.fileExists(atPath: file.path) {
+            _ = try FileManager.default.replaceItemAt(file, withItemAt: tempURL)
+        } else {
+            try FileManager.default.moveItem(at: tempURL, to: file)
+        }
         sealed = true
     }
 

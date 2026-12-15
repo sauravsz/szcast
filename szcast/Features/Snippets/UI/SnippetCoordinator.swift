@@ -499,7 +499,13 @@ final class SnippetCoordinator {
             .sorted { $0.createdAt > $1.createdAt }
             .prefix(Self.clipboardHistoryDepth)
             .compactMap(\.text)
-        if let current = NSPasteboard.general.string(forType: .string), current != history.first {
+        let pb = NSPasteboard.general
+        let pbTypes = pb.types.map(Set.init) ?? []
+        if !pbTypes.contains(ClipboardManager.internalType),
+            pbTypes.isDisjoint(with: ClipboardManager.sensitiveTypes),
+            let current = pb.string(forType: .string),
+            current != history.first
+        {
             history.insert(current, at: 0)
         }
         return history
@@ -583,8 +589,10 @@ final class SnippetCoordinator {
         Task {
             var context = context
             context.selection = await injector.copySelection(from: app) ?? ""
+            guard !Task.isCancelled else { return }
             let records = store.snippets
-            guard let record = records.first(where: { $0.id == id }) else { return }
+            guard let record = records.first(where: { $0.id == id && $0.snippet.isEnabled })
+            else { return }
             finishExpansion(
                 record,
                 records: records,

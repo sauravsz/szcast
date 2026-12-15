@@ -59,6 +59,10 @@ public enum DictationFileTranscriber {
         samples.reserveCapacity(16000 * 60 * 3)
 
         while reader.status == .reading {
+            if Task.isCancelled {
+                reader.cancelReading()
+                throw CancellationError()
+            }
             guard let sampleBuffer = trackOutput.copyNextSampleBuffer() else { break }
             guard let blockBuffer = CMSampleBufferGetDataBuffer(sampleBuffer) else { continue }
 

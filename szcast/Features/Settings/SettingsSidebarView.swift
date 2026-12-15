@@ -16,6 +16,7 @@ struct SettingsSidebarView: View {
         switch tab {
         case .totp: return settings.totpEnabled
         case .keesz: return settings.keeszEnabled
+        case .bitwarden: return settings.bitwardenEnabled
         case .duckDuckGoEmail: return settings.duckDuckGoEmailEnabled
         case .systemsReader: return settings.systemsReaderEnabled
         case .displayTweaks: return settings.displayTweaksEnabled

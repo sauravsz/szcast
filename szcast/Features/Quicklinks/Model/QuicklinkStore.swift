@@ -113,16 +113,30 @@ final class QuicklinkStore {
         for id in chatGPTIDs {
             syncChatGPTIcon(id: id, pngData: pngData, in: directory)
         }
-        for link in quicklinks where !chatGPTIDs.contains(link.id)
-            && (link.name.localizedCaseInsensitiveContains("chatgpt")
-                || link.link.localizedCaseInsensitiveContains("chatgpt.com"))
-        {
+        for link in quicklinks where !chatGPTIDs.contains(link.id) && isChatGPTHost(link.link) {
             syncChatGPTIcon(id: link.id, pngData: pngData, in: directory)
         }
     }
 
+    private func isChatGPTHost(_ rawLink: String) -> Bool {
+        guard let host = QuicklinkFaviconService.extractHost(from: rawLink) else { return false }
+        return host == "chatgpt.com"
+            || host.hasSuffix(".chatgpt.com")
+            || host == "chat.openai.com"
+    }
+
     private func syncChatGPTIcon(id: UUID, pngData: Data, in directory: URL) {
         let path = QuicklinkFaviconService.iconPath(for: id, in: directory)
+        if let existing = quicklink(id: id) {
+            if let existingPath = existing.iconPath, existingPath != path,
+                FileManager.default.fileExists(atPath: existingPath)
+            {
+                return
+            }
+            if existing.iconSymbol != nil, existing.iconPath == nil {
+                return
+            }
+        }
         let url = URL(fileURLWithPath: path)
         if (try? Data(contentsOf: url)) != pngData {
             try? pngData.write(to: url, options: .atomic)

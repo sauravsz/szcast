@@ -103,14 +103,20 @@ enum NoteMarkdownEditing {
             guard selection.length == 0, let index = markdown.lineIndex(at: selection.location)
             else { return nil }
             let line = markdown.lines[index]
-            guard let marker = line.markerRange, selection.location == line.contentRange.location,
+            let contentStart: Int =
+                if case .callout(_, _, true, let titleOffset) = line.kind {
+                    titleOffset
+                } else {
+                    line.contentRange.location
+                }
+            guard let marker = line.markerRange, selection.location == contentStart,
                 selection.location > line.range.location
             else { return nil }
             switch line.kind {
             case .bullet, .ordered, .task:
                 guard line.level == 0 else { return outdent(selection) }
                 return renumbered(removing: marker, caret: line.range.location)
-            case .quote, .callout:
+            case .heading, .quote, .callout:
                 return NoteEditPlan(
                     range: marker, replacement: "",
                     selection: NSRange(location: line.range.location, length: 0))
@@ -196,24 +202,42 @@ enum NoteMarkdownEditing {
             guard selection.length == 0, let index = markdown.lineIndex(at: selection.location)
             else { return nil }
             let line = markdown.lines[index]
-            guard line.kind == .paragraph else { return nil }
-            let start = indentEnd(of: line)
-            let typed = selection.location - start
-            guard typed == 2 || typed == 3 else { return nil }
-            let prefix = NSRange(start..<selection.location)
-            guard ["[]", "[ ]"].contains(text.substring(with: prefix)) else { return nil }
-            let task = "- [ ] "
-            return NoteEditPlan(
-                range: prefix, replacement: task,
-                selection: NSRange(location: start + task.utf16.count, length: 0))
+            switch line.kind {
+            case .paragraph:
+                let start = indentEnd(of: line)
+                let typed = selection.location - start
+                guard typed == 2 || typed == 3 else { return nil }
+                let prefix = NSRange(start..<selection.location)
+                guard ["[]", "[ ]"].contains(text.substring(with: prefix)) else { return nil }
+                let task = "- [ ] "
+                return NoteEditPlan(
+                    range: prefix, replacement: task,
+                    selection: NSRange(location: start + task.utf16.count, length: 0))
+            case .bullet:
+                let start = line.contentRange.location
+                let typed = selection.location - start
+                guard typed == 2 || typed == 3 else { return nil }
+                let typedRange = NSRange(start..<selection.location)
+                guard ["[]", "[ ]"].contains(text.substring(with: typedRange)) else { return nil }
+                let bulletStart = indentEnd(of: line)
+                let bullet = text.substring(with: NSRange(location: bulletStart, length: 1))
+                let task = bullet + " [ ] "
+                let replaceRange = NSRange(bulletStart..<selection.location)
+                return NoteEditPlan(
+                    range: replaceRange, replacement: task,
+                    selection: NSRange(location: bulletStart + task.utf16.count, length: 0))
+            default:
+                return nil
+            }
         }
 
         // MARK: - Headings, inline styles, links
 
         func setHeading(_ level: Int, in selection: NSRange) -> NoteEditPlan? {
+            let indexes = markdown.lineIndexes(intersecting: selection)
             var edits: [Edit] = []
             var handled = false
-            for index in markdown.lineIndexes(intersecting: selection) {
+            for index in indexes {
                 let line = markdown.lines[index]
                 switch line.kind {
                 case .heading(let current):
@@ -221,7 +245,9 @@ enum NoteMarkdownEditing {
                     guard let marker = line.markerRange else { continue }
                     edits.append(
                         Edit(range: marker, replacement: Self.headingMarker(current == level ? 0 : level)))
-                case .paragraph:
+                case .blank where indexes.count > 1:
+                    continue
+                case .blank, .paragraph:
                     handled = true
                     guard level > 0 else { continue }
                     let indentation = NSRange(line.range.location..<indentEnd(of: line))
@@ -239,6 +265,11 @@ enum NoteMarkdownEditing {
             guard range.length > 0 else {
                 if let span = removableSpan(style, at: range, in: line) {
                     return unwrap(span, style, selection: range)
+                }
+                if let emptyPair = emptyDelimiterPairRange(style, at: range.location, in: line) {
+                    return NoteEditPlan(
+                        range: emptyPair, replacement: "",
+                        selection: NSRange(location: emptyPair.location, length: 0))
                 }
                 return wrap(word(at: range.location, in: line), style, caret: range.location)
             }
@@ -303,6 +334,22 @@ enum NoteMarkdownEditing {
             return markdown.inlines(of: line).last {
                 Self.matches($0.kind, style) && ($0.contentRange == trimmed || $0.range == trimmed)
             }
+        }
+
+        private func emptyDelimiterPairRange(
+            _ style: NoteEditAction.InlineStyle, at caret: Int, in line: Line
+        ) -> NSRange? {
+            let delimiter = Self.delimiter(for: style)
+            let len = delimiter.utf16.count
+            guard caret - len >= line.contentRange.location,
+                caret + len <= NSMaxRange(line.contentRange)
+            else { return nil }
+            let left = NSRange(location: caret - len, length: len)
+            let right = NSRange(location: caret, length: len)
+            guard text.substring(with: left) == delimiter,
+                text.substring(with: right) == delimiter
+            else { return nil }
+            return NSRange(location: left.location, length: len * 2)
         }
 
         private func removableLink(at range: NSRange, in line: Line) -> NoteMarkdown.Inline? {
@@ -493,6 +540,7 @@ enum NoteMarkdownEditing {
                 result.inlineStyles = Set(
                     NoteEditAction.InlineStyle.allCases.filter {
                         removableSpan($0, at: range, in: line) != nil
+                            || (range.length == 0 && emptyDelimiterPairRange($0, at: range.location, in: line) != nil)
                     })
                 result.isLink = removableLink(at: range, in: line) != nil
             }

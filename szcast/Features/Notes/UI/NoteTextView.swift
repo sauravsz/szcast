@@ -26,12 +26,16 @@ final class NoteTextView: NSTextView, InjectableTextView {
     /// One undoable replacement that reaches `textDidChange`, so autosave and restyling see it.
     @discardableResult
     func performEdit(_ plan: NoteEditPlan) -> Bool {
+        if plan.range.length == 0 && plan.replacement.isEmpty {
+            setSelectedRange(plan.selection)
+            return true
+        }
         breakUndoCoalescing()
         guard let textStorage, shouldChangeText(in: plan.range, replacementString: plan.replacement)
         else { return false }
         textStorage.replaceCharacters(in: plan.range, with: plan.replacement)
-        didChangeText()
         setSelectedRange(plan.selection)
+        didChangeText()
         breakUndoCoalescing()
         return true
     }
@@ -190,6 +194,10 @@ final class NoteTextView: NSTextView, InjectableTextView {
 
     override func moveBackward(_ sender: Any?) {
         steppingByCharacter { super.moveBackward(sender) }
+    }
+
+    override func moveForward(_ sender: Any?) {
+        steppingByCharacter { super.moveForward(sender) }
     }
 
     private func steppingByCharacter(_ move: () -> Void) {
@@ -409,15 +417,34 @@ final class NoteTextView: NSTextView, InjectableTextView {
         editing?.dragSelectionEnded()
     }
 
+    private var hoverTrackingArea: NSTrackingArea?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+    }
+
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        guard rendersMarkdown else { return }
         let point = containerPoint(for: event)
-        guard rendersMarkdown,
-            checkboxLine(atContainerPoint: point) != nil
-                || foldChevronLine(atContainerPoint: point) != nil
-                || codeCopyLine(atContainerPoint: point) != nil
-        else { return }
-        NSCursor.pointingHand.set()
+        if checkboxLine(atContainerPoint: point) != nil
+            || foldChevronLine(atContainerPoint: point) != nil
+            || codeCopyLine(atContainerPoint: point) != nil
+        {
+            NSCursor.pointingHand.set()
+        } else {
+            NSCursor.iBeam.set()
+        }
     }
 
     /// Toggles the task whose drawn box is under the point, leaving the caret where it was.
@@ -470,7 +497,9 @@ final class NoteTextView: NSTextView, InjectableTextView {
 
     private func foldChevronLine(atContainerPoint point: CGPoint) -> Int? {
         guard let editing, let content = textContentStorage,
-            let fragment = textLayoutManager?.textLayoutFragment(for: point) as? NoteBlockLayoutFragment,
+            let fragment = textLayoutManager?.textLayoutFragment(
+                for: CGPoint(x: max(1, point.x), y: point.y)
+            ) as? NoteBlockLayoutFragment,
             fragment.decoration.isFoldable
         else { return nil }
         let rect = NoteBlockDrawingHelpers.foldChevronContainerRect(
@@ -488,7 +517,9 @@ final class NoteTextView: NSTextView, InjectableTextView {
         else { return nil }
         let width = textContainer?.size.width ?? 400
         let rect = NoteBlockDrawingHelpers.copyPillContainerRect(
-            fragmentFrame: fragment.layoutFragmentFrame, containerWidth: width)
+            fragmentFrame: fragment.layoutFragmentFrame,
+            containerWidth: width,
+            bodyPointSize: editing.editorFontSize)
         guard rect.insetBy(dx: -4, dy: -4).contains(point) else { return nil }
         let start = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
         return editing.markdown.lineIndex(at: start)
@@ -607,6 +638,11 @@ final class NoteTextView: NSTextView, InjectableTextView {
         }
         ensureCompletionConfigured()
         completionController.refresh(in: self, availableNoteTitles: editing.availableNoteTitles)
+    }
+
+    func syncVisibleCompletions() {
+        guard completionController.isVisible else { return }
+        refreshCompletions()
     }
 
     func dismissCompletions() {

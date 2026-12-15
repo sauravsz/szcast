@@ -4,6 +4,12 @@ import OSLog
 actor DeepgramAudioService {
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DeepgramAudio")
     private static let endpoint = "https://api.deepgram.com/v1/listen"
+    nonisolated static let ephemeralSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
 
     enum DeepgramAudioError: LocalizedError {
         case missingAPIKey
@@ -79,7 +85,7 @@ actor DeepgramAudioService {
         request.timeoutInterval = 30.0
         request.httpBody = wavData
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await Self.ephemeralSession.data(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw DeepgramAudioError.decodingFailed
         }
@@ -196,7 +202,7 @@ actor DeepgramStreamingSession {
         var request = URLRequest(url: url)
         request.setValue("Token \(cleanKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
-        let ws = URLSession.shared.webSocketTask(with: request)
+        let ws = DeepgramAudioService.ephemeralSession.webSocketTask(with: request)
         self.task = ws
         self.failed = false
         self.started = true
@@ -273,20 +279,23 @@ actor DeepgramStreamingSession {
     }
 
     func finish() async -> String? {
-        guard !closed, !failed, !droppedEarlyAudio, let ws = task else {
+        guard !closed else { return nil }
+        guard !failed, !droppedEarlyAudio, let ws = task else {
+            let partial = joinedTranscripts()
             cancel()
-            return nil
+            return partial
         }
         isFinishing = true
         do {
             try await ws.send(.string("{\"type\":\"CloseStream\"}"))
         } catch {
+            let partial = joinedTranscripts()
             cancel()
-            return nil
+            return partial
         }
 
         let reader = receiveTask
-        let completed = await withTaskGroup(of: Bool.self) { group in
+        _ = await withTaskGroup(of: Bool.self) { group in
             group.addTask {
                 await reader?.value
                 return true
@@ -300,16 +309,16 @@ actor DeepgramStreamingSession {
             return first
         }
 
-        guard completed, !closed else {
-            cancel()
-            return nil
-        }
+        let out = joinedTranscripts()
+        cancel()
+        return out
+    }
 
+    private func joinedTranscripts() -> String? {
         let out = transcripts
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        cancel()
         return out.isEmpty ? nil : out
     }
 

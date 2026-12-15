@@ -28,8 +28,22 @@ final class CleanKeyboardService {
     private(set) var remainingSeconds: Int = 0
     private var countdownTimer: Timer?
     private var escapeHoldTimer: Timer?
+    private var workspaceObservers: [NSObjectProtocol] = []
 
-    init() {}
+    init() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let sleepObs = wsCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stopCleaning() }
+        }
+        let screenObs = wsCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.stopCleaning() }
+        }
+        workspaceObservers = [sleepObs, screenObs]
+    }
 
     func startCleaning(duration: Int = 60) {
         guard !isCleaning else { return }
@@ -120,10 +134,20 @@ final class CleanKeyboardService {
                    (1 << CGEventType.keyUp.rawValue) |
                    (1 << CGEventType.flagsChanged.rawValue)
 
-        let callback: CGEventTapCallBack = { proxy, type, event, refcon in
-            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
-            let service = Unmanaged<CleanKeyboardService>.fromOpaque(refcon).takeUnretainedValue()
-            return service.handleEvent(proxy: proxy, type: type, event: event)
+        let callback: CGEventTapCallBack = { _, type, event, refcon in
+            guard let refcon else { return Unmanaged.passUnretained(event) }
+            let serviceAddress = UInt(bitPattern: refcon)
+            let typeRaw = type.rawValue
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            let flagsRaw = event.flags.rawValue
+            let shouldPassThrough = MainActor.assumeIsolated {
+                guard let pointer = UnsafeMutableRawPointer(bitPattern: serviceAddress) else {
+                    return true
+                }
+                let service = Unmanaged<CleanKeyboardService>.fromOpaque(pointer).takeUnretainedValue()
+                return service.shouldPassEvent(typeRaw: typeRaw, keyCode: keyCode, flagsRaw: flagsRaw)
+            }
+            return shouldPassThrough ? Unmanaged.passUnretained(event) : nil
         }
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
@@ -159,23 +183,25 @@ final class CleanKeyboardService {
         }
     }
 
-    private func handleEvent(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    private func shouldPassEvent(typeRaw: UInt32, keyCode: Int64, flagsRaw: UInt64) -> Bool {
+        guard let type = CGEventType(rawValue: typeRaw) else { return false }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            escapeHoldTimer?.invalidate()
+            escapeHoldTimer = nil
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
-            return Unmanaged.passUnretained(event)
+            return true
         }
 
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-        let flags = event.flags
+        let flags = CGEventFlags(rawValue: flagsRaw)
 
         // 1. Control + U unlock shortcut (kVK_ANSI_U = 32)
         if flags.contains(.maskControl) && keyCode == 32 {
             Task { @MainActor in
                 self.stopCleaning()
             }
-            return nil
+            return false
         }
 
         // 2. Escape hold detection (kVK_Escape = 53)
@@ -194,10 +220,10 @@ final class CleanKeyboardService {
                 escapeHoldTimer?.invalidate()
                 escapeHoldTimer = nil
             }
-            return nil
+            return false
         }
 
         // Drop all other keyboard events
-        return nil
+        return false
     }
 }

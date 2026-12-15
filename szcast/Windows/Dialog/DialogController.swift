@@ -348,7 +348,7 @@ final class DialogController: NSObject, NSWindowDelegate {
 
     /// Click-away resolves as a dismissal rather than leaving an orphaned dialog behind.
     func windowDidResignKey(_ notification: Notification) {
-        guard let panel, notification.object as? NSWindow === panel else { return }
+        guard let panel, notification.object as? NSWindow === panel, panel.isVisible else { return }
         panel.onKey?(.cancel)
     }
 }

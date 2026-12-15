@@ -43,17 +43,26 @@ enum NoteTitle {
         of line: NoteMarkdown.Line, in markdown: NoteMarkdown, text: NSString
     ) -> String {
         switch line.kind {
-        case .blank, .rule, .fenceOpen, .fenceClose: return ""
+        case .blank, .rule, .fenceOpen, .fenceClose, .frontmatter: return ""
         default: break
         }
+        var contentStart = line.contentRange.location
+        if case .callout(_, _, true, let titleOffset) = line.kind {
+            contentStart = min(titleOffset, NSMaxRange(line.contentRange))
+        }
+        let contentEnd = NSMaxRange(line.contentRange)
+        guard contentStart <= contentEnd, contentEnd <= text.length else { return "" }
         var visible = ""
-        var cursor = line.contentRange.location
+        var cursor = contentStart
         let markers = markdown.inlines(of: line).flatMap(\.markerRanges)
         for marker in markers.sorted(by: { $0.location < $1.location }) {
+            guard marker.location >= cursor, NSMaxRange(marker) <= contentEnd else { continue }
             visible += text.substring(with: NSRange(cursor..<marker.location))
             cursor = NSMaxRange(marker)
         }
-        visible += text.substring(with: NSRange(cursor..<NSMaxRange(line.contentRange)))
+        if cursor < contentEnd {
+            visible += text.substring(with: NSRange(cursor..<contentEnd))
+        }
         return visible.trimmingCharacters(in: .whitespaces)
     }
 }

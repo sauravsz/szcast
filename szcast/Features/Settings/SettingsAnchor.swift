@@ -162,6 +162,9 @@ extension SettingsAnchor {
     static let keeszVault = Self(tab: .keesz, title: "KeeSZ")
     static let keeszCommands = Self(tab: .keesz, title: "Commands")
     static let keeszDatabase = Self(tab: .keesz, title: "Database & Master Password")
+    static let bitwardenVault = Self(tab: .bitwarden, title: "Bitwarden")
+    static let bitwardenCommands = Self(tab: .bitwarden, title: "Commands")
+    static let bitwardenAccount = Self(tab: .bitwarden, title: "Account & Sync")
 
     static let stats = Self(tab: .stats, title: "System Stats")
     static let statsModules = Self(tab: .stats, title: "Modules")

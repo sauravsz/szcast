@@ -82,6 +82,7 @@ enum CommandID: String, CaseIterable, Sendable {
     case saveSelectionToSystemsReader = "command:save-selection-to-systems-reader"
     case cleanKeyboard = "command:clean-keyboard"
     case keesz = "command:keesz"
+    case bitwarden = "command:bitwarden"
     case systemStats = "command:system-stats"
     case dictationInsights = "command:dictation-insights"
     case switchTranscriptionModel = "command:switch-transcription-model"
@@ -198,6 +199,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .saveSelectionToSystemsReader: return "Save Selection to Systems Reader"
         case .cleanKeyboard: return "Clean Keyboard Mode"
         case .keesz: return "KeeSZ"
+        case .bitwarden: return "Bitwarden"
         case .systemStats: return "System Stats"
         case .dictationInsights: return "Dictation Insights"
         case .switchTranscriptionModel: return "Switch Transcription Model"
@@ -289,6 +291,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .saveSelectionToSystemsReader: return "text.cursor"
         case .cleanKeyboard: return "lock.shield"
         case .keesz: return "lock.fill"
+        case .bitwarden: return "shield.lefthalf.filled"
         case .systemStats: return "gauge.with.needle"
         case .dictationInsights: return "chart.bar.xaxis"
         case .switchTranscriptionModel: return "cpu"
@@ -367,6 +370,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .saveSelectionToSystemsReader: ["systems reader", "save selection", "selection", "highlight", "quote"]
         case .cleanKeyboard: ["clean keyboard", "lock keyboard", "wipe keyboard", "clean"]
         case .keesz: ["keesz", "kdbx", "kdb", "password", "passwords", "credentials", "vault"]
+        case .bitwarden: ["bitwarden", "vaultwarden", "bw", "password", "passwords", "credentials", "vault", "2fa"]
         case .systemStats: ["stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"]
         case .dictationInsights: ["insights", "wpm", "words per minute", "dictation insights", "dictation dashboard", "streak"]
         case .switchTranscriptionModel: [

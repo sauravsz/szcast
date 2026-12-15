@@ -203,7 +203,7 @@ final class ClipboardManager {
         store.addText(text, sourceBundleID: sourceBundleID)
     }
 
-    private static let maxImportedHTMLBytes = 256 * 1024
+    private static let maxImportedHTMLBytes = 64 * 1024
 
     static func plainText(fromRichTextOn pasteboard: NSPasteboard) -> String? {
         if let rtf = pasteboard.data(forType: .rtf) {

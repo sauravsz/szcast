@@ -56,6 +56,10 @@ final class ExtensionWebSocketBridge: NSObject, Sendable, URLSessionWebSocketDel
             connection.opening?.resume(throwing: SocketError.closed)
             connection.task.cancel(with: .goingAway, reason: nil)
         }
+        sessionBox.withLock { box in
+            box?.invalidateAndCancel()
+            box = nil
+        }
     }
 
     // MARK: - Calls
@@ -76,9 +80,19 @@ final class ExtensionWebSocketBridge: NSObject, Sendable, URLSessionWebSocketDel
         }
         let task = session().webSocketTask(with: request)
         let id = task.taskIdentifier
-        let negotiated = try await withCheckedThrowingContinuation { continuation in
-            connections.withLock { $0[id] = Connection(task: task, opening: continuation) }
-            task.resume()
+        let negotiated = try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                connections.withLock { $0[id] = Connection(task: task, opening: continuation) }
+                if Task.isCancelled {
+                    finishOpening(id: id, result: .failure(CancellationError()))
+                    task.cancel(with: .goingAway, reason: nil)
+                } else {
+                    task.resume()
+                }
+            }
+        } onCancel: {
+            finishOpening(id: id, result: .failure(CancellationError()))
+            task.cancel(with: .goingAway, reason: nil)
         }
         return ["id": id, "protocol": negotiated]
     }
@@ -127,6 +141,7 @@ final class ExtensionWebSocketBridge: NSObject, Sendable, URLSessionWebSocketDel
 
     private func close(id: Int, code: Int, reason: String) {
         guard let connection = connections.withLock({ $0.removeValue(forKey: id) }) else { return }
+        connection.opening?.resume(throwing: SocketError.closed)
         let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: code) ?? .normalClosure
         connection.task.cancel(with: closeCode, reason: reason.data(using: .utf8))
     }

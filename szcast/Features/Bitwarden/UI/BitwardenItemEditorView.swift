@@ -1,0 +1,376 @@
+import SwiftUI
+
+/// Create and Edit form for Bitwarden Logins, Secure Notes, Cards, and Identities.
+struct BitwardenItemEditorView: View {
+    @Bindable var service: BitwardenService
+
+    @State private var showGenerator: Bool = false
+    @State private var generatorConfig = KdbxPasswordGenerator.Config()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            editorHeader
+            Divider().overlay(BitwardenPalette.borderSubtle)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    commonFields
+                    typeSpecificFields
+                    customFieldsEditor
+                    notesEditor
+                    if let errorMessage = service.errorMessage {
+                        Text(errorMessage)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(BitwardenPalette.danger)
+                    }
+                }
+                .padding(16)
+            }
+            Divider().overlay(BitwardenPalette.borderSubtle)
+            editorFooter
+        }
+    }
+
+    private var isCreating: Bool {
+        if case .createItem = service.activeFormMode { return true }
+        return false
+    }
+
+    private var draftBinding: Binding<BitwardenItemDraft> {
+        Binding(
+            get: { service.editorDraft ?? BitwardenItemDraft() },
+            set: { service.editorDraft = $0 })
+    }
+
+    private var editorHeader: some View {
+        HStack(spacing: 10) {
+            Text(isCreating ? String(localized: "New Bitwarden Item") : String(localized: "Edit Bitwarden Item"))
+                .font(.system(size: 13.5, weight: .semibold))
+
+            if isCreating {
+                Picker("", selection: draftBinding.type) {
+                    ForEach(BitwardenItem.ItemType.allCases) { type in
+                        Text(type.displayName).tag(type)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+            }
+
+            Spacer(minLength: 0)
+
+            Toggle(String(localized: "Favorite"), isOn: draftBinding.favorite)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+
+            Toggle(String(localized: "Reprompt"), isOn: draftBinding.reprompt)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 11.5))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(BitwardenPalette.surfaceElevated.opacity(0.6))
+    }
+
+    private var commonFields: some View {
+        HStack(spacing: 10) {
+            labeledField(String(localized: "Name")) {
+                TextField(String(localized: "Item name"), text: draftBinding.name)
+                    .textFieldStyle(.plain)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(String(localized: "Folder"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(BitwardenPalette.textSecondary)
+                Picker("", selection: draftBinding.folderId) {
+                    Text(String(localized: "No Folder")).tag(String?.none)
+                    ForEach(service.folders) { folder in
+                        Text(folder.name).tag(String?.some(folder.id))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(minWidth: 150)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var typeSpecificFields: some View {
+        let type = draftBinding.wrappedValue.type
+        switch type {
+        case .login:
+            VStack(alignment: .leading, spacing: 10) {
+                labeledField(String(localized: "Username")) {
+                    TextField("username or email", text: draftBinding.username)
+                        .textFieldStyle(.plain)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(String(localized: "Password"))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(BitwardenPalette.textSecondary)
+                        Spacer(minLength: 0)
+                        strengthBadge(for: draftBinding.wrappedValue.password)
+                        Button(String(localized: "Generate")) {
+                            showGenerator.toggle()
+                        }
+                        .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
+                        .popover(isPresented: $showGenerator, arrowEdge: .trailing) {
+                            generatorPopover
+                        }
+                    }
+                    RevealableSecureField(
+                        title: String(localized: "Password"),
+                        text: draftBinding.password,
+                        prompt: Text(String(localized: "Password")))
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
+                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                }
+                labeledField(String(localized: "Website URIs (one per line)")) {
+                    TextEditor(text: draftBinding.urisText)
+                        .font(.system(size: 12, design: .monospaced))
+                        .scrollContentBackground(.hidden)
+                        .frame(height: 52)
+                }
+                labeledField(String(localized: "Authenticator Secret (TOTP or otpauth://)")) {
+                    TextField("JBSWY3DPEHPK3PXP", text: draftBinding.totpInput)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+            }
+
+        case .secureNote:
+            EmptyView()
+
+        case .card:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    labeledField(String(localized: "Cardholder Name")) {
+                        TextField("", text: draftBinding.card.cardholderName).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Brand")) {
+                        TextField("Visa / Mastercard", text: draftBinding.card.brand).textFieldStyle(.plain)
+                    }
+                }
+                labeledField(String(localized: "Number")) {
+                    TextField("4111...", text: draftBinding.card.number)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+                HStack(spacing: 10) {
+                    labeledField(String(localized: "Exp. Month")) {
+                        TextField("01..12", text: draftBinding.card.expMonth).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Exp. Year")) {
+                        TextField("2028", text: draftBinding.card.expYear).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Security Code (CVV)")) {
+                        RevealableSecureField(
+                            title: String(localized: "CVV"),
+                            text: draftBinding.card.code)
+                    }
+                }
+            }
+
+        case .identity:
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    labeledField(String(localized: "First Name")) {
+                        TextField("", text: draftBinding.identity.firstName).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Last Name")) {
+                        TextField("", text: draftBinding.identity.lastName).textFieldStyle(.plain)
+                    }
+                }
+                HStack(spacing: 10) {
+                    labeledField(String(localized: "Email")) {
+                        TextField("", text: draftBinding.identity.email).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Phone")) {
+                        TextField("", text: draftBinding.identity.phone).textFieldStyle(.plain)
+                    }
+                }
+                HStack(spacing: 10) {
+                    labeledField(String(localized: "Username")) {
+                        TextField("", text: draftBinding.identity.username).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Company")) {
+                        TextField("", text: draftBinding.identity.company).textFieldStyle(.plain)
+                    }
+                }
+                labeledField(String(localized: "Address Line 1")) {
+                    TextField("", text: draftBinding.identity.address1).textFieldStyle(.plain)
+                }
+                HStack(spacing: 10) {
+                    labeledField(String(localized: "City")) {
+                        TextField("", text: draftBinding.identity.city).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Postal Code")) {
+                        TextField("", text: draftBinding.identity.postalCode).textFieldStyle(.plain)
+                    }
+                    labeledField(String(localized: "Country")) {
+                        TextField("", text: draftBinding.identity.country).textFieldStyle(.plain)
+                    }
+                }
+                HStack(spacing: 10) {
+                    labeledField(String(localized: "SSN")) {
+                        RevealableSecureField(title: String(localized: "SSN"), text: draftBinding.identity.ssn)
+                    }
+                    labeledField(String(localized: "Passport Number")) {
+                        RevealableSecureField(
+                            title: String(localized: "Passport Number"),
+                            text: draftBinding.identity.passportNumber)
+                    }
+                    labeledField(String(localized: "License Number")) {
+                        RevealableSecureField(
+                            title: String(localized: "License Number"),
+                            text: draftBinding.identity.licenseNumber)
+                    }
+                }
+            }
+        }
+    }
+
+    private var customFieldsEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text(String(localized: "Custom Fields"))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(BitwardenPalette.textSecondary)
+                Spacer(minLength: 0)
+                Button(String(localized: "Add Field")) {
+                    service.editorDraft?.fields.append(
+                        BitwardenItemDraft.CustomFieldDraft(name: "", value: "", type: .text))
+                }
+                .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
+            }
+
+            ForEach(draftBinding.fields) { $field in
+                HStack(spacing: 6) {
+                    TextField(String(localized: "Name"), text: $field.name)
+                        .textFieldStyle(.plain)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(BitwardenPalette.surfaceInput))
+                    TextField(String(localized: "Value"), text: $field.value)
+                        .textFieldStyle(.plain)
+                        .padding(6)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(BitwardenPalette.surfaceInput))
+                    Picker("", selection: $field.type) {
+                        Text(String(localized: "Text")).tag(BitwardenItem.FieldType.text)
+                        Text(String(localized: "Hidden")).tag(BitwardenItem.FieldType.hidden)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .frame(width: 82)
+                    Button {
+                        service.editorDraft?.fields.removeAll { $0.id == field.id }
+                    } label: {
+                        Image(systemName: "trash")
+                            .foregroundStyle(BitwardenPalette.danger)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var notesEditor: some View {
+        labeledField(String(localized: "Notes")) {
+            TextEditor(text: draftBinding.notes)
+                .font(.system(size: 12))
+                .scrollContentBackground(.hidden)
+                .frame(height: 76)
+        }
+    }
+
+    private var editorFooter: some View {
+        HStack {
+            Button(String(localized: "Cancel")) { service.cancelForm() }
+                .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
+            Spacer(minLength: 0)
+            Button {
+                Task { _ = await service.saveDraft() }
+            } label: {
+                if service.isSaving {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(String(localized: "Saving…"))
+                    }
+                } else {
+                    Text(String(localized: "Save (⌘↵)"))
+                }
+            }
+            .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
+            .disabled(service.isSaving)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(BitwardenPalette.surfaceElevated.opacity(0.6))
+    }
+
+    private var generatorPopover: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(String(localized: "Password Generator"))
+                    .font(.system(size: 12.5, weight: .semibold))
+                Spacer(minLength: 0)
+                Text("\(generatorConfig.length) chars")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            Slider(
+                value: Binding(
+                    get: { Double(generatorConfig.length) },
+                    set: { generatorConfig.length = Int($0) }),
+                in: 12...40,
+                step: 1)
+            Toggle(String(localized: "Uppercase (A-Z)"), isOn: $generatorConfig.includeUppercase)
+            Toggle(String(localized: "Lowercase (a-z)"), isOn: $generatorConfig.includeLowercase)
+            Toggle(String(localized: "Digits (0-9)"), isOn: $generatorConfig.includeDigits)
+            Toggle(String(localized: "Symbols (!@#$)"), isOn: $generatorConfig.includeSymbols)
+            Button(String(localized: "Generate & Use")) {
+                service.editorDraft?.password = KdbxPasswordGenerator.generate(config: generatorConfig)
+                showGenerator = false
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(14)
+        .frame(width: 240)
+    }
+
+    private func strengthBadge(for password: String) -> some View {
+        let strength = KdbxPasswordGenerator.strength(for: password)
+        let color: Color = switch strength {
+        case .weak: BitwardenPalette.danger
+        case .fair: BitwardenPalette.warning
+        case .strong: BitwardenPalette.accentMutedText
+        case .veryStrong: BitwardenPalette.success
+        }
+        let label: String = switch strength {
+        case .weak: String(localized: "Weak")
+        case .fair: String(localized: "Fair")
+        case .strong: String(localized: "Strong")
+        case .veryStrong: String(localized: "Very Strong")
+        }
+        return Text(label)
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(color)
+    }
+
+    private func labeledField<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(BitwardenPalette.textSecondary)
+            content()
+                .font(.system(size: 12))
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+        }
+    }
+}

@@ -238,6 +238,7 @@ enum AppSettingsKey: String, CaseIterable {
     case chatCodeFontFamily = "chatCodeFontFamily"
     case totpEnabled = "totpEnabled"
     case keeszEnabled = "keeszEnabled"
+    case bitwardenEnabled = "bitwardenEnabled"
     case duckDuckGoEmailEnabled = "duckDuckGoEmailEnabled"
     case systemsReaderEnabled = "systemsReaderEnabled"
     case systemsReaderBaseURL = "systemsReaderBaseURL"
@@ -272,4 +273,5 @@ enum AppSettingsKey: String, CaseIterable {
     case weatherUseFahrenheit = "weatherUseFahrenheit"
     case weatherDefaultCity = "weatherDefaultCity"
     case notesPinnedIDs = "notesPinnedIDs"
+    case displayTweaksV1Migrated = "displayTweaksV1Migrated"
 }

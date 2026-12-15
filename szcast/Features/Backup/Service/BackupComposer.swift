@@ -126,7 +126,9 @@ enum BackupComposer {
             if !BackupBundle.isSafeName(name)
                 || FileManager.default.fileExists(atPath: destination.path)
             {
-                name = UUID().uuidString + ".png"
+                let ext = (name as NSString).pathExtension
+                let suffix = ext.isEmpty ? "png" : ext
+                name = UUID().uuidString + "." + suffix
                 destination = bundle.clipboardImagesDirectory.appendingPathComponent(name)
             }
             if (try? FileManager.default.linkItem(at: source, to: destination)) == nil {
@@ -158,11 +160,18 @@ enum BackupComposer {
     {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? []
         var copied = 0
-        for name in names.sorted() where (name as NSString).pathExtension == "md" {
+        for name in names.sorted()
+            where (name as NSString).pathExtension.caseInsensitiveCompare("md") == .orderedSame
+        {
             guard BackupBundle.isSafeName(name) else { continue }
             // Resolved: a symlinked note must travel as a file, since the reader refuses links.
+            let resolved = source.appendingPathComponent(name).resolvingSymlinksInPath()
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDir),
+                !isDir.boolValue
+            else { continue }
             try FileManager.default.copyItem(
-                at: source.appendingPathComponent(name).resolvingSymlinksInPath(),
+                at: resolved,
                 to: destination.appendingPathComponent(name))
             copied += 1
         }

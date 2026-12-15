@@ -95,7 +95,10 @@ final class ExtensionStorage {
 
     init(directory: URL) {
         self.directory = directory
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700])
     }
 
     // MARK: - LocalStorage
@@ -209,11 +212,20 @@ final class ExtensionStorage {
     private func migrateTokensIfNeeded(extension name: String) {
         var current = store(for: name)
         guard !current.oauthTokens.isEmpty else { return }
+        var remaining: [String: String] = [:]
         for (provider, tokens) in current.oauthTokens {
-            try? KeychainSecretStore.extensionOAuthTokens.setSecret(
-                tokens, for: Self.tokenAccount(extension: name, provider: provider))
+            do {
+                try KeychainSecretStore.extensionOAuthTokens.setSecret(
+                    tokens, for: Self.tokenAccount(extension: name, provider: provider))
+                if !current.oauthProviders.contains(provider) {
+                    current.oauthProviders.append(provider)
+                }
+            } catch {
+                remaining[provider] = tokens
+            }
         }
-        current.oauthTokens = [:]
+        guard remaining.count < current.oauthTokens.count else { return }
+        current.oauthTokens = remaining
         stores[name] = current
         dirty.insert(name)
         scheduleFlush()
@@ -302,7 +314,9 @@ final class ExtensionStorage {
         dirty.removeAll()
         for name in pending {
             guard let store = stores[name], let data = try? JSONEncoder().encode(store) else { continue }
-            try? data.write(to: fileURL(for: name), options: .atomic)
+            let url = fileURL(for: name)
+            try? data.write(to: url, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
     }
 

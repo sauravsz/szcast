@@ -19,7 +19,7 @@ struct ExtendedFeaturesSettingsView: View {
 
             DashboardAnchorHeader(
                 anchor: .extendedFeatures,
-                trailingText: "\(enabledCount) of 9 active"
+                trailingText: "\(enabledCount) of 10 active"
             )
             .overlay(alignment: .leading) {
                 SettingsRowTitle(.extendedFeatures, "Extended Features Hub")
@@ -141,6 +141,21 @@ struct ExtendedFeaturesSettingsView: View {
                     targetTab: .keesz
                 )
 
+                // 8. Bitwarden
+                featureCard(
+                    title: "Bitwarden",
+                    subtitle: "Bitwarden & self-hosted Vaultwarden access with offline cache & Touch ID.",
+                    systemImage: "shield.lefthalf.filled",
+                    isOn: Binding(
+                        get: { settings.bitwardenEnabled },
+                        set: {
+                            settings.bitwardenEnabled = $0
+                            core.applyExtendedFeaturesPresence()
+                        }
+                    ),
+                    targetTab: .bitwarden
+                )
+
                 // 8. System Stats
                 featureCard(
                     title: "System Stats",
@@ -189,6 +204,7 @@ struct ExtendedFeaturesSettingsView: View {
             settings.duckDuckGoEmailEnabled,
             settings.totpEnabled,
             settings.keeszEnabled,
+            settings.bitwardenEnabled,
             settings.statsEnabled,
             settings.systemsReaderEnabled
         ].filter(\.self).count

@@ -164,6 +164,8 @@ struct RootPaletteView: View {
             return SystemsReaderSaveScreen(service: core.systemsReaderService)
         case .keesz:
             return KeeSZScreen(service: core.keeSZService, core: core, vm: vm)
+        case .bitwarden:
+            return BitwardenScreen(service: core.bitwardenService, core: core, vm: vm)
         case .systemStats:
             return StatsScreen(core: core, vm: vm)
         case .switchTranscriptionModel:
@@ -697,8 +699,11 @@ struct RootPaletteView: View {
             .onChange(of: vm.menuQuery) { menuQueryChanged() }
             .onDisappear {
                 emojiAISearch.cancel()
-                menuPanel.hide()
+                if menuOpen { closeMenus() } else { menuPanel.hide() }
                 (hostWindow as? PalettePanel)?.onHeaderFieldBoundaryArrow = nil
+            }
+            .onChange(of: hostWindow == nil) { _, detached in
+                if detached, menuOpen { closeMenus() }
             }
             // The first show builds this view after `prepare`, so no handler saw that reset.
             .onAppear {
@@ -836,8 +841,9 @@ struct RootPaletteView: View {
                 let screen = screen
                 guard command || option else {
                     guard !vm.isComposing else { return .ignored }
-                    // The fallback for a hidden-field screen with no control focused to answer.
-                    let answersWithoutFocus = screen.hidesSearchField && screen.rows.isEmpty
+                    // The fallback for a hidden-field screen or focused inline argument field.
+                    let answersWithoutFocus =
+                        (screen.hidesSearchField && screen.rows.isEmpty) || argumentFocused != nil
                     guard searchFocused || answersWithoutFocus else { return .ignored }
                     activateSelection()
                     return .handled

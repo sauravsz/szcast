@@ -70,8 +70,17 @@ enum NoteBlockDrawingHelpers {
         }
     }
 
-    static func copyPillContainerRect(fragmentFrame: CGRect, containerWidth: CGFloat) -> CGRect {
-        let width: CGFloat = 46
+    static func copyPillContainerRect(
+        fragmentFrame: CGRect,
+        containerWidth: CGFloat,
+        isCopied: Bool = false,
+        bodyPointSize: CGFloat = 14
+    ) -> CGRect {
+        let label = isCopied ? "Copied" : "Copy"
+        let clampedSize = min(max(bodyPointSize, 11), 28)
+        let badgeFont = NSFont.systemFont(ofSize: max(9, round(clampedSize * 0.72)), weight: .semibold)
+        let copySize = (label as NSString).size(withAttributes: [.font: badgeFont])
+        let width = max(40, ceil(copySize.width) + copyPillHorizontalPadding * 2)
         let height: CGFloat = copyPillHeight
         let x = max(8, containerWidth - width - copyPillRightInset)
         let y = fragmentFrame.minY + max(2, (fragmentFrame.height - height) / 2)

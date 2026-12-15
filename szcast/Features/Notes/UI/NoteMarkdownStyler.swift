@@ -33,16 +33,25 @@ enum NoteMarkdownStyler {
         ]
     }
 
+    static func typingAttributes(
+        at selection: NSRange, in markdown: NoteMarkdown, baseSize: CGFloat
+    ) -> Attributes {
+        var attrs = literal(baseSize: baseSize)
+        guard selection.location != NSNotFound,
+            let lineIndex = markdown.lineIndex(at: selection.location),
+            case .heading(let level) = markdown.lines[lineIndex].kind
+        else { return attrs }
+        attrs[.font] = NoteMarkdownTypography.heading(level, baseSize: baseSize)
+        return attrs
+    }
+
     private static let hidden: Attributes = [
         .font: NoteMarkdownTypography.hidden,
         .foregroundColor: NSColor.clear
     ]
 
-    private static func hiddenEmptyListMarker(baseSize: CGFloat) -> Attributes {
-        [
-            .font: NoteMarkdownTypography.body(baseSize: baseSize),
-            .foregroundColor: NSColor.clear
-        ]
+    private static func defaultLineHeight(for font: NSFont) -> CGFloat {
+        ceil(font.ascender - font.descender + font.leading)
     }
 
     private static let quoteStep = Theme.Size.markdownQuoteBar + Theme.Spacing.lg
@@ -101,13 +110,17 @@ enum NoteMarkdownStyler {
             }
 
         case .heading(let level):
-            base[.font] = NoteMarkdownTypography.heading(level, baseSize: baseSize)
+            let headingFont = NoteMarkdownTypography.heading(level, baseSize: baseSize)
+            base[.font] = headingFont
             base[.paragraphStyle] = paragraph {
                 $0.paragraphSpacingBefore =
                     (index == 0 || previousKind == .blank) ? 0
                     : (level <= 2 ? Theme.Spacing.xl : Theme.Spacing.md)
                 $0.paragraphSpacing =
                     (nextKind == nil || nextKind == .blank) ? 0 : Theme.Spacing.xs
+                if line.contentRange.length == 0 {
+                    $0.minimumLineHeight = defaultLineHeight(for: headingFont)
+                }
             }
             if let marker = line.markerRange {
                 runs.append((marker, hidden))
@@ -140,20 +153,21 @@ enum NoteMarkdownStyler {
                     listItemSpacing
                 }
 
+            let minHeight = line.contentRange.length == 0 ? defaultLineHeight(for: lineFontForSpacing) : 0
             base[.paragraphStyle] =
                 revealsMarker
                 ? hanging(
                     line.markerRange, in: text, contentIndent: indent, baseSize: baseSize,
                     spacingBefore: beforeGap, spacingAfter: afterGap)
-                : indented(by: indent, spacingBefore: beforeGap, spacingAfter: afterGap)
+                : indented(
+                    by: indent, spacingBefore: beforeGap, spacingAfter: afterGap,
+                    minimumLineHeight: minHeight)
 
             if let marker = line.markerRange {
                 if revealsMarker {
                     runs.append((marker, [.foregroundColor: color(Theme.Colors.textSecondary)]))
                 } else {
-                    let isEmpty = line.contentRange.length == 0
-                    let look = isEmpty ? hiddenEmptyListMarker(baseSize: baseSize) : hidden
-                    runs.append((marker, look))
+                    runs.append((marker, hidden))
                 }
             }
             if case .task(let checked) = line.kind, checked {
@@ -180,8 +194,10 @@ enum NoteMarkdownStyler {
             if let marker = line.markerRange {
                 runs.append((marker, hidden))
             }
+            let minHeight = line.contentRange.length == 0 ? defaultLineHeight(for: lineFontForSpacing) : 0
             base[.paragraphStyle] = indented(
-                by: CGFloat(depth) * quoteStep, spacingBefore: beforeGap, spacingAfter: afterGap)
+                by: CGFloat(depth) * quoteStep, spacingBefore: beforeGap, spacingAfter: afterGap,
+                minimumLineHeight: minHeight)
             base[.noteBlockDecoration] = decoration(
                 .quote(depth: depth), fill: Theme.Colors.border, ink: Theme.Colors.border,
                 baseSize: baseSize)
@@ -195,15 +211,21 @@ enum NoteMarkdownStyler {
                 (edge == .bottom || edge == .single)
                 ? (nextKind == .blank || nextKind == nil ? 0 : Theme.Spacing.sm)
                 : Theme.Spacing.xxs
+            let titleLen = NSMaxRange(line.contentRange) - titleOffset
+            let isEmptyCalloutLine = isHeader ? titleLen <= 0 : line.contentRange.length == 0
+            let calloutFont = isHeader
+                ? NoteMarkdownTypography.calloutTitle(baseSize: baseSize)
+                : lineFontForSpacing
+            let minHeight = isEmptyCalloutLine ? defaultLineHeight(for: calloutFont) : 0
             base[.paragraphStyle] = indented(
-                by: indent, spacingBefore: beforeGap, spacingAfter: afterGap)
+                by: indent, spacingBefore: beforeGap, spacingAfter: afterGap,
+                minimumLineHeight: minHeight)
             if let marker = line.markerRange {
                 runs.append((marker, hidden))
             }
             let tint = NoteBlockDrawingHelpers.calloutColor(for: kind)
             if isHeader {
-                base[.font] = NoteMarkdownTypography.calloutTitle(baseSize: baseSize)
-                let titleLen = NSMaxRange(line.contentRange) - titleOffset
+                base[.font] = calloutFont
                 if titleLen > 0 {
                     runs.append(
                         (NSRange(location: titleOffset, length: titleLen), [.foregroundColor: tint]))
@@ -592,13 +614,15 @@ enum NoteMarkdownStyler {
     }
 
     private static func indented(
-        by indent: CGFloat, spacingBefore: CGFloat = 0, spacingAfter: CGFloat = 0
+        by indent: CGFloat, spacingBefore: CGFloat = 0, spacingAfter: CGFloat = 0,
+        minimumLineHeight: CGFloat = 0
     ) -> NSParagraphStyle {
         paragraph {
             $0.firstLineHeadIndent = indent
             $0.headIndent = indent
             $0.paragraphSpacingBefore = spacingBefore
             $0.paragraphSpacing = spacingAfter
+            if minimumLineHeight > 0 { $0.minimumLineHeight = minimumLineHeight }
         }
     }
 

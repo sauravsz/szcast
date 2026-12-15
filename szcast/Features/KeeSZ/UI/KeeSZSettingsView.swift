@@ -376,7 +376,7 @@ struct KeeSZSettingsView: View {
                 Text("Auto-lock vault after idle")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Also locks immediately when your Mac sleeps or screen locks.")
+                Text("Locks on short timeouts or Mac sleep; 24 hours keeps unlocked across short sleep.")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
@@ -391,10 +391,11 @@ struct KeeSZSettingsView: View {
                     Text("15 minutes").tag(15)
                     Text("30 minutes").tag(30)
                     Text("60 minutes").tag(60)
+                    Text("24 hours (1 day)").tag(1440)
                     Text("Never").tag(0)
                 }
                 .labelsHidden()
-                .frame(width: 140)
+                .frame(width: 170)
             }
 
             DashboardDivider()

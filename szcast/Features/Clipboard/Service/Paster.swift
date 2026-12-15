@@ -17,9 +17,11 @@ enum Paster {
         _ item: ClipboardItem, store: ClipboardStore, previousApp: NSRunningApplication?
     ) -> Bool {
         guard write(item, store: store) else { return false }
+        let expectedChangeCount = NSPasteboard.general.changeCount
         store.promote(item)
         previousApp?.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + activationDelay) {
+            guard NSPasteboard.general.changeCount == expectedChangeCount else { return }
             postCommandV()
         }
         return true
@@ -274,6 +276,7 @@ enum Paster {
             app?.activate()
             let delayMs = (app == nil || app?.bundleIdentifier == Bundle.main.bundleIdentifier) ? 50 : 120
             try? await Task.sleep(for: .milliseconds(delayMs))
+            guard !Task.isCancelled else { return }
             guard NSPasteboard.general.changeCount == writtenChangeCount else {
                 completion(.fallback(.suppressedByNewerWrite))
                 return
@@ -411,8 +414,10 @@ enum Paster {
     @MainActor
     static func pasteFile(_ url: URL, previousApp: NSRunningApplication?) {
         PasteboardFiles.write(url, to: .general)
+        let expectedChangeCount = NSPasteboard.general.changeCount
         previousApp?.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + activationDelay) {
+            guard NSPasteboard.general.changeCount == expectedChangeCount else { return }
             postCommandV()
         }
     }
@@ -425,9 +430,10 @@ enum Paster {
     /// String counterpart of `pasteInPlace`; the palette stays frontmost.
     @MainActor
     static func pasteStringInPlace(_ text: String, into app: NSRunningApplication?) {
-        writeString(text)
+        let expectedChangeCount = writeStringReturningChangeCount(text)
         guard let pid = app?.processIdentifier else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + directPostDelay) {
+            guard NSPasteboard.general.changeCount == expectedChangeCount else { return }
             postCommandV(toPid: pid)
         }
     }
@@ -493,8 +499,10 @@ enum Paster {
         _ item: ClipboardItem, store: ClipboardStore, into app: NSRunningApplication?
     ) -> Bool {
         guard write(item, store: store) else { return false }
+        let expectedChangeCount = NSPasteboard.general.changeCount
         if let pid = app?.processIdentifier {
             DispatchQueue.main.asyncAfter(deadline: .now() + directPostDelay) {
+                guard NSPasteboard.general.changeCount == expectedChangeCount else { return }
                 postCommandV(toPid: pid)
             }
         }

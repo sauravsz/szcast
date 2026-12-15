@@ -107,8 +107,8 @@ final class NotesStore {
     func flush() async -> Bool {
         saveDebounce?.cancel()
         saveDebounce = nil
-        // Two rounds: one for a write already in flight, one for an edit that landed while it ran.
-        for _ in 0..<2 {
+        // Bounded multi-round flush: drains any edits that landed while a write was already in flight.
+        for _ in 0..<16 {
             if let saveTask {
                 await saveTask.value
                 continue

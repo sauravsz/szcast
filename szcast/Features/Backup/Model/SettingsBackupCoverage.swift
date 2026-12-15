@@ -407,6 +407,8 @@ enum SettingsBackupCoverage {
             "Extended feature toggle state.",
         AppSettingsKey.keeszEnabled.rawValue:
             "Extended feature toggle state.",
+        AppSettingsKey.bitwardenEnabled.rawValue:
+            "Extended feature toggle state.",
         AppSettingsKey.duckDuckGoEmailEnabled.rawValue:
             "Extended feature toggle state.",
         AppSettingsKey.systemsReaderEnabled.rawValue:
@@ -450,6 +452,8 @@ enum SettingsBackupCoverage {
         AppSettingsKey.rootWidgetSlotsJSON.rawValue:
             "Widget layout may reference installed extensions local to this Mac.",
         AppSettingsKey.notesPinnedIDs.rawValue:
-            "Pinned note identifiers reference local note files in this Mac's Notes folder."
+            "Pinned note identifiers reference local note files in this Mac's Notes folder.",
+        AppSettingsKey.displayTweaksV1Migrated.rawValue:
+            "One-time migration marker for Display Tweaks 0–100 slider scale."
     ]
 }

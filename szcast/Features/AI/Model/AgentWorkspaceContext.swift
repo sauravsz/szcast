@@ -209,15 +209,15 @@ enum WorkDirectoryFileIndex {
 /// Workspace path canonicalization and mandatory credential/secret redaction guards.
 enum AgentPathSafety {
     private static let forbiddenPathFragments = [
-        ".kdbx", ".kdb", ".keyx", ".keyfile", "keesz",
-        ".secrets.sealed", "totp-secrets", "szcast/totp", ".2fas", ".1pux",
-        "com.sauravsz.szcast.keesz", "com.sauravsz.szcast.totp",
+        ".kdbx", ".kdb", ".keyx", ".keyfile", "keesz", "bitwarden", "vault-cache.json",
+        ".secrets.sealed", "totp-secrets", "bitwarden-secrets", "szcast/totp", ".2fas", ".1pux",
+        "com.sauravsz.szcast.keesz", "com.sauravsz.szcast.bitwarden", "com.sauravsz.szcast.totp",
         "/.ssh/", "/library/keychains/"
     ]
 
     private static let forbiddenCommandPatterns = [
-        ".kdbx", ".kdb", ".keyx", "keesz", "accounts.json", ".secrets.sealed",
-        "totp-secrets", ".2fas", ".1pux",
+        ".kdbx", ".kdb", ".keyx", "keesz", "bitwarden", "vault-cache.json", "accounts.json", ".secrets.sealed",
+        "totp-secrets", "bitwarden-secrets", ".2fas", ".1pux",
         "security find-generic-password", "security find-internet-password",
         "security dump-keychain"
     ]
@@ -255,6 +255,13 @@ enum AgentPathSafety {
 
     static func containsForbiddenSensitiveCommand(_ command: String) -> Bool {
         let lower = command.lowercased()
-        return forbiddenCommandPatterns.contains { lower.contains($0) }
+        if forbiddenCommandPatterns.contains(where: { lower.contains($0) }) {
+            return true
+        }
+        // Catch trivial shell obfuscation like `k''eesz` or `b\itwarden`.
+        let dequoted = lower.replacingOccurrences(of: "'", with: "")
+            .replacingOccurrences(of: "\"", with: "")
+            .replacingOccurrences(of: "\\", with: "")
+        return forbiddenCommandPatterns.contains(where: { dequoted.contains($0) })
     }
 }

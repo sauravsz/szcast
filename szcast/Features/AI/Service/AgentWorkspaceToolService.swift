@@ -290,7 +290,9 @@ enum AgentWorkspaceToolService {
         }
 
         if let workDir = context.workDirectory {
-            if !AgentPathSafety.isWithin(target, directory: workDir) {
+            if !AgentPathSafety.isWithin(target, directory: workDir)
+                || hasDanglingSymlinkEscape(rawPath: rawPath, relativeTo: workDir)
+            {
                 let allowed = await context.confirmAction(
                     .readOutsideWorkspace,
                     String(localized: "Read file outside work folder?"),
@@ -305,6 +307,14 @@ enum AgentWorkspaceToolService {
                 target.path
             )
             guard allowed else { return .failure(call.id, "User declined reading \(target.lastPathComponent).") }
+        }
+
+        let maxReadBytes = 2 * 1024 * 1024
+        if let attrs = try? FileManager.default.attributesOfItem(atPath: target.path),
+           let size = (attrs[.size] as? NSNumber)?.intValue,
+           size > maxReadBytes
+        {
+            return .failure(call.id, "File exceeds the 2 MB read safety limit (\(size) bytes).")
         }
 
         guard let data = try? Data(contentsOf: target),

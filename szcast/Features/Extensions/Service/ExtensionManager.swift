@@ -4,7 +4,9 @@ import Foundation
 /// In-memory cache of evaluated extension bundles to eliminate redundant disk reads across command runs.
 final class ExtensionBundleCache: @unchecked Sendable {
     static let shared = ExtensionBundleCache()
+    private static let maxCachedBundles = 32
     private var cache: [URL: (mtime: Date, code: String)] = [:]
+    private var order: [URL] = []
     private let lock = NSLock()
 
     func code(for url: URL) -> String? {
@@ -12,10 +14,18 @@ final class ExtensionBundleCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let entry = cache[url], entry.mtime == mtime {
+            order.removeAll { $0 == url }
+            order.append(url)
             return entry.code
         }
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         cache[url] = (mtime, text)
+        order.removeAll { $0 == url }
+        order.append(url)
+        while order.count > Self.maxCachedBundles {
+            let oldest = order.removeFirst()
+            cache.removeValue(forKey: oldest)
+        }
         return text
     }
 
@@ -23,6 +33,7 @@ final class ExtensionBundleCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         cache.removeAll()
+        order.removeAll()
     }
 }
 
@@ -83,6 +94,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     @ObservationIgnored private var backgroundContinuation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var backgroundFailure: String?
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
+    @ObservationIgnored private var runGeneration = 0
     @ObservationIgnored private var nextToastID = 1
     @ObservationIgnored private var searchState = ExtensionSearchState()
 
@@ -445,8 +457,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 owner, command: command, arguments: arguments, type: launchType, context: launchContext)
             return
         }
+        runGeneration &+= 1
+        let activeRun = runGeneration
         await stop()
-        guard isEnabled else { return }
+        guard isEnabled, activeRun == runGeneration else { return }
         let schemas = owner.manifest.preferences + command.preferences
         let missing = storage.missingRequiredPreferences(
             extension: owner.manifest.name, schemas: schemas)
@@ -470,6 +484,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
         // The runtime holds one context: a background tick in flight yields to the manual run.
         await abortBackgroundRun()
+        guard isEnabled, activeRun == runGeneration else { return }
 
         // A first manual run used to arm the schedule silently, which meant one click bought
         // permanent unattended execution. Consent is now explicit, and asked once per command.
@@ -484,6 +499,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                     extension: owner.manifest.name, command: command.name, now: Date())
                 restartBackgroundLoop()
             }
+            guard isEnabled, activeRun == runGeneration else { return }
         }
 
         let supportPath = ExtensionCatalog.supportPath(for: owner.manifest.name)
@@ -493,14 +509,18 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             // No-op while a context is already up; after `stop()` this builds a fresh one.
             try await runtime.boot(config: .current(supportDirectory: supportPath))
         } catch {
-            state = .failed(error.localizedDescription)
+            if activeRun == runGeneration {
+                state = .failed(error.localizedDescription)
+            }
             return
         }
+        guard isEnabled, activeRun == runGeneration else { return }
 
         // Reading a few hundred KB of bundle is IO; keep it off the main actor with in-memory caching.
         let code = await Task.detached(priority: .userInitiated) {
             ExtensionBundleCache.shared.code(for: bundle) ?? ""
         }.value
+        guard isEnabled, activeRun == runGeneration else { return }
         guard !code.isEmpty else {
             state = .failed(ExtensionLaunchError.notBuilt(command.title).localizedDescription)
             return
@@ -554,6 +574,17 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         storage.flush()
         resetSessionState()
         prewarmRuntimeIfNeeded()
+    }
+
+    func prepareForTermination() {
+        backgroundTask?.cancel()
+        backgroundTask = nil
+        menuBars?.stop()
+        menuBars = nil
+        sessionID = nil
+        runtime.shutdown()
+        storage.flush()
+        resetSessionState()
     }
 
     private func prewarmRuntimeIfNeeded() {

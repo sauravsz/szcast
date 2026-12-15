@@ -86,7 +86,7 @@ enum LearningRedaction {
     ]
 
     private static let blockedSubstrings = [
-        "keesz", "totp", ".kdbx", ".kdb", ".2fas", ".1pux", ".secrets.sealed"
+        "keesz", "bitwarden", "totp", ".kdbx", ".kdb", ".2fas", ".1pux", ".secrets.sealed", "vault-cache.json"
     ]
 
     static func isExcluded(

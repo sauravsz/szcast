@@ -344,8 +344,11 @@ final class SnippetKeywordListener: HealthCheckable {
             hasCommandOrControl: flags.contains(.maskCommand) || flags.contains(.maskControl),
             isResetKey: Self.resetKeyCodes.contains(keyCode),
             isDeleteBackward: keyCode == kVK_Delete)
-        if input != .ignored { userActivity() }
-        guard let match = policy.process(input, at: now()) else { return }
+        let match = policy.process(input, at: now())
+        if match == nil, input != .ignored { userActivity() }
+        guard let match else { return }
+        matchTask?.cancel()
+        matchTask = nil
         // Sampled here, with the keystroke: by delivery the reader may have moved on.
         let target = InjectionTarget.current()
         // Return the triggering key to the app before a modal prompt can take focus.

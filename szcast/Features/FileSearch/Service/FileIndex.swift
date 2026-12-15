@@ -188,6 +188,10 @@ final class FileIndex: Sendable {
                 queryMatchBoost: 4_200, frecencyScale: 900, contextScale: 380, skipScale: 3_000)
             let url = URL(filePath: path)
             var fileName = url.lastPathComponent
+            guard policy.roots.contains(where: { FileSearchScope.contains($0, path) }),
+                policy.includesHiddenFiles || !url.pathComponents.dropFirst().contains(where: { $0.hasPrefix(".") }),
+                !policy.ignore.excludes(name: fileName, path: path)
+            else { continue }
             let lexicalScore: Int? = fileName.withUTF8 { nameBytes -> Int? in
                 let mask = FileSearchQuery.nameMask(nameBytes)
                 return FileSearchQuery.score(query, name: nameBytes, mask: mask, prior: policy.prior(of: path))

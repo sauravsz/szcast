@@ -53,11 +53,15 @@ struct SettingsRootView: View {
         )
         .onChange(of: settings.appThemePreset) { _, preset in
             hostWindow?.appearance = preset.forcedAppearance
-            hostWindow?.backgroundColor = DashboardPalette.canvasNS
+            Task { @MainActor in
+                hostWindow?.backgroundColor = DashboardPalette.canvasNS
+            }
         }
         .onChange(of: settings.appearance) { _, _ in
             hostWindow?.appearance = settings.appThemePreset.forcedAppearance
-            hostWindow?.backgroundColor = DashboardPalette.canvasNS
+            Task { @MainActor in
+                hostWindow?.backgroundColor = DashboardPalette.canvasNS
+            }
         }
         .onChange(of: columnVisibility) { _, new in
             if new != .all {
@@ -79,7 +83,7 @@ struct SettingsRootView: View {
                     height: max(window.frame.height, minSize.height)))
             window.center()
         }
-        window.titleVisibility = .visible
+        window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = false
         window.isOpaque = true
         window.appearance = settings.appThemePreset.forcedAppearance

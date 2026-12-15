@@ -455,6 +455,9 @@ final class LauncherCoordinator {
         case .keesz:
             guard core.settings.keeszEnabled else { return }
             paletteCoordinator.togglePalette(mode: .keesz, seeding: searchQuery)
+        case .bitwarden:
+            guard core.settings.bitwardenEnabled else { return }
+            paletteCoordinator.togglePalette(mode: .bitwarden, seeding: searchQuery)
         case .systemStats:
             guard core.settings.statsEnabled else { return }
             paletteCoordinator.togglePalette(mode: .systemStats)

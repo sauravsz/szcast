@@ -182,6 +182,7 @@ final class KeeSZService {
     @ObservationIgnored private var unlockGeneration: UInt64 = 0
     @ObservationIgnored private var workspaceTokens: [NotificationToken] = []
     @ObservationIgnored private var autoLockTask: Task<Void, Never>?
+    @ObservationIgnored var autoLockDeadline: Date?
     @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
 
     init(
@@ -474,6 +475,7 @@ final class KeeSZService {
         errorMessage = nil
         autoLockTask?.cancel()
         autoLockTask = nil
+        autoLockDeadline = nil
     }
 
     func authenticateWithTouchID() async -> Bool {
@@ -1308,13 +1310,46 @@ final class KeeSZService {
         resetAutoLockTimer()
     }
 
+    private var shouldLockOnSleep: Bool {
+        let minutes = autoLockMinutes
+        return minutes > 0 && minutes < 1440
+    }
+
+    func enforceAutoLockDeadlineIfNeeded(now: Date = Date()) {
+        guard isUnlocked else { return }
+        if let deadline = autoLockDeadline, now >= deadline {
+            lockVault()
+            return
+        }
+        if let deadline = autoLockDeadline {
+            scheduleAutoLockTask(remainingSeconds: max(1, Int(ceil(deadline.timeIntervalSince(now)))))
+        }
+    }
+
+    func handleWorkspaceSleepEvent() {
+        guard isUnlocked else { return }
+        if shouldLockOnSleep {
+            lockVault()
+        }
+    }
+
     private func resetAutoLockTimer() {
         autoLockTask?.cancel()
         autoLockTask = nil
         let minutes = autoLockMinutes
-        guard isUnlocked, minutes > 0 else { return }
+        guard isUnlocked, minutes > 0 else {
+            autoLockDeadline = nil
+            return
+        }
+        let seconds = minutes * 60
+        autoLockDeadline = Date().addingTimeInterval(TimeInterval(seconds))
+        scheduleAutoLockTask(remainingSeconds: seconds)
+    }
+
+    private func scheduleAutoLockTask(remainingSeconds: Int) {
+        autoLockTask?.cancel()
         autoLockTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .seconds(minutes * 60))
+            try? await Task.sleep(for: .seconds(remainingSeconds))
             guard !Task.isCancelled, let self, self.isUnlocked else { return }
             self.lockVault()
         }
@@ -1340,16 +1375,28 @@ final class KeeSZService {
         let sleepToken = wsCenter.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.lockVault() }
+            Task { @MainActor in self?.handleWorkspaceSleepEvent() }
         }
         let screenToken = wsCenter.addObserver(
             forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.lockVault() }
+            Task { @MainActor in self?.handleWorkspaceSleepEvent() }
+        }
+        let wakeToken = wsCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.enforceAutoLockDeadlineIfNeeded() }
+        }
+        let screenWakeToken = wsCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.enforceAutoLockDeadlineIfNeeded() }
         }
         workspaceTokens = [
             NotificationToken(sleepToken, center: wsCenter),
-            NotificationToken(screenToken, center: wsCenter)
+            NotificationToken(screenToken, center: wsCenter),
+            NotificationToken(wakeToken, center: wsCenter),
+            NotificationToken(screenWakeToken, center: wsCenter)
         ]
     }
 

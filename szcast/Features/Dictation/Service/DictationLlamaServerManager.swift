@@ -475,13 +475,29 @@ final class DictationLlamaServerManager {
         lsof.standardOutput = pipe
         lsof.standardError = FileHandle.nullDevice
         guard (try? lsof.run()) != nil else { return }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
         lsof.waitUntilExit()
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        let out = String(data: data, encoding: .utf8) ?? ""
         for token in out.split(whereSeparator: \.isWhitespace) {
-            if let pid = Int32(token), pid > 0, pid != ProcessInfo.processInfo.processIdentifier {
+            if let pid = Int32(token), pid > 0, pid != ProcessInfo.processInfo.processIdentifier,
+               isLlamaServerProcess(pid: pid)
+            {
                 kill(pid, SIGTERM)
             }
         }
+    }
+
+    nonisolated private static func isLlamaServerProcess(pid: Int32) -> Bool {
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-p", String(pid), "-o", "comm="]
+        let pipe = Pipe()
+        ps.standardOutput = pipe
+        ps.standardError = FileHandle.nullDevice
+        guard (try? ps.run()) != nil else { return false }
+        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        ps.waitUntilExit()
+        return out.localizedCaseInsensitiveContains("llama-server")
     }
 
     func scheduleIdleShutdown(idleRelease: DictationIdleRelease? = nil) {
@@ -522,7 +538,15 @@ final class DictationLlamaServerManager {
         prewarmedPort = nil
         if let p {
             OffMainModelTeardown.run {
-                if p.isRunning { p.terminate() }
+                if p.isRunning {
+                    let pid = p.processIdentifier
+                    p.terminate()
+                    let deadline = Date().addingTimeInterval(0.3)
+                    while p.isRunning && Date() < deadline {
+                        Thread.sleep(forTimeInterval: 0.02)
+                    }
+                    if p.isRunning { kill(pid, SIGKILL) }
+                }
             }
         }
     }

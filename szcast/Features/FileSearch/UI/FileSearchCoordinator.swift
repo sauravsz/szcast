@@ -10,6 +10,8 @@ final class FileSearchCoordinator {
     private let paletteCoordinator: PaletteCoordinator
     private let windowController: PaletteWindowController
     private var sharePicker: NSSharingServicePicker?
+    private var currentPolicy: FileSearchPolicy?
+    private var learnedPathCache: [String: (exists: Bool, isDirectory: Bool, refreshedAt: Date)] = [:]
     private unowned let core: AppCore
 
     init(
@@ -38,12 +40,13 @@ final class FileSearchCoordinator {
     }
 
     func applyPolicy() {
-        indexer.apply(
-            FileSearchPolicy(
-                scopes: settings.fileSearchScopes,
-                ignorePatterns: settings.fileSearchEffectiveIgnorePatterns,
-                includesHiddenFiles: settings.fileSearchIncludesHiddenFiles,
-                homeDirectory: FileManager.default.homeDirectoryForCurrentUser))
+        let policy = FileSearchPolicy(
+            scopes: settings.fileSearchScopes,
+            ignorePatterns: settings.fileSearchEffectiveIgnorePatterns,
+            includesHiddenFiles: settings.fileSearchIncludesHiddenFiles,
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+        currentPolicy = policy
+        indexer.apply(policy)
     }
 
     var showsFilesInLauncher: Bool {
@@ -84,11 +87,21 @@ final class FileSearchCoordinator {
         let context = core.currentLearningContext()
         let home = FileManager.default.homeDirectoryForCurrentUser
         var scored: [(result: FileSearchResult, score: Double)] = []
+        var stalePaths: [String] = []
+        let now = Date()
         for path in snapshot.items.keys {
+            let fileName = (path as NSString).lastPathComponent
+            if let policy = currentPolicy {
+                let components = URL(fileURLWithPath: path).pathComponents.dropFirst()
+                guard policy.roots.contains(where: { FileSearchScope.contains($0, path) }),
+                    policy.includesHiddenFiles || !components.contains(where: { $0.hasPrefix(".") }),
+                    !policy.ignore.excludes(name: fileName, path: path)
+                else { continue }
+            }
             let boost = AdaptiveRanker.boost(
                 for: path, query: query, snapshot: snapshot, context: context,
                 queryMatchBoost: 4_200, frecencyScale: 900, contextScale: 380, skipScale: 3_000)
-            var name = (path as NSString).lastPathComponent
+            var name = fileName
             let nameMatch = name.withUTF8 { bytes in
                 let folded = FileSearchQuery.fold(String(decoding: bytes, as: UTF8.self))
                 return Array(folded.utf8).withUnsafeBufferPointer { buf in
@@ -96,15 +109,38 @@ final class FileSearchCoordinator {
                 }
             }
             guard nameMatch || boost.queryAffinity > 0 else { continue }
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else {
-                core.learningStore.pruneItem(scope: .file, itemKey: path)
-                continue
+            let cached = learnedPathCache[path]
+            if let cached, !cached.exists { continue }
+            if cached == nil || now.timeIntervalSince(cached!.refreshedAt) > 10 {
+                stalePaths.append(path)
             }
-            let url = URL(filePath: path, directoryHint: isDir.boolValue ? .isDirectory : .notDirectory)
+            let isDir = cached?.isDirectory ?? (URL(fileURLWithPath: path).pathExtension.isEmpty)
+            let url = URL(filePath: path, directoryHint: isDir ? .isDirectory : .notDirectory)
             scored.append((
-                FileSearchResult(url: url, isDirectory: isDir.boolValue, homeDirectory: home),
+                FileSearchResult(url: url, isDirectory: isDir, homeDirectory: home),
                 boost.total + (nameMatch ? 500 : 0)))
+        }
+        if !stalePaths.isEmpty {
+            let batch = Array(stalePaths.prefix(32))
+            Task.detached(priority: .utility) { [weak self] in
+                var checked: [(String, Bool, Bool)] = []
+                checked.reserveCapacity(batch.count)
+                for path in batch {
+                    var isDir: ObjCBool = false
+                    let exists = FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+                    checked.append((path, exists, isDir.boolValue))
+                }
+                await MainActor.run {
+                    guard let self else { return }
+                    let stamp = Date()
+                    for (path, exists, isDir) in checked {
+                        self.learnedPathCache[path] = (exists, isDir, stamp)
+                        if !exists {
+                            self.core.learningStore.pruneItem(scope: .file, itemKey: path)
+                        }
+                    }
+                }
+            }
         }
         return scored.sorted { $0.score > $1.score }
             .prefix(FileSearchQuery.launcherLimit)

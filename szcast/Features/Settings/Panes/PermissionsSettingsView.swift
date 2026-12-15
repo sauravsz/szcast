@@ -9,6 +9,8 @@ struct PermissionsSectionContent: View {
     @State private var fullDiskAccess = Permissions.hasFullDiskAccess()
     @State private var calendarAccess = Permissions.calendarAccess()
     @State private var microphoneAccess = Permissions.microphoneAccess()
+    @State private var isVisible = false
+    @State private var isRefreshing = false
     private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     private let columns = [
@@ -122,8 +124,15 @@ struct PermissionsSectionContent: View {
                 }
             }
         }
-        .onAppear(perform: refresh)
-        .onReceive(refreshTimer) { _ in refresh() }
+        .onAppear {
+            isVisible = true
+            refresh()
+        }
+        .onDisappear { isVisible = false }
+        .onReceive(refreshTimer) { _ in
+            guard isVisible else { return }
+            refresh()
+        }
     }
 
     private var calendarNeedsPrompt: Bool { calendarAccess == .notDetermined }
@@ -161,7 +170,10 @@ struct PermissionsSectionContent: View {
     }
 
     private func refresh() {
+        guard !isRefreshing else { return }
+        isRefreshing = true
         Task {
+            defer { isRefreshing = false }
             async let trustedTask = Permissions.checkAccessibilityTrustedAsync()
             async let diskTask = Permissions.checkFullDiskAccessAsync()
             let (trusted, diskAccess) = await (trustedTask, diskTask)

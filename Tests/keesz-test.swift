@@ -452,5 +452,21 @@ struct KeeSZTests {
         } catch {
             expect(false, "Backup copy failed: \(error)")
         }
+
+        // Verify 24-hour (1 day) auto-lock keeps unlocked across sleep and locks after 24h deadline
+        service.autoLockMinutes = 1440
+        expect(service.isUnlocked, "KeeSZ remains unlocked with 24-hour timeout")
+        service.handleWorkspaceSleepEvent()
+        expect(service.isUnlocked, "KeeSZ stays unlocked across short Mac sleep when set to 24 hours")
+        service.enforceAutoLockDeadlineIfNeeded(now: Date().addingTimeInterval(23 * 3600))
+        expect(service.isUnlocked, "KeeSZ stays unlocked at 23 hours")
+        service.enforceAutoLockDeadlineIfNeeded(now: Date().addingTimeInterval(24 * 3600 + 5))
+        expect(!service.isUnlocked, "KeeSZ locks automatically once 24-hour deadline elapses")
+
+        // Verify short timeout locks on sleep
+        _ = await service.unlock(password: "rotated-master-password", saveToKeychain: false)
+        service.autoLockMinutes = 15
+        service.handleWorkspaceSleepEvent()
+        expect(!service.isUnlocked, "KeeSZ locks on sleep for short idle timeout")
     }
 }

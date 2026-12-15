@@ -230,8 +230,28 @@ final class FileIndexer {
 
 /// One `FileIndexHelper` run: its progress lines are read off a blocking queue, never the pool.
 private enum FileIndexBuild {
+    private final class ActiveProcessSlot: @unchecked Sendable {
+        private let lock = NSLock()
+        private var process: Process?
+
+        func current() -> Process? {
+            lock.withLock { process }
+        }
+
+        func set(_ newProcess: Process) {
+            lock.withLock { process = newProcess }
+        }
+
+        func clearIfMatching(_ candidate: Process) {
+            lock.withLock {
+                if process === candidate { process = nil }
+            }
+        }
+    }
+
     private static let queue = DispatchQueue(
         label: "com.sauravsz.szcast.file-index.build", qos: .utility, attributes: .concurrent)
+    private static let activeProcess = ActiveProcessSlot()
 
     static func run(
         request: FileSearchPolicy.Request, output: URL,
@@ -240,21 +260,36 @@ private enum FileIndexBuild {
         guard !Task.isCancelled, let payload = try? JSONEncoder().encode(request) else {
             return false
         }
+        let parentDir = output.deletingLastPathComponent()
         try? FileManager.default.createDirectory(
-            at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+            at: parentDir, withIntermediateDirectories: true)
+        let stagedOutput = parentDir.appendingPathComponent(
+            ".\(output.lastPathComponent).build-\(UUID().uuidString)")
+        let stagedPartial = stagedOutput.appendingPathExtension("partial")
+        defer {
+            try? FileManager.default.removeItem(at: stagedOutput)
+            try? FileManager.default.removeItem(at: stagedPartial)
+        }
+
+        // Wait briefly for any prior helper to exit so builds never contend or double-crawl.
+        terminatePreviousProcess()
+        guard !Task.isCancelled else { return false }
+
         let process = Process()
         let pipe = Pipe()
         process.executableURL = Bundle.main.bundleURL
             .appending(path: "Contents/Helpers/FileIndexHelper")
-        process.arguments = [output.path, String(decoding: payload, as: UTF8.self)]
+        process.arguments = [stagedOutput.path, String(decoding: payload, as: UTF8.self)]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         process.qualityOfService = .userInitiated
         guard let exit = try? process.runObservingExit() else { return false }
+        activeProcess.set(process)
+        defer { activeProcess.clearIfMatching(process) }
         // Cancellation can land between the check above and the launch, which nothing else catches.
         if Task.isCancelled { terminate(process) }
-        return await withTaskCancellationHandler {
+        let succeeded = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 queue.async {
                     readProgress(from: pipe.fileHandleForReading, into: progress)
@@ -264,6 +299,31 @@ private enum FileIndexBuild {
             }
         } onCancel: {
             terminate(process)
+        }
+        guard succeeded, !Task.isCancelled,
+            FileManager.default.fileExists(atPath: stagedOutput.path)
+        else { return false }
+        do {
+            if FileManager.default.fileExists(atPath: output.path) {
+                _ = try FileManager.default.replaceItemAt(output, withItemAt: stagedOutput)
+            } else {
+                try FileManager.default.moveItem(at: stagedOutput, to: output)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static func terminatePreviousProcess() {
+        guard let prior = activeProcess.current() else { return }
+        terminate(prior)
+        let deadline = Date().addingTimeInterval(0.35)
+        while prior.isRunning && Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        if prior.isRunning {
+            kill(prior.processIdentifier, SIGKILL)
         }
     }
 
@@ -288,6 +348,13 @@ private enum FileIndexBuild {
 
     /// `terminate()` traps on a process that never launched, so the state has to be asked first.
     private static func terminate(_ process: Process) {
-        if process.isRunning { process.terminate() }
+        guard process.isRunning else { return }
+        process.terminate()
+        let pid = process.processIdentifier
+        queue.asyncAfter(deadline: .now() + 0.3) {
+            if process.isRunning {
+                kill(pid, SIGKILL)
+            }
+        }
     }
 }

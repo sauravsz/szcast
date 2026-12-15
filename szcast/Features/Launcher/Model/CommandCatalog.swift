@@ -95,6 +95,7 @@ extension SettingsTab {
             .saveSelectionToSystemsReader
         ]
         case .keesz: [.keesz]
+        case .bitwarden: [.bitwarden]
         case .stats: [.systemStats]
         default: []
         }

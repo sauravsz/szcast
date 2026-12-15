@@ -157,6 +157,7 @@ struct NoteEditorView: NSViewRepresentable {
         func textViewDidChangeSelection(_ notification: Notification) {
             guard !isInstalling else { return }
             renderer.selectionDidChange()
+            textView?.syncVisibleCompletions()
             reportFormatting()
         }
 
@@ -172,7 +173,7 @@ struct NoteEditorView: NSViewRepresentable {
             toAttributes newTypingAttributes: [NSAttributedString.Key: Any]
         ) -> [NSAttributedString.Key: Any] {
             renderer.isEnabled
-                ? NoteMarkdownStyler.literal(baseSize: renderer.fontSize)
+                ? renderer.currentTypingAttributes()
                 : newTypingAttributes
         }
 

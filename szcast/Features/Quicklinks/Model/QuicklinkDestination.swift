@@ -75,12 +75,27 @@ enum QuicklinkDestination: Hashable, Sendable {
         guard let colon = value.firstIndex(of: ":") else { return nil }
         let candidate = value[value.startIndex..<colon]
         guard let first = candidate.first, first.isLetter else { return nil }
-        guard candidate.dropFirst().allSatisfy({ $0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" })
+        guard candidate.dropFirst().allSatisfy({
+            $0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == "."
+        })
         else { return nil }
         // Excludes a Windows drive letter and a host:port, both commoner than what they shadow.
         guard candidate.count > 1 else { return nil }
         let remainder = value[value.index(after: colon)...]
         guard !remainder.isEmpty, !remainder.allSatisfy(\.isNumber) else { return nil }
+        if candidate.contains(".") {
+            let portPrefix = remainder.prefix(while: \.isNumber)
+            if !portPrefix.isEmpty {
+                let afterPort = remainder.index(remainder.startIndex, offsetBy: portPrefix.count)
+                if afterPort == remainder.endIndex
+                    || remainder[afterPort] == "/"
+                    || remainder[afterPort] == "?"
+                    || remainder[afterPort] == "#"
+                {
+                    return nil
+                }
+            }
+        }
         return candidate.lowercased()
     }
 
@@ -97,7 +112,14 @@ enum QuicklinkDestination: Hashable, Sendable {
             guard !port.isEmpty, port.allSatisfy(\.isNumber) else { return false }
             host = host[host.startIndex..<colon]
         }
+        if host.caseInsensitiveCompare("localhost") == .orderedSame { return true }
         let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        if labels.count == 4, labels.allSatisfy({
+            !$0.isEmpty && $0.count <= 3 && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber)
+                && (Int($0).map { (0...255).contains($0) } ?? false)
+        }) {
+            return true
+        }
         guard labels.count >= 2, labels.allSatisfy({ !$0.isEmpty }) else { return false }
         // Requiring a letter-led final label keeps version numbers and decimals out.
         guard let tld = labels.last, tld.count >= 2, tld.first?.isLetter == true else { return false }

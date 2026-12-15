@@ -70,7 +70,7 @@ enum QuicklinkArchive {
                     link: candidate.link.trimmingCharacters(in: .whitespacesAndNewlines),
                     openWithBundleID: candidate.openWithBundleID,
                     iconSymbol: candidate.iconSymbol,
-                    iconPath: candidate.iconPath,
+                    iconPath: sanitizedIconPath(candidate.iconPath),
                     isEnabled: candidate.isEnabled,
                     showsInRootSearch: candidate.showsInRootSearch,
                     pinnedAt: candidate.pinnedAt,
@@ -86,5 +86,19 @@ enum QuicklinkArchive {
 
     private static func normalizedLink(_ quicklink: Quicklink) -> String {
         quicklink.link.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func sanitizedIconPath(_ rawPath: String?) -> String? {
+        guard let rawPath, !rawPath.isEmpty else { return nil }
+        let root = QuicklinkFaviconService.iconsDirectory.standardizedFileURL.path
+        let prefix = root.hasSuffix("/") ? root : root + "/"
+        let resolved = URL(fileURLWithPath: rawPath).standardizedFileURL.path
+        guard resolved.hasPrefix(prefix),
+            let values = try? URL(fileURLWithPath: resolved)
+                .resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+            values.isSymbolicLink != true,
+            values.isRegularFile == true
+        else { return nil }
+        return resolved
     }
 }

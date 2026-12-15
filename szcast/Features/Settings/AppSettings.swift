@@ -322,9 +322,8 @@ final class AppSettings {
             let clamped = min(max(statsMenuBarSpacing.rounded(), 0), 12)
             if statsMenuBarSpacing != clamped {
                 statsMenuBarSpacing = clamped
-                return
             }
-            defaults.set(statsMenuBarSpacing, forKey: Key.statsMenuBarSpacing.rawValue)
+            defaults.set(clamped, forKey: Key.statsMenuBarSpacing.rawValue)
         }
     }
     var statsRefreshInterval: Double {
@@ -339,6 +338,10 @@ final class AppSettings {
     /// Whether KeeSZ password search is enabled.
     var keeszEnabled: Bool {
         didSet { defaults.set(keeszEnabled, forKey: Key.keeszEnabled.rawValue) }
+    }
+    /// Whether Bitwarden vault extension is enabled.
+    var bitwardenEnabled: Bool {
+        didSet { defaults.set(bitwardenEnabled, forKey: Key.bitwardenEnabled.rawValue) }
     }
 
     /// Whether DuckDuckGo Email Protection address generator is enabled.
@@ -885,8 +888,13 @@ final class AppSettings {
         }
     }
 
+    private(set) var deepgramAPIKeyRevision: Int = 0
+
     var deepgramAPIKey: String {
-        get { (try? KeychainSecretStore.deepgramAPIKeys.secret(for: "deepgram")) ?? "" }
+        get {
+            _ = deepgramAPIKeyRevision
+            return (try? KeychainSecretStore.deepgramAPIKeys.secret(for: "deepgram")) ?? ""
+        }
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
@@ -896,6 +904,7 @@ final class AppSettings {
                 if trimmed == deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines) { return }
                 try? KeychainSecretStore.deepgramAPIKeys.setSecret(trimmed, for: "deepgram")
             }
+            deepgramAPIKeyRevision += 1
         }
     }
 
@@ -1334,6 +1343,7 @@ final class AppSettings {
 
         totpEnabled = defaults.bool(forKey: Key.totpEnabled.rawValue)
         keeszEnabled = defaults.bool(forKey: Key.keeszEnabled.rawValue)
+        bitwardenEnabled = defaults.bool(forKey: Key.bitwardenEnabled.rawValue)
         duckDuckGoEmailEnabled = defaults.bool(forKey: Key.duckDuckGoEmailEnabled.rawValue)
         systemsReaderEnabled =
             defaults.object(forKey: Key.systemsReaderEnabled.rawValue) == nil
@@ -1692,24 +1702,56 @@ final class AppSettings {
         let isTweaksEnabled = defaults.bool(forKey: Key.displayTweaksEnabled.rawValue)
         displayTweaksEnabled = isTweaksEnabled
         displayTweaksDisplayID = UInt32(defaults.integer(forKey: Key.displayTweaksDisplayID.rawValue))
+        let hasMigratedDisplayTweaks = defaults.bool(forKey: Key.displayTweaksV1Migrated.rawValue)
         let rawRed = defaults.object(forKey: Key.displayTweaksRed.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksRed.rawValue)
-        displayTweaksRed = rawRed <= 2.0 ? 50.0 : rawRed
         let rawGreen = defaults.object(forKey: Key.displayTweaksGreen.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksGreen.rawValue)
-        displayTweaksGreen = rawGreen <= 2.0 ? 50.0 : rawGreen
         let rawBlue = defaults.object(forKey: Key.displayTweaksBlue.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksBlue.rawValue)
-        displayTweaksBlue = rawBlue <= 2.0 ? 50.0 : rawBlue
         let rawBlacks = defaults.double(forKey: Key.displayTweaksBlacks.rawValue)
-        displayTweaksBlacks = rawBlacks <= 1.0 && rawBlacks > 0.0 ? rawBlacks * 100.0 : rawBlacks
         let rawShadows = defaults.object(forKey: Key.displayTweaksShadows.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksShadows.rawValue)
-        displayTweaksShadows = rawShadows <= 1.0 && rawShadows >= -1.0 ? 50.0 + rawShadows * 50.0 : rawShadows
         let rawHighlights = defaults.object(forKey: Key.displayTweaksHighlights.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksHighlights.rawValue)
-        displayTweaksHighlights = rawHighlights <= 1.0 && rawHighlights >= -1.0 ? 50.0 + rawHighlights * 50.0 : rawHighlights
         let rawWhites = defaults.object(forKey: Key.displayTweaksWhites.rawValue) == nil ? 100.0 : defaults.double(forKey: Key.displayTweaksWhites.rawValue)
-        displayTweaksWhites = rawWhites <= 1.0 ? 100.0 : rawWhites
         let rawContrast = defaults.object(forKey: Key.displayTweaksContrast.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksContrast.rawValue)
-        displayTweaksContrast = rawContrast <= 1.0 && rawContrast >= -1.0 ? 50.0 + rawContrast * 50.0 : rawContrast
         let rawBrightness = defaults.object(forKey: Key.displayTweaksBrightness.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksBrightness.rawValue)
-        displayTweaksBrightness = rawBrightness <= 1.0 && rawBrightness >= -1.0 ? 50.0 + rawBrightness * 50.0 : rawBrightness
+        if hasMigratedDisplayTweaks {
+            displayTweaksRed = rawRed
+            displayTweaksGreen = rawGreen
+            displayTweaksBlue = rawBlue
+            displayTweaksBlacks = rawBlacks
+            displayTweaksShadows = rawShadows
+            displayTweaksHighlights = rawHighlights
+            displayTweaksWhites = rawWhites
+            displayTweaksContrast = rawContrast
+            displayTweaksBrightness = rawBrightness
+        } else {
+            let migratedRed = rawRed <= 2.0 ? 50.0 : rawRed
+            let migratedGreen = rawGreen <= 2.0 ? 50.0 : rawGreen
+            let migratedBlue = rawBlue <= 2.0 ? 50.0 : rawBlue
+            let migratedBlacks = rawBlacks <= 1.0 && rawBlacks > 0.0 ? rawBlacks * 100.0 : rawBlacks
+            let migratedShadows = rawShadows <= 1.0 && rawShadows >= -1.0 ? 50.0 + rawShadows * 50.0 : rawShadows
+            let migratedHighlights = rawHighlights <= 1.0 && rawHighlights >= -1.0 ? 50.0 + rawHighlights * 50.0 : rawHighlights
+            let migratedWhites = rawWhites <= 1.0 ? 100.0 : rawWhites
+            let migratedContrast = rawContrast <= 1.0 && rawContrast >= -1.0 ? 50.0 + rawContrast * 50.0 : rawContrast
+            let migratedBrightness = rawBrightness <= 1.0 && rawBrightness >= -1.0 ? 50.0 + rawBrightness * 50.0 : rawBrightness
+            displayTweaksRed = migratedRed
+            displayTweaksGreen = migratedGreen
+            displayTweaksBlue = migratedBlue
+            displayTweaksBlacks = migratedBlacks
+            displayTweaksShadows = migratedShadows
+            displayTweaksHighlights = migratedHighlights
+            displayTweaksWhites = migratedWhites
+            displayTweaksContrast = migratedContrast
+            displayTweaksBrightness = migratedBrightness
+            defaults.set(migratedRed, forKey: Key.displayTweaksRed.rawValue)
+            defaults.set(migratedGreen, forKey: Key.displayTweaksGreen.rawValue)
+            defaults.set(migratedBlue, forKey: Key.displayTweaksBlue.rawValue)
+            defaults.set(migratedBlacks, forKey: Key.displayTweaksBlacks.rawValue)
+            defaults.set(migratedShadows, forKey: Key.displayTweaksShadows.rawValue)
+            defaults.set(migratedHighlights, forKey: Key.displayTweaksHighlights.rawValue)
+            defaults.set(migratedWhites, forKey: Key.displayTweaksWhites.rawValue)
+            defaults.set(migratedContrast, forKey: Key.displayTweaksContrast.rawValue)
+            defaults.set(migratedBrightness, forKey: Key.displayTweaksBrightness.rawValue)
+            defaults.set(true, forKey: Key.displayTweaksV1Migrated.rawValue)
+        }
         let savedPreset = defaults.string(forKey: Key.displayTweaksPreset.rawValue) ?? "Default"
         displayTweaksPreset = savedPreset
         if let data = defaults.data(forKey: Key.displayTweaksGammaSetData.rawValue),

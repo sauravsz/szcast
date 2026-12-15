@@ -717,7 +717,7 @@ struct ModelLibrarySettingsView: View {
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .center, spacing: 6) {
-                            SettingsRowTitle(.modelLibraryTextModels, "S1-mini 1.0")
+                            Text(model.title)
                                 .dashboardFont(size: 14, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .lineLimit(1)

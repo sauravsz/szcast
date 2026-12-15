@@ -31,6 +31,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
     case duckDuckGoEmail
     case systemsReaderSave
     case keesz
+    case bitwarden
     case systemStats
     case switchTranscriptionModel
 
@@ -68,6 +69,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
         case .systemsReaderSave: return "bookmark.fill"
         case .keesz: return "lock.fill"
+        case .bitwarden: return "shield.lefthalf.filled"
         case .systemStats: return "gauge.with.needle"
         case .switchTranscriptionModel: return "cpu"
         }
@@ -104,6 +106,7 @@ enum PaletteMode: String, CaseIterable, Identifiable {
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email Protection…")
         case .systemsReaderSave: return String(localized: "Save to Systems Reader")
         case .keesz: return String(localized: "Search KeeSZ passwords…")
+        case .bitwarden: return String(localized: "Search Bitwarden vault…")
         case .systemStats: return String(localized: "System Stats & Resource Monitor…")
         case .switchTranscriptionModel: return String(localized: "Filter transcription models…")
         }

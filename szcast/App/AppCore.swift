@@ -486,6 +486,27 @@ final class AppCore {
         }
         return service
     }()
+    @ObservationIgnored private(set) lazy var bitwardenService: BitwardenService = {
+        let service = BitwardenService()
+        service.onHidePalette = { [weak self] in
+            self?.paletteCoordinator.hidePalette(restoreFocus: false)
+        }
+        service.onShowMessage = { [weak self] msg in
+            self?.showMessage(msg, tone: .success)
+        }
+        service.onShowError = { [weak self] msg in
+            self?.showMessage(msg, tone: .danger)
+        }
+        service.onConfirm = { [weak self] title, message, confirmTitle in
+            guard let self else { return false }
+            return await self.confirm(
+                title: title,
+                message: message,
+                symbol: "exclamationmark.triangle",
+                confirmTitle: confirmTitle)
+        }
+        return service
+    }()
 
     @ObservationIgnored private lazy var windowController = PaletteWindowController(core: self)
     /// Every pill shares this panel, so a later one replaces the earlier rather than stacking.
@@ -668,6 +689,8 @@ final class AppCore {
                 case .menuSearch: self?.menuSearchCoordinator.load()
                 case .switchWindows: self?.windowSwitchCoordinator.load()
                 case .rooms, .roomWindows: self?.roomCoordinator.load()
+                case .keesz: self?.keeSZService.enforceAutoLockDeadlineIfNeeded()
+                case .bitwarden: self?.bitwardenService.enforceAutoLockDeadlineIfNeeded()
                 default: break
                 }
             }
@@ -1086,6 +1109,7 @@ final class AppCore {
         chatGPTSubscription.stop()
         mcpOAuth.stop()
         mcp.stop()
+        extensions.prepareForTermination()
         installedAI.stop()
         updateCoordinator.installStagedUpdate()
         if relaunchRequested { RelaunchRunner.relaunchAfterExit(Bundle.main.bundleURL) }
@@ -1503,6 +1527,7 @@ final class AppCore {
     func applyExtendedFeaturesPresence() {
         appIndex.setCommandsVisible([.totp], settings.totpEnabled)
         appIndex.setCommandsVisible([.keesz], settings.keeszEnabled)
+        appIndex.setCommandsVisible([.bitwarden], settings.bitwardenEnabled)
         appIndex.setCommandsVisible([.generateDuckAddress], settings.duckDuckGoEmailEnabled)
         appIndex.setCommandsVisible(
             [
@@ -2072,6 +2097,8 @@ final class AppCore {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
+        let terminated = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in terminated.signal() }
         let outBox = OSAllocatedUnfairLock<Data>(initialState: Data())
         let readerGroup = DispatchGroup()
         readerGroup.enter()
@@ -2083,16 +2110,19 @@ final class AppCore {
         do {
             try process.run()
         } catch {
+            process.terminationHandler = nil
             try? pipe.fileHandleForReading.close()
             _ = readerGroup.wait(timeout: .now() + 0.5)
             return ([], [])
         }
-        let deadline = Date().addingTimeInterval(2.0)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
+        if terminated.wait(timeout: .now() + 2.0) == .timedOut {
+            process.terminate()
+            if terminated.wait(timeout: .now() + 0.3) == .timedOut, process.isRunning {
+                kill(process.processIdentifier, SIGKILL)
+                _ = terminated.wait(timeout: .now() + 0.3)
+            }
         }
-        if process.isRunning { process.terminate() }
-        process.waitUntilExit()
+        try? pipe.fileHandleForReading.close()
         _ = readerGroup.wait(timeout: .now() + 1.0)
         let data = outBox.withLock { $0 }
         guard let output = String(bytes: data, encoding: .utf8) else { return ([], []) }

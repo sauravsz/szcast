@@ -981,6 +981,9 @@ struct NotesTests {
             "Backspace at content start outdents a nested item",
             edit(.deleteBackward, "- a\n  - |b") == "- a\n- |b")
         check("Backspace at content start removes a top marker", edit(.deleteBackward, "- [ ] |b") == "|b")
+        check("Backspace removes a heading marker", edit(.deleteBackward, "# |Title") == "|Title")
+        check("Backspace removes an empty heading marker", edit(.deleteBackward, "# |") == "|")
+        check("Backspace removes a callout header marker", edit(.deleteBackward, "> [!NOTE] |Title") == "|Title")
         check("Backspace removes a quote marker", edit(.deleteBackward, "> |q") == "|q")
         check("Backspace is native past content start", edit(.deleteBackward, "- b|c") == nil)
 
@@ -1045,6 +1048,8 @@ struct NotesTests {
         check("⌘E pads a span holding a backtick", edit(.toggleInline(.code), "«a`b»") == "`` «a`b» ``")
         check("⌘B across lines does nothing", edit(.toggleInline(.bold), "«a\nb»") == nil)
         check("⌘B on an empty note inserts a pair", edit(.toggleInline(.bold), "|") == "**|**")
+        check("⌘B again inside an empty bold pair removes it", edit(.toggleInline(.bold), "a **|** b") == "a | b")
+        check("⇧⌘H again inside an empty highlight pair removes it", edit(.toggleInline(.highlight), "==|==") == "|")
         check(
             "⌘B on the row after a final newline stays there",
             edit(.toggleInline(.bold), "# T\n|") == "# T\n**|**")
@@ -1061,6 +1066,7 @@ struct NotesTests {
         check("⌘K with nothing selected inserts a link", edit(.toggleLink, "a |") == "a [|](url)")
 
         check("⌥⌘1 sets a heading", edit(.setHeading(level: 1), "Tit|le") == "# Tit|le")
+        check("⌥⌘1 on an empty line sets a heading", edit(.setHeading(level: 1), "|") == "# |")
         check("⌥⌘2 changes the level", edit(.setHeading(level: 2), "# Tit|le") == "## Tit|le")
         check("repeating the level removes it", edit(.setHeading(level: 2), "## Tit|le") == "Tit|le")
         check("⌥⌘0 makes a paragraph", edit(.setHeading(level: 0), "### «Title»") == "«Title»")
@@ -1087,9 +1093,11 @@ struct NotesTests {
 
         check("[] and a space make a task", edit(.typedSpace, "[]|") == "- [ ] |")
         check("[ ] and a space make a task", edit(.typedSpace, "  [ ]|") == "  - [ ] |")
+        check("- [] and a space make a task", edit(.typedSpace, "- []|") == "- [ ] |")
+        check("* [] and a space make a task", edit(.typedSpace, "  * []|") == "  * [ ] |")
         check(
-            "the task rule only fires at line start in a paragraph",
-            edit(.typedSpace, "a []|") == nil && edit(.typedSpace, "- []|") == nil
+            "the task rule only fires at line or bullet start",
+            edit(.typedSpace, "a []|") == nil && edit(.typedSpace, "a - []|") == nil
                 && edit(.typedSpace, "[x]|") == nil)
 
         let url = NoteEditAction.pasteURL(" https://a.com/x \n")
@@ -1491,6 +1499,35 @@ struct NotesTests {
         let units = Array("hello".utf16)
         let wrapped = NoteAutoPair.planTyping("*", selection: NSRange(location: 0, length: 5), in: units, markdown: .empty)
         check("auto-pair wraps selection without dropping text", wrapped?.replacement == "*hello*")
+
+        let bulletLine = "- "
+        let bulletMD = NoteMarkdownParser.parse(bulletLine)
+        check(
+            "opening bracket after a bullet marker does not auto-insert a closing bracket",
+            NoteAutoPair.planTyping(
+                "[", selection: NSRange(location: 2, length: 0), in: bulletMD.units, markdown: bulletMD) == nil)
+        check(
+            "opening bracket at line start does not auto-insert a closing bracket",
+            NoteAutoPair.planTyping(
+                "[", selection: NSRange(location: 0, length: 0), in: [], markdown: NoteMarkdownParser.parse("")) == nil)
+        let wikiSecond = NoteMarkdownParser.parse("- [")
+        let wikiPlan = NoteAutoPair.planTyping(
+            "[", selection: NSRange(location: 3, length: 0), in: wikiSecond.units, markdown: wikiSecond)
+        check("second opening bracket still completes a wikilink pair", wikiPlan?.replacement == "[]]")
+        let midLine = NoteMarkdownParser.parse("see ")
+        check(
+            "opening bracket mid-line still auto-pairs",
+            NoteAutoPair.planTyping(
+                "[", selection: NSRange(location: 4, length: 0), in: midLine.units, markdown: midLine)?.replacement == "[]")
+        let twoBackticks = NoteMarkdownParser.parse("``")
+        check(
+            "third backtick does not auto-pair a stray fourth backtick",
+            NoteAutoPair.planTyping(
+                "`", selection: NSRange(location: 2, length: 0), in: twoBackticks.units, markdown: twoBackticks) == nil)
+        let boldPair = Array("a **** b".utf16)
+        check(
+            "backspace inside an empty bold pair removes both delimiters",
+            NoteAutoPair.planBackspace(selection: NSRange(location: 4, length: 0), in: boldPair)?.replacement == "")
 
         let html = NoteMarkdownExport.html(title: "Demo", from: "# Title\n\n==Hi== and [[Plan|P]]")
         check("HTML export includes title, mark, and escaped body",

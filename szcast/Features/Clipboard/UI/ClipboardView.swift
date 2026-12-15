@@ -772,7 +772,21 @@ final class ClipboardLinkPreviewCache {
         return digest.map { String(format: "%02x", $0) }.joined()
     }
 
+    private nonisolated static let maxDiskEntries = 150
+
+    private nonisolated static let sharedSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 6.0
+        config.timeoutIntervalForResource = 8.0
+        config.httpAdditionalHeaders = [
+            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15",
+            "Accept": "text/html,application/xhtml+xml"
+        ]
+        return URLSession(configuration: config)
+    }()
+
     private nonisolated static func fetchAndCache(url: URL) async -> Entry? {
+        guard url.scheme == "http" || url.scheme == "https" else { return nil }
         let key = cacheKey(for: url)
         let dir = cacheDirectory
         let metaURL = dir.appending(path: "\(key).json")
@@ -786,16 +800,7 @@ final class ClipboardLinkPreviewCache {
             return Entry(metadata: meta, image: hero, favicon: fav)
         }
 
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 6.0
-        config.timeoutIntervalForResource = 8.0
-        config.httpAdditionalHeaders = [
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15",
-            "Accept": "text/html,application/xhtml+xml"
-        ]
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-
+        let session = sharedSession
         guard let html = await fetchHTMLPrefix(url: url, session: session, maxBytes: 262_144) else {
             return nil
         }
@@ -818,12 +823,33 @@ final class ClipboardLinkPreviewCache {
         }
         if let heroData { try? heroData.write(to: imageFileURL, options: .atomic) }
         if let favData { try? favData.write(to: faviconFileURL, options: .atomic) }
+        pruneDiskCache(in: dir)
 
         return Entry(
             metadata: metadata,
             image: heroData.flatMap { NSImage(data: $0) },
             favicon: favData.flatMap { NSImage(data: $0) }
         )
+    }
+
+    private nonisolated static func pruneDiskCache(in dir: URL) {
+        let keys: [URLResourceKey] = [.contentModificationDateKey]
+        guard let metas = try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
+        ).filter({ $0.pathExtension == "json" }),
+            metas.count > maxDiskEntries
+        else { return }
+        let sorted = metas.sorted { lhs, rhs in
+            let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return lDate < rDate
+        }
+        for staleMeta in sorted.prefix(metas.count - maxDiskEntries) {
+            let base = staleMeta.deletingPathExtension()
+            try? FileManager.default.removeItem(at: staleMeta)
+            try? FileManager.default.removeItem(at: base.appendingPathExtension("img"))
+            try? FileManager.default.removeItem(at: base.appendingPathExtension("fav"))
+        }
     }
 
     private nonisolated static func fetchHTMLPrefix(
@@ -909,6 +935,7 @@ private struct ClipboardLinkPreviewView: View {
             entry = nil
             isLoading = true
             let loaded = await ClipboardLinkPreviewCache.shared.load(url: url)
+            guard !Task.isCancelled else { return }
             entry = loaded
             isLoading = false
         }

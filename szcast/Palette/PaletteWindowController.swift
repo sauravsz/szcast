@@ -54,7 +54,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
         guard isVisible, !core.isShowingDialog, !core.isCapturingSelection,
-            !core.keeSZService.isAuthenticatingTouchID, !core.totpStore.isPresentingExternalPicker,
+            !core.keeSZService.isAuthenticatingTouchID, !core.bitwardenService.isAuthenticatingTouchID,
+            !core.totpStore.isPresentingExternalPicker,
             NSApp.modalWindow == nil
         else {
             return
@@ -155,7 +156,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             if character == "v" {
                 return self.attachPastedFile() ? nil : event
             }
-            if self.handleKeeSZShortcut(character: character) {
+            if self.handleKeeSZShortcut(character: character) || self.handleBitwardenShortcut(character: character) {
                 return nil
             }
             return event
@@ -197,6 +198,49 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             return true
         case "e":
             service.beginEditEntry(target)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func handleBitwardenShortcut(character: String) -> Bool {
+        guard core.palette.mode == .bitwarden, !core.palette.menuOpen else { return false }
+        let service = core.bitwardenService
+        guard service.isUnlocked, !service.isFormActive, service.pendingReprompt == nil else { return false }
+
+        switch character.lowercased() {
+        case "n":
+            service.beginCreateItem()
+            return true
+        case "l":
+            service.lockVault()
+            return true
+        case "r":
+            Task { @MainActor in _ = await service.syncNow() }
+            return true
+        default:
+            break
+        }
+
+        guard let target = BitwardenScreen.activeItem(
+            service: service, selection: core.palette.selection)
+        else { return false }
+        switch character.lowercased() {
+        case "c":
+            service.copyPassword(for: target)
+            return true
+        case "t":
+            service.copyTotpCode(for: target)
+            return true
+        case "b":
+            service.copyUsername(for: target)
+            return true
+        case "u":
+            service.openPrimaryURL(for: target)
+            return true
+        case "e":
+            service.openEditor(for: target)
             return true
         default:
             return false
@@ -248,7 +292,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     private func schedulePopToRoot() {
         guard !core.extensions.isSigningIn else { return }
-        if core.keeSZService.resumedEntry != nil { return }
+        if core.keeSZService.resumedEntry != nil || core.bitwardenService.resumedItem != nil { return }
         popToRootTimer?.invalidate()
         let timeout = core.settings.popToRootTimeout
         guard timeout != .immediately, core.palette.mode != .totp else {
@@ -277,6 +321,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         if core.keeSZService.resumedEntry != nil {
             core.keeSZService.clearResumedEntry()
         }
+        if core.bitwardenService.resumedItem != nil {
+            core.bitwardenService.clearResumedItem()
+        }
         popToRootTimer?.invalidate()
         popToRootTimer = nil
         popToRoot()
@@ -284,7 +331,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// True while a hidden palette keeps its screen: a reset is pending, or a sign-in holds it.
     func consumePreservedState() -> Bool {
-        if core.keeSZService.resumedEntry != nil {
+        if core.keeSZService.resumedEntry != nil || core.bitwardenService.resumedItem != nil {
             queryWasPreserved = true
             return true
         }
@@ -308,9 +355,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// Not for a dialog or a modal: hiding tears down a running command.
     func windowDidResignKey(_ notification: Notification) {
+        if core.palette.menuOpen || NSApp.keyWindow is MenuPanel { return }
         commandEscapeTap.disable()
         guard isVisible, !core.isShowingDialog, !core.isCapturingSelection else { return }
-        if core.palette.menuOpen { return }
         // Keep palette visible when Quick Look preview panel takes key focus.
         if QuickLookCoordinator.shared.isVisible || NSApp.keyWindow is QLPreviewPanel { return }
         // A file panel sets its own level under ours, so sink rather than dismiss.
@@ -480,6 +527,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         installPasteMonitor()
         panel.onEscape = { [weak self] in
             guard let self else { return false }
+            guard !core.palette.menuOpen, !core.palette.isControlListOpen else { return false }
             if core.palette.mode == .customCommandEditor, !core.palette.isComposing {
                 core.customCommandCoordinator.cancelCustomCommandEditing()
                 return true
@@ -507,6 +555,20 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                 }
                 if core.keeSZService.resumedEntry != nil {
                     core.keeSZService.clearResumedEntry()
+                    return true
+                }
+            }
+            if core.palette.mode == .bitwarden, !core.palette.isComposing {
+                if core.bitwardenService.pendingReprompt != nil {
+                    core.bitwardenService.cancelReprompt()
+                    return true
+                }
+                if core.bitwardenService.isFormActive {
+                    core.bitwardenService.cancelForm()
+                    return true
+                }
+                if core.bitwardenService.resumedItem != nil {
+                    core.bitwardenService.clearResumedItem()
                     return true
                 }
             }
@@ -557,6 +619,17 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                 Task { @MainActor in _ = await service.saveEntryDraft(draft) }
                 return true
             }
+            if core.palette.mode == .bitwarden,
+                core.bitwardenService.isFormActive,
+                core.bitwardenService.editorDraft != nil,
+                event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter,
+                event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+                !core.palette.isComposing
+            {
+                let service = core.bitwardenService
+                Task { @MainActor in _ = await service.saveDraft() }
+                return true
+            }
             if self.core.palette.mode == .emoji, let zoom = Self.emojiGridZoom(from: event) {
                 self.core.palette.noteEmojiGridZoom(zoom)
                 return true
@@ -567,6 +640,12 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             {
                 return true
             }
+            if self.core.palette.mode == .bitwarden,
+                let character = Self.commandCharacter(from: event),
+                self.handleBitwardenShortcut(character: character)
+            {
+                return true
+            }
             if self.core.palette.mode == .launcher,
                 self.core.palette.query.trimmingCharacters(in: .whitespaces).isEmpty,
                 !self.core.paletteCoordinator.paletteIsCollapsed,
@@ -574,12 +653,11 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             {
                 return true
             }
-            guard Self.commandCharacter(from: event) != nil else { return false }
+            guard let character = Self.commandCharacter(from: event) else { return false }
             if let index = FavoriteSlots.index(forKeyCode: event.keyCode) {
                 self.core.palette.noteFavoriteSlot(index)
                 return true
             }
-            guard let character = Self.commandCharacter(from: event) else { return false }
             switch character {
             // Pin. Swallowed on every screen, since ⌘. only ever means cancel to a search field.
             case ".":

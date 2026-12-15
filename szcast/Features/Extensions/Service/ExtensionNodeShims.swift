@@ -661,7 +661,12 @@ final class ExtensionNodeShims: @unchecked Sendable {
         let task = Process()
         if useShell {
             task.executableURL = URL(fileURLWithPath: "/bin/sh")
-            task.arguments = ["-c", command]
+            let args = spec["args"] as? [String] ?? []
+            if args.isEmpty {
+                task.arguments = ["-c", command]
+            } else {
+                task.arguments = ["-c", "\(command) \"$@\"", "--"] + args
+            }
         } else {
             guard let resolved = ExtensionAsyncProcess.resolveExecutable(command) else {
                 throw ShimError.noEntry(command, "spawn")

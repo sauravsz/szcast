@@ -408,13 +408,32 @@ final class QuicklinkCoordinator {
             guard QuicklinkFaviconService.extractHost(from: q.link) != nil else { return nil }
             return (q.id, q.link)
         }
+        guard !targets.isEmpty else { return }
         Task {
-            for (targetID, targetLink) in targets {
-                if let path = await QuicklinkFaviconService.fetchFavicon(for: targetLink, quicklinkID: targetID),
-                   var latest = store.quicklink(id: targetID)
-                {
-                    latest.iconPath = path
-                    try? store.update(latest)
+            let maxConcurrent = 4
+            var iterator = targets.makeIterator()
+            await withTaskGroup(of: (UUID, String?).self) { group in
+                for _ in 0..<min(maxConcurrent, targets.count) {
+                    if let (targetID, targetLink) = iterator.next() {
+                        group.addTask {
+                            let path = await QuicklinkFaviconService.fetchFavicon(
+                                for: targetLink, quicklinkID: targetID)
+                            return (targetID, path)
+                        }
+                    }
+                }
+                while let (targetID, path) = await group.next() {
+                    if let path, var latest = store.quicklink(id: targetID) {
+                        latest.iconPath = path
+                        try? store.update(latest)
+                    }
+                    if let (nextID, nextLink) = iterator.next() {
+                        group.addTask {
+                            let nextPath = await QuicklinkFaviconService.fetchFavicon(
+                                for: nextLink, quicklinkID: nextID)
+                            return (nextID, nextPath)
+                        }
+                    }
                 }
             }
         }

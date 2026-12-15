@@ -1,0 +1,1500 @@
+import AppKit
+import Foundation
+import LocalAuthentication
+import Observation
+import os
+
+/// Manages Bitwarden authentication, offline encrypted cache, sync, Touch ID unlock, CRUD, TOTP, and auto-lock.
+@MainActor
+@Observable
+final class BitwardenService {
+    enum FormMode: Equatable, Sendable {
+        case none
+        case createItem
+        case editItem(String)
+        case createFolder
+    }
+
+    struct PendingReprompt: Equatable, Sendable {
+        enum Action: Equatable, Sendable {
+            case copyPassword
+            case copyTotp
+            case copyCardNumber
+            case copyCardCode
+            case copyCustomField(Int)
+            case revealSecrets
+            case editItem
+        }
+
+        let itemID: String
+        let itemName: String
+        let action: Action
+    }
+
+    var onHidePalette: (() -> Void)?
+    var onShowMessage: ((String) -> Void)?
+    var onShowError: ((String) -> Void)?
+    var onConfirm: ((String, String, String) async -> Bool)?
+
+    var resumedItem: BitwardenItem?
+    var selectedItem: BitwardenItem?
+    var items: [BitwardenItem] = []
+    var filteredItems: [BitwardenItem] = []
+    var folders: [BitwardenFolder] = []
+    var collections: [BitwardenCollection] = []
+
+    var isUnlocked: Bool = false
+    var isLoading: Bool = false
+    var isSyncing: Bool = false
+    var isSaving: Bool = false
+    var isOfflineSession: Bool = false
+    var errorMessage: String?
+    var isAuthenticatingTouchID: Bool = false
+    var touchIDErrorMessage: String?
+    var hasStoredPassword: Bool = false
+    var hasStoredAPIKey: Bool = false
+
+    var pendingTwoFactor: BitwardenTwoFactorChallenge?
+    var selectedTwoFactorProvider: BitwardenTwoFactorMethod = .authenticator
+    var pendingReprompt: PendingReprompt?
+    var revealedItemIDs: Set<String> = []
+
+    var searchQuery: String = "" {
+        didSet { applyFilters() }
+    }
+    var activeFilter: BitwardenFilter = .all {
+        didSet { applyFilters() }
+    }
+    var activeFormMode: FormMode = .none
+    var editorDraft: BitwardenItemDraft?
+
+    var isFormActive: Bool { activeFormMode != .none }
+
+    var hasAccountConfigured: Bool {
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if authMethod == .apiKey {
+            return !trimmedEmail.isEmpty && (hasStoredAPIKey || hasCachedOfflineVault)
+        }
+        return !trimmedEmail.isEmpty || hasCachedOfflineVault
+    }
+
+    private(set) var hasCachedOfflineVault: Bool = false
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let secretStore: KeychainSecretStore
+    @ObservationIgnored private let apiClient: BitwardenAPIClient
+    @ObservationIgnored private let cache: BitwardenVaultCache
+    @ObservationIgnored private let logger = Logger(
+        subsystem: "com.sauravsz.szcast", category: "Bitwarden")
+
+    @ObservationIgnored private let serverPresetKey = "bitwarden.serverPreset"
+    @ObservationIgnored private let customServerURLKey = "bitwarden.customServerURL"
+    @ObservationIgnored private let authMethodKey = "bitwarden.authMethod"
+    @ObservationIgnored private let emailKey = "bitwarden.email"
+    @ObservationIgnored private let touchIDEnabledKey = "bitwarden.touchIDEnabled"
+    @ObservationIgnored private let autoLockMinutesKey = "bitwarden.autoLockMinutes"
+    @ObservationIgnored private let clearClipboardSecondsKey = "bitwarden.clearClipboardSeconds"
+    @ObservationIgnored private let resumeOnReopenKey = "bitwarden.resumeOnReopen"
+    @ObservationIgnored private let deviceIDKey = "bitwarden.deviceIdentifier"
+    @ObservationIgnored private let lastSyncDateKey = "bitwarden.lastSyncDate"
+    @ObservationIgnored private let kdfConfigKey = "bitwarden.kdfConfig"
+
+    @ObservationIgnored private let masterPasswordSecretAccount = "masterPassword"
+    @ObservationIgnored private let apiClientIDSecretAccount = "apiClientId"
+    @ObservationIgnored private let apiClientSecretAccount = "apiClientSecret"
+    @ObservationIgnored private let refreshTokenSecretAccount = "refreshToken"
+    @ObservationIgnored private let twoFactorTokenSecretAccount = "twoFactorToken"
+
+    @ObservationIgnored private var stretchedMasterKey: BitwardenCrypto.SymmetricKeyPair?
+    @ObservationIgnored private var userKeys: BitwardenCrypto.SymmetricKeyPair?
+    @ObservationIgnored private var organizationKeys: [String: BitwardenCrypto.SymmetricKeyPair] = [:]
+    @ObservationIgnored private var sessionMasterPassword: String?
+    @ObservationIgnored private var accessToken: String?
+    @ObservationIgnored private var accessTokenExpiresAt: Date?
+    @ObservationIgnored private var repromptAuthorizedIDs: Set<String> = []
+    @ObservationIgnored private var workspaceTokens: [NotificationToken] = []
+    @ObservationIgnored private var autoLockTask: Task<Void, Never>?
+    @ObservationIgnored var autoLockDeadline: Date?
+    @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
+
+    init(
+        defaults: UserDefaults = .standard,
+        keychain: KeychainSecretStore = .bitwardenSecrets,
+        apiClient: BitwardenAPIClient = BitwardenAPIClient(),
+        cache: BitwardenVaultCache = BitwardenVaultCache()
+    ) {
+        self.defaults = defaults
+        self.secretStore = keychain
+        self.apiClient = apiClient
+        self.cache = cache
+        self.hasCachedOfflineVault = cache.hasCache
+        installWorkspaceObservers()
+    }
+
+    isolated deinit {
+        autoLockTask?.cancel()
+        clipboardClearTask?.cancel()
+    }
+
+    // MARK: - Settings Properties
+
+    var serverPreset: BitwardenServerPreset {
+        get {
+            access(keyPath: \.serverPreset)
+            let raw = defaults.string(forKey: serverPresetKey) ?? BitwardenServerPreset.us.rawValue
+            return BitwardenServerPreset(rawValue: raw) ?? .us
+        }
+        set {
+            withMutation(keyPath: \.serverPreset) {
+                defaults.set(newValue.rawValue, forKey: serverPresetKey)
+            }
+        }
+    }
+
+    var customServerURL: String {
+        get {
+            access(keyPath: \.customServerURL)
+            return defaults.string(forKey: customServerURLKey) ?? ""
+        }
+        set {
+            withMutation(keyPath: \.customServerURL) {
+                defaults.set(newValue, forKey: customServerURLKey)
+            }
+        }
+    }
+
+    var authMethod: BitwardenAuthMethod {
+        get {
+            access(keyPath: \.authMethod)
+            let raw = defaults.string(forKey: authMethodKey) ?? BitwardenAuthMethod.password.rawValue
+            return BitwardenAuthMethod(rawValue: raw) ?? .password
+        }
+        set {
+            withMutation(keyPath: \.authMethod) {
+                defaults.set(newValue.rawValue, forKey: authMethodKey)
+            }
+        }
+    }
+
+    var email: String {
+        get {
+            access(keyPath: \.email)
+            return defaults.string(forKey: emailKey) ?? ""
+        }
+        set {
+            withMutation(keyPath: \.email) {
+                defaults.set(newValue, forKey: emailKey)
+            }
+        }
+    }
+
+    var touchIDEnabled: Bool {
+        get {
+            access(keyPath: \.touchIDEnabled)
+            if defaults.object(forKey: touchIDEnabledKey) == nil { return true }
+            return defaults.bool(forKey: touchIDEnabledKey)
+        }
+        set {
+            withMutation(keyPath: \.touchIDEnabled) {
+                defaults.set(newValue, forKey: touchIDEnabledKey)
+            }
+            if !newValue {
+                clearSavedMasterPassword()
+            }
+        }
+    }
+
+    var resumeOnReopen: Bool {
+        get {
+            access(keyPath: \.resumeOnReopen)
+            if defaults.object(forKey: resumeOnReopenKey) == nil { return true }
+            return defaults.bool(forKey: resumeOnReopenKey)
+        }
+        set {
+            withMutation(keyPath: \.resumeOnReopen) {
+                defaults.set(newValue, forKey: resumeOnReopenKey)
+            }
+        }
+    }
+
+    var autoLockMinutes: Int {
+        get {
+            access(keyPath: \.autoLockMinutes)
+            if defaults.object(forKey: autoLockMinutesKey) == nil { return 10 }
+            return max(0, defaults.integer(forKey: autoLockMinutesKey))
+        }
+        set {
+            withMutation(keyPath: \.autoLockMinutes) {
+                defaults.set(max(0, newValue), forKey: autoLockMinutesKey)
+            }
+            resetAutoLockTimer()
+        }
+    }
+
+    var clearClipboardSeconds: Int {
+        get {
+            access(keyPath: \.clearClipboardSeconds)
+            if defaults.object(forKey: clearClipboardSecondsKey) == nil { return 30 }
+            return max(0, defaults.integer(forKey: clearClipboardSecondsKey))
+        }
+        set {
+            withMutation(keyPath: \.clearClipboardSeconds) {
+                defaults.set(max(0, newValue), forKey: clearClipboardSecondsKey)
+            }
+        }
+    }
+
+    var lastSyncDate: Date? {
+        get {
+            access(keyPath: \.lastSyncDate)
+            return defaults.object(forKey: lastSyncDateKey) as? Date
+        }
+        set {
+            withMutation(keyPath: \.lastSyncDate) {
+                if let newValue {
+                    defaults.set(newValue, forKey: lastSyncDateKey)
+                } else {
+                    defaults.removeObject(forKey: lastSyncDateKey)
+                }
+            }
+        }
+    }
+
+    var resolvedEndpoints: BitwardenServerEndpoints? {
+        serverPreset.endpoints(customBaseURL: customServerURL)
+    }
+
+    var activeItemsCount: Int {
+        items.filter { !$0.isInTrash }.count
+    }
+
+    var trashedItemsCount: Int {
+        items.filter(\.isInTrash).count
+    }
+
+    var favoritesCount: Int {
+        items.filter { !$0.isInTrash && $0.favorite }.count
+    }
+
+    var totpItemsCount: Int {
+        items.filter { !$0.isInTrash && $0.totpConfig != nil }.count
+    }
+
+    func folderItemCount(_ folderID: String) -> Int {
+        items.filter { !$0.isInTrash && $0.folderId == folderID }.count
+    }
+
+    // MARK: - Credentials & Touch ID Presence
+
+    func refreshCredentialPresence() {
+        hasCachedOfflineVault = cache.hasCache
+        hasStoredPassword = (try? secretStore.hasSecret(for: masterPasswordSecretAccount)) ?? false
+        let hasID = (try? secretStore.hasSecret(for: apiClientIDSecretAccount)) ?? false
+        let hasSecret = (try? secretStore.hasSecret(for: apiClientSecretAccount)) ?? false
+        hasStoredAPIKey = hasID && hasSecret
+    }
+
+    func loadSavedAPIKeyCredentials() -> (clientID: String, clientSecret: String) {
+        let id = (try? secretStore.secret(for: apiClientIDSecretAccount)) ?? ""
+        let secret = (try? secretStore.secret(for: apiClientSecretAccount)) ?? ""
+        return (id, secret)
+    }
+
+    func saveAPIKeyCredentials(clientID: String, clientSecret: String) throws {
+        let trimmedID = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedSecret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedID.isEmpty, !trimmedSecret.isEmpty else {
+            throw BitwardenError.missingCredentials
+        }
+        try secretStore.setSecret(trimmedID, for: apiClientIDSecretAccount)
+        try secretStore.setSecret(trimmedSecret, for: apiClientSecretAccount)
+        hasStoredAPIKey = true
+    }
+
+    func clearSavedAPIKeyCredentials() {
+        try? secretStore.removeSecret(for: apiClientIDSecretAccount)
+        try? secretStore.removeSecret(for: apiClientSecretAccount)
+        hasStoredAPIKey = false
+    }
+
+    func clearSavedMasterPassword() {
+        try? secretStore.removeSecret(for: masterPasswordSecretAccount)
+        hasStoredPassword = false
+    }
+
+    nonisolated static func isBiometryAvailable() -> Bool {
+        let context = LAContext()
+        var err: NSError?
+        return context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &err)
+    }
+
+    func canAttemptTouchIDUnlock() -> Bool {
+        refreshCredentialPresence()
+        return touchIDEnabled && hasStoredPassword && Self.isBiometryAvailable()
+    }
+
+    // MARK: - Palette Lifecycle & Session Handling
+
+    func handlePaletteOpen() {
+        refreshCredentialPresence()
+        enforceAutoLockDeadlineIfNeeded()
+        if !isUnlocked {
+            resumedItem = nil
+            return
+        }
+        resetAutoLockTimer()
+        if resumeOnReopen, let current = selectedItem {
+            resumedItem = current
+        } else {
+            resumedItem = nil
+        }
+    }
+
+    func clearResumedItem() {
+        resumedItem = nil
+    }
+
+    func lockVault() {
+        autoLockTask?.cancel()
+        autoLockTask = nil
+        autoLockDeadline = nil
+        stretchedMasterKey = nil
+        userKeys = nil
+        organizationKeys = [:]
+        sessionMasterPassword = nil
+        repromptAuthorizedIDs = []
+        revealedItemIDs = []
+        pendingReprompt = nil
+        activeFormMode = .none
+        editorDraft = nil
+        resumedItem = nil
+        selectedItem = nil
+        items = []
+        filteredItems = []
+        folders = []
+        collections = []
+        isUnlocked = false
+        isOfflineSession = false
+        errorMessage = nil
+    }
+
+    func signOut() {
+        lockVault()
+        accessToken = nil
+        accessTokenExpiresAt = nil
+        pendingTwoFactor = nil
+        cache.clear()
+        hasCachedOfflineVault = false
+        clearSavedMasterPassword()
+        clearSavedAPIKeyCredentials()
+        try? secretStore.removeSecret(for: refreshTokenSecretAccount)
+        try? secretStore.removeSecret(for: twoFactorTokenSecretAccount)
+        lastSyncDate = nil
+    }
+
+    // MARK: - Unlock & Login
+
+    func unlockWithTouchID() async -> Bool {
+        touchIDErrorMessage = nil
+        refreshCredentialPresence()
+        guard touchIDEnabled, hasStoredPassword else {
+            touchIDErrorMessage = String(localized: "Save your master password first to enable Touch ID unlock.")
+            return false
+        }
+        isAuthenticatingTouchID = true
+        defer { isAuthenticatingTouchID = false }
+
+        let context = LAContext()
+        context.localizedCancelTitle = String(localized: "Use Password")
+        let policy: LAPolicy = Self.isBiometryAvailable()
+            ? .deviceOwnerAuthenticationWithBiometrics
+            : .deviceOwnerAuthentication
+        var authError: NSError?
+        guard context.canEvaluatePolicy(policy, error: &authError) else {
+            touchIDErrorMessage = authError?.localizedDescription
+                ?? String(localized: "Touch ID is unavailable on this Mac.")
+            return false
+        }
+
+        let reason = String(localized: "Unlock your Bitwarden vault in szcast.")
+        do {
+            let granted = try await context.evaluatePolicy(policy, localizedReason: reason)
+            guard granted else {
+                touchIDErrorMessage = String(localized: "Touch ID authentication failed.")
+                return false
+            }
+        } catch {
+            touchIDErrorMessage = error.localizedDescription
+            return false
+        }
+
+        guard let storedPwd = try? secretStore.secret(for: masterPasswordSecretAccount),
+              !storedPwd.isEmpty
+        else {
+            touchIDErrorMessage = String(localized: "Saved Bitwarden master password was not found.")
+            hasStoredPassword = false
+            return false
+        }
+
+        if cache.hasCache {
+            let offlineOk = await unlockFromOfflineCache(masterPassword: storedPwd)
+            if offlineOk {
+                Task { @MainActor [weak self] in
+                    _ = await self?.syncNow(silent: true)
+                }
+                return true
+            }
+        }
+        return await unlock(masterPassword: storedPwd)
+    }
+
+    func unlock(
+        masterPassword: String,
+        apiClientID: String? = nil,
+        apiClientSecret: String? = nil,
+        twoFactorCode: String? = nil,
+        twoFactorProvider: BitwardenTwoFactorMethod? = nil,
+        rememberTwoFactor: Bool = false
+    ) async -> Bool {
+        errorMessage = nil
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !masterPassword.isEmpty, !cleanEmail.isEmpty else {
+            errorMessage = BitwardenError.missingCredentials.errorDescription
+            return false
+        }
+        guard let endpoints = resolvedEndpoints else {
+            errorMessage = BitwardenError.invalidServerURL.errorDescription
+            return false
+        }
+
+        isLoading = true
+        defer { isLoading = false }
+
+        if let id = apiClientID, let secret = apiClientSecret,
+           !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           !secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            try? saveAPIKeyCredentials(clientID: id, clientSecret: secret)
+        }
+
+        do {
+            let kdfConfig: BitwardenKdfConfig
+            let authResponse: BitwardenAPIClient.AuthResponse
+
+            switch authMethod {
+            case .password:
+                kdfConfig = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
+                saveCachedKdfConfig(kdfConfig)
+                let derived = try await Self.deriveKeysDetached(
+                    password: masterPassword, email: cleanEmail, kdf: kdfConfig)
+                let savedTwoFactor = (twoFactorCode == nil)
+                    ? (try? secretStore.secret(for: twoFactorTokenSecretAccount))
+                    : nil
+                authResponse = try await apiClient.loginWithPassword(
+                    email: cleanEmail,
+                    masterPasswordHash: derived.passwordHash,
+                    twoFactorCode: twoFactorCode,
+                    twoFactorProvider: twoFactorProvider,
+                    rememberTwoFactor: rememberTwoFactor,
+                    rememberedTwoFactorToken: savedTwoFactor,
+                    deviceIdentifier: persistentDeviceID(),
+                    endpoints: endpoints)
+                self.stretchedMasterKey = derived.stretchedKey
+
+            case .apiKey:
+                let stored = loadSavedAPIKeyCredentials()
+                let cid = (apiClientID?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                    ? apiClientID!.trimmingCharacters(in: .whitespacesAndNewlines)
+                    : stored.clientID
+                let csec = (apiClientSecret?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+                    ? apiClientSecret!.trimmingCharacters(in: .whitespacesAndNewlines)
+                    : stored.clientSecret
+                guard !cid.isEmpty, !csec.isEmpty else {
+                    errorMessage = BitwardenError.missingCredentials.errorDescription
+                    return false
+                }
+                authResponse = try await apiClient.loginWithAPIKey(
+                    clientID: cid,
+                    clientSecret: csec,
+                    deviceIdentifier: persistentDeviceID(),
+                    endpoints: endpoints)
+                if let respKdf = authResponse.kdf {
+                    kdfConfig = respKdf
+                } else {
+                    kdfConfig = (try? await apiClient.prelogin(email: cleanEmail, endpoints: endpoints))
+                        ?? loadCachedKdfConfig()
+                }
+                saveCachedKdfConfig(kdfConfig)
+                let derived = try await Self.deriveKeysDetached(
+                    password: masterPassword, email: cleanEmail, kdf: kdfConfig)
+                self.stretchedMasterKey = derived.stretchedKey
+            }
+
+            self.accessToken = authResponse.accessToken
+            self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, authResponse.expiresIn - 30))
+            if let refresh = authResponse.refreshToken, !refresh.isEmpty {
+                try? secretStore.setSecret(refresh, for: refreshTokenSecretAccount)
+            }
+            if let twoFactorToken = authResponse.twoFactorToken, !twoFactorToken.isEmpty {
+                try? secretStore.setSecret(twoFactorToken, for: twoFactorTokenSecretAccount)
+            }
+            self.pendingTwoFactor = nil
+
+            let syncData = try await apiClient.fetchSync(
+                accessToken: authResponse.accessToken, endpoints: endpoints)
+            guard let stretched = self.stretchedMasterKey else {
+                throw BitwardenError.cryptoFailed("Missing stretched master key.")
+            }
+
+            let decoded = try await Self.decodeSyncDetached(
+                data: syncData, stretchedMasterKey: stretched)
+            try? cache.save(syncData: syncData)
+
+            if touchIDEnabled {
+                try? secretStore.setSecret(masterPassword, for: masterPasswordSecretAccount)
+                hasStoredPassword = true
+            }
+
+            applyDecodedSync(
+                decoded,
+                masterPassword: masterPassword,
+                isOffline: false)
+            lastSyncDate = Date()
+            return true
+        } catch let bwErr as BitwardenError {
+            switch bwErr {
+            case .twoFactorRequired(let challenge):
+                if twoFactorCode == nil {
+                    try? secretStore.removeSecret(for: twoFactorTokenSecretAccount)
+                }
+                pendingTwoFactor = challenge
+                selectedTwoFactorProvider = challenge.selectedProvider
+                errorMessage = bwErr.errorDescription
+                return false
+            case .invalidMasterPassword:
+                errorMessage = bwErr.errorDescription
+                return false
+            default:
+                if cache.hasCache, await unlockFromOfflineCache(masterPassword: masterPassword) {
+                    return true
+                }
+                errorMessage = bwErr.errorDescription
+                return false
+            }
+        } catch {
+            if Self.isNetworkUnavailableError(error),
+               cache.hasCache,
+               await unlockFromOfflineCache(masterPassword: masterPassword)
+            {
+                return true
+            }
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
+
+    func unlockFromOfflineCache(masterPassword: String) async -> Bool {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !masterPassword.isEmpty, !cleanEmail.isEmpty else {
+            errorMessage = BitwardenError.missingCredentials.errorDescription
+            return false
+        }
+        guard let cached = try? cache.load() else {
+            errorMessage = BitwardenError.offlineCacheMissing.errorDescription
+            return false
+        }
+
+        let kdf = loadCachedKdfConfig()
+        do {
+            let derived = try await Self.deriveKeysDetached(
+                password: masterPassword, email: cleanEmail, kdf: kdf)
+            let decoded = try await Self.decodeSyncDetached(
+                data: cached.syncData, stretchedMasterKey: derived.stretchedKey)
+            self.stretchedMasterKey = derived.stretchedKey
+            if touchIDEnabled {
+                try? secretStore.setSecret(masterPassword, for: masterPasswordSecretAccount)
+                hasStoredPassword = true
+            }
+            applyDecodedSync(decoded, masterPassword: masterPassword, isOffline: true)
+            lastSyncDate = cached.savedAt
+            return true
+        } catch let bwErr as BitwardenError {
+            errorMessage = bwErr.errorDescription
+            return false
+        } catch {
+            errorMessage = BitwardenError.invalidMasterPassword.errorDescription
+            return false
+        }
+    }
+
+    func syncNow(silent: Bool = false) async -> Bool {
+        guard !isSyncing else { return false }
+        guard let endpoints = resolvedEndpoints else {
+            if !silent { errorMessage = BitwardenError.invalidServerURL.errorDescription }
+            return false
+        }
+        isSyncing = true
+        defer { isSyncing = false }
+
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            let syncData = try await apiClient.fetchSync(accessToken: token, endpoints: endpoints)
+            try? cache.save(syncData: syncData)
+
+            if let stretched = stretchedMasterKey {
+                let decoded = try await Self.decodeSyncDetached(
+                    data: syncData, stretchedMasterKey: stretched)
+                applyDecodedSync(
+                    decoded,
+                    masterPassword: sessionMasterPassword ?? "",
+                    isOffline: false)
+            }
+            lastSyncDate = Date()
+            if !silent {
+                onShowMessage?(String(localized: "Bitwarden vault synced"))
+            }
+            return true
+        } catch {
+            if !silent {
+                errorMessage = error.localizedDescription
+                onShowError?(error.localizedDescription)
+            }
+            logger.debug("Bitwarden sync failed: \(error.localizedDescription)")
+            return false
+        }
+    }
+
+    func testConnection() async -> Result<BitwardenKdfConfig, Error> {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanEmail.isEmpty else {
+            return .failure(BitwardenError.missingCredentials)
+        }
+        guard let endpoints = resolvedEndpoints else {
+            return .failure(BitwardenError.invalidServerURL)
+        }
+        do {
+            let config = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
+            saveCachedKdfConfig(config)
+            return .success(config)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    // MARK: - Search, Selection, Filtering & Navigation
+
+    func selectItem(_ item: BitwardenItem?) {
+        selectedItem = item
+        recordActivity()
+    }
+
+    func moveSelection(by delta: Int) {
+        guard !filteredItems.isEmpty else { return }
+        recordActivity()
+        guard let current = selectedItem,
+              let idx = filteredItems.firstIndex(where: { $0.id == current.id })
+        else {
+            selectedItem = delta >= 0 ? filteredItems.first : filteredItems.last
+            return
+        }
+        let nextIdx = max(0, min(filteredItems.count - 1, idx + delta))
+        selectedItem = filteredItems[nextIdx]
+    }
+
+    func setFilter(_ filter: BitwardenFilter) {
+        activeFilter = filter
+        recordActivity()
+    }
+
+    func isRevealed(_ item: BitwardenItem) -> Bool {
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            return false
+        }
+        return revealedItemIDs.contains(item.id)
+    }
+
+    func toggleRevealSecrets(for item: BitwardenItem) {
+        recordActivity()
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .revealSecrets)
+            return
+        }
+        if revealedItemIDs.contains(item.id) {
+            revealedItemIDs.remove(item.id)
+        } else {
+            revealedItemIDs.insert(item.id)
+        }
+    }
+
+    // MARK: - Reprompt Verification
+
+    func submitReprompt(masterPassword: String) -> Bool {
+        guard let req = pendingReprompt else { return false }
+        guard verifyMasterPassword(masterPassword) else {
+            return false
+        }
+        repromptAuthorizedIDs.insert(req.itemID)
+        pendingReprompt = nil
+        if let item = items.first(where: { $0.id == req.itemID }) {
+            performAuthorizedAction(req.action, on: item)
+        }
+        return true
+    }
+
+    func cancelReprompt() {
+        pendingReprompt = nil
+    }
+
+    private func verifyMasterPassword(_ candidate: String) -> Bool {
+        guard !candidate.isEmpty else { return false }
+        if let activePwd = sessionMasterPassword, !activePwd.isEmpty {
+            return TOTPCrypto.constantTimeEqual(Data(candidate.utf8), Data(activePwd.utf8))
+        }
+        let cleanEmail = (unlockedEmail ?? email).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let derived = try? BitwardenCrypto.deriveMasterKey(
+            password: candidate, email: cleanEmail, kdf: loadCachedKdfConfig()),
+              let stretched = try? BitwardenCrypto.stretchMasterKey(derived),
+              let existing = stretchedMasterKey
+        else { return false }
+        let a = existing.encKey.withUnsafeBytes { Data($0) }
+        let b = stretched.encKey.withUnsafeBytes { Data($0) }
+        return TOTPCrypto.constantTimeEqual(a, b)
+    }
+
+    private func performAuthorizedAction(_ action: PendingReprompt.Action, on item: BitwardenItem) {
+        switch action {
+        case .revealSecrets:
+            revealedItemIDs.insert(item.id)
+        case .copyPassword:
+            if resumeOnReopen { resumedItem = item }
+            copySecretToPasteboard(item.password, label: String(localized: "Password"))
+        case .copyTotp:
+            copyTotpCode(for: item, bypassReprompt: true)
+        case .copyCardNumber:
+            if resumeOnReopen { resumedItem = item }
+            copySecretToPasteboard(item.card?.number ?? "", label: String(localized: "Card Number"))
+        case .copyCardCode:
+            if resumeOnReopen { resumedItem = item }
+            copySecretToPasteboard(item.card?.code ?? "", label: String(localized: "Security Code"))
+        case .copyCustomField(let index):
+            if item.fields.indices.contains(index) {
+                let field = item.fields[index]
+                if resumeOnReopen { resumedItem = item }
+                copySecretToPasteboard(field.value, label: field.name)
+            }
+        case .editItem:
+            openEditor(for: item, bypassReprompt: true)
+        }
+    }
+
+    // MARK: - Copy Actions
+
+    func copyUsername(for item: BitwardenItem) {
+        let value: String
+        if item.type == .identity, let identity = item.identity {
+            let candidate = identity.username.isEmpty ? identity.email : identity.username
+            value = candidate.isEmpty ? item.username : candidate
+        } else {
+            value = item.username
+        }
+        guard !value.isEmpty else { return }
+        if resumeOnReopen { resumedItem = item }
+        writeToPasteboard(value, conceal: false)
+        recordActivity()
+        onHidePalette?()
+        onShowMessage?(String(localized: "Copied username"))
+    }
+
+    func copyPassword(for item: BitwardenItem) {
+        guard !item.password.isEmpty else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .copyPassword)
+            return
+        }
+        if resumeOnReopen { resumedItem = item }
+        copySecretToPasteboard(item.password, label: String(localized: "Password"))
+    }
+
+    func copyTotpCode(for item: BitwardenItem, bypassReprompt: Bool = false) {
+        guard let config = item.totpConfig else { return }
+        if !bypassReprompt, item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .copyTotp)
+            return
+        }
+        let token = KdbxTotpParser.tokenInfo(for: config, at: Date())
+        guard !token.currentCode.isEmpty else { return }
+        if resumeOnReopen { resumedItem = item }
+        copySecretToPasteboard(token.currentCode, label: String(localized: "2FA Code"))
+    }
+
+    func copyCardNumber(for item: BitwardenItem) {
+        guard let number = item.card?.number, !number.isEmpty else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .copyCardNumber)
+            return
+        }
+        if resumeOnReopen { resumedItem = item }
+        copySecretToPasteboard(number, label: String(localized: "Card Number"))
+    }
+
+    func copyCardCode(for item: BitwardenItem) {
+        guard let code = item.card?.code, !code.isEmpty else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .copyCardCode)
+            return
+        }
+        if resumeOnReopen { resumedItem = item }
+        copySecretToPasteboard(code, label: String(localized: "Security Code"))
+    }
+
+    func copyCustomField(item: BitwardenItem, index: Int) {
+        guard item.fields.indices.contains(index) else { return }
+        let field = item.fields[index]
+        guard !field.value.isEmpty else { return }
+        if field.isProtected && item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .copyCustomField(index))
+            return
+        }
+        if resumeOnReopen { resumedItem = item }
+        if field.isProtected {
+            copySecretToPasteboard(field.value, label: field.name)
+        } else {
+            writeToPasteboard(field.value, conceal: false)
+            recordActivity()
+            onHidePalette?()
+            onShowMessage?(String(localized: "Copied \(field.name)"))
+        }
+    }
+
+    func copyPlainValue(_ value: String, label: String) {
+        guard !value.isEmpty else { return }
+        if resumeOnReopen, let current = resumedItem ?? selectedItem {
+            resumedItem = current
+        }
+        writeToPasteboard(value, conceal: false)
+        recordActivity()
+        onHidePalette?()
+        onShowMessage?(String(localized: "Copied \(label)"))
+    }
+
+    func copySensitiveIdentityValue(_ value: String, label: String, item: BitwardenItem) {
+        guard !value.isEmpty else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .revealSecrets)
+            return
+        }
+        if resumeOnReopen { resumedItem = item }
+        copySecretToPasteboard(value, label: label)
+    }
+
+    func openPrimaryURL(for item: BitwardenItem) {
+        guard let raw = item.uris.first?.uri.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty
+        else { return }
+        let normalized = raw.contains("://") ? raw : "https://\(raw)"
+        guard let url = URL(string: normalized),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https"
+        else { return }
+        if resumeOnReopen { resumedItem = item }
+        recordActivity()
+        NSWorkspace.shared.open(url)
+        onHidePalette?()
+    }
+
+    // MARK: - CRUD & Folders
+
+    func beginCreateItem(defaultType: BitwardenItem.ItemType = .login) {
+        guard isUnlocked else { return }
+        var defaultFolder: String?
+        if case .folder(let fid, _) = activeFilter {
+            defaultFolder = fid
+        }
+        let resolvedType: BitwardenItem.ItemType
+        switch activeFilter {
+        case .notes: resolvedType = .secureNote
+        case .cards: resolvedType = .card
+        case .identities: resolvedType = .identity
+        default: resolvedType = defaultType
+        }
+        editorDraft = BitwardenItemDraft(folderId: defaultFolder, type: resolvedType)
+        activeFormMode = .createItem
+        recordActivity()
+    }
+
+    func openEditor(for item: BitwardenItem, bypassReprompt: Bool = false) {
+        guard isUnlocked else { return }
+        if !bypassReprompt, item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(
+                itemID: item.id, itemName: item.name, action: .editItem)
+            return
+        }
+        editorDraft = BitwardenItemDraft(
+            itemID: item.id,
+            organizationId: item.organizationId,
+            folderId: item.folderId,
+            collectionIds: item.collectionIds,
+            type: item.type,
+            name: item.name,
+            username: item.username,
+            password: item.password,
+            urisText: item.uris.map(\.uri).joined(separator: "\n"),
+            uriMatches: Dictionary(
+                item.uris.compactMap { uri in uri.match.map { (uri.uri, $0) } },
+                uniquingKeysWith: { first, _ in first }),
+            totpInput: item.totpRaw,
+            notes: item.notes,
+            card: item.card ?? .init(),
+            identity: item.identity ?? .init(),
+            fields: item.fields.map {
+                BitwardenItemDraft.CustomFieldDraft(name: $0.name, value: $0.value, type: $0.type)
+            },
+            favorite: item.favorite,
+            reprompt: item.reprompt,
+            preservedRawData: item.preservedRawData)
+        activeFormMode = .editItem(item.id)
+        recordActivity()
+    }
+
+    func cancelForm() {
+        activeFormMode = .none
+        editorDraft = nil
+        errorMessage = nil
+    }
+
+    func saveDraft() async -> Bool {
+        guard let draft = editorDraft else { return false }
+        let trimmedName = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty else {
+            errorMessage = String(localized: "Item name is required.")
+            return false
+        }
+        guard let endpoints = resolvedEndpoints else {
+            errorMessage = BitwardenError.invalidServerURL.errorDescription
+            return false
+        }
+        guard let keys = encryptionKeys(forOrganizationID: draft.organizationId) else {
+            errorMessage = BitwardenError.cryptoFailed("Vault encryption keys are unavailable.").errorDescription
+            return false
+        }
+
+        isSaving = true
+        defer { isSaving = false }
+        errorMessage = nil
+
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            var cleanDraft = draft
+            cleanDraft.name = trimmedName
+            let payload = try BitwardenCipherCodec.encodeCipherRequest(draft: cleanDraft, keys: keys)
+
+            let responseDict: [String: Any]
+            if let existingID = draft.itemID {
+                responseDict = try await apiClient.updateCipher(
+                    id: existingID, payload: payload, accessToken: token, endpoints: endpoints)
+            } else {
+                responseDict = try await apiClient.createCipher(
+                    payload,
+                    organizationID: draft.organizationId,
+                    collectionIDs: draft.collectionIds,
+                    accessToken: token,
+                    endpoints: endpoints)
+            }
+
+            let createdOrUpdatedID = (responseDict["id"] as? String)
+                ?? (responseDict["Id"] as? String)
+                ?? draft.itemID
+
+            _ = await syncNow(silent: true)
+            if let targetID = createdOrUpdatedID {
+                let updated = items.first { $0.id == targetID }
+                selectedItem = updated
+                if resumeOnReopen { resumedItem = updated }
+            }
+            activeFormMode = .none
+            editorDraft = nil
+            onShowMessage?(
+                draft.itemID == nil
+                    ? String(localized: "Bitwarden item created")
+                    : String(localized: "Bitwarden item updated"))
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            onShowError?(error.localizedDescription)
+            return false
+        }
+    }
+
+    func toggleFavorite(for item: BitwardenItem) async -> Bool {
+        let draft = BitwardenItemDraft(
+            itemID: item.id,
+            organizationId: item.organizationId,
+            folderId: item.folderId,
+            collectionIds: item.collectionIds,
+            type: item.type,
+            name: item.name,
+            username: item.username,
+            password: item.password,
+            urisText: item.uris.map(\.uri).joined(separator: "\n"),
+            uriMatches: Dictionary(
+                item.uris.compactMap { uri in uri.match.map { (uri.uri, $0) } },
+                uniquingKeysWith: { first, _ in first }),
+            totpInput: item.totpRaw,
+            notes: item.notes,
+            card: item.card ?? .init(),
+            identity: item.identity ?? .init(),
+            fields: item.fields.map {
+                BitwardenItemDraft.CustomFieldDraft(name: $0.name, value: $0.value, type: $0.type)
+            },
+            favorite: !item.favorite,
+            reprompt: item.reprompt,
+            preservedRawData: item.preservedRawData)
+        guard let endpoints = resolvedEndpoints,
+              let keys = encryptionKeys(forOrganizationID: draft.organizationId)
+        else { return false }
+
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            let payload = try BitwardenCipherCodec.encodeCipherRequest(draft: draft, keys: keys)
+            _ = try await apiClient.updateCipher(
+                id: item.id, payload: payload, accessToken: token, endpoints: endpoints)
+            _ = await syncNow(silent: true)
+            selectedItem = items.first { $0.id == item.id }
+            return true
+        } catch {
+            onShowError?(error.localizedDescription)
+            return false
+        }
+    }
+
+    func deleteItem(_ item: BitwardenItem) async -> Bool {
+        guard let endpoints = resolvedEndpoints else { return false }
+        if item.isInTrash, let onConfirm {
+            let confirmed = await onConfirm(
+                String(localized: "Delete Permanently?"),
+                String(localized: "Permanently delete \"\(item.name)\"? This cannot be undone."),
+                String(localized: "Delete"))
+            if !confirmed { return false }
+        }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            if item.isInTrash {
+                try await apiClient.deleteCipherPermanently(
+                    id: item.id, accessToken: token, endpoints: endpoints)
+            } else {
+                try await apiClient.softDeleteCipher(
+                    id: item.id, accessToken: token, endpoints: endpoints)
+            }
+            _ = await syncNow(silent: true)
+            if resumedItem?.id == item.id {
+                resumedItem = nil
+            }
+            onShowMessage?(
+                item.isInTrash
+                    ? String(localized: "Item permanently deleted")
+                    : String(localized: "Moved to Trash"))
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            onShowError?(error.localizedDescription)
+            return false
+        }
+    }
+
+    func restoreItem(_ item: BitwardenItem) async -> Bool {
+        guard let endpoints = resolvedEndpoints else { return false }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            try await apiClient.restoreCipher(id: item.id, accessToken: token, endpoints: endpoints)
+            _ = await syncNow(silent: true)
+            selectedItem = items.first { $0.id == item.id }
+            onShowMessage?(String(localized: "Restored item"))
+            return true
+        } catch {
+            onShowError?(error.localizedDescription)
+            return false
+        }
+    }
+
+    func beginCreateFolder() {
+        guard isUnlocked else { return }
+        activeFormMode = .createFolder
+        recordActivity()
+    }
+
+    func createFolder(name: String) async -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let keys = userKeys,
+              let endpoints = resolvedEndpoints
+        else { return false }
+
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            guard let encName = try BitwardenCrypto.encryptEncString(trimmed, keys: keys) else {
+                return false
+            }
+            let createdID = try await apiClient.createFolder(
+                encryptedName: encName, accessToken: token, endpoints: endpoints)
+            _ = await syncNow(silent: true)
+            activeFormMode = .none
+            if let createdID,
+               let folder = folders.first(where: { $0.id == createdID })
+            {
+                activeFilter = .folder(folder.id, folder.name)
+            }
+            onShowMessage?(String(localized: "Folder created"))
+            return true
+        } catch {
+            errorMessage = error.localizedDescription
+            onShowError?(error.localizedDescription)
+            return false
+        }
+    }
+
+    // MARK: - Private Crypto, Auth & Filter Helpers
+
+    private func applyDecodedSync(
+        _ decoded: BitwardenCipherCodec.DecodedSync,
+        masterPassword: String,
+        isOffline: Bool
+    ) {
+        userKeys = decoded.userKeys
+        organizationKeys = decoded.organizationKeys
+        if !masterPassword.isEmpty {
+            sessionMasterPassword = masterPassword
+        }
+        if !decoded.email.isEmpty {
+            defaults.set(decoded.email, forKey: emailKey)
+        }
+        folders = decoded.folders
+        collections = decoded.collections
+        items = decoded.items
+        isUnlocked = true
+        isOfflineSession = isOffline
+        hasCachedOfflineVault = cache.hasCache
+        errorMessage = nil
+        applyFilters()
+        resetAutoLockTimer()
+    }
+
+    private func applyFilters() {
+        let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        var list = items.filter { item in
+            switch activeFilter {
+            case .all:
+                return !item.isInTrash
+            case .favorites:
+                return !item.isInTrash && item.favorite
+            case .totp:
+                return !item.isInTrash && item.totpConfig != nil
+            case .logins:
+                return !item.isInTrash && item.type == .login
+            case .notes:
+                return !item.isInTrash && item.type == .secureNote
+            case .cards:
+                return !item.isInTrash && item.type == .card
+            case .identities:
+                return !item.isInTrash && item.type == .identity
+            case .folder(let id, _):
+                return !item.isInTrash && item.folderId == id
+            case .trash:
+                return item.isInTrash
+            }
+        }
+
+        if !query.isEmpty {
+            let terms = query.lowercased().split(separator: " ").map(String.init)
+            list = list.filter { item in
+                let haystack = [
+                    item.name,
+                    item.username,
+                    item.primaryURI,
+                    item.folderName ?? "",
+                    item.notes,
+                    item.identity?.fullName ?? "",
+                    item.identity?.email ?? "",
+                    item.card?.brand ?? ""
+                ].joined(separator: " ").lowercased()
+                return terms.allSatisfy { haystack.contains($0) }
+            }
+        }
+
+        filteredItems = list
+        if let sel = selectedItem, let match = list.first(where: { $0.id == sel.id }) {
+            selectedItem = match
+        } else {
+            selectedItem = list.first
+        }
+        if let res = resumedItem, let match = items.first(where: { $0.id == res.id }) {
+            resumedItem = match
+        }
+    }
+
+    private func encryptionKeys(forOrganizationID orgID: String?) -> BitwardenCrypto.SymmetricKeyPair? {
+        if let orgID, !orgID.isEmpty {
+            return organizationKeys[orgID]
+        }
+        return userKeys
+    }
+
+    private func ensureAccessToken(endpoints: BitwardenServerEndpoints) async throws -> String {
+        if let token = accessToken, let exp = accessTokenExpiresAt, exp > Date() {
+            return token
+        }
+
+        if let refresh = try? secretStore.secret(for: refreshTokenSecretAccount), !refresh.isEmpty {
+            if let resp = try? await apiClient.refreshAccessToken(
+                refreshToken: refresh, endpoints: endpoints)
+            {
+                self.accessToken = resp.accessToken
+                self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, resp.expiresIn - 30))
+                if let nextRefresh = resp.refreshToken, !nextRefresh.isEmpty {
+                    try? secretStore.setSecret(nextRefresh, for: refreshTokenSecretAccount)
+                }
+                return resp.accessToken
+            }
+        }
+
+        if authMethod == .apiKey {
+            let creds = loadSavedAPIKeyCredentials()
+            if !creds.clientID.isEmpty, !creds.clientSecret.isEmpty {
+                let resp = try await apiClient.loginWithAPIKey(
+                    clientID: creds.clientID,
+                    clientSecret: creds.clientSecret,
+                    deviceIdentifier: persistentDeviceID(),
+                    endpoints: endpoints)
+                self.accessToken = resp.accessToken
+                self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, resp.expiresIn - 30))
+                return resp.accessToken
+            }
+        }
+
+        if let pwd = sessionMasterPassword, !pwd.isEmpty, authMethod == .password {
+            let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+            let kdf = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
+            let derived = try await Self.deriveKeysDetached(password: pwd, email: cleanEmail, kdf: kdf)
+            let resp = try await apiClient.loginWithPassword(
+                email: cleanEmail,
+                masterPasswordHash: derived.passwordHash,
+                deviceIdentifier: persistentDeviceID(),
+                endpoints: endpoints)
+            self.accessToken = resp.accessToken
+            self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, resp.expiresIn - 30))
+            if let nextRefresh = resp.refreshToken, !nextRefresh.isEmpty {
+                try? secretStore.setSecret(nextRefresh, for: refreshTokenSecretAccount)
+            }
+            return resp.accessToken
+        }
+
+        throw BitwardenError.sessionExpired
+    }
+
+    private func persistentDeviceID() -> String {
+        if let existing = defaults.string(forKey: deviceIDKey), !existing.isEmpty {
+            return existing
+        }
+        let generated = UUID().uuidString.lowercased()
+        defaults.set(generated, forKey: deviceIDKey)
+        return generated
+    }
+
+    private func loadCachedKdfConfig() -> BitwardenKdfConfig {
+        guard let data = defaults.data(forKey: kdfConfigKey),
+              let config = try? JSONDecoder().decode(BitwardenKdfConfig.self, from: data)
+        else { return .defaultPBKDF2 }
+        return config
+    }
+
+    private func saveCachedKdfConfig(_ config: BitwardenKdfConfig) {
+        if let data = try? JSONEncoder().encode(config) {
+            defaults.set(data, forKey: kdfConfigKey)
+        }
+    }
+
+    private var unlockedEmail: String? {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    // MARK: - Pasteboard & Auto-Lock
+
+    private func copySecretToPasteboard(_ secret: String, label: String) {
+        guard !secret.isEmpty else { return }
+        writeToPasteboard(secret, conceal: true)
+        recordActivity()
+        onHidePalette?()
+        onShowMessage?(String(localized: "Copied \(label)"))
+    }
+
+    private func writeToPasteboard(_ value: String, conceal: Bool) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        let pbItem = NSPasteboardItem()
+        pbItem.setString(value, forType: .string)
+        if conceal {
+            let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+            let transientType = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+            let autoGenerated = NSPasteboard.PasteboardType("org.nspasteboard.AutoGeneratedType")
+            pbItem.setData(Data(), forType: concealedType)
+            pbItem.setData(Data(), forType: transientType)
+            pbItem.setData(Data(), forType: autoGenerated)
+        }
+        pb.writeObjects([pbItem])
+
+        if conceal {
+            scheduleClipboardAutoClear(writtenChangeCount: pb.changeCount)
+        }
+    }
+
+    func recordActivity() {
+        guard isUnlocked else { return }
+        resetAutoLockTimer()
+    }
+
+    private var shouldLockOnSleep: Bool {
+        let minutes = autoLockMinutes
+        return minutes > 0 && minutes < 1440
+    }
+
+    func enforceAutoLockDeadlineIfNeeded(now: Date = Date()) {
+        guard isUnlocked else { return }
+        if let deadline = autoLockDeadline, now >= deadline {
+            lockVault()
+            return
+        }
+        if let deadline = autoLockDeadline {
+            scheduleAutoLockTask(remainingSeconds: max(1, Int(ceil(deadline.timeIntervalSince(now)))))
+        }
+    }
+
+    func handleWorkspaceSleepEvent() {
+        guard isUnlocked else { return }
+        if shouldLockOnSleep {
+            lockVault()
+        }
+    }
+
+    private func resetAutoLockTimer() {
+        autoLockTask?.cancel()
+        autoLockTask = nil
+        let minutes = autoLockMinutes
+        guard isUnlocked, minutes > 0 else {
+            autoLockDeadline = nil
+            return
+        }
+        let seconds = minutes * 60
+        autoLockDeadline = Date().addingTimeInterval(TimeInterval(seconds))
+        scheduleAutoLockTask(remainingSeconds: seconds)
+    }
+
+    private func scheduleAutoLockTask(remainingSeconds: Int) {
+        autoLockTask?.cancel()
+        autoLockTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(remainingSeconds))
+            guard !Task.isCancelled, let self, self.isUnlocked else { return }
+            self.lockVault()
+        }
+    }
+
+    private func scheduleClipboardAutoClear(writtenChangeCount: Int) {
+        clipboardClearTask?.cancel()
+        clipboardClearTask = nil
+        let seconds = clearClipboardSeconds
+        guard seconds > 0 else { return }
+        clipboardClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, self != nil else { return }
+            let pb = NSPasteboard.general
+            if pb.changeCount == writtenChangeCount {
+                pb.clearContents()
+            }
+        }
+    }
+
+    private func installWorkspaceObservers() {
+        let wsCenter = NSWorkspace.shared.notificationCenter
+        let sleepToken = wsCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.handleWorkspaceSleepEvent() }
+        }
+        let screenToken = wsCenter.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.handleWorkspaceSleepEvent() }
+        }
+        let wakeToken = wsCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.enforceAutoLockDeadlineIfNeeded() }
+        }
+        let screenWakeToken = wsCenter.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.enforceAutoLockDeadlineIfNeeded() }
+        }
+        workspaceTokens = [
+            NotificationToken(sleepToken, center: wsCenter),
+            NotificationToken(screenToken, center: wsCenter),
+            NotificationToken(wakeToken, center: wsCenter),
+            NotificationToken(screenWakeToken, center: wsCenter)
+        ]
+    }
+
+    // MARK: - Detached Workers
+
+    private struct DerivedKeyMaterial: Sendable {
+        let masterKey: Data
+        let stretchedKey: BitwardenCrypto.SymmetricKeyPair
+        let passwordHash: String
+    }
+
+    private nonisolated static func deriveKeysDetached(
+        password: String,
+        email: String,
+        kdf: BitwardenKdfConfig
+    ) async throws -> DerivedKeyMaterial {
+        try await Task.detached(priority: .userInitiated) {
+            let mk = try BitwardenCrypto.deriveMasterKey(password: password, email: email, kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
+            let hash = try BitwardenCrypto.deriveMasterPasswordHash(masterKey: mk, password: password)
+            return DerivedKeyMaterial(masterKey: mk, stretchedKey: stretched, passwordHash: hash)
+        }.value
+    }
+
+    private nonisolated static func decodeSyncDetached(
+        data: Data,
+        stretchedMasterKey: BitwardenCrypto.SymmetricKeyPair
+    ) async throws -> BitwardenCipherCodec.DecodedSync {
+        try await Task.detached(priority: .userInitiated) {
+            try BitwardenCipherCodec.decodeSync(data: data, stretchedMasterKey: stretchedMasterKey)
+        }.value
+    }
+
+    private nonisolated static func isNetworkUnavailableError(_ error: Error) -> Bool {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet, .networkConnectionLost, .timedOut,
+                 .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed:
+                return true
+            default:
+                return false
+            }
+        }
+        return false
+    }
+}

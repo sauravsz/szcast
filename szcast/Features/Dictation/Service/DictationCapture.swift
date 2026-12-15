@@ -364,7 +364,10 @@ final class DictationCapture {
 
     /// Retires an `AVAudioEngine` (including tap removal & AUHAL stop) strictly off `@MainActor`
     /// so a wedged Bluetooth/CoreAudio driver never stalls UI events or subsequent starts.
-    nonisolated private static func retireAudioEngineOffMain(_ engine: AVAudioEngine, priorStop: Task<Void, Never>?) -> Task<Void, Never> {
+    nonisolated private static func retireAudioEngineOffMain(
+        _ engine: AVAudioEngine,
+        priorStop: Task<Void, Never>?
+    ) -> Task<Void, Never> {
         let box = AudioEngineBox(engine)
         return Task.detached(priority: .userInitiated) {
             _ = await priorStop?.value
@@ -903,16 +906,19 @@ final class DictationCapture {
     ) async -> Bool {
         let settled = OSAllocatedUnfairLock(initialState: false)
         return await withCheckedContinuation { continuation in
-            Task.detached {
-                await operation()
-                if settled.withLock({ let was = $0; $0 = true; return !was }) {
-                    continuation.resume(returning: true)
-                }
-            }
-            Task.detached {
+            var timeoutTask: Task<Void, Never>?
+            let timeout = Task.detached {
                 try? await Task.sleep(for: .seconds(seconds))
                 if settled.withLock({ let was = $0; $0 = true; return !was }) {
                     continuation.resume(returning: false)
+                }
+            }
+            timeoutTask = timeout
+            Task.detached {
+                await operation()
+                timeoutTask?.cancel()
+                if settled.withLock({ let was = $0; $0 = true; return !was }) {
+                    continuation.resume(returning: true)
                 }
             }
         }

@@ -43,12 +43,16 @@ nonisolated enum FileIndexCrawler {
 
     /// Real paths, since that is how FSEvents reports them.
     static func roots(of policy: FileSearchPolicy) -> [(path: String, prior: Int8)] {
-        policy.roots.compactMap { root in
-            guard let resolved = realpath(root, nil) else { return nil }
+        var seen = Set<String>()
+        var result: [(path: String, prior: Int8)] = []
+        for root in policy.roots {
+            guard let resolved = realpath(root, nil) else { continue }
             defer { free(resolved) }
             let path = String(cString: resolved)
-            return (path, policy.prior(of: path))
+            guard seen.insert(path).inserted else { continue }
+            result.append((path, policy.prior(of: path)))
         }
+        return result
     }
 
     static func path(_ parent: String, _ name: String) -> String {
@@ -161,8 +165,13 @@ nonisolated enum FileIndexCrawler {
         guard descriptor >= 0 else { return false }
         defer { close(descriptor) }
         var request = request
+        var failed = false
         while true {
             let count = getattrlistbulk(descriptor, &request, buffer.baseAddress!, buffer.count, 0)
+            if count < 0 {
+                failed = true
+                break
+            }
             guard count > 0 else { break }
             var record = UnsafeRawPointer(buffer.baseAddress!)
             for _ in 0..<count {
@@ -170,7 +179,7 @@ nonisolated enum FileIndexCrawler {
                 record += Int(record.loadUnaligned(as: UInt32.self))
             }
         }
-        return true
+        return !failed
     }
 
     private static func append(
