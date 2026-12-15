@@ -130,6 +130,9 @@ run menu-search-test       $L/SearchRelevance.swift \
 run window-switch-test     $L/SearchRelevance.swift \
                            Szcast/Features/WindowSwitcher/Model/*.swift
 run index file-search-performance $FS/Model/*.swift $FILE_INDEX
+if [ "$emit_db" -eq 1 ]; then
+    run index -O latency-performance $(bash Scripts/benchmark-latency.sh --sources)
+fi
 run learning-test          $FS/Model/*.swift $FILE_INDEX $L/SearchRelevance.swift
 run ranking-test           $L/SearchRelevance.swift $L/ScriptRomanization.swift \
                            $L/LauncherMatch.swift $L/LauncherRankingStore.swift
