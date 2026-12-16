@@ -30,9 +30,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint (`48f37564`):** Phase 2 Word Atlas preparation verified after reliability (`9aeff2f8`) and R13 (`9f63495a`). Next: isolate correction and delivery costs; launcher ranking remains Phase 4. Live measurements and signed installation need separate approval.
+- **Source checkpoint (`5e312846`):** Phase 2 Batch 2 verified on synthetic text and simulated delivery after Word Atlas preparation (`48f37564`). Next: expand the synthetic correction set and measure insertion in target apps only with permission. Launcher ranking remains Phase 4. No signed installation or release.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-16 — Session 2 (15:57) · Phase 2 correction and delivery (`5e312846`)
+- Protect mixed scripts and confirmed spellings, cache blocks and phonetic targets, keep recovery controls usable and avoid automatic retries after ambiguous writes. All 144 eligible harnesses, lint, clean unsigned Debug and diff checks passed. Both benchmark pairs: 6/6 intended corrections; unwanted edits 9/11 to 0/11. Reordered 400 + 32 blocks p95 31.2–31.7 to 2.85 ms. Long formatting +0.010–0.012 ms. Warm ranking p95 2.914 ms at 5,000 with unchanged ordered hashes. See `docs/latency-optimization-plan.md`. No live tests or install.
 
 ### 2026-12-16 — Session 1 (10:48) · Phase 2 Word Atlas (`48f37564`)
 - Precompute up to 12,000 spellings off-main during eligible recordings, retaining uncached overflow. Two reversed-order comparisons vs `140df8c5`: warm 5,000-term p95 96.420 / 91.603 to 2.922 / 3.245 ms, first rank ~89 ms. Ordered candidates and hints matched; all 144 eligible harnesses, lint, unsigned Debug and diff checks passed. See `docs/latency-optimization-plan.md`. Installed app and releases unchanged.
