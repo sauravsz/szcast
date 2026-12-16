@@ -15,21 +15,27 @@ sources=(
 )
 case "${1:-}" in
     --sources) printf '%s\n' "${sources[@]}"; exit 0 ;;
-    current|baseline) mode=$1 ;;
-    *) echo "Usage: bash Scripts/benchmark-latency.sh {current|baseline}" >&2; exit 2 ;;
+    current|baseline|phase1) mode=$1 ;;
+    *) echo "Usage: bash Scripts/benchmark-latency.sh {current|baseline|phase1}" >&2; exit 2 ;;
 esac
 
 mkdir -p build/latency
 scratch=$(mktemp -d build/latency/compile.XXXXXXXX)
 trap 'rm -rf "$scratch"' EXIT
 flags=(-O -whole-module-optimization -swift-version 6)
-if [[ $mode == baseline ]]; then
+if [[ $mode != current ]]; then
     # Compile the old implementations with this same harness, never checking out over the worktree.
-    flags+=(-D PRE_RELIABILITY)
+    if [[ $mode == baseline ]]; then
+        revision=f4b9e0eb
+        flags+=(-D PRE_RELIABILITY)
+    else
+        revision=140df8c5
+        flags+=(-D PHASE_ONE)
+    fi
     for i in "${!sources[@]}"; do
         path=${sources[$i]}
-        if ! git diff --quiet f4b9e0eb -- "$path"; then
-            git show "f4b9e0eb:$path" > "$scratch/${path##*/}"
+        if ! git diff --quiet "$revision" -- "$path"; then
+            git show "$revision:$path" > "$scratch/${path##*/}"
             sources[$i]="$scratch/${path##*/}"
         fi
     done

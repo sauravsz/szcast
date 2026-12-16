@@ -935,13 +935,15 @@ struct DictationTest {
             ),
             appBundleID: "com.tinyspeck.slackmacgap"
         )
-        let ranked = await DictationWordRepository.rankRecoveryCandidates(
-            entries: repo.entries, for: "com.tinyspeck.slackmacgap", screenTerms: ["Subramanian"],
-            transcript: "ping sarab")
+        await testRecoveryIndex(in: repoURL.deletingLastPathComponent())
+        let rankingDate = Date()
+        let ranked = await repo.rankedRecoveryCandidates(
+            for: "com.tinyspeck.slackmacgap", screenTerms: ["Subramanian"], transcript: "ping sarab", now: rankingDate)
         let reference = repo.acousticRecoveryCandidates(
-            for: "com.tinyspeck.slackmacgap", screenTerms: ["Subramanian"], transcript: "ping sarab")
-        assertTrue(!ranked.isEmpty && ranked.map(\.canonical) == reference.map(\.canonical),
-                   "Background ranking preserves transcript-aware recovery order")
+            for: "com.tinyspeck.slackmacgap", screenTerms: ["Subramanian"], transcript: "ping sarab", now: rankingDate)
+        assertTrue(!ranked.isEmpty && ranked.elementsEqual(reference, by: {
+            $0.canonical == $1.canonical && $0.aliases == $1.aliases
+        }), "Background ranking preserves transcript-aware recovery order and aliases")
         let recoveryCandidates = repo.acousticRecoveryCandidates(
             for: "com.tinyspeck.slackmacgap",
             screenTerms: ["Subramanian", "Antigravity"]
@@ -1965,6 +1967,83 @@ struct DictationTest {
         )
 
         print("Dictation text formatting passed")
+    }
+
+    @MainActor
+    private static func testRecoveryIndex(in directory: URL) async {
+        let url = directory.appending(path: "recovery-\(UUID()).json")
+        let repo = DictationWordRepository(fileURL: url)
+        defer {
+            repo.prepareForTermination()
+            try? FileManager.default.removeItem(at: url)
+        }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let editor = "org.example.editor"
+        let terms = ["AtlasSync", "CedarDesk", "MaplePlan", "QuartzBoard", "RiverWorks", "Violet Cloud"]
+        repo.ingestDistilledBatch(.init(
+            items: terms.enumerated().map { offset, word in
+                (word, .markdown, offset == 1 ? editor : nil, now, false)
+            }, focusedKeys: [], scannedAt: now))
+        let hints = repo.relevantTerms(
+            forTranscript: "quartz board", activeBundleID: editor, maxTerms: 4, now: now)
+        repo.prewarmRecoveryIndex()
+        repo.prewarmRecoveryIndex()
+        let first = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "", now: now)
+        assertTrue(first.first?.canonical == "CedarDesk", "App affinity is evaluated when ranking")
+        assertTrue(repo.relevantTerms(
+            forTranscript: "quartz board", activeBundleID: editor, maxTerms: 4, now: now) == hints,
+            "Preparing recovery features does not reorder prompt hints")
+        let tied = await repo.rankedRecoveryCandidates(for: nil, screenTerms: [], transcript: "", now: now)
+        assertTrue(tied.map(\.canonical) == terms.sorted(), "Equal scores break ties by spelling")
+        let compound = await repo.rankedRecoveryCandidates(
+            for: editor, screenTerms: [], transcript: "quartz board", maxCount: 1, now: now)
+        assertTrue(compound.first?.canonical == "QuartzBoard", "A new transcript changes the top result")
+        repo.ingestDistilledBatch(.init(
+            items: [("Saurav", .markdown, editor, now, false)], focusedKeys: [], scannedAt: now))
+        repo.prewarmRecoveryIndex()
+        let beforeEdit = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "sarab", now: now)
+        assertTrue(beforeEdit.contains { $0.canonical == "Saurav" && $0.aliases.isEmpty }, "Warm original spelling")
+        repo.learnCorrection(original: "sarab", corrected: "Saurav", bundleID: editor, now: now)
+        let afterEdit = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "sarab", now: now)
+        assertTrue(afterEdit.contains { $0.canonical == "Saurav" && $0.aliases.contains("sarab") },
+                   "An alias edit takes effect before the next prewarm")
+        repo.prewarmRecoveryIndex()
+        for query in ["ping sarab", "river works", "violet cloud", "atlas", "বাংলা", "नमस्ते"] {
+            let screen = ["MaplePlan", "MaplePlan", "FieldPilot"]
+            let blocked: Set<String> = ["sarab→saurav", "→mapleplan", "cedardesk"]
+            let actual = await repo.rankedRecoveryCandidates(
+                for: editor, screenTerms: screen, transcript: query, blockedKeys: blocked, now: now)
+            let expected = repo.acousticRecoveryCandidates(
+                for: editor, screenTerms: screen, transcript: query, blockedKeys: blocked, now: now)
+            assertTrue(actual.elementsEqual(expected, by: {
+                $0.canonical == $1.canonical && $0.aliases == $1.aliases
+            }), "Cached ranking must agree with the uncached path: \(query)")
+            assertTrue(!actual.contains { $0.canonical == "MaplePlan" || $0.canonical == "CedarDesk"
+                || $0.aliases.contains("sarab") }, "A warm index respects current blocks")
+        }
+        let allowed = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "sarab", now: now)
+        assertTrue(allowed.contains { $0.canonical == "Saurav" && $0.aliases.contains("sarab") },
+                   "Unblocking restores aliases without rebuilding the cache")
+        let instant = await repo.rankedRecoveryCandidates(
+            for: editor, screenTerms: ["FieldPilot"], transcript: "sarab", useRepository: false, now: now)
+        assertTrue(instant.map(\.canonical) == ["FieldPilot"], "Instant recovery bypasses a warm repository")
+        let cancelled = Task { @MainActor in
+            await repo.rankedRecoveryCandidates(for: editor, screenTerms: ["FieldPilot"], transcript: "sarab", now: now)
+        }
+        cancelled.cancel()
+        let cancelledResult = await cancelled.value
+        assertTrue(cancelledResult.isEmpty, "Cancelled work cannot publish cached or screen candidates")
+        repo.removeEntry(id: "saurav")
+        let removed = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "sarab", now: now)
+        assertTrue(!removed.contains { $0.canonical == "Saurav" }, "Removed terms cannot reappear")
+        repo.isEnabled = false
+        let disabled = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "atlas", now: now)
+        assertTrue(disabled.isEmpty, "Disabling the repository removes prepared terms")
+        repo.isEnabled = true
+        repo.prewarmRecoveryIndex()
+        repo.clear()
+        let cleared = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "atlas", now: now)
+        assertTrue(cleared.isEmpty, "Clearing during preparation cannot restore old terms")
     }
 
     private static func assertTrue(_ condition: @autoclosure () -> Bool, _ message: String) {

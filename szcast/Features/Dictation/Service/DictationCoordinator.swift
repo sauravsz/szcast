@@ -624,6 +624,9 @@ final class DictationCoordinator {
         pendingStartCue = settings.dictationPlaysSounds ? current : nil
         if pendingStartCue == nil { audioDucker.begin(mode: effectiveOtherAudioMode) }
         startScreenContextCapture(for: target?.externalApp ?? NSWorkspace.shared.frontmostApplication)
+        if settings.dictationMacWordRepoEnabled, !settings.dictationInstantInsertion, !rawModeSession, !sensitiveApp {
+            wordRepository.prewarmRecoveryIndex()
+        }
         if settings.dictationTranscriptionProvider == .cloud,
            settings.dictationCloudSpeechProvider == .deepgram,
            !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1216,6 +1219,16 @@ final class DictationCoordinator {
                     localModel: model
                 )
                 let contextBundleID = resolvedScreenContext.bundleID ?? frontApp?.bundleIdentifier
+                let sensitiveContext = DictationVocabularyExtractor.isSensitiveApp(
+                    bundleID: contextBundleID, appName: frontApp?.localizedName)
+                let useScreen = !rawModeSession && !sensitiveContext && settings.dictationScreenContextEnabled
+                let useRepository = !rawModeSession && !sensitiveContext && settings.dictationMacWordRepoEnabled
+                    && !settings.dictationInstantInsertion
+                let ranked = await wordRepository.rankedRecoveryCandidates(
+                    for: contextBundleID, screenTerms: useScreen ? resolvedScreenContext.terms : [],
+                    transcript: transcript, useRepository: useRepository)
+                guard token == current, !Task.isCancelled else { return }
+                // Read blocks after the suspension so edits made during ranking take effect immediately.
                 let blockedByCanonical: [String: [String]] = dictionaryStore.blockedWords.reduce(
                     into: [:]
                 ) { map, entry in
@@ -1225,13 +1238,6 @@ final class DictationCoordinator {
                     map[canon, default: []].append(heard)
                 }
                 let lowerProcessed = processed.lowercased()
-                let screenTerms = settings.dictationScreenContextEnabled ? resolvedScreenContext.terms : []
-                let ranked = await DictationWordRepository.rankRecoveryCandidates(
-                    entries: wordRepository.isEnabled && !settings.dictationInstantInsertion && !rawModeSession
-                        ? wordRepository.entries : [],
-                    for: contextBundleID, screenTerms: rawModeSession ? [] : screenTerms,
-                    transcript: transcript)
-                guard token == current, !Task.isCancelled else { return }
                 let contextualCandidates = ranked.compactMap { candidate -> (canonical: String, aliases: [String])? in
                     guard !dictionaryStore.isBlockedPair(heard: "", canonical: candidate.canonical) else {
                         return nil

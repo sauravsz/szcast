@@ -102,12 +102,106 @@ final class DictationWordRepository {
     private(set) var lastRefreshedAt: Date?
     private(set) var isRefreshing = false
 
-    var isEnabled: Bool = true
+    var isEnabled: Bool = true {
+        didSet {
+            if !isEnabled { discardRecoveryIndex() }
+        }
+    }
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshGeneration: UInt64 = 0
     @ObservationIgnored private var cachedPhoneticKeys: [String: String] = [:]
+
+    // Cache only lexical facts. Transcript, screen, app, blocked words and scores are per request.
+    private nonisolated struct MatchToken: Sendable {
+        let word: String
+        let prefix: Substring
+        let skeleton: String
+
+        init(_ word: String, skeleton: String) {
+            self.word = word
+            prefix = word.prefix(3)
+            self.skeleton = skeleton
+        }
+
+        static func prepare(_ word: String) -> Self {
+            Self(word, skeleton: DictationCommonEnglishLexicon.phoneticKey(word))
+        }
+    }
+
+    private nonisolated struct PreparedWord: Sendable {
+        let canonical: String
+        let aliases: [String]
+        let tokens: [MatchToken]
+        let aliasTokens: [MatchToken]
+        let allowsRecovery: Bool
+        let isGeneric: Bool
+        let hasUppercase: Bool
+
+        func matches(_ entry: DictationWordEntry) -> Bool {
+            canonical == entry.canonical && aliases == entry.aliases
+        }
+    }
+
+    private typealias RecoveryIndex = [String: PreparedWord]
+    @ObservationIgnored private var recoveryIndex: RecoveryIndex = [:]
+    @ObservationIgnored private var recoveryRevision: UInt64 = 0
+    @ObservationIgnored private var preparedRevision: UInt64?
+    @ObservationIgnored private var preparation: Task<Void, Never>?
+
+    private func discardRecoveryIndex() {
+        recoveryRevision &+= 1
+        preparation?.cancel()
+        preparation = nil
+        preparedRevision = nil
+        recoveryIndex.removeAll()
+        cachedPhoneticKeys.removeAll()
+    }
+
+    /// Run while recording. A change to frequency or app affinity does not retokenize a spelling.
+    func prewarmRecoveryIndex() {
+        guard isEnabled, !entries.isEmpty, preparation == nil, preparedRevision != recoveryRevision else { return }
+        let revision = recoveryRevision
+        let snapshot = entries
+        let previous = recoveryIndex
+        preparation = Task { [weak self] in
+            let updated = await Self.prepareWords(snapshot, reusing: previous)
+            guard !Task.isCancelled, let self else { return }
+            preparation = nil
+            // Every lookup also checks the spelling and aliases, including after a concurrent edit.
+            recoveryIndex = updated
+            preparedRevision = revision
+        }
+    }
+
+    @concurrent
+    private nonisolated static func prepareWords(
+        _ entries: [DictationWordEntry], reusing previous: RecoveryIndex
+    ) async -> RecoveryIndex {
+        // Never cap the vocabulary itself. Overflow and oversized alias sets take the uncached path.
+        let limit = 12_000
+        var result: RecoveryIndex = [:]
+        result.reserveCapacity(min(entries.count, limit))
+        for entry in entries.prefix(limit) {
+            guard !Task.isCancelled else { return [:] }
+            if let word = previous[entry.id], word.matches(entry) {
+                result[entry.id] = word
+                continue
+            }
+            guard entry.aliases.count <= 8, entry.aliases.allSatisfy({ $0.utf8.count <= 128 }),
+                  entry.canonical.utf8.count <= 192 else { continue }
+            let tokens = distinctiveWordTokens(from: entry.id)
+            let aliasTokens = entry.aliases.flatMap { distinctiveWordTokens(from: $0) }
+            guard tokens.count + aliasTokens.count <= 16 else { continue }
+            result[entry.id] = PreparedWord(
+                canonical: entry.canonical, aliases: entry.aliases,
+                tokens: tokens.map(MatchToken.prepare), aliasTokens: aliasTokens.map(MatchToken.prepare),
+                allowsRecovery: allowsRecovery(entry.canonical), isGeneric: isGenericForRecovery(entry.canonical),
+                hasUppercase: entry.canonical.contains(where: \.isUppercase))
+        }
+        return result
+    }
 
     private func phoneticKeyCached(for id: String) -> String {
         if let cached = cachedPhoneticKeys[id] { return cached }
@@ -129,6 +223,7 @@ final class DictationWordRepository {
     }
 
     func prepareForTermination() {
+        discardRecoveryIndex()
         refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -435,21 +530,24 @@ final class DictationWordRepository {
                 guard !seen.contains(entry.id) else { return nil }
                 var score = entry.relevanceScore(activeBundleID: activeBundleID, now: now)
                 if !transcriptLowerTokens.isEmpty {
-                    let idTokens = Self.distinctiveWordTokens(from: entry.id)
+                    let cached = recoveryIndex[entry.id].flatMap { $0.matches(entry) ? $0 : nil }
+                    let tokens = cached?.tokens ?? Self.distinctiveWordTokens(from: entry.id).map {
+                        MatchToken($0, skeleton: phoneticKeyCached(for: $0))
+                    }
                     var exactHits = 0
                     var prefixHits = 0
                     var skelHits = 0
-                    for tok in idTokens {
-                        if transcriptLowerTokens.contains(tok) {
+                    for token in tokens {
+                        if transcriptLowerTokens.contains(token.word) {
                             exactHits += 1
                         } else {
-                            let tokPrefix = tok.prefix(3)
+                            let tokPrefix = token.prefix
                             let hasPrefix = (tokPrefix.count == 3 && transcriptPrefix3s.contains(tokPrefix))
                                 || (tokPrefix.count < 3 && transcriptLowerTokens.contains { $0.hasPrefix(tokPrefix) })
                             if hasPrefix {
                                 prefixHits += 1
                             } else {
-                                let entrySkel = phoneticKeyCached(for: tok)
+                                let entrySkel = token.skeleton
                                 if entrySkel.count >= 2, transcriptSkeletons.contains(entrySkel) {
                                     skelHits += 1
                                 }
@@ -463,13 +561,15 @@ final class DictationWordRepository {
                     } else if skelHits > 0 {
                         score += 5.5 + min(2.5, Double(skelHits - 1) * 1.2)
                     }
-                    for alias in entry.aliases {
-                        let aliasTokens = Self.distinctiveWordTokens(from: alias.lowercased())
-                        if aliasTokens.contains(where: { transcriptLowerTokens.contains($0) }) {
-                            score += 8.0
-                            break
+                    let aliasHit: Bool
+                    if let cached {
+                        aliasHit = cached.aliasTokens.contains { transcriptLowerTokens.contains($0.word) }
+                    } else {
+                        aliasHit = entry.aliases.contains { alias in
+                            Self.distinctiveWordTokens(from: alias).contains { transcriptLowerTokens.contains($0) }
                         }
                     }
+                    if aliasHit { score += 8.0 }
                 }
                 return (entry.canonical, score)
             }
@@ -518,49 +618,81 @@ final class DictationWordRepository {
         return false
     }
 
-    /// Returns high-confidence screen + learned/confirmed/markdown repo terms safe for phonetic recovery.
+    private nonisolated static func allowsRecovery(_ term: String) -> Bool {
+        guard !term.isEmpty, !DictationVocabularyExtractor.isSensitiveTextOrPath(term),
+              !DictationVocabularyExtractor.looksLikeSecretValue(term) else { return false }
+        return term.count >= 4 || (term.count == 3 && !term.contains(where: \.isLowercase)
+            && term.filter(\.isUppercase).count >= 2)
+    }
+
+    private nonisolated static func isGenericForRecovery(_ term: String) -> Bool {
+        if term.contains(where: \.isLowercase) && term.dropFirst().contains(where: \.isUppercase) { return false }
+        let parts = term.contains(" ") ? term.split(whereSeparator: \.isWhitespace).map(String.init) : [term]
+        return parts.allSatisfy {
+            DictationVocabularyExtractor.isGenericEnglishTerm(
+                $0, isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) })
+        }
+    }
+
+    /// Uncached reference for comparison against the recording-time index.
     func acousticRecoveryCandidates(
         for activeBundleID: String?,
         screenTerms: [String],
         transcript: String? = nil,
         maxCount: Int = 400,
-        blockedKeys: Set<String> = []
+        blockedKeys: Set<String> = [], now: Date = Date()
     ) -> [(canonical: String, aliases: [String])] {
         Self.recoveryCandidates(
-            entries: isEnabled ? entries : [], for: activeBundleID, screenTerms: screenTerms,
-            transcript: transcript, maxCount: maxCount, blockedKeys: blockedKeys)
+            entries: isEnabled ? entries : [], index: [:], for: activeBundleID, screenTerms: screenTerms,
+            transcript: transcript, maxCount: maxCount, blockedKeys: blockedKeys, now: now)
+    }
+
+    func rankedRecoveryCandidates(
+        for activeBundleID: String?, screenTerms: [String], transcript: String,
+        useRepository: Bool = true, maxCount: Int = 400, blockedKeys: Set<String> = [], now: Date = Date()
+    ) async -> [(canonical: String, aliases: [String])] {
+        guard !Task.isCancelled, maxCount > 0 else { return [] }
+        let includeWords = useRepository && isEnabled && !entries.isEmpty
+        if includeWords {
+            if recoveryIndex.isEmpty { prewarmRecoveryIndex() }
+            if let preparation { await preparation.value }
+        }
+        guard !Task.isCancelled, !includeWords || isEnabled else { return [] }
+        let revision = recoveryRevision
+        let result = await Self.rankOffMain(
+            entries: includeWords ? entries : [], index: includeWords ? recoveryIndex : [:],
+            for: activeBundleID, screenTerms: screenTerms, transcript: transcript,
+            maxCount: maxCount, blockedKeys: blockedKeys, now: now)
+        guard !Task.isCancelled, !includeWords || revision == recoveryRevision else { return [] }
+        return result
     }
 
     @concurrent
-    nonisolated static func rankRecoveryCandidates(
-        entries: [DictationWordEntry], for activeBundleID: String?, screenTerms: [String], transcript: String
+    private nonisolated static func rankOffMain(
+        entries: [DictationWordEntry], index: RecoveryIndex, for activeBundleID: String?, screenTerms: [String],
+        transcript: String, maxCount: Int, blockedKeys: Set<String>, now: Date
     ) async -> [(canonical: String, aliases: [String])] {
         recoveryCandidates(
-            entries: entries, for: activeBundleID, screenTerms: screenTerms,
-            transcript: transcript, maxCount: 400, blockedKeys: [])
+            entries: entries, index: index, for: activeBundleID, screenTerms: screenTerms,
+            transcript: transcript, maxCount: maxCount, blockedKeys: blockedKeys, now: now)
     }
 
     private nonisolated static func recoveryCandidates(
-        entries: [DictationWordEntry], for activeBundleID: String?, screenTerms: [String],
-        transcript: String?, maxCount: Int, blockedKeys: Set<String>
+        entries: [DictationWordEntry], index: RecoveryIndex, for activeBundleID: String?, screenTerms: [String],
+        transcript: String?, maxCount: Int, blockedKeys: Set<String>, now: Date
     ) -> [(canonical: String, aliases: [String])] {
+        guard maxCount > 0, !Task.isCancelled else { return [] }
         var candidates: [(canonical: String, aliases: [String], priority: Double)] = []
         var seen = Set<String>()
+        let capacity = min(entries.count, 12_000) + min(screenTerms.count, 28)
+        candidates.reserveCapacity(capacity)
+        seen.reserveCapacity(capacity)
 
-        func add(_ canonical: String, aliases: [String], priority: Double) {
-            let trimmed = DictationVocabularyExtractor.sanitizeTerm(canonical)
-            guard !trimmed.isEmpty,
-                  !DictationVocabularyExtractor.isSensitiveTextOrPath(trimmed),
-                  !DictationVocabularyExtractor.looksLikeSecretValue(trimmed)
-            else { return }
-            let upperCount = trimmed.filter(\.isUppercase).count
-            let isAcronym = !trimmed.contains(where: \.isLowercase)
-                && upperCount >= 2
-                && trimmed.count >= 3
-                && trimmed.count <= 8
-            guard isAcronym || trimmed.count >= 4 else { return }
-            let key = trimmed.lowercased()
-            guard !blockedKeys.contains(key), !blockedKeys.contains("→\(key)") else { return }
+        func add(_ canonical: String, aliases: [String], priority: Double, preparedKey: String? = nil) {
+            let trimmed = preparedKey == nil ? DictationVocabularyExtractor.sanitizeTerm(canonical) : canonical
+            guard preparedKey != nil || allowsRecovery(trimmed) else { return }
+            let key = preparedKey ?? trimmed.lowercased()
+            guard blockedKeys.isEmpty || (!blockedKeys.contains(key) && !blockedKeys.contains("→\(key)")) else { return }
             guard seen.insert(key).inserted else { return }
             let filteredAliases = aliases.filter { alias in
                 let cleanAlias = DictationVocabularyExtractor.sanitizeTerm(alias).lowercased()
@@ -584,7 +716,7 @@ final class DictationWordRepository {
         }
 
         let transcriptTokens: Set<String> = {
-            guard let transcript, !transcript.isEmpty else { return [] }
+            guard !entries.isEmpty, let transcript, !transcript.isEmpty else { return [] }
             let words = transcript.lowercased()
                 .components(separatedBy: CharacterSet.alphanumerics.inverted)
                 .filter { $0.count >= 2 }
@@ -606,68 +738,54 @@ final class DictationWordRepository {
                 .filter { $0.count >= 2 }
         )
 
+        func matchesToken(_ token: MatchToken) -> Bool {
+            transcriptTokens.contains(token.word)
+                || (token.prefix.count == 3 && transcriptPrefix3s.contains(token.prefix))
+                || (token.skeleton.count >= 2 && transcriptSkeletons.contains(token.skeleton))
+        }
+
         if !entries.isEmpty {
             for entry in entries {
                 guard !Task.isCancelled else { return [] }
-                let hasCamelCase = entry.canonical.contains(where: \.isLowercase)
-                    && entry.canonical.dropFirst().contains(where: \.isUppercase)
+                let cached = index[entry.id].flatMap { $0.matches(entry) ? $0 : nil }
+                if cached?.allowsRecovery == false { continue }
                 let isStrongLearned = entry.editLearnCount >= 1 || entry.confirmationCount >= 2
                     || entry.sources.contains(.learned)
                 let isAffineHighSignal = (activeBundleID.map { entry.appBundleIDs.contains($0) } ?? false)
                     && entry.seenCount >= 2
                 let isRepeatedAppOrNote = (entry.sources.contains(.app) || entry.sources.contains(.note))
                     && entry.seenCount >= 2
-                    && (entry.canonical.first?.isUppercase == true || entry.canonical.contains(where: \.isUppercase))
+                    && (cached?.hasUppercase ?? entry.canonical.contains(where: \.isUppercase))
                 let isDistinctiveFolder = entry.sources.contains(.folder) && entry.seenCount >= 2
                 let isFocusedDistinctive = entry.isFocused
                 let isMarkdownEntry = entry.sources.contains(.markdown)
                 guard isStrongLearned || isAffineHighSignal || isRepeatedAppOrNote
                         || isDistinctiveFolder || isFocusedDistinctive || isMarkdownEntry else { continue }
 
-                if !hasCamelCase && entry.editLearnCount == 0 {
-                    if !entry.canonical.contains(" "),
-                       DictationVocabularyExtractor.isGenericEnglishTerm(
-                           entry.canonical,
-                           isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
-                       )
-                    {
-                        continue
+                if entry.editLearnCount == 0, cached?.isGeneric ?? isGenericForRecovery(entry.canonical) { continue }
+                var priority = entry.relevanceScore(activeBundleID: activeBundleID, now: now)
+                if !transcriptTokens.isEmpty {
+                    let matches: Bool
+                    if let cached {
+                        matches = cached.tokens.contains(where: matchesToken)
+                            || cached.aliasTokens.contains(where: matchesToken)
+                    } else {
+                        matches = termMatchesTranscript(
+                            canonical: entry.canonical, aliases: entry.aliases, transcriptTokens: transcriptTokens,
+                            transcriptPrefix3s: transcriptPrefix3s, transcriptSkeletons: transcriptSkeletons)
                     }
-                    if entry.canonical.contains(" ") {
-                        let parts = entry.canonical.split(whereSeparator: \.isWhitespace).map(String.init)
-                        if parts.allSatisfy({
-                            DictationVocabularyExtractor.isGenericEnglishTerm(
-                                $0,
-                                isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
-                            )
-                        }) {
-                            continue
-                        }
-                    }
+                    if matches { priority += 25.0 }
                 }
-                var priority = entry.relevanceScore(activeBundleID: activeBundleID)
-                if !transcriptTokens.isEmpty,
-                   Self.termMatchesTranscript(
-                       canonical: entry.canonical,
-                       aliases: entry.aliases,
-                       transcriptTokens: transcriptTokens,
-                       transcriptPrefix3s: transcriptPrefix3s,
-                       transcriptSkeletons: transcriptSkeletons
-                   )
-                {
-                    priority += 25.0
-                }
-                add(entry.canonical, aliases: entry.aliases, priority: priority)
+                add(entry.canonical, aliases: entry.aliases, priority: priority, preparedKey: cached == nil ? nil : entry.id)
             }
         }
 
-        return candidates
-            .sorted { lhs, rhs in
-                if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
-                return lhs.canonical < rhs.canonical
-            }
-            .prefix(maxCount)
-            .map { ($0.canonical, $0.aliases) }
+        guard !Task.isCancelled else { return [] }
+        candidates.sort { lhs, rhs in
+            if lhs.priority != rhs.priority { return lhs.priority > rhs.priority }
+            return lhs.canonical < rhs.canonical
+        }
+        return candidates.prefix(maxCount).map { ($0.canonical, $0.aliases) }
     }
 
     // MARK: - Mac-Wide Metadata & In-App Harvester
@@ -985,12 +1103,14 @@ final class DictationWordRepository {
     }
 
     func removeEntry(id: String) {
+        discardRecoveryIndex()
         entries.removeAll { $0.id == id }
         rebuildIndexes()
         scheduleSave()
     }
 
     func clear() {
+        discardRecoveryIndex()
         refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -1115,10 +1235,12 @@ final class DictationWordRepository {
             return lhs.relevanceScore(activeBundleID: nil, now: now) > rhs.relevanceScore(activeBundleID: nil, now: now)
         }
         let targetCount = maxEntries >= 10_000 ? Int(Double(maxEntries) * 0.88) : maxEntries
+        discardRecoveryIndex()
         entries = Array(entries.prefix(targetCount))
     }
 
     private func rebuildIndexes() {
+        recoveryRevision &+= 1
         var index: [String: Int] = [:]
         index.reserveCapacity(entries.count)
         var counts: [DictationWordSource: Int] = [:]

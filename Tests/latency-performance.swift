@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -26,10 +27,16 @@ struct LatencyPerformance {
         try await files(in: root, size: 100_000)
         DictationCommonEnglishLexicon.warmUp()
         for size in [1_000, 5_000] { try await vocabulary(in: root, size: size) }
-        #if !PRE_RELIABILITY
+        #if PHASE_ONE
         await measure("atlas.instant_recovery", 0) { _ in
             await DictationWordRepository.rankRecoveryCandidates(
                 entries: [], for: editor, screenTerms: screen, transcript: transcript).count
+        }
+        #elseif !PRE_RELIABILITY
+        let empty = DictationWordRepository(fileURL: root.appending(path: "empty.json"))
+        await measure("atlas.instant_recovery", 0) { _ in
+            await empty.rankedRecoveryCandidates(
+                for: editor, screenTerms: screen, transcript: transcript, useRepository: false).count
         }
         #endif
     }
@@ -114,6 +121,18 @@ struct LatencyPerformance {
         print("# previous rows retained immediately after query change (excluding first request): \(stale)/109")
     }
 
+    private static func footprint() -> Int64 {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        precondition(result == KERN_SUCCESS)
+        return Int64(info.phys_footprint)
+    }
+
     private static func vocabulary(in root: URL, size: Int) async throws {
         let now = Date()
         let alphabet = Array("abcdefghijklmnopqrstuvwxyz")
@@ -131,6 +150,31 @@ struct LatencyPerformance {
         try JSONEncoder().encode(words).write(to: file)
         let repo = DictationWordRepository(fileURL: file)
         precondition(repo.entries.count == size, "Expected \(size) fixture entries, loaded \(repo.entries.count)")
+        #if !PRE_RELIABILITY
+        let before = footprint()
+        let coldStart = ContinuousClock.now
+        #if PHASE_ONE
+        let cold = await DictationWordRepository.rankRecoveryCandidates(
+            entries: repo.entries, for: editor, screenTerms: screen, transcript: transcript)
+        #else
+        let cold = await repo.rankedRecoveryCandidates(
+            for: editor, screenTerms: screen, transcript: transcript, now: now)
+        #endif
+        let coldTime = coldStart.duration(to: .now).components
+        let delta = footprint() - before
+        let coldMS = Double(coldTime.seconds) * 1_000 + Double(coldTime.attoseconds) / 1e15
+        print("# atlas first rank entries=\(size) ms=\(String(format: "%.3f", coldMS)) footprint_delta_bytes=\(delta)")
+        let hints = repo.relevantTerms(forTranscript: transcript, activeBundleID: editor, maxTerms: 28, now: now)
+        let ordered = cold.map { [$0.canonical] + $0.aliases } + [hints]
+        let encoded = try JSONEncoder().encode(ordered)
+        let digest = SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
+        print("# atlas ordered candidates + hints entries=\(size) sha256=\(digest)")
+        #if !PHASE_ONE
+        let reference = repo.acousticRecoveryCandidates(
+            for: editor, screenTerms: screen, transcript: transcript, now: now)
+        precondition(cold.elementsEqual(reference, by: { $0.canonical == $1.canonical && $0.aliases == $1.aliases }))
+        #endif
+        #endif
         await measure("atlas.prompt", size) { _ in
             repo.relevantTerms(activeBundleID: editor, maxTerms: 28, now: now).count
         }
@@ -147,9 +191,11 @@ struct LatencyPerformance {
         await measure("atlas.accurate_recovery", size) { _ in
             #if PRE_RELIABILITY
             repo.acousticRecoveryCandidates(for: editor, screenTerms: screen).count
-            #else
+            #elseif PHASE_ONE
             await DictationWordRepository.rankRecoveryCandidates(
                 entries: repo.entries, for: editor, screenTerms: screen, transcript: transcript).count
+            #else
+            await repo.rankedRecoveryCandidates(for: editor, screenTerms: screen, transcript: transcript).count
             #endif
         }
     }
