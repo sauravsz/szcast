@@ -55,9 +55,52 @@ Ranking was rechecked separately with `bash Scripts/benchmark-latency.sh current
 4. If ranking still misses budget, profile scoring versus sorting. Try a bounded best-400 selection using the same score and spelling tie-breaker. Never discard unmatched words solely because their transcript prefix is absent: screen and learned matches can outrank them. Keep the full-sort reference for parity checks.
 5. Measure correction and delivery separately before changing recognition behavior. With explicitly approved recordings, compare word errors, names, technical vocabulary, false corrections and insertion latency by language and mode. No microphone, personal-index scans or external transcription for synthetic timing.
 
+## Phase 2, Batch 3 — multilingual accuracy checks
+
+Compare `bash Scripts/benchmark-correction.sh batch2` (source `659ff149`) with `bash Scripts/benchmark-correction.sh current`. `Tests/DictationAccuracyCases.swift` also runs inside `dictation-test`. Its groups cover Indian English wording, Hindi, Bengali and mixed scripts. Each input is synthetic text, **not** a recording or an example of a measured accent. The harness runs caption and repetition cleanup, then contextual recovery with fixed candidates. A separate set checks whether proposed automatic polish edits are accepted. No model inference, real microphone, network, personal vocabulary or live insertion is required.
+
+Exact matches include case and punctuation. Unwanted edits count changed inputs that should remain untouched. Word alignment lowercases, splits on whitespace and trims outer punctuation. It reports substitutions, deletions and insertions divided by the group's reference word count. Exact matches still catch differences that normalization hides. Do not report these results as speech recognition accuracy or compare provider quality using this set.
+
+### Verified on 2026-12-16
+
+Four serial runs on AC (`batch2`, `current`, `current`, `batch2`) returned identical accuracy counts for each version in both orders. The 32 cases are deliberately selected regression examples, not a representative sample.
+
+| Synthetic text group | Batch 2 exact | Batch 3 exact | Unwanted edits, before → after |
+| --- | ---: | ---: | ---: |
+| Indian English | 5/11 | 11/11 | 5 → 0 |
+| Hindi | 3/5 | 5/5 | 1 → 0 |
+| Bengali | 3/5 | 5/5 | 1 → 0 |
+| Mixed scripts and romanized speech | 6/11 | 11/11 | 3 → 0 |
+| Total | 17/32 | 32/32 | 10 → 0 |
+
+Across 118 reference words, substitutions / deletions / insertions went from 3 / 15 / 9 to 0 / 0 / 0. Correct accept/reject decisions on 16 simulated polish proposals rose from 6 to 16. The earlier six positive and eleven negative cases still passed. These guards are conservative heuristics: they check existing numeric sequences and negation counts outside explicit restarts, not meaning or every possible factual edit. Requested script conversion has separate tests.
+
+Timing checks used 10 warmups and 100 samples per workload. Reordered 400-term correction p95 increased from 1.189 / 1.198 to 1.225 / 1.230 ms. With 32 unrelated blocks it went from 3.442 / 3.368 to 3.143 / 3.209 ms. The long formatting sample remained within 0.001 ms of the reference. These timings cover the existing correction and formatting workloads, not the entire cleanup pipeline. All 144 eligible harnesses, lint, diff checks and clean unsigned Debug passed. No live recording, provider call, installation or release.
+
+### What the current szcast adapters send
+
+| Recognition path | Language and spelling support in this app |
+| --- | --- |
+| Parakeet Redux / Ultra / CTC and SraVaani | No per-recording spelling prompt. These adapters do not use the language argument to steer decoding. |
+| Qwen | Optional fixed language tokens. No personalized vocabulary supplied to the decoder. |
+| Whisper Apex | Auto, English and Hindi select the English token for Hinglish. No dynamic vocabulary injected. |
+| Indic Flex | Language-based prompt and romanization token when available. The coordinator selects Bengali for Auto or English on this model. |
+| Groq speech | Optional language and an optional prompt capped at 700 characters by the adapter. |
+| Deepgram live and batch | Language or detection, with up to 25 terms using `keyterm` for Nova-3 and `keywords` otherwise. |
+
+These are source-level observations, not live provider guarantees. Cloud spelling hints require separate opt-in. Local correction after recognition is distinct from decoder hints. The next step for real accuracy measurement is a separately approved, paired set of recordings and hand-checked transcripts: compare raw recognition with final text, track names and technical terms verbatim, and report errors per language and mode.
+
 ## Phase 4 — launcher
 
 1. Split `LauncherOrder.ranked` timing into match evaluation, score/boost preparation and ordering. Replay the same mixed queries plus `ce` and `cedar` separately. In the stress fixture their medians were 24.232 ms and 3.934 ms; that difference does not identify which stage dominates.
 2. If ordering dominates, compute the boosted floor across **all** matches first. Select only the best `limit` candidates, then order the winners with the existing comparator and original position. Benchmark against the full sort, including small lists where the existing sort may win. If matching dominates, profile repeated folding, keyword and alias matches instead. Do not add a typing debounce to hide slow work.
 3. Compare complete ordered IDs against the full sort for limits 0, 1, 10, 200 and above list size. Include exact aliases, learned boosts, demotions, equal scores, non-finite inputs, non-Latin queries and backspacing. Test rapid arrows and Return against changing results; reject lost inputs or wrong activations.
 4. Repeat the 100-query mixed workload at both fixture sizes. Validate warm opening, visible query latency, idle CPU and footprint separately in an isolated development session following R13. Keep the installed app and public release unchanged unless separately approved.
+
+## Phase 9 — final validation and faster compilation
+
+Deferred to the final phase by request. Prioritize the time from a small Swift edit to a usable Debug build. Measure this separately from a no-change rebuild, a clean unsigned Debug build, and compiling versus executing the eligible test harnesses. The 284 s Batch 2 and 416 s Batch 3 suite times include execution and are not controlled compile-time baselines. In the four-worker Batch 3 run, `dictation-field-test` took 120.0 s to compile vs 8.8 s to run and `dictation-test` took 63.8 s vs 3.4 s. Investigate these first; parallel durations overlap.
+
+1. On the same machine, scheme, configuration and power source, record repeated wall times and Xcode build timing summaries. Measure a one-file method-body edit and a shared-interface edit separately, including how many files are rebuilt. Keep incremental runs on the same DerivedData; use separate clean-build runs.
+2. Profile unnecessary rebuilds, scripts without declared inputs/outputs, slow Swift type checking, repeated harness compilation and excessive parallelism on the 8 GB machine. Address the largest measured cost first. Keep caches correct after dependency and toolchain changes.
+3. Repeat the same workloads, report before/after medians and ranges, and confirm a clean build, lint, all eligible tests and runtime performance still pass. Do not trade away diagnostics, strict concurrency, test coverage or release optimization for faster numbers.

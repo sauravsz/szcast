@@ -1117,13 +1117,14 @@ enum DictationTextFormatter {
 
     private static let repetitionRegex: NSRegularExpression? = {
         try? NSRegularExpression(
-            pattern: #"\b([a-zA-Z0-9']+)\s+\1\b"#,
+            // Keep number sequences, spelled initials, grammatical repeats and common emphatic doubles.
+            pattern: #"\b(?!(?:had|that|very|really|so|no|bye|bar|kabhi|dheere|jaldi|aste)\b)([a-zA-Z']{2,})[ \t]+\1\b"#,
             options: [.caseInsensitive]
         )
     }()
     private static let phraseRepeatRegex: NSRegularExpression? = {
         try? NSRegularExpression(
-            pattern: #"\b([a-zA-Z0-9']+(?:\s+[a-zA-Z0-9']+){1,2})(?:[,\s]+)\1\b"#,
+            pattern: #"\b([a-zA-Z']{2,}(?:[ \t]+[a-zA-Z']{2,}){1,2})(?:[, \t]+)\1\b"#,
             options: [.caseInsensitive]
         )
     }()
@@ -1199,40 +1200,52 @@ enum DictationTextFormatter {
         "please subscribe",
         "like and subscribe",
         "subscribe to my channel",
+        "subtitles by amara.org",
+        "subtitles by the amara.org community",
         "subtitles by",
         "captioned by",
         "amara.org"
     ]
 
-    /// Removes known phantom Whisper artifacts and collapses degenerate trailing clause loops.
+    // Only split on sentence endings, not periods inside version numbers, host names or decimals.
+    private static let loopBoundary = try? NSRegularExpression(pattern: #"[.!?।॥]+(?=\s|$)"#)
+
+    /// Cut the repeated suffix in place instead of reconstructing every sentence with new punctuation.
     static func stripHallucinations(_ text: String) -> String {
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }
 
-        let sentences = trimmed.split(omittingEmptySubsequences: true) { ".!?".contains($0) }
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-
-        if sentences.count >= 3, let last = sentences.last {
-            let normLast = last.lowercased()
-            let repeats = sentences.reversed().prefix(while: { $0.lowercased() == normLast }).count
-            if repeats >= 3 {
-                let keptCount = sentences.count - repeats + 1
-                trimmed = sentences.prefix(keptCount).joined(separator: ". ") + "."
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        var endings = loopBoundary?.matches(in: trimmed, range: range).compactMap { Range($0.range, in: trimmed) } ?? []
+        if endings.count >= 2 {
+            if endings.last?.upperBound != trimmed.endIndex { endings.append(trimmed.endIndex..<trimmed.endIndex) }
+            var last: String?
+            var repeats = 0
+            var keepThrough = trimmed.endIndex
+            for i in endings.indices.reversed() {
+                let start = i == 0 ? trimmed.startIndex : endings[i - 1].upperBound
+                let part = trimmed[start..<endings[i].lowerBound].trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                guard !part.isEmpty, last == nil || part == last else { break }
+                last = part
+                repeats += 1
+                keepThrough = endings[i].upperBound
             }
+            if repeats >= 3 { trimmed = String(trimmed[..<keepThrough]) }
         }
 
-        let normalizedWhole = trimmed.lowercased()
-            .trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
-        if phantomCaptions.contains(where: { normalizedWhole == $0 || normalizedWhole.hasPrefix("subtitles by ") }) {
-            return ""
-        }
-
-        for phantom in phantomCaptions {
-            let escaped = NSRegularExpression.escapedPattern(for: phantom)
-            let pattern = #"(?i)(?:(?<=[.!?])\s+|\s+)"# + escaped + #"[.!?…]*$"#
-            trimmed = trimmed.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+        // A caption must occupy an entire sentence or line. A request to write those words is real speech.
+        guard let end = trimmed.lastIndex(where: { !".!?…।॥".contains($0) }) else { return trimmed }
+        let body = trimmed[...end]
+        let lower = body.lowercased()
+        for caption in phantomCaptions where lower.hasSuffix(caption) {
+            let prefix = body.dropLast(caption.count)
+            if prefix.isEmpty { return "" }
+            guard prefix.last?.isWhitespace == true else { continue }
+            let before = prefix.trimmingCharacters(in: .whitespacesAndNewlines)
+            let newLine = prefix.reversed().prefix(while: \.isWhitespace).contains(where: \.isNewline)
+            if newLine || before.last.map({ ".!?।॥".contains($0) }) == true {
+                return before
+            }
         }
         return trimmed
     }

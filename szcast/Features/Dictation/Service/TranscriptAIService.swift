@@ -32,9 +32,13 @@ enum TranscriptAIService {
         return chunks
     }
 
-    /// Diff circuit breaker rejecting chatty refusals, truncations (<45%), explosive prose hallucinations (>175%+6 words), or unexpected non-Latin script switches.
-    static func isSafePolishEdit(original: String, candidate: String, structure: S1Structure) -> Bool {
-        DictationS1Settings.isSafePolishEdit(original: original, candidate: candidate, structure: structure)
+    /// Keep the automatic cleanup guard consistent across local and external providers.
+    static func isSafePolishEdit(
+        original: String, candidate: String, structure: S1Structure,
+        bengaliMode: DictationBengaliMode = .off, hindiMode: DictationHindiMode = .off
+    ) -> Bool {
+        DictationS1Settings.isSafePolishEdit(
+            original: original, candidate: candidate, structure: structure, bengaliMode: bengaliMode, hindiMode: hindiMode)
     }
 
     typealias AICleanupHandler = @Sendable (_ system: String, _ user: String) async throws -> String
@@ -96,8 +100,10 @@ enum TranscriptAIService {
     ) async -> String {
         func accepted(_ candidate: String?) -> String? {
             guard let candidate else { return nil }
-            return Self.isSafePolishEdit(original: chunk, candidate: candidate, structure: s1Settings.structure)
-                ? candidate : nil
+            return Self.isSafePolishEdit(
+                original: chunk, candidate: candidate, structure: s1Settings.structure,
+                bengaliMode: s1Settings.bengaliMode, hindiMode: s1Settings.hindiMode
+            ) ? candidate : nil
         }
 
         switch provider {

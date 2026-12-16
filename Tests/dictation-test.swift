@@ -1334,6 +1334,19 @@ struct DictationTest {
             snippetsFileURL: simpleWordTempDir.appending(path: "guard-snippets.json"),
             blockedWordsFileURL: simpleWordTempDir.appending(path: "guard-blocks.json"), defaults: simpleDefaults)
         guardStore.enabledPacks = []
+        DictationAccuracyCases.run(using: guardStore)
+        assertTrue(DictationS1Settings.isSafePolishEdit(
+            original: "আমি ভালো আছি", candidate: "Ami bhalo achhi", structure: .prose, bengaliMode: .s1MiniPrompt
+        ), "Requested Banglish remains available")
+        assertTrue(DictationS1Settings.isSafePolishEdit(
+            original: "कल काम करो", candidate: "Kal kaam karo", structure: .prose, hindiMode: .s1MiniPrompt
+        ), "Requested Hinglish remains available")
+        assertTrue(!DictationS1Settings.isSafePolishEdit(
+            original: "कल काम करो", candidate: "Kal kaam karo", structure: .prose, bengaliMode: .s1MiniPrompt
+        ), "Enabling Banglish must not implicitly convert Hindi")
+        guardStore.blockWord(heard: "s d k", canonical: "SDK")
+        check(guardStore.applyContextualPhoneticRecovery(to: "s d k", candidates: [("SDK", [])]), "s d k")
+        guardStore.clearBlockedWords()
         let guarded: [(canonical: String, aliases: [String])] = [("QuartzBoard", ["river desk", "stone desk"])]
         for gap in [", ", ". ", "\n", " বাংলা ", " और ", " / ", " + "] {
             let input = "river\(gap)desk"

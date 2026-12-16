@@ -324,12 +324,51 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
         return false
     }
 
-    /// Diff circuit breaker rejecting chatty refusals, truncations (<45%), explosive prose hallucinations (>175%+6 words), or unexpected non-Latin script switches.
-    static func isSafePolishEdit(original: String, candidate: String, structure: S1Structure) -> Bool {
+    // Treat dates, times, decimals and versions as units. Formatting words as digits is still allowed.
+    private static let numericAnchor = try? NSRegularExpression(pattern: #"\p{Nd}+(?:[.,:/]\p{Nd}+)*"#)
+    private static let negation = try? NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{M}])(?:not|never|cannot|[a-z]+n['’]t|(नहीं|मत)|(না|নয়|নেই))(?![\p{L}\p{M}])"#)
+
+    private static func numericAnchors(in text: String) -> [String] {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return numericAnchor?.matches(in: text, range: range).compactMap { match in
+            guard let indices = Range(match.range, in: text) else { return nil }
+            return String(text[indices].map { character in
+                character.wholeNumberValue.map { Character(String($0)) } ?? character
+            })
+        } ?? []
+    }
+
+    private static func negationCount(in text: String, romanizeHindi: Bool, romanizeBengali: Bool) -> Int {
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        let matches = negation?.matches(in: text, range: range) ?? []
+        return matches.count { match in
+            (!romanizeHindi || match.range(at: 1).location == NSNotFound)
+                && (!romanizeBengali || match.range(at: 2).location == NSNotFound)
+        }
+    }
+
+    // Danda punctuation is shared by both languages. Only letters establish script presence.
+    private static func indicScripts(_ text: String) -> (hindi: Bool, bengali: Bool) {
+        var hindi = false
+        var bengali = false
+        for scalar in text.unicodeScalars where (0x0900...0x09FF).contains(scalar.value) {
+            guard CharacterSet.letters.contains(scalar) else { continue }
+            if scalar.value < 0x0980 { hindi = true } else { bengali = true }
+            if hindi && bengali { break }
+        }
+        return (hindi, bengali)
+    }
+
+    /// Automatic cleanup must not change the speaker's intent. Explicit transforms use a different path.
+    static func isSafePolishEdit(
+        original: String, candidate: String, structure: S1Structure,
+        bengaliMode: DictationBengaliMode = .off, hindiMode: DictationHindiMode = .off
+    ) -> Bool {
         let origTrimmed = original.trimmingCharacters(in: .whitespacesAndNewlines)
         let candTrimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !candTrimmed.isEmpty else { return false }
-        guard !origTrimmed.isEmpty else { return true }
+        guard !candTrimmed.isEmpty, !origTrimmed.isEmpty else { return false }
+        if origTrimmed == candTrimmed { return true }
 
         let origLower = origTrimmed.lowercased()
         let candLower = candTrimmed.lowercased()
@@ -352,7 +391,22 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
             return false
         }
 
+        let before = indicScripts(origTrimmed)
+        let after = indicScripts(candTrimmed)
+        let romanizeHindi = before.hindi && hindiMode == .s1MiniPrompt
+        let romanizeBengali = before.bengali && bengaliMode == .s1MiniPrompt
+        guard before.hindi == after.hindi || romanizeHindi,
+              before.bengali == after.bengali || romanizeBengali else { return false }
+
         let hasBacktrack = containsExplicitBacktrackCue(origTrimmed)
+        if !hasBacktrack {
+            let numbers = numericAnchors(in: origTrimmed)
+            if !numbers.isEmpty, numbers != numericAnchors(in: candTrimmed) { return false }
+            let originalNegations = negationCount(in: origLower, romanizeHindi: romanizeHindi, romanizeBengali: romanizeBengali)
+            guard originalNegations == negationCount(
+                in: candLower, romanizeHindi: romanizeHindi, romanizeBengali: romanizeBengali
+            ) else { return false }
+        }
         let origContent = normalizedContentTokens(in: origTrimmed)
         let candContent = normalizedContentTokens(in: candTrimmed)
         let origSentences = splitSentences(origTrimmed)

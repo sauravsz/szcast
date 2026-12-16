@@ -1323,6 +1323,18 @@ final class DictationDictionaryStore {
                 let n1 = tokens[idx].normalized
                 let n2 = tokens[idx + 1].normalized
                 let n3 = tokens[idx + 2].normalized
+                // Spelled initials must match a known acronym exactly. Never guess a three-letter name.
+                if !acronym3Keys.isEmpty, n1.count == 1, n2.count == 1, n3.count == 1,
+                   tokens[idx...(idx + 2)].allSatisfy({ $0.surface.count == 1 && $0.surface.first?.isLetter == true }),
+                   acronym3Keys.contains(n1 + n2 + n3),
+                   let exact = targets.first(where: { $0.isShortAcronym && $0.normalized == n1 + n2 + n3 }) {
+                    let range = NSUnionRange(tokens[idx].range, tokens[idx + 2].range)
+                    if !isBlockedPair(heard: nsResult.substring(with: range), canonical: exact.canonical) {
+                        replacements.append((range, exact.canonical))
+                        idx += 3
+                        continue
+                    }
+                }
                 let n2Allowed = !Self.nonMergeFunctionWords.contains(n2) || Self.connectorWords.contains(n2)
                 if !Self.nonMergeFunctionWords.contains(n1),
                    n2Allowed,

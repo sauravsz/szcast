@@ -33,6 +33,7 @@ struct CorrectionPerformance {
         let blocked = try store(blocks: 32)
         DictationCommonEnglishLexicon.warmUp()
         checkExamples(plain)
+        DictationAccuracyCases.run(using: plain)
         print("stage,candidates,n,median_ms,p95_ms,max_ms")
         let sample = "Please send river desk to the team and check the latest notes before lunch"
         let expected = "Please send QuartzBoard to the team and check the latest notes before lunch"
