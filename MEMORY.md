@@ -30,9 +30,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint:** Batch 3.1 delivered on `main` at `e292be11`. Batch 3.2 code and harness awaiting compilation approval. See local `docs/development-plan/02-PROGRESS.md`. User approved Phase 3 in sequence with pre-compile checkpoints. No live testing or installation authorized. Faster compilation belongs in Phase 9.
+- **Source checkpoint:** Batch 3.2 delivered on `main` at `9ebdd939`. Paused at user request before 3.3; resume only when asked. See local `docs/development-plan/02-PROGRESS.md`. No live testing or installation authorized. Faster compilation belongs in Phase 9.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-16 — Session 7 (22:04) · Batch 3.2 verified and pushed
+- Final withdrawal changes passed SQLite 3.54.0 with FTS5, 509 policy checks, dictation, lint and clean unsigned Debug. Source `9ebdd939` verified on GitHub. Paused for quota before scanner implementation. No live data, installation or release.
 
 ### 2026-12-16 — Session 6 (21:45) · 3.1 delivered, 3.2 storage drafted
 - Final 3.1 approved by independent source/test reviews. Policy 509 checks, dictation, lint and clean unsigned Debug passed. Pushed source `e292be11`, GitHub verified. New `DictationContextIndex.swift`, synthetic `dictation-context-index-test.swift` and registration in worktree, static checks only. Next: request compilation and synthetic verification including XcodeGen. No startup changes, real database access, installation or release.
