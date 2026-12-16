@@ -30,9 +30,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint:** Batch 3.1 working tree based on `ace4e22d` passed focused checks. See local `docs/development-plan/02-PROGRESS.md` (`REVIEW`); independent acceptance of Astra corrections pending. No delivery or 3.2 approval yet. No live testing or installation authorized. Faster compilation belongs in Phase 9.
+- **Source checkpoint:** Batch 3.1 delivered on `main` at `e292be11`. Batch 3.2 code and harness awaiting compilation approval. See local `docs/development-plan/02-PROGRESS.md`. User approved Phase 3 in sequence with pre-compile checkpoints. No live testing or installation authorized. Faster compilation belongs in Phase 9.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-16 — Session 6 (21:45) · 3.1 delivered, 3.2 storage drafted
+- Final 3.1 approved by independent source/test reviews. Policy 509 checks, dictation, lint and clean unsigned Debug passed. Pushed source `e292be11`, GitHub verified. New `DictationContextIndex.swift`, synthetic `dictation-context-index-test.swift` and registration in worktree, static checks only. Next: request compilation and synthetic verification including XcodeGen. No startup changes, real database access, installation or release.
 
 ### 2026-12-16 — Session 5 (21:06) · 3.1 source policy review
 - User chose Astra for remainder of session. Reviewed and corrected Hydrogen implementation: restored test inputs, required current descriptor evidence for URLs, enforced ancestor denials and category gates, excluded personal areas and defaulted repository code to metadata. Registered policy with XcodeGen. Both harnesses (326 policy checks plus dictation), lint and clean unsigned Debug passed. Worktree uncommitted; no SQLite, live crawl, push, install or release. Evidence: AIOS `.aios/logs/{szcast-verify,szcast-debug}/batch31/`.
