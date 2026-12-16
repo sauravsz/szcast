@@ -132,6 +132,7 @@ run window-switch-test     $L/SearchRelevance.swift \
 run index file-search-performance $FS/Model/*.swift $FILE_INDEX
 if [ "$emit_db" -eq 1 ]; then
     run index -O latency-performance $(bash Scripts/benchmark-latency.sh --sources)
+    run index -O dictation-correction-performance $(bash Scripts/benchmark-correction.sh --sources)
 fi
 run learning-test          $FS/Model/*.swift $FILE_INDEX $L/SearchRelevance.swift
 run ranking-test           $L/SearchRelevance.swift $L/ScriptRomanization.swift \

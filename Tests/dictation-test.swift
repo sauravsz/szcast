@@ -13,6 +13,13 @@ struct DictationTest {
         }
 
         typealias Context = DictationTextFormatter.Context
+        check(DictationTextFormatter.format("macOS supports iOS", context: nil), "macOS supports iOS")
+        check(DictationTextFormatter.format("GitHub", context: Context(before: "Then, ", after: "")), "GitHub")
+        check(DictationTextFormatter.format("World", context: Context(before: "Then, ", after: "")), "world")
+        check(DictationS1Settings.normalizeSentenceCapitalization("One. iOS works. now test"), "One. iOS works. Now test")
+        let mixedMarkers = DictationTextFormatter.extractCursorMarker(from: "go{cursor}বাংলা(|)")
+        check(mixedMarkers.text, "goবাংলা(|)")
+        assertTrue(mixedMarkers.cursorOffsetFromEnd == "বাংলা(|)".count, "First cursor marker wins in mixed scripts")
         check(DictationTextFormatter.format("  Hello. \n", context: nil), "Hello. ")
         check(DictationTextFormatter.format("hello", context: Context(before: "", after: "")), "Hello")
         check(DictationTextFormatter.format("World", context: Context(before: "Hello", after: "")), "World")
@@ -1321,6 +1328,45 @@ struct DictationTest {
             ),
             contextualExpected
         )
+
+        let guardStore = DictationDictionaryStore(
+            fileURL: simpleWordTempDir.appending(path: "guard-words.json"),
+            snippetsFileURL: simpleWordTempDir.appending(path: "guard-snippets.json"),
+            blockedWordsFileURL: simpleWordTempDir.appending(path: "guard-blocks.json"), defaults: simpleDefaults)
+        guardStore.enabledPacks = []
+        let guarded: [(canonical: String, aliases: [String])] = [("QuartzBoard", ["river desk", "stone desk"])]
+        for gap in [", ", ". ", "\n", " বাংলা ", " और ", " / ", " + "] {
+            let input = "river\(gap)desk"
+            check(guardStore.applyRankedRecovery(to: input, candidates: guarded), input)
+        }
+        for input in ["বাংলাriver desk", "river deskहै", "river desk_name", "river deské"] {
+            check(guardStore.applyRankedRecovery(to: input, candidates: guarded), input)
+        }
+        check(guardStore.applyRankedRecovery(to: "river-desk", candidates: guarded), "QuartzBoard")
+        check(guardStore.applyRankedRecovery(to: "river desk", candidates: guarded), "QuartzBoard")
+        guardStore.blockWord(heard: "RIVER DESK", canonical: "quartzboard")
+        check(guardStore.applyRankedRecovery(to: "river desk", candidates: guarded), "river desk")
+        check(guardStore.applyRankedRecovery(to: "stone desk", candidates: guarded), "QuartzBoard")
+        guardStore.blockWord(heard: "", canonical: "QuartzBoard")
+        check(guardStore.applyRankedRecovery(to: "stone desk", candidates: guarded), "stone desk")
+        guard let block = guardStore.blockedWords.first, let undo = guardStore.unblockWord(id: block.id) else {
+            fatalError("Missing synthetic wildcard block")
+        }
+        check(guardStore.applyRankedRecovery(to: "stone desk", candidates: guarded), "QuartzBoard")
+        assertTrue(guardStore.restoreUnblockedWord(undo), "Restore the wildcard block")
+        check(guardStore.applyRankedRecovery(to: "stone desk", candidates: guarded), "stone desk")
+        guardStore.clearBlockedWords()
+        check(guardStore.applyRankedRecovery(to: "river desk", candidates: guarded), "QuartzBoard")
+        let competing: [(canonical: String, aliases: [String])] = [("CedarPlan", ["river desk"])] + guarded
+        check(guardStore.applyRankedRecovery(to: "river desk", candidates: competing), "CedarPlan")
+        check(guardStore.applyRankedRecovery(to: "river desk", candidates: Array(competing.reversed())), "QuartzBoard")
+        check(guardStore.applyRankedRecovery(to: "desk code board", candidates: [
+            ("Quartz", ["desk code"]), ("QuartzBoard", [])
+        ]), "Quartz board")
+        guardStore.addWord(canonical: "QuartzBoard", aliases: ["river desk"])
+        check(guardStore.applyDictionaryAndPacks("river বাংলা desk"), "river বাংলা desk")
+        check(guardStore.applyDictionaryAndPacks("quartz, board"), "quartz, board")
+        check(guardStore.applyDictionaryAndPacks("river desk"), "QuartzBoard")
 
         // Regression: stale auto-learned no-op entries ("One <- ['One']") scrub cleanly on load
         let staleFileURL = simpleWordTempDir.appendingPathComponent("stale-words.json")

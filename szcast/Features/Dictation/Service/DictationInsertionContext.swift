@@ -335,33 +335,40 @@ enum DictationInsertionContext {
         IsSecureEventInputEnabled()
     }
 
-    /// Direct Accessibility insertion via `kAXSelectedTextAttribute` with readback verification (< 3 ms, zero clipboard mutation).
-    /// Returns `true` only when the target app confirmed the exact text replacement; otherwise falls back cleanly to `⌘V`.
+    enum DirectInsertion: Equatable { case notWritten, inserted, uncertain, secure }
+
+    /// A timeout can mean the app applied the write but hasn't replied. Do not send the text twice.
+    static func classifyWrite(status: AXError, original: String, expected: String, observed: String?) -> DirectInsertion {
+        guard let observed else { return .uncertain }
+        if observed == expected { return .inserted }
+        guard observed == original else { return .uncertain }
+        switch status {
+        case .attributeUnsupported, .notImplemented, .illegalArgument, .apiDisabled: return .notWritten
+        default: return .uncertain
+        }
+    }
+
+    /// Only a known refusal or a skipped write may automatically fall back to a paste.
     static func tryDirectAccessibilityInsert(
         _ text: String,
         cursorOffsetFromEnd: Int? = nil,
         into app: NSRunningApplication?,
         autoLearnBaseline: inout String?
-    ) -> Bool {
+    ) -> DirectInsertion {
         guard let app,
               app.isActive,
               !app.isTerminated,
-              !IsSecureEventInputEnabled(),
               app.bundleIdentifier != Bundle.main.bundleIdentifier,
               !isEventOnlyTarget(app.bundleIdentifier),
               let element = AccessibilityText.focusedElement(in: app)
-        else { return false }
+        else { return .notWritten }
 
-        // Never directly inject into password fields or web marker ranges.
-        var subroleVal: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXSubroleAttribute as CFString, &subroleVal) == .success,
-           let subrole = subroleVal as? String, subrole == kAXSecureTextFieldSubrole {
-            return false
-        }
+        // Focus may have changed since the first check, before bookkeeping.
+        guard !IsSecureEventInputEnabled(), !isSecureAXElement(element) else { return .secure }
         var markerRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXSelectedTextMarkerRangeAttribute as CFString, &markerRef) == .success,
            let markerRef, CFGetTypeID(markerRef) == AXTextMarkerRangeGetTypeID() {
-            return false
+            return .notWritten
         }
 
         var selectedSettable = DarwinBoolean(false)
@@ -370,7 +377,7 @@ enum DictationInsertionContext {
               selectedSettable.boolValue,
               AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &rangeSettable) == .success,
               rangeSettable.boolValue
-        else { return false }
+        else { return .notWritten }
 
         var origValRef: CFTypeRef?
         var origRangeRef: CFTypeRef?
@@ -378,41 +385,34 @@ enum DictationInsertionContext {
               let originalValue = origValRef as? String,
               AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &origRangeRef) == .success,
               let origRangeRef, CFGetTypeID(origRangeRef) == AXValueGetTypeID()
-        else { return false }
+        else { return .notWritten }
 
         var originalRange = CFRange()
         guard AXValueGetValue(unsafeDowncast(origRangeRef, to: AXValue.self), .cfRange, &originalRange),
               let swiftRange = Range(NSRange(location: originalRange.location, length: originalRange.length), in: originalValue)
-        else { return false }
+        else { return .notWritten }
 
         let cleanText = stripControlCharacters(text)
-        autoLearnBaseline = stripControlCharacters(originalValue)
 
         var expected = originalValue
         expected.replaceSubrange(swiftRange, with: cleanText)
 
         let setterStatus = AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, cleanText as CFString)
-        guard setterStatus != .cannotComplete, setterStatus != .invalidUIElement else { return false }
-
+        guard setterStatus != .invalidUIElement, app.isActive else { return .uncertain }
         var observedRef: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &observedRef) == .success,
-              let observed = observedRef as? String,
-              observed == expected
-        else {
-            var restoreRange = originalRange
-            if let restoreVal = AXValueCreate(.cfRange, &restoreRange) {
-                _ = AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, restoreVal)
-            }
-            return false
-        }
-
-        let tailTrim = min(max(cursorOffsetFromEnd ?? 0, 0), cleanText.count)
-        let utf16Advance = cleanText[..<cleanText.index(cleanText.endIndex, offsetBy: -tailTrim)].utf16.count
+        let read = AXUIElementCopyAttributeValue(element, kAXValueAttribute as CFString, &observedRef)
+        let outcome = classifyWrite(
+            status: setterStatus, original: originalValue, expected: expected,
+            observed: read == .success ? observedRef as? String : nil)
+        guard outcome == .inserted else { return outcome }
+        autoLearnBaseline = stripControlCharacters(originalValue)
+        let tailTrim = max(cursorOffsetFromEnd ?? 0, 0)
+        let utf16Advance = tailTrim == 0 ? cleanText.utf16.count : cleanText.dropLast(tailTrim).utf16.count
         var finalRange = CFRange(location: originalRange.location + utf16Advance, length: 0)
         if let finalVal = AXValueCreate(.cfRange, &finalRange) {
             _ = AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, finalVal)
         }
-        return true
+        return .inserted
     }
 
     /// Reads the screen-space Cocoa rectangle of the focused text caret (`AXBoundsForRange`) when available.

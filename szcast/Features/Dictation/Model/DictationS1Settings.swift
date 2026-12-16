@@ -229,7 +229,9 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
 
             if sawTerminator && sawSpaceSinceTerminator {
                 if CharacterSet.letters.contains(s) {
-                    if CharacterSet.lowercaseLetters.contains(s) {
+                    let hasInternalCapital = scalars[(idx + 1)...].prefix { CharacterSet.letters.contains($0) }
+                        .contains { CharacterSet.uppercaseLetters.contains($0) }
+                    if CharacterSet.lowercaseLetters.contains(s), !hasInternalCapital {
                         for up in String(s).uppercased().unicodeScalars {
                             out.append(up)
                         }

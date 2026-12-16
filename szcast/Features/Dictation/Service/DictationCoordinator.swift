@@ -32,6 +32,13 @@ final class DictationCoordinator {
 
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationLatency")
 
+    // Only fixed stage names and durations. A paste callback is not proof that the target rendered the text.
+    private static func logStage(_ stage: StaticString, since start: ContinuousClock.Instant) {
+        let elapsed = start.duration(to: .now).components
+        let ms = Double(elapsed.seconds) * 1_000 + Double(elapsed.attoseconds) / 1e15
+        logger.debug("Dictation \(String(describing: stage), privacy: .public) \(ms, format: .fixed(precision: 2))ms")
+    }
+
     private let settings: AppSettings
     private let hotKeys: HotKeyManager
     let models: DictationModelStore
@@ -1224,42 +1231,16 @@ final class DictationCoordinator {
                 let useScreen = !rawModeSession && !sensitiveContext && settings.dictationScreenContextEnabled
                 let useRepository = !rawModeSession && !sensitiveContext && settings.dictationMacWordRepoEnabled
                     && !settings.dictationInstantInsertion
+                let rankingStart = ContinuousClock.now
                 let ranked = await wordRepository.rankedRecoveryCandidates(
                     for: contextBundleID, screenTerms: useScreen ? resolvedScreenContext.terms : [],
                     transcript: transcript, useRepository: useRepository)
                 guard token == current, !Task.isCancelled else { return }
-                // Read blocks after the suspension so edits made during ranking take effect immediately.
-                let blockedByCanonical: [String: [String]] = dictionaryStore.blockedWords.reduce(
-                    into: [:]
-                ) { map, entry in
-                    let canon = entry.canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    guard !canon.isEmpty else { return }
-                    let heard = entry.heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                    map[canon, default: []].append(heard)
-                }
-                let lowerProcessed = processed.lowercased()
-                let contextualCandidates = ranked.compactMap { candidate -> (canonical: String, aliases: [String])? in
-                    guard !dictionaryStore.isBlockedPair(heard: "", canonical: candidate.canonical) else {
-                        return nil
-                    }
-                    let allowedAliases = candidate.aliases.filter {
-                        !dictionaryStore.isBlockedPair(heard: $0, canonical: candidate.canonical)
-                    }
-                    if !candidate.aliases.isEmpty && allowedAliases.isEmpty {
-                        return nil
-                    }
-                    if let blockedHeards = blockedByCanonical[candidate.canonical.lowercased()],
-                       blockedHeards.contains(where: { !$0.isEmpty && lowerProcessed.contains($0) }) {
-                        return nil
-                    }
-                    return (candidate.canonical, allowedAliases)
-                }
-                if !contextualCandidates.isEmpty {
-                    processed = dictionaryStore.applyContextualPhoneticRecovery(
-                        to: processed,
-                        candidates: contextualCandidates
-                    )
-                }
+                Self.logStage("ranking", since: rankingStart)
+                let correctionStart = ContinuousClock.now
+                processed = dictionaryStore.applyRankedRecovery(to: processed, candidates: ranked)
+                Self.logStage("contextual correction", since: correctionStart)
+                let finalFormatStart = ContinuousClock.now
                 processed = HinglishPhoneticConverter.normalizeIfNeeded(
                     processed,
                     hindiMode: settings.dictationHindiMode,
@@ -1336,6 +1317,8 @@ final class DictationCoordinator {
                 }
                 activeTranscriptionSamples = []
 
+                Self.logStage("final formatting and field context", since: finalFormatStart)
+                let bookkeepingStart = ContinuousClock.now
                 lastDictation = text
                 let formatMs = (CFAbsoluteTimeGetCurrent() - formatStart) * 1000
                 let totalMs = (CFAbsoluteTimeGetCurrent() - acceptStart) * 1000
@@ -1373,7 +1356,7 @@ final class DictationCoordinator {
                     createdAt: Date()
                 )
 
-                if settings.dictationMacWordRepoEnabled {
+                if settings.dictationMacWordRepoEnabled, !sensitiveContext {
                     wordRepository.recordDictationOutcome(
                         transcript: transcript,
                         finalText: text,
@@ -1387,6 +1370,8 @@ final class DictationCoordinator {
 
                 NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .default)
 
+                Self.logStage("before delivery bookkeeping", since: bookkeepingStart)
+                let deliveryStart = ContinuousClock.now
                 if destination.pastes {
                     let app = target?.externalApp ?? NSWorkspace.shared.frontmostApplication
                     if target?.ownEditor != nil {
@@ -1401,6 +1386,7 @@ final class DictationCoordinator {
                             isValid: { [weak self] in self?.token == current },
                             onDelivered: { [weak self] in
                                 guard let self, token == current else { return }
+                                Self.logStage("editor callback", since: deliveryStart)
                                 if field == nil, destination.copies || settings.dictationAutoCopyToClipboard {
                                     Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                                 }
@@ -1428,43 +1414,52 @@ final class DictationCoordinator {
                         panel.state.onCopyFallback = {
                             Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                         }
-                        panel.state.onRetryPasteFallback = { [weak self] in
-                            guard let self else { return }
-                            if Permissions.ensureAccessibility() {
-                                Paster.pasteDictation(
-                                    text,
-                                    previousApp: NSWorkspace.shared.frontmostApplication,
-                                    restorePasteboard: true,
-                                    pressReturnAfter: false,
-                                    plainTextOnly: plainTextOnly,
-                                    remotePasteMode: settings.remoteDesktopPasteMode
-                                ) { _ in
-                                    self.panel.close()
-                                }
-                            } else {
-                                Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                            }
-                        }
                         panel.showFallbackCard(
                             text: text,
                             subtitle: String(localized: "Copied — Enable Accessibility to auto-paste")
                         )
                         reset(cancelTranscription: false, keepPanel: true)
+                        if let target, let originalApp = target.externalApp {
+                            let fallbackToken = token
+                            panel.state.onRetryPasteFallback = { [weak self] in
+                                guard let self, self.token == fallbackToken, self.panel.state.phase == .fallback,
+                                      Permissions.ensureAccessibility(), originalApp.isActive, !originalApp.isTerminated,
+                                      !DictationInsertionContext.isFocusedFieldSecure(in: target) else { return }
+                                self.panel.state.onRetryPasteFallback = nil
+                                Paster.pasteDictation(
+                                    text, previousApp: originalApp, restorePasteboard: true,
+                                    pressReturnAfter: false, plainTextOnly: plainTextOnly,
+                                    remotePasteMode: self.settings.remoteDesktopPasteMode,
+                                    isValid: { [weak self] in self?.token == fallbackToken }
+                                ) { [weak self] outcome in
+                                    guard let self, self.token == fallbackToken else { return }
+                                    if case .pasted = outcome { self.panel.close() }
+                                }
+                            }
+                        }
                         showMessage(String(localized: "Accessibility permission needed to auto-paste (Copied to clipboard)"), .neutral)
                         return
                     } else {
                         let isRemoteApp = RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: app?.bundleIdentifier)
                             || RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: app?.bundleIdentifier)
                         var axBaseline: String?
-                        let insertedDirectly = !submitSplit.shouldSubmit
-                            && !isRemoteApp
-                            && DictationInsertionContext.tryDirectAccessibilityInsert(
-                                text,
-                                cursorOffsetFromEnd: cursorOffset,
-                                into: app,
-                                autoLearnBaseline: &axBaseline
-                            )
-                        if insertedDirectly {
+                        let insertion: DictationInsertionContext.DirectInsertion = submitSplit.shouldSubmit || isRemoteApp
+                            ? .notWritten
+                            : DictationInsertionContext.tryDirectAccessibilityInsert(
+                                text, cursorOffsetFromEnd: cursorOffset, into: app, autoLearnBaseline: &axBaseline)
+                        switch insertion {
+                        case .secure:
+                            lastDeliveryWasDirectAX = false
+                            reset(cancelTranscription: false)
+                            showMessage(String(localized: "Dictation is paused inside password fields"), .neutral)
+                        case .uncertain:
+                            Self.logStage("unconfirmed insertion", since: deliveryStart)
+                            lastDeliveryWasDirectAX = false
+                            panel.state.onCopyFallback = { Paster.copyPlainText(text, plainTextOnly: plainTextOnly) }
+                            panel.showFallbackCard(text: text, subtitle: String(localized: "Check before pasting again"))
+                            reset(cancelTranscription: false, keepPanel: true)
+                        case .inserted:
+                            Self.logStage("direct insertion", since: deliveryStart)
                             lastDeliveryWasDirectAX = true
                             if destination.copies || settings.dictationAutoCopyToClipboard {
                                 Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
@@ -1478,7 +1473,7 @@ final class DictationCoordinator {
                                 )
                             }
                             reset(cancelTranscription: false, keepPanel: true)
-                        } else {
+                        case .notWritten:
                             lastDeliveryWasDirectAX = false
                             let restoreClipboard = !(destination.copies || settings.dictationAutoCopyToClipboard)
                             let shouldReadBaseline = !DictationInsertionContext.isEventOnlyTarget(app?.bundleIdentifier)
@@ -1486,6 +1481,8 @@ final class DictationCoordinator {
                                 ? DictationInsertionContext.readFieldText(in: target)
                                 : nil
 
+                            Self.logStage("paste preparation", since: deliveryStart)
+                            let pasteStart = ContinuousClock.now
                             Paster.pasteDictation(
                                 text,
                                 previousApp: app,
@@ -1497,6 +1494,7 @@ final class DictationCoordinator {
                                 isValid: { [weak self] in self?.token == current }
                             ) { [weak self] outcome in
                                 guard let self, token == current else { return }
+                                Self.logStage("paste callback", since: pasteStart)
                                 switch outcome {
                                 case .pasted:
                                     if app?.isActive == true,
@@ -1560,6 +1558,7 @@ final class DictationCoordinator {
                 } else {
                     lastDeliveryWasDirectAX = false
                     Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                    Self.logStage("copy only", since: deliveryStart)
                     panel.showSuccessAndClose()
                     reset(cancelTranscription: false, keepPanel: true)
                 }
@@ -1598,6 +1597,11 @@ final class DictationCoordinator {
     }
 
     func cancel() {
+        if phase == .idle, panel.state.phase == .fallback, panel.state.fallbackText != nil {
+            panel.close()
+            token = UUID()
+            return
+        }
         guard phase != .stopping, phase != .idle || !settings.dictationEnabled else { return }
         releaseGraceTask?.cancel()
         releaseGraceTask = nil
@@ -1731,9 +1735,13 @@ final class DictationCoordinator {
         panel.state.isSpeechActive = false
         panel.state.onToggleMute = nil
         panel.state.onAccept = nil
-        panel.state.onCancel = nil
         panel.state.onSelectLanguage = nil
-        panel.state.onCopyFallback = nil
+        if keepPanel, panel.state.phase == .fallback {
+            panel.state.onCancel = { [weak self] in self?.cancel() }
+        } else {
+            panel.state.onCancel = nil
+            panel.state.onCopyFallback = nil
+        }
         panel.state.onRetryPasteFallback = nil
         rawModeSession = false
         isHandsFreeLocked = false

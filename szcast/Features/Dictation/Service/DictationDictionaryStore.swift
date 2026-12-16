@@ -45,7 +45,10 @@ final class DictationDictionaryStore {
         didSet { invalidateWordCaches() }
     }
     private(set) var blockedWords: [BlockedWordEntry] = [] {
-        didSet { cachedContextualRecovery = nil }
+        didSet {
+            cachedBlocks = nil
+            cachedContextualRecovery = nil
+        }
     }
     private(set) var snippets: [DictationSnippet] = [] {
         didSet { cachedSnippetRules = nil }
@@ -69,6 +72,7 @@ final class DictationDictionaryStore {
     @ObservationIgnored private var cachedPhoneticTargets: [PhoneticTarget]?
     @ObservationIgnored private var cachedKnownCanonicalTerms: Set<String>?
     @ObservationIgnored private var cachedProtectedNormalizedKeys: Set<String>?
+    @ObservationIgnored private var cachedBlocks: [String: Set<String>]?
     @ObservationIgnored private var cachedContextualRecovery: (
         candidates: [(canonical: String, aliases: [String])],
         aliasRules: CompiledRuleSet?,
@@ -277,23 +281,27 @@ final class DictationDictionaryStore {
 
     // MARK: - Blocked Words List (with Undo & fileID safety)
 
-    func isBlockedPair(heard: String, canonical: String) -> Bool {
-        let h = Self.sanitizeTerm(heard).lowercased()
-        let c = Self.sanitizeTerm(canonical).lowercased()
-        return blockedWords.contains {
-            let entryHeard = Self.sanitizeTerm($0.heard).lowercased()
-            return (entryHeard == h || entryHeard.isEmpty)
-                && Self.sanitizeTerm($0.canonical).lowercased() == c
+    // An empty heard spelling blocks the entire canonical, not just a single alias.
+    private func blocksByCanonical() -> [String: Set<String>] {
+        if let cachedBlocks { return cachedBlocks }
+        var index: [String: Set<String>] = [:]
+        for entry in blockedWords {
+            let key = Self.sanitizeTerm(entry.canonical).lowercased()
+            guard !key.isEmpty else { continue }
+            index[key, default: []].insert(Self.sanitizeTerm(entry.heard).lowercased())
         }
+        cachedBlocks = index
+        return index
+    }
+
+    func isBlockedPair(heard: String, canonical: String) -> Bool {
+        guard !blockedWords.isEmpty,
+              let blocked = blocksByCanonical()[Self.sanitizeTerm(canonical).lowercased()] else { return false }
+        return blocked.contains("") || blocked.contains(Self.sanitizeTerm(heard).lowercased())
     }
 
     func isBlockedWord(_ word: String) -> Bool {
-        let clean = Self.sanitizeTerm(word).lowercased()
-        guard !clean.isEmpty else { return false }
-        return blockedWords.contains {
-            Self.sanitizeTerm($0.heard).isEmpty
-                && Self.sanitizeTerm($0.canonical).lowercased() == clean
-        }
+        isBlockedPair(heard: "", canonical: word)
     }
 
     func blockAllAliases(for word: CustomWord) {
@@ -598,8 +606,9 @@ final class DictationDictionaryStore {
         }
 
         // Fast O(tokens * maxPhraseWords) trie scan across word boundaries.
-        let tokens = wordTokens(in: result)
-        if !tokens.isEmpty, !ruleSet.trieRoot.children.isEmpty {
+        let tokens = ruleSet.trieRoot.children.isEmpty ? [] : wordTokens(in: result)
+        if !tokens.isEmpty {
+            let source = result as NSString
             var replacements: [(range: NSRange, replacement: String)] = []
             var idx = 0
             while idx < tokens.count {
@@ -607,6 +616,10 @@ final class DictationDictionaryStore {
                 var bestMatch: (endIdx: Int, canonical: String)?
                 var probe = idx
                 while probe < tokens.count && (probe - idx) < ruleSet.maxPhraseWords {
+                    // ASCII tokenization can skip an entire phrase in another script. Never erase that gap.
+                    if probe > idx, !hasWhitespaceOrHyphenGap(
+                        in: source, from: tokens[probe - 1].range, to: tokens[probe].range
+                    ) { break }
                     let rawTok = tokens[probe].surface
                     let key = ruleSet.normalizeApostrophes
                         ? rawTok.replacingOccurrences(of: "’", with: "'").lowercased()
@@ -955,6 +968,7 @@ final class DictationDictionaryStore {
         guard !tokens.isEmpty else { return text }
 
         let known = knownCanonicalTerms()
+        let source = text as NSString
         var replacements: [(range: NSRange, replacement: String)] = []
         var idx = 0
 
@@ -967,7 +981,10 @@ final class DictationDictionaryStore {
                 if protectedSpans.contains(where: { NSIntersectionRange($0, combinedNSRange).length > 0 }) {
                     continue
                 }
-                let surface = (text as NSString).substring(with: combinedNSRange)
+                if span > 1, !((idx + 1)..<(idx + span)).allSatisfy({
+                    Self.hasWhitespaceOrHyphenGap(in: source, from: tokens[$0 - 1].range, to: tokens[$0].range)
+                }) { continue }
+                let surface = source.substring(with: combinedNSRange)
                 let lowerSurface = surface.lowercased()
 
                 if span == 1 && (isProtectedEnglishWord(lowerSurface, knownKeys: known) || known.contains(lowerSurface)) {
@@ -990,7 +1007,7 @@ final class DictationDictionaryStore {
                     normalizedSurface: norm,
                     isMultiWord: span > 1,
                     targets: targets
-                ) {
+                ), !isBlockedPair(heard: surface, canonical: candidate) {
                     matched = (span, combinedNSRange, candidate)
                     break
                 }
@@ -1012,7 +1029,9 @@ final class DictationDictionaryStore {
         return mutable as String
     }
 
-    private static let tokenRegex = try? NSRegularExpression(pattern: #"[A-Za-z0-9'’]+"#, options: [])
+    // A Latin fragment inside a mixed-script word or identifier is not a standalone correction.
+    private static let tokenRegex = try? NSRegularExpression(
+        pattern: #"(?<![\p{L}\p{M}\p{N}_'’])[A-Za-z0-9'’]+(?![\p{L}\p{M}\p{N}_'’])"#)
 
     private static func wordTokens(in text: String) -> [(range: NSRange, surface: String, normalized: String)] {
         guard let tokenRegex else { return [] }
@@ -1153,6 +1172,23 @@ final class DictationDictionaryStore {
         return gap.unicodeScalars.allSatisfy { $0 == " " || $0 == "\t" || $0 == "-" }
     }
 
+    /// Recheck the current block list after background ranking, before applying any learned corrections.
+    func applyRankedRecovery(to text: String, candidates: [(canonical: String, aliases: [String])]) -> String {
+        guard !text.isEmpty, !candidates.isEmpty else { return text }
+        guard !blockedWords.isEmpty else { return applyContextualPhoneticRecovery(to: text, candidates: candidates) }
+        let blocks = blocksByCanonical()
+        let lowerText = text.lowercased()
+        let allowed = candidates.compactMap { candidate -> (canonical: String, aliases: [String])? in
+            let key = Self.sanitizeTerm(candidate.canonical).lowercased()
+            guard let heard = blocks[key] else { return candidate }
+            guard !heard.contains(""), !heard.contains(where: { lowerText.contains($0) }) else { return nil }
+            let aliases = candidate.aliases.filter { !heard.contains(Self.sanitizeTerm($0).lowercased()) }
+            guard candidate.aliases.isEmpty || !aliases.isEmpty else { return nil }
+            return (candidate.canonical, aliases)
+        }
+        return applyContextualPhoneticRecovery(to: text, candidates: allowed)
+    }
+
     /// Applies screen-context and high-confidence Mac-repository phonetic/alias recovery without altering common English words.
     func applyContextualPhoneticRecovery(
         to text: String,
@@ -1178,12 +1214,26 @@ final class DictationDictionaryStore {
         } else {
             // Apply confirmed repo aliases first via trie, then phonetic recovery for near-miss transcriptions.
             var aliasRules: [ReplacementRule] = []
+            // Only reuse the previous list's immutable targets. Rebuild aliases and preserve this request's order.
+            var previous: [String: PhoneticTarget] = [:]
+            if let cached = cachedContextualRecovery {
+                for target in cached.targets.prefix(400) { previous[target.canonical] = target }
+            }
             var builtTargets: [PhoneticTarget] = []
             builtTargets.reserveCapacity(candidates.count)
             var builtAcronym3Keys = Set<String>()
             var targetSeen = Set<String>()
             var minLen = Int.max
             var maxLen = 0
+
+            func appendTarget(_ target: PhoneticTarget) {
+                builtTargets.append(target)
+                if target.isShortAcronym && target.normalizedCount == 3 {
+                    builtAcronym3Keys.insert(target.normalized)
+                }
+                minLen = min(minLen, target.normalizedCount)
+                maxLen = max(maxLen, target.normalizedCount)
+            }
 
             for candidate in candidates {
                 let clean = Self.sanitizeTerm(candidate.canonical)
@@ -1195,6 +1245,10 @@ final class DictationDictionaryStore {
                     }
                 }
                 guard !isBlockedWord(clean) else { continue }
+                if let target = previous[clean] {
+                    if targetSeen.insert(target.normalized).inserted { appendTarget(target) }
+                    continue
+                }
                 let norm = Self.normalizedAlphaNumeric(clean)
                 guard norm.count >= 3,
                       !protectedKeys.contains(norm),
@@ -1219,12 +1273,7 @@ final class DictationDictionaryStore {
                     normalized: norm,
                     isShortAcronym: isAcronym
                 ) {
-                    builtTargets.append(target)
-                    if target.isShortAcronym && target.normalizedCount == 3 {
-                        builtAcronym3Keys.insert(target.normalized)
-                    }
-                    minLen = min(minLen, target.normalizedCount)
-                    maxLen = max(maxLen, target.normalizedCount)
+                    appendTarget(target)
                 }
             }
 
@@ -1244,8 +1293,11 @@ final class DictationDictionaryStore {
         }
 
         var result = text
+        var confirmed = IndexSet()
         if let compiledAliases {
-            result = Self.applyCompiled(compiledAliases, to: result)
+            let pass = Self.applyCompiled(compiledAliases, to: text, protectedSpans: [], recordWrittenSpans: true)
+            result = pass.text
+            for span in pass.protectedSpans { confirmed.insert(integersIn: span.location..<NSMaxRange(span)) }
         }
         guard !targets.isEmpty else { return result }
 
@@ -1253,10 +1305,18 @@ final class DictationDictionaryStore {
         guard !tokens.isEmpty else { return result }
 
         let nsResult = result as NSString
+        func overlapsAlias(_ range: NSRange) -> Bool {
+            !confirmed.isEmpty && confirmed.intersects(integersIn: range.location..<NSMaxRange(range))
+        }
         var replacements: [(range: NSRange, canonical: String)] = []
         var idx = 0
         while idx < tokens.count {
+            if overlapsAlias(tokens[idx].range) {
+                idx += 1
+                continue
+            }
             if idx + 2 < tokens.count,
+               !overlapsAlias(NSUnionRange(tokens[idx].range, tokens[idx + 2].range)),
                Self.hasWhitespaceOrHyphenGap(in: nsResult, from: tokens[idx].range, to: tokens[idx + 1].range),
                Self.hasWhitespaceOrHyphenGap(in: nsResult, from: tokens[idx + 1].range, to: tokens[idx + 2].range)
             {
@@ -1293,6 +1353,7 @@ final class DictationDictionaryStore {
             }
 
             if idx + 1 < tokens.count,
+               !overlapsAlias(NSUnionRange(tokens[idx].range, tokens[idx + 1].range)),
                Self.hasWhitespaceOrHyphenGap(in: nsResult, from: tokens[idx].range, to: tokens[idx + 1].range)
             {
                 let n1 = tokens[idx].normalized

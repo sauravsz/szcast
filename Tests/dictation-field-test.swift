@@ -20,6 +20,8 @@ struct DictationFieldTest {
         try await testHoldAndDoubleTapHandsFree()
         try await testWisprVoiceSubmitRestoreAndEnumerations()
         try await testNewerClipboardWriteWins()
+        testDirectWriteOutcomes()
+        try await testFallbackActions()
         try await testFailureRecoveryAndSpeculativePauseChunk()
         try await testPhase3VoiceMetaCommandsAndSyntax()
         try await testPhase4InjectionAndPillHUD()
@@ -335,6 +337,46 @@ struct DictationFieldTest {
             ) == "Saurav Sharma",
             "Auto-learn segment extractor isolates mid-sentence edited span"
         )
+    }
+
+    private static func testDirectWriteOutcomes() {
+        typealias Result = DictationInsertionContext.DirectInsertion
+        func classify(_ status: AXError, _ value: String?) -> Result {
+            DictationInsertionContext.classifyWrite(
+                status: status, original: "draft", expected: "draft revised", observed: value)
+        }
+        expect(classify(.success, "draft revised") == .inserted, "Exact readback confirms the write")
+        expect(classify(.cannotComplete, "draft revised") == .inserted, "Timeout can still mean success")
+        expect(classify(.cannotComplete, "draft") == .uncertain, "A delayed write must not trigger a second paste")
+        expect(classify(.success, nil) == .uncertain, "Missing readback must not trigger a second paste")
+        expect(classify(.success, "Draft revised") == .uncertain, "Editor autocorrection must not duplicate text")
+        expect(classify(.attributeUnsupported, "draft") == .notWritten, "Explicit refusal permits fallback")
+        expect(classify(.attributeUnsupported, "changed") == .uncertain, "Concurrent edits prevent retry")
+    }
+
+    private static func testFallbackActions() async throws {
+        let fixture = Fixture()
+        let previous = Permissions.accessibilityTrusted
+        Permissions.accessibilityTrusted = false
+        defer {
+            Permissions.accessibilityTrusted = previous
+            fixture.cleanup()
+        }
+        fixture.settings.dictationMode = .toggle
+        fixture.settings.dictationDestination = .paste
+        fixture.settings.dictationInstantInsertion = true
+        fixture.coordinator.pressed()
+        try await wait { fixture.capture.isRecording }
+        fixture.coordinator.pressed()
+        try await wait { fixture.models.pending != nil }
+        fixture.models.finish("draft for review")
+        try await wait { DictationPanelController.latest?.state.fallbackText != nil }
+        let state = DictationPanelController.latest?.state
+        let copies = Paster.copies.count
+        state?.onCopyFallback?()
+        expect(Paster.copies.count == copies + 1, "Copy remains available after transcription resets")
+        state?.onCancel?()
+        expect(state?.fallbackText == nil && state?.onCopyFallback == nil, "Dismissal clears the transcript and action")
     }
 
     private static func testNewerClipboardWriteWins() async throws {
@@ -1272,7 +1314,13 @@ final class DictationPanelController {
         state.phase = .fallback
         isVisible = true
     }
-    func close() { isVisible = false }
+    func close() {
+        isVisible = false
+        state.fallbackText = nil
+        state.fallbackSubtitle = nil
+        state.onCopyFallback = nil
+        state.onRetryPasteFallback = nil
+    }
     func showSuccessAndClose() { isVisible = false }
     func updatePreviewText(_ text: String) { state.previewText = text }
 }

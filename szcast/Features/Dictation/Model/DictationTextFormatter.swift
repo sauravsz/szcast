@@ -1291,8 +1291,7 @@ enum DictationTextFormatter {
     }
 
     static func format(_ transcription: String, context: Context?, adaptCapitalization: Bool = true) -> String {
-        var text = transcription.replacingOccurrences(of: #"^\s+"#, with: "", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = transcription.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return text }
 
         if adaptCapitalization {
@@ -1322,14 +1321,16 @@ enum DictationTextFormatter {
         }
 
         let lowercasedMidSentence = adaptCapitalization && shouldLowercaseMidSentence(text: text, context: context)
-        if lowercasedMidSentence, let firstLetterIndex = text.firstIndex(where: { $0.isLetter }) {
-            let firstWord = text[firstLetterIndex...].prefix { $0.isLetter }
-            let isAcronym = firstWord.count >= 2 && firstWord.allSatisfy(\.isUppercase)
-            if firstWord != "I" && !isAcronym {
-                text.replaceSubrange(firstLetterIndex...firstLetterIndex, with: String(text[firstLetterIndex]).lowercased())
+        if let first = text.firstIndex(where: \.isLetter) {
+            let word = text[first...].prefix { $0.isLetter }
+            // Keep the recovered spelling of iOS, GitHub and acronyms even at a caret after a comma.
+            if !word.dropFirst().contains(where: \.isUppercase) {
+                if lowercasedMidSentence, word != "I", text[first].isUppercase {
+                    text.replaceSubrange(first...first, with: text[first].lowercased())
+                } else if !lowercasedMidSentence, text[first].isLowercase {
+                    text.replaceSubrange(first...first, with: text[first].uppercased())
+                }
             }
-        } else if let firstLetterIndex = text.firstIndex(where: { $0.isLetter }) {
-            text.replaceSubrange(firstLetterIndex...firstLetterIndex, with: String(text[firstLetterIndex]).uppercased())
         }
 
         let isSentenceEnding = endsWithSentenceTerminator(text)
@@ -1412,15 +1413,12 @@ enum DictationTextFormatter {
 
     /// Strips the first `(|)` or `{cursor}` caret marker from expanded dictation text and returns offset from end.
     static func extractCursorMarker(from text: String) -> (text: String, cursorOffsetFromEnd: Int?) {
-        for marker in ["(|)", "{cursor}"] {
-            if let range = text.range(of: marker) {
-                var stripped = text
-                stripped.removeSubrange(range)
-                let afterCount = text[range.upperBound...].count
-                return (stripped, afterCount > 0 ? afterCount : nil)
-            }
-        }
-        return (text, nil)
+        let first = ["(|)", "{cursor}"].compactMap { text.range(of: $0) }.min { $0.lowerBound < $1.lowerBound }
+        guard let first else { return (text, nil) }
+        var stripped = text
+        stripped.removeSubrange(first)
+        let afterCount = text[first.upperBound...].count
+        return (stripped, afterCount > 0 ? afterCount : nil)
     }
 
     /// Formats developer case conventions, Markdown/Obsidian syntax, and CLI path shorthands cleanly.

@@ -499,8 +499,7 @@ final class DictationPanelController {
         self.panel = panel
         state.isCompact = compact
         state.activeLanguageCode = DictationLanguage.isoCode(for: activeLanguage)?.uppercased()
-        state.fallbackText = nil
-        state.fallbackSubtitle = nil
+        clearFallback()
         state.isSpeechActive = false
         let isCommand = state.commandModeText != nil && !(state.commandModeText?.isEmpty ?? true)
         let pillWidth: CGFloat
@@ -604,7 +603,15 @@ final class DictationPanelController {
         }
     }
 
+    private func clearFallback() {
+        state.fallbackText = nil
+        state.fallbackSubtitle = nil
+        state.onCopyFallback = nil
+        state.onRetryPasteFallback = nil
+    }
+
     func close() {
+        clearFallback()
         fallbackDismissTask?.cancel()
         fallbackDismissTask = nil
         removeEscapeMonitors()

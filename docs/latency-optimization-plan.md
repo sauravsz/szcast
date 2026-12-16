@@ -26,7 +26,26 @@ Warm Accurate ranking beat the 30 ms target in both runs. No shortlist or change
 
 **First lookup still costs about 89 ms.** With 5,000 loaded entries and no prewarm, first ranking took 89.109 / 89.224 ms versus 88.245 / 88.086 ms before. At 1,000 it took 19.127 / 18.452 ms versus 20.204 / 19.029 ms. Preparation normally starts during recording. The benchmark process's physical footprint grew by 384 / 400 KiB across first ranking at 5,000 (reference: 0 / 0 KiB). Allocator reuse makes this a noisy process delta, not the index's retained size. The cache covers up to 12,000 entries; overflow uses uncached matching. Do not extrapolate these numbers to larger vocabularies or end-to-end dictation latency.
 
-Verification: both focused dictation tests, all 144 eligible harnesses, lint, clean unsigned Debug build and diff checks passed. No live recording, provider calls, signed installation or release. Next: measure correction and delivery separately. Launcher changes are still planned.
+Verification: both focused dictation tests, all 144 eligible harnesses, lint, clean unsigned Debug build and diff checks passed. No live recording, provider calls, signed installation or release.
+
+## Phase 2, Batch 2 — correction and formatting, 2026-12-16
+
+Run `bash Scripts/benchmark-correction.sh batch1` and `bash Scripts/benchmark-correction.sh current` serially, then repeat in reverse order. The `batch1` reference uses `3999d501` and reproduces its coordinator's block filtering. Both sides use optimized Swift 6, generated candidates and isolated storage. Each workload checks the output on every iteration, including 10 warmups before 100 samples. Times below are median / p95 / maximum in milliseconds.
+
+| Component | Batch 1, A | Batch 2, A | Batch 1, B | Batch 2, B |
+| --- | ---: | ---: | ---: | ---: |
+| Stable order, 28 | 0.216 / 0.225 / 0.228 | 0.105 / 0.108 / 0.113 | 0.223 / 0.226 / 0.230 | 0.105 / 0.108 / 0.111 |
+| Reordered, 28 | 0.752 / 0.789 / 0.841 | 0.180 / 0.192 / 0.200 | 0.737 / 0.744 / 0.784 | 0.188 / 0.193 / 0.206 |
+| Reordered, 28 + 32 blocks | 2.364 / 2.585 / 2.750 | 0.291 / 0.298 / 0.321 | 2.330 / 2.363 / 2.429 | 0.290 / 0.294 / 0.312 |
+| Stable order, 400 | 1.120 / 1.181 / 1.341 | 0.105 / 0.109 / 0.111 | 1.116 / 1.131 / 1.181 | 0.106 / 0.110 / 0.112 |
+| Reordered, 400 | 8.829 / 9.365 / 9.556 | 1.089 / 1.109 / 1.142 | 8.777 / 8.953 / 9.333 | 1.084 / 1.108 / 1.144 |
+| Reordered, 400 + 32 blocks | 30.481 / 31.703 / 33.155 | 2.774 / 2.850 / 2.960 | 30.438 / 31.202 / 32.884 | 2.771 / 2.852 / 2.997 |
+| Format two sentences | 0.007 / 0.007 / 0.007 | 0.006 / 0.006 / 0.006 | 0.007 / 0.007 / 0.009 | 0.006 / 0.006 / 0.006 |
+| Format 24 repetitions | 0.138 / 0.140 / 0.187 | 0.147 / 0.152 / 0.180 | 0.138 / 0.142 / 0.153 | 0.149 / 0.152 / 0.156 |
+
+The reordered fixture alternates a list and its reverse. The 32 unrelated blocks stress repeated lookups. Neither test measures an entirely new vocabulary. Both versions made all six intended corrections. Batch 1 altered 9 of the 11 deliberately difficult negative examples; Batch 2 altered none. This is a regression set, not a speech recognition accuracy estimate. The extra 0.010–0.012 ms p95 for longer formatting is accepted to preserve internal capitals such as `iOS` and `GitHub`.
+
+Ranking was rechecked separately with `bash Scripts/benchmark-latency.sh current`: 0.790 / 2.914 ms warm p95 at 1,000 / 5,000 terms, with both ordered candidate and hint digests unchanged. All 144 eligible harnesses passed in 284 s, as did lint and clean unsigned Debug. The field harness covers insertion decisions with simulated readbacks. A confirmed write is not repeated; an ambiguous result offers manual Copy. `DictationLatency` debug events time ranking, correction, final formatting, bookkeeping and delivery separately. A paste callback does not measure visible insertion. Live measurements still require separate approval.
 
 ## Phase 2 — implementation and reproduction
 
