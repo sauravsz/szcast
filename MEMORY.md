@@ -30,9 +30,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint (`c92e4bbc`):** Phase 2 Batch 3 verified on multilingual synthetic text. Planning baseline `c0a8e3e8`. Start at `docs/development-plan/00-MASTER-PLAN.md`; Gemini Hydrogen awaits approval for 3.1 (pure eligibility and identity only), Astra plans and reviews. No live testing or installation authorized. Faster compilation belongs in Phase 9.
+- **Source checkpoint:** Batch 3.1 working tree based on `ace4e22d` passed focused checks. See local `docs/development-plan/02-PROGRESS.md` (`REVIEW`); independent acceptance of Astra corrections pending. No delivery or 3.2 approval yet. No live testing or installation authorized. Faster compilation belongs in Phase 9.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-16 — Session 5 (21:06) · 3.1 source policy review
+- User chose Astra for remainder of session. Reviewed and corrected Hydrogen implementation: restored test inputs, required current descriptor evidence for URLs, enforced ancestor denials and category gates, excluded personal areas and defaulted repository code to metadata. Registered policy with XcodeGen. Both harnesses (326 policy checks plus dictation), lint and clean unsigned Debug passed. Worktree uncommitted; no SQLite, live crawl, push, install or release. Evidence: AIOS `.aios/logs/{szcast-verify,szcast-debug}/batch31/`.
 
 ### 2026-12-16 — Session 4 (20:31) · Astra to Gemini development handoff
 - Created 11 local planning documents for Phases 3–9 with 32 pending batches, revalidation, approval and review gates. Validated 46 links, 56 existing harness names and three proposed harnesses. First handoff prompt in `docs/development-plan/IMPLEMENTATION-INSTRUCTIONS.md`. No implementation, compilation, live tests, push, install or release.
