@@ -30,9 +30,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint (`9aeff2f8`):** Reliability fixes and initial Context Intelligence settings verified in unsigned Debug only. No replacement of the installed app or new GitHub Release. The R13 synthetic baseline is in `9f63495a`. Next: reduce Word Atlas matching work and launcher ranking time, then verify live UI and insertion latency with permission.
+- **Source checkpoint (`48f37564`):** Phase 2 Word Atlas preparation verified after reliability (`9aeff2f8`) and R13 (`9f63495a`). Next: isolate correction and delivery costs; launcher ranking remains Phase 4. Live measurements and signed installation need separate approval.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-16 — Session 1 (10:48) · Phase 2 Word Atlas (`48f37564`)
+- Precompute up to 12,000 spellings off-main during eligible recordings, retaining uncached overflow. Two reversed-order comparisons vs `140df8c5`: warm 5,000-term p95 96.420 / 91.603 to 2.922 / 3.245 ms, first rank ~89 ms. Ordered candidates and hints matched; all 144 eligible harnesses, lint, unsigned Debug and diff checks passed. See `docs/latency-optimization-plan.md`. Installed app and releases unchanged.
 
 ### 2026-12-15 — Session 3 (23:06) · R13 synthetic profiling (`9f63495a`)
 - Added `Scripts/benchmark-latency.sh` and `Tests/latency-performance.swift`. Recorded a serial comparison of `f4b9e0eb` and `140df8c5` in `docs/reliability-baseline.md`. At 5,000 entries, launcher ranking p95 was 24.220 ms, Accurate candidate ranking 90.740 ms. At 100,000 indexed files, request-to-ready p95 was 2.021 ms; stale results 0/109 vs 109/109. Same-executor transcript matching added 32.190 ms median. These are component timings only.
