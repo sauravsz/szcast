@@ -836,6 +836,44 @@ struct DictationTest {
         assertTrue(eligible(workspace.appending(path: "Research/Report.md")), "Allow workspace research")
         assertTrue(!eligible(workspace.appending(path: "../AIOS-copy/Report.md")), "Reject sibling paths")
         assertTrue(!eligible(workspace.appending(path: "Research/.private/Report.md")), "Reject hidden subtrees")
+        let policyEnv = DictationSourcePolicy.Environment(
+            namespace: DictationSourcePolicy.Namespace(bytes: Data(repeating: 0x24, count: 32)),
+            roots: [
+                DictationSourcePolicy.ApprovedRoot(
+                    id: DictationSourcePolicy.RootID(rawValue: "aios"),
+                    kind: .aiosWorkspace,
+                    rawPath: workspace.path,
+                    resolvedPath: workspace.path
+                )
+            ]
+        )
+        let policySettings = DictationSourcePolicy.Settings(
+            isEnabled: true,
+            enabledCategories: DictationSourcePolicy.SourceCategory.defaultApproved.union([.obsidianMirror]),
+            markdownEnabled: true,
+            includeObsidianMirror: true
+        )
+        let policyMirrorOff = DictationSourcePolicy.Settings(
+            isEnabled: true,
+            enabledCategories: DictationSourcePolicy.SourceCategory.defaultApproved,
+            markdownEnabled: true,
+            includeObsidianMirror: false
+        )
+        let mirrorDoc = DictationSourcePolicy.SourceDescriptor(
+            sourceKind: .regularFile,
+            rootID: DictationSourcePolicy.RootID(rawValue: "aios"),
+            relativeComponents: ["AIOS — 3. Resources", "Vault", "Essay.md"],
+            size: 128,
+            modifiedAt: Date(timeIntervalSince1970: 1_765_000_000),
+            accessState: .readable,
+            pathEvidence: .init(hasSymlinkComponent: false, hasPackageComponent: false, isDatalessPlaceholder: false)
+        )
+        let allowedMirror = DictationSourcePolicy.evaluate(mirrorDoc, environment: policyEnv, settings: policySettings)
+        let deniedMirror = DictationSourcePolicy.evaluate(mirrorDoc, environment: policyEnv, settings: policyMirrorOff)
+        assertTrue(
+            allowedMirror.eligibility == .extractText && deniedMirror.eligibility == .reject,
+            "Source policy matches mirror consent gate"
+        )
 
         // Screen context extraction & privacy/secret redaction
         let screenCorpus = """
