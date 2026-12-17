@@ -1714,7 +1714,14 @@ final class AppCore {
             context: currentLearningContext())
     }
 
-    private func collectMacVocabularySnapshot() async -> DictationWordRepository.MacVocabularySnapshot {
+    func collectMacVocabularySnapshot(
+        homeDirectory: URL? = nil,
+        workspaceURL: URL? = nil,
+        folderSnapshotProvider: (@Sendable () -> (
+            focusedFolders: [String], focusedFiles: [String], folders: [String], files: [String]
+        ))? = nil,
+        markdownProvider: (@Sendable () -> (focused: [String], regular: [String]))? = nil
+    ) async -> DictationWordRepository.MacVocabularySnapshot {
         var appTitles: [String] = []
         appTitles.reserveCapacity(appIndex.apps.count + customCommands.commands.count + 16)
         for app in appIndex.apps {
@@ -1762,18 +1769,26 @@ final class AppCore {
             ? fileIndexer.index.vocabularyEntries()
             : (snapshot: nil, addedFolders: [String](), addedFiles: [String]())
         let collected = await Task.detached(priority: .utility) {
-            let fs = Self.collectWholeMacFoldersAndFiles(
+            let fs = folderSnapshotProvider?() ?? Self.collectWholeMacFoldersAndFiles(
                 from: vocabEntries,
                 autoScan: autoScan,
-                folderScopes: folderScopes
+                folderScopes: folderScopes,
+                homeDirectory: homeDirectory
             )
-            let md = markdownEnabled
-                ? Self.collectMarkdownNotes(
+            let md: (focused: [String], regular: [String])
+            if let markdownProvider {
+                md = markdownProvider()
+            } else if markdownEnabled {
+                md = Self.collectMarkdownNotes(
                     folderScopes: folderScopes,
                     markdownFolders: markdownFolders,
-                    includeObsidianVaults: includeObsidianVaults
+                    includeObsidianVaults: includeObsidianVaults,
+                    homeDirectory: homeDirectory,
+                    workspaceURL: workspaceURL
                 )
-                : (focused: [String](), regular: [String]())
+            } else {
+                md = (focused: [String](), regular: [String]())
+            }
             return (fs: fs, md: md)
         }.value
 
@@ -1845,7 +1860,8 @@ final class AppCore {
     private nonisolated static func collectWholeMacFoldersAndFiles(
         from vocabEntries: (snapshot: FileIndexSnapshot?, addedFolders: [String], addedFiles: [String]),
         autoScan: Bool,
-        folderScopes: [DictationWordRepoFolderScope]
+        folderScopes: [DictationWordRepoFolderScope],
+        homeDirectory: URL? = nil
     ) -> (focusedFolders: [String], focusedFiles: [String], folders: [String], files: [String]) {
         var focusedFolders: [String] = []
         var focusedFiles: [String] = []
@@ -1881,7 +1897,7 @@ final class AppCore {
         }
 
         let fm = FileManager.default
-        let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
+        let homeURL = (homeDirectory ?? fm.homeDirectoryForCurrentUser).standardizedFileURL
         let homePath = homeURL.path
 
         // 1. User-selected Focus Most and Include folders crawl first with dedicated depth & per-scope budget.
@@ -2151,14 +2167,18 @@ final class AppCore {
         return (folders, files)
     }
 
-    private nonisolated static func collectMarkdownNotes(
+    nonisolated static func collectMarkdownNotes(
         folderScopes: [DictationWordRepoFolderScope],
         markdownFolders: [String],
-        includeObsidianVaults: Bool
+        includeObsidianVaults: Bool,
+        homeDirectory: URL? = nil,
+        workspaceURL: URL? = nil
     ) -> (focused: [String], regular: [String]) {
         let fm = FileManager.default
-        let homeURL = fm.homeDirectoryForCurrentUser.standardizedFileURL
-        let workspace = homeURL.appending(path: "AIOS", directoryHint: .isDirectory).standardizedFileURL
+        let homeURL = (homeDirectory ?? fm.homeDirectoryForCurrentUser).standardizedFileURL
+        let workspace = (
+            workspaceURL ?? homeURL.appending(path: "AIOS", directoryHint: .isDirectory)
+        ).standardizedFileURL
         let aiosStdPath = workspace.path
         let aiosResolvedPath = workspace.resolvingSymlinksInPath().standardizedFileURL.path
         guard aiosStdPath == aiosResolvedPath else { return ([], []) }
@@ -2328,6 +2348,25 @@ final class AppCore {
             }
             return (focusedTexts, regularTexts)
         }
+    }
+
+    nonisolated static func discoveryHints(
+        from snapshot: FileIndexSnapshot?,
+        for root: DictationSourcePolicy.ApprovedRoot,
+        limit: Int = 512
+    ) -> [DictationSourceScanner.DiscoveryHint] {
+        guard let snapshot, limit > 0, snapshot.entryCount > snapshot.rootCount else { return [] }
+        let prefix = root.resolvedPath == "/" ? "/" : root.resolvedPath + "/"
+        var items: [(path: String, modifiedAt: Date?)] = []
+        items.reserveCapacity(min(limit, 128))
+        for idx in snapshot.rootCount..<snapshot.entryCount where !snapshot.isDirectory(idx) {
+            if items.count >= limit { break }
+            let path = snapshot.path(of: idx)
+            guard path.hasPrefix(prefix) else { continue }
+            let modifiedAt = Date(timeIntervalSince1970: TimeInterval(snapshot.mtime[idx]))
+            items.append((path: path, modifiedAt: modifiedAt))
+        }
+        return DictationSourceScanner.DiscoveryHint.fromHintedPaths(items, for: root, limit: limit)
     }
 
     private func configureWidgetManager() {

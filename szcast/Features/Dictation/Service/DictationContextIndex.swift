@@ -29,6 +29,44 @@ final class DictationContextIndex: Sendable {
         }
     }
 
+    struct ScanItem: Sendable {
+        let descriptor: Policy.SourceDescriptor
+        let terms: [Term]
+        let links: [DocumentID]
+        let selectors: [[String]]
+        let forceWithdrawal: Bool
+
+        init(
+            descriptor: Policy.SourceDescriptor,
+            terms: [Term],
+            links: [DocumentID] = [],
+            selectors: [[String]] = [],
+            forceWithdrawal: Bool = false
+        ) {
+            self.descriptor = descriptor
+            self.terms = terms
+            self.links = links
+            self.selectors = selectors
+            self.forceWithdrawal = forceWithdrawal
+        }
+    }
+
+    struct InternalLink: Sendable, Hashable {
+        let source: DocumentID
+        let target: DocumentID
+        let rootID: Policy.RootID
+        let projectID: Policy.ProjectID
+    }
+
+    enum PageEntryStatus: Sendable, Equatable {
+        case unchanged(DocumentID, Policy.Eligibility)
+        case storedMetadataOnly(DocumentID, Policy.Decision)
+        case needsExtraction(DocumentID, Policy.Decision, previouslyStored: Bool)
+        case withdrawn(DocumentID, Policy.Reason)
+        case rejected(Policy.Reason)
+        case staleScan
+    }
+
     struct Snapshot: Sendable, Equatable {
         let generation: Int64
         let documents: Int64
@@ -57,6 +95,13 @@ final class DictationContextIndex: Sendable {
 
     init(configuration: Configuration) {
         self.configuration = configuration
+    }
+
+    // Opening an immutable consent snapshot purges revoked evidence before any query or crawl.
+    func enforceConsent(settings: Policy.Settings, revision: UInt64, extractor: Int64) async throws {
+        guard settings == configuration.settings, revision == configuration.environment.policyRevision,
+              extractor == configuration.extractionVersion else { throw Failure.staleRevision }
+        try await perform { store, ticket in try store.check(ticket) }
     }
 
     func snapshot() async throws -> Snapshot {
@@ -90,6 +135,78 @@ final class DictationContextIndex: Sendable {
             throw Failure.invalidInput
         }
         try await perform { store, ticket in try store.remove(id, ticket: ticket, scanID: scanID) }
+    }
+
+    func prepareScanPage(
+        _ descriptors: [Policy.SourceDescriptor],
+        scanID: Int64,
+        forceReevaluate: Set<DocumentID> = []
+    ) async throws -> [PageEntryStatus] {
+        guard scanID >= 0, descriptors.count <= 64 else { throw Failure.invalidInput }
+        return try await perform { store, ticket in
+            try store.prepareScanPage(descriptors, scanID: scanID, forceReevaluate: forceReevaluate, ticket: ticket)
+        }
+    }
+
+    fileprivate struct CommitItem: Sendable {
+        let descriptor: Policy.SourceDescriptor
+        let payload: Payload?
+        let selectors: [[String]]
+        let forceWithdrawal: Bool
+    }
+
+    @discardableResult
+    func commitExtractedPage(_ items: [ScanItem], scanID: Int64) async throws -> [WriteResult] {
+        guard scanID >= 0, items.count <= 64 else { throw Failure.invalidInput }
+        let checked = items.map { item -> CommitItem in
+            let valid = item.terms.count <= 128 && item.links.count <= 128 && item.selectors.count <= 128
+                && (item.links.isEmpty || item.selectors.isEmpty)
+                && item.selectors.allSatisfy { group in
+                    (1...2).contains(group.count) && group.allSatisfy { $0.utf8.count <= 4096 }
+                }
+            return CommitItem(
+                descriptor: item.descriptor, payload: valid ? Payload(terms: item.terms, links: item.links) : nil,
+                selectors: valid ? item.selectors : [], forceWithdrawal: item.forceWithdrawal
+            )
+        }
+        return try await perform { store, ticket in
+            try store.commitExtractedPage(checked, scanID: scanID, ticket: ticket)
+        }
+    }
+
+    @discardableResult
+    func applyInternalLinks(_ links: [InternalLink], scanID: Int64) async throws -> Int {
+        guard scanID >= 0, links.count <= 512 else { throw Failure.invalidInput }
+        return try await perform { store, ticket in
+            try store.applyInternalLinks(links, scanID: scanID, ticket: ticket)
+        }
+    }
+
+    func resolveScanLinks(inRoot root: Policy.RootID, scanID: Int64) async throws -> Int {
+        guard scanID >= 0 else { throw Failure.invalidInput }
+        return try await perform { store, ticket in
+            try store.resolveScanLinks(inRoot: root, scanID: scanID, ticket: ticket)
+        }
+    }
+
+    @discardableResult
+    func retireMissing(inRoot rootID: Policy.RootID, scanID: Int64) async throws -> Int {
+        guard scanID >= 0, !rootID.rawValue.isEmpty, !rootID.rawValue.utf8.contains(0) else {
+            throw Failure.invalidInput
+        }
+        return try await perform { store, ticket in
+            try store.retireDocuments(inRoot: rootID, scanID: scanID, includeCurrentScan: false, ticket: ticket)
+        }
+    }
+
+    @discardableResult
+    func withdrawRoot(_ rootID: Policy.RootID, scanID: Int64) async throws -> Int {
+        guard scanID >= 0, !rootID.rawValue.isEmpty, !rootID.rawValue.utf8.contains(0) else {
+            throw Failure.invalidInput
+        }
+        return try await perform { store, ticket in
+            try store.retireDocuments(inRoot: rootID, scanID: scanID, includeCurrentScan: true, ticket: ticket)
+        }
     }
 
     /// Inputs are already selected words, not a transcript or user-supplied query expression.
@@ -158,6 +275,7 @@ private extension DictationContextIndex {
         private static let applicationID: Int64 = 0x535A4358 // SZCX
         private static let version: Int64 = 1
         private let config: Configuration
+        private let settings: Policy.Settings
         private let db: OpaquePointer
         private var fts = false
         private(set) var usable = true
@@ -209,6 +327,14 @@ private extension DictationContextIndex {
             }
             self.db = handle
             self.config = config
+            let requested = config.settings
+            // A policy opt-in alone is not a bounded PDF helper capability.
+            self.settings = Policy.Settings(
+                isEnabled: requested.isEnabled, enabledCategories: requested.enabledCategories,
+                markdownEnabled: requested.markdownEnabled, includeObsidianMirror: requested.includeObsidianMirror,
+                repositorySourceEnabled: requested.repositorySourceEnabled, allowBoundedPDFExtraction: false,
+                maxExtractBytes: requested.maxExtractBytes
+            )
             try validate(sqlite3_busy_timeout(handle, 75))
             try execute("PRAGMA foreign_keys=ON; PRAGMA temp_store=MEMORY; PRAGMA secure_delete=ON;")
             guard try number("PRAGMA foreign_keys") == 1 else { throw Failure.invalidInput }
@@ -230,18 +356,45 @@ private extension DictationContextIndex {
                 guard try run("SELECT namespace FROM meta").first == opaque("namespace:v1") else {
                     throw Failure.unrelatedStore
                 }
+                if !fresh {
+                    try execute("""
+                        CREATE TABLE IF NOT EXISTS rejected_signatures(document TEXT PRIMARY KEY,
+                            root TEXT NOT NULL,signature TEXT NOT NULL,seen INTEGER NOT NULL) WITHOUT ROWID;
+                        """)
+                }
+                try execute("""
+                    CREATE TABLE IF NOT EXISTS document_scope(
+                        document TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+                        category TEXT NOT NULL, mirror INTEGER NOT NULL, format TEXT NOT NULL
+                    ) WITHOUT ROWID;
+                    CREATE TABLE IF NOT EXISTS link_aliases(
+                        document TEXT REFERENCES documents(id) ON DELETE CASCADE, key TEXT NOT NULL,
+                        PRIMARY KEY(document,key)
+                    ) WITHOUT ROWID;
+                    CREATE INDEX IF NOT EXISTS link_alias_keys ON link_aliases(key,document);
+                    CREATE TABLE IF NOT EXISTS link_requests(
+                        source TEXT REFERENCES documents(id) ON DELETE CASCADE, slot INTEGER NOT NULL,
+                        key TEXT NOT NULL, PRIMARY KEY(source,slot,key)
+                    ) WITHOUT ROWID;
+                    """)
                 let extractor = try number("SELECT extractor FROM meta")
                 let policy = try number("SELECT policy FROM meta")
                 guard extractor <= config.extractionVersion else { throw Failure.unsupportedVersion }
                 guard policy <= Int64(config.environment.policyRevision) else { throw Failure.staleRevision }
                 if extractor != config.extractionVersion || policy != Int64(config.environment.policyRevision) {
-                    try execute("DELETE FROM documents; DELETE FROM projects; DELETE FROM terms; DELETE FROM withdrawals;")
+                    try execute("""
+                        DELETE FROM documents; DELETE FROM projects; DELETE FROM terms;
+                        DELETE FROM withdrawals; DELETE FROM rejected_signatures;
+                        """)
                     try run("UPDATE meta SET extractor=?,policy=?", [
                         String(config.extractionVersion), String(config.environment.policyRevision)
                     ])
                     try advance()
                 }
-                if !fresh { try configureSearch() }
+                if !fresh {
+                    try purgeRevokedEvidence(ticket)
+                    try configureSearch()
+                }
             }
         }
 
@@ -285,6 +438,72 @@ private extension DictationContextIndex {
             }
         }
 
+        private func purgeRevokedEvidence(_ ticket: Ticket) throws {
+            var categories = settings.enabledCategories
+            if !settings.includeObsidianMirror { categories.remove(.obsidianMirror) }
+            let allowed = categories.map(\.rawValue)
+            let slots = allowed.isEmpty ? "NULL" : Array(repeating: "?", count: allowed.count).joined(separator: ",")
+            let roots = Set(config.environment.roots.map {
+                opaque("root:" + $0.id.rawValue.precomposedStringWithCanonicalMapping)
+            })
+            try execute("CREATE TEMP TABLE allowed_roots(root TEXT PRIMARY KEY) WITHOUT ROWID")
+            defer { try? execute("DROP TABLE temp.allowed_roots") }
+            for root in roots { try run("INSERT INTO allowed_roots VALUES(?)", [root]) }
+            // Rows predating scope attribution cannot be safely reused after consent changes.
+            let sql = """
+                SELECT d.id FROM documents d LEFT JOIN document_scope s ON s.document=d.id
+                WHERE ?='0' OR d.root NOT IN (SELECT root FROM allowed_roots) OR s.document IS NULL
+                   OR s.category NOT IN (\(slots)) OR (s.mirror=1 AND ?='0')
+                   OR (s.format IN ('markdown','markdownBody') AND ?='0') OR (s.format='repositoryBody' AND ?='0')
+                LIMIT 64
+                """
+            let enabled = settings.isEnabled && !allowed.isEmpty
+            let args = [enabled ? "1" : "0"] + allowed + [
+                categories.contains(.obsidianMirror) ? "1" : "0", settings.markdownEnabled ? "1" : "0",
+                settings.repositorySourceEnabled ? "1" : "0"
+            ]
+            var changed = false
+            while true {
+                try check(ticket)
+                let ids = try run(sql, args)
+                if ids.isEmpty { break }
+                var affected = Set<String>()
+                for id in ids {
+                    let seen = try number("SELECT seen FROM documents WHERE id=?", [id])
+                    guard try withdrawInCurrentTransaction(.init(rawValue: id), scanID: seen, affected: &affected) else {
+                        throw Failure.staleScan
+                    }
+                }
+                try reconcile(affected, ticket: ticket)
+                changed = true
+            }
+            if changed { try advance() }
+        }
+
+        private func recordScope(_ descriptor: Policy.SourceDescriptor, decision: Policy.Decision, doc: String) throws {
+            guard let category = decision.category else { throw Failure.ineligible }
+            let current = settings
+            var mirror = category == .obsidianMirror || decision.projectKind == .mirrorSubtree
+            if current.includeObsidianMirror && !mirror {
+                let withoutMirror = Policy.Settings(
+                    isEnabled: current.isEnabled, enabledCategories: current.enabledCategories,
+                    markdownEnabled: current.markdownEnabled, includeObsidianMirror: false,
+                    repositorySourceEnabled: current.repositorySourceEnabled,
+                    allowBoundedPDFExtraction: current.allowBoundedPDFExtraction, maxExtractBytes: current.maxExtractBytes
+                )
+                mirror = Policy.evaluate(descriptor, environment: config.environment, settings: withoutMirror)
+                    .eligibility == .reject
+            }
+            var format = decision.contentClass.rawValue
+            if decision.eligibility == .extractText {
+                if decision.contentClass == .repositorySource { format = "repositoryBody" }
+                if decision.contentClass == .markdown { format = "markdownBody" }
+            }
+            try run("INSERT OR REPLACE INTO document_scope VALUES(?,?,?,?)", [
+                doc, category.rawValue, mirror ? "1" : "0", format
+            ])
+        }
+
         private func advance() throws {
             let timestamp = config.clock().timeIntervalSince1970
             guard timestamp.isFinite else { throw Failure.invalidInput }
@@ -320,6 +539,8 @@ private extension DictationContextIndex {
         CREATE INDEX documents_seen ON documents(root,seen);
         CREATE INDEX documents_project ON documents(project);
         CREATE TABLE withdrawals(document TEXT PRIMARY KEY,through_scan INTEGER NOT NULL) WITHOUT ROWID;
+        CREATE TABLE rejected_signatures(document TEXT PRIMARY KEY,root TEXT NOT NULL,signature TEXT NOT NULL,
+            seen INTEGER NOT NULL) WITHOUT ROWID;
         CREATE TABLE terms(id INTEGER PRIMARY KEY,normalized TEXT UNIQUE NOT NULL,preferred TEXT NOT NULL,phonetic TEXT NOT NULL);
         CREATE INDEX terms_phonetic ON terms(phonetic);
         CREATE TABLE evidence(document TEXT REFERENCES documents(id) ON DELETE CASCADE,
@@ -336,7 +557,7 @@ private extension DictationContextIndex {
             return try Snapshot(
                 generation: number("SELECT generation FROM meta"), documents: number("SELECT count(*) FROM documents"),
                 terms: number("SELECT count(*) FROM terms"), contributions: number("SELECT count(*) FROM evidence"),
-                links: number("SELECT count(*) FROM links"), hasFTS: fts
+                links: number("SELECT count(*) FROM links WHERE relation='internal'"), hasFTS: fts
             )
         }
 
@@ -361,7 +582,7 @@ private extension DictationContextIndex {
         private func signature(_ descriptor: Policy.SourceDescriptor, _ decision: Policy.Decision) -> String {
             let identity = descriptor.fileIdentity.map { "\($0.fileNumber):\($0.volumeID)" } ?? ""
             let time = descriptor.modifiedAt?.timeIntervalSince1970.bitPattern ?? 0
-            let key = "\(config.extractionVersion):\(decision.eligibility.rawValue):\(descriptor.size ?? 0):\(time)"
+            let key = "links2:\(config.extractionVersion):\(decision.eligibility.rawValue):\(descriptor.size ?? 0):\(time)"
             return opaque("signature:\(key):\(identity)")
         }
 
@@ -375,15 +596,9 @@ private extension DictationContextIndex {
         func replace(
             _ descriptor: Policy.SourceDescriptor, payload: Payload?, scanID: Int64, ticket: Ticket
         ) throws -> WriteResult {
-            let decision = Policy.evaluate(descriptor, environment: config.environment, settings: config.settings)
+            let decision = Policy.evaluate(descriptor, environment: config.environment, settings: settings)
             guard decision.eligibility != .reject, let doc = decision.documentID?.rawValue else {
-                guard descriptor.policyRevision == config.environment.policyRevision,
-                      [.deniedByPolicy, .categoryDisabled, .mirrorDisabled, .policyDisabled, .sensitiveContent,
-                       .packageOrBundle, .symlinkDetected, .datalessPlaceholder, .unsupportedSpecialFile,
-                       .unreadableOrUnknown, .missingRequiredMetadata, .emptyFile].contains(decision.reason),
-                      config.environment.roots.contains(where: { $0.id == descriptor.rootID }),
-                      !descriptor.rootID.rawValue.utf8.contains(0),
-                      !descriptor.relativeComponents.contains(where: { $0.utf8.contains(0) }) else { throw Failure.ineligible }
+                guard canWithdrawRejection(descriptor, decision: decision) else { throw Failure.ineligible }
                 let id = Policy.deriveDocumentID(namespace: config.environment.namespace, rootID: descriptor.rootID,
                                                  relativeComponents: descriptor.relativeComponents)
                 try remove(id, ticket: ticket, scanID: scanID)
@@ -395,51 +610,419 @@ private extension DictationContextIndex {
                 return .withdrawn
             }
             guard let payload else { throw Failure.invalidInput }
-            let terms = payload.terms
-            let links = payload.links
-            let root = opaque("root:" + descriptor.rootID.rawValue.precomposedStringWithCanonicalMapping)
-            let project = decision.projectID?.rawValue
-            let fingerprint = signature(descriptor, decision)
             try transaction(ticket) {
                 try checkStoredRevision()
-                try checkScan(doc, scanID: scanID)
-                guard try number("SELECT count(*) FROM withdrawals WHERE document=? AND through_scan>=?", [
-                    doc, String(scanID)
-                ]) == 0 else { throw Failure.staleScan }
-                try run("DELETE FROM withdrawals WHERE document=?", [doc])
-                var affected = try detach(doc)
-                try config.checkpoint(.afterRemoval)
-                if let project, let kind = decision.projectKind {
-                    try run("INSERT OR IGNORE INTO projects VALUES(?,?,?)", [project, root, kind.rawValue])
-                }
-                try run("""
-                    INSERT INTO documents(id,root,project,kind,signature,seen) VALUES(?,?,?,?,?,?)
-                    ON CONFLICT(id) DO UPDATE SET root=excluded.root,project=excluded.project,
-                        kind=excluded.kind,signature=excluded.signature,seen=excluded.seen
-                    """, [doc, root, project, descriptor.sourceKind.rawValue, fingerprint, String(scanID)])
-                // Reclassification invalidates incoming edges that no longer belong to this project.
-                try run("""
-                    DELETE FROM links WHERE target=? AND source NOT IN
-                        (SELECT id FROM documents WHERE root=? AND project=?)
-                    """, [doc, root, project])
-                for (offset, term) in terms.enumerated() {
-                    try check(ticket)
-                    let id = try add(term, to: doc)
-                    affected.insert(id)
-                    if offset == 0 { try config.checkpoint(.afterFirstTerm) }
-                }
-                for target in Set(links) {
-                    try check(ticket)
-                    guard let project, target.rawValue != doc,
-                          try number("SELECT count(*) FROM documents WHERE id=? AND root=? AND project=?", [
-                              target.rawValue, root, project
-                          ]) == 1 else { throw Failure.invalidLink }
-                    try run("INSERT INTO links VALUES(?,?,'internal')", [doc, target.rawValue])
-                }
+                var affected = Set<String>()
+                try writeEvaluatedDocument(
+                    descriptor, decision: decision, payload: payload, scanID: scanID,
+                    emitCheckpoints: true, ticket: ticket, affected: &affected
+                )
                 try reconcile(affected, ticket: ticket)
                 try advance()
             }
             return .stored
+        }
+
+        func prepareScanPage(
+            _ descriptors: [Policy.SourceDescriptor],
+            scanID: Int64,
+            forceReevaluate: Set<DocumentID>,
+            ticket: Ticket
+        ) throws -> [PageEntryStatus] {
+            var statuses: [PageEntryStatus] = []
+            statuses.reserveCapacity(descriptors.count)
+            try transaction(ticket) {
+                try checkStoredRevision()
+                var affected = Set<String>()
+                var didMutate = false
+                for descriptor in descriptors {
+                    try check(ticket)
+                    let decision = Policy.evaluate(
+                        descriptor, environment: config.environment, settings: settings
+                    )
+                    guard decision.eligibility != .reject, let docID = decision.documentID else {
+                        if canWithdrawRejection(descriptor, decision: decision, allowPathRejections: true) {
+                            let id = Policy.deriveDocumentID(
+                                namespace: config.environment.namespace,
+                                rootID: descriptor.rootID,
+                                relativeComponents: descriptor.relativeComponents
+                            )
+                            let wasStored = try number("SELECT count(*) FROM documents WHERE id=?", [id.rawValue]) > 0
+                            if wasStored, try withdrawInCurrentTransaction(id, scanID: scanID, affected: &affected) {
+                                didMutate = true
+                                statuses.append(.withdrawn(id, decision.reason))
+                            } else {
+                                statuses.append(.rejected(decision.reason))
+                            }
+                        } else {
+                            statuses.append(.rejected(decision.reason))
+                        }
+                        continue
+                    }
+                    let doc = docID.rawValue
+                    if try isStaleForDocument(doc, scanID: scanID) {
+                        statuses.append(.staleScan)
+                        continue
+                    }
+                    let fingerprint = signature(descriptor, decision)
+                    let existing = try run("SELECT signature FROM documents WHERE id=?", [doc]).first
+                    if existing == nil, !forceReevaluate.contains(docID) {
+                        let skipSig = try run("SELECT signature FROM rejected_signatures WHERE document=?", [doc]).first
+                        if skipSig == fingerprint {
+                            try run("UPDATE rejected_signatures SET seen=? WHERE document=?", [String(scanID), doc])
+                            statuses.append(.rejected(.sensitiveContent))
+                            continue
+                        }
+                    }
+                    try run("DELETE FROM rejected_signatures WHERE document=?", [doc])
+                    if !forceReevaluate.contains(docID), existing == fingerprint {
+                        try run("UPDATE documents SET seen=? WHERE id=?", [String(scanID), doc])
+                        statuses.append(.unchanged(docID, decision.eligibility))
+                        continue
+                    }
+                    let wasStored = existing != nil
+                    if wasStored {
+                        affected.formUnion(try detach(doc))
+                        // Hide incoming links until the replacement is eligible.
+                        try run("UPDATE links SET relation='pending' WHERE target=?", [doc])
+                        try run("UPDATE documents SET signature='',seen=? WHERE id=?", [String(scanID), doc])
+                        didMutate = true
+                    }
+                    if decision.eligibility == .metadataOnly {
+                        try writeEvaluatedDocument(
+                            descriptor, decision: decision, payload: Payload(terms: [], links: []),
+                            scanID: scanID, emitCheckpoints: false, ticket: ticket, affected: &affected
+                        )
+                        didMutate = true
+                        statuses.append(.storedMetadataOnly(docID, decision))
+                    } else {
+                        statuses.append(.needsExtraction(docID, decision, previouslyStored: wasStored))
+                    }
+                }
+                if didMutate {
+                    try reconcile(affected, ticket: ticket)
+                    try advance()
+                }
+            }
+            return statuses
+        }
+
+        func commitExtractedPage(
+            _ items: [CommitItem],
+            scanID: Int64,
+            ticket: Ticket
+        ) throws -> [WriteResult] {
+            var results: [WriteResult] = []
+            results.reserveCapacity(items.count)
+            try transaction(ticket) {
+                try checkStoredRevision()
+                var affected = Set<String>()
+                var didMutate = false
+                for item in items {
+                    try check(ticket)
+                    let descriptor = item.descriptor
+                    let payload = item.payload
+                    let decision = Policy.evaluate(
+                        descriptor, environment: config.environment, settings: settings
+                    )
+                    if item.forceWithdrawal || decision.eligibility == .reject || decision.documentID == nil {
+                        let validRejection = item.forceWithdrawal
+                            || canWithdrawRejection(descriptor, decision: decision, allowPathRejections: true)
+                        guard validRejection else { throw Failure.ineligible }
+                        let id = Policy.deriveDocumentID(
+                            namespace: config.environment.namespace,
+                            rootID: descriptor.rootID,
+                            relativeComponents: descriptor.relativeComponents
+                        )
+                        if try withdrawInCurrentTransaction(id, scanID: scanID, affected: &affected) {
+                            didMutate = true
+                        }
+                        if item.forceWithdrawal, decision.eligibility == .extractText {
+                            let root = opaque("root:" + descriptor.rootID.rawValue.precomposedStringWithCanonicalMapping)
+                            try run("""
+                                INSERT INTO rejected_signatures(document,root,signature,seen) VALUES(?,?,?,?)
+                                ON CONFLICT(document) DO UPDATE SET
+                                    root=excluded.root,signature=excluded.signature,seen=excluded.seen
+                                """, [id.rawValue, root, signature(descriptor, decision), String(scanID)])
+                        }
+                        results.append(.withdrawn)
+                        continue
+                    }
+                    guard let docID = decision.documentID else { throw Failure.ineligible }
+                    if decision.eligibility == .metadataOnly,
+                       payload?.terms.isEmpty != true || payload?.links.isEmpty != true {
+                        if try withdrawInCurrentTransaction(docID, scanID: scanID, affected: &affected) {
+                            didMutate = true
+                        }
+                        results.append(.withdrawn)
+                        continue
+                    }
+                    guard let payload else { throw Failure.invalidInput }
+                    try writeEvaluatedDocument(
+                        descriptor, decision: decision, payload: payload, scanID: scanID,
+                        emitCheckpoints: false, ticket: ticket, affected: &affected
+                    )
+                    if !item.selectors.isEmpty {
+                        guard decision.contentClass == .markdown, decision.eligibility == .extractText,
+                              let project = decision.projectID else { throw Failure.ineligible }
+                        for (slot, group) in item.selectors.enumerated() {
+                            try check(ticket)
+                            for selector in Set(group) {
+                                try run("INSERT INTO link_requests VALUES(?,?,?)", [
+                                    docID.rawValue, String(slot), linkKey(selector, project: project)
+                                ])
+                            }
+                        }
+                    }
+                    didMutate = true
+                    results.append(.stored)
+                }
+                if didMutate {
+                    try reconcile(affected, ticket: ticket)
+                    try advance()
+                }
+            }
+            return results
+        }
+
+        private func linkKey(_ name: String, project: Policy.ProjectID) -> String {
+            opaque("link:\(project.rawValue):" + name.precomposedStringWithCanonicalMapping)
+        }
+
+        private func registerAliases(_ descriptor: Policy.SourceDescriptor, decision: Policy.Decision) throws {
+            guard descriptor.sourceKind == .regularFile, let doc = decision.documentID,
+                  let project = decision.projectID, let filename = descriptor.relativeComponents.last else { return }
+            let path = descriptor.relativeComponents.joined(separator: "/")
+            var aliases = ["path:" + path, "name:" + filename]
+            if decision.contentClass == .markdown, let dot = filename.lastIndex(of: ".") {
+                let suffix = filename[dot...].lowercased()
+                if suffix == ".md" || suffix == ".markdown" {
+                    aliases.append("name:" + String(filename[..<dot]))
+                    if !filename[..<dot].contains(".") {
+                        aliases.append("path:" + String(path.dropLast(suffix.count)))
+                    }
+                }
+            }
+            for alias in aliases {
+                try run("INSERT INTO link_aliases VALUES(?,?)", [doc.rawValue, linkKey(alias, project: project)])
+            }
+        }
+
+        // Re-resolve opaque requests even when no body changed. Never publish ambiguous matches.
+        func resolveScanLinks(inRoot rootID: Policy.RootID, scanID: Int64, ticket: Ticket) throws -> Int {
+            let root = opaque("root:" + rootID.rawValue.precomposedStringWithCanonicalMapping)
+            let args = [root, String(scanID)]
+            return try transaction(ticket) {
+                try checkStoredRevision()
+                try execute("CREATE TEMP TABLE desired(source TEXT,target TEXT,PRIMARY KEY(source,target)) WITHOUT ROWID")
+                defer { try? execute("DROP TABLE temp.desired") }
+                try run("""
+                    INSERT OR IGNORE INTO desired
+                    SELECT r.source, min(a.document) FROM link_requests r
+                    JOIN documents s ON s.id=r.source JOIN link_aliases a ON a.key=r.key
+                    JOIN documents t ON t.id=a.document AND t.root=s.root AND t.project=s.project
+                    WHERE s.root=?1 AND s.seen=?2 AND t.seen=?2 AND s.signature<>'' AND t.signature<>''
+                    GROUP BY r.source,r.slot HAVING count(DISTINCT a.document)=1 AND min(a.document)<>r.source
+                    """, args)
+                try check(ticket)
+                try run("""
+                    DELETE FROM links WHERE source IN (
+                        SELECT r.source FROM link_requests r JOIN documents s ON s.id=r.source
+                        WHERE s.root=? AND s.seen=?
+                    ) AND NOT EXISTS (SELECT 1 FROM desired WHERE source=links.source AND target=links.target)
+                    """, args)
+                let removed = sqlite3_changes(db)
+                try execute("INSERT OR IGNORE INTO links SELECT source,target,'internal' FROM desired")
+                let added = Int(sqlite3_changes(db))
+                if added > 0 || removed > 0 { try advance() }
+                return added
+            }
+        }
+
+        func applyInternalLinks(_ links: [InternalLink], scanID: Int64, ticket: Ticket) throws -> Int {
+            guard !links.isEmpty else { return 0 }
+            var added = 0
+            try transaction(ticket) {
+                try checkStoredRevision()
+                for link in Set(links) {
+                    try check(ticket)
+                    guard link.source != link.target else { continue }
+                    let root = opaque("root:" + link.rootID.rawValue.precomposedStringWithCanonicalMapping)
+                    let proj = link.projectID.rawValue
+                    let validSource = try number(
+                        """
+                        SELECT count(*) FROM documents d JOIN document_scope s ON s.document=d.id
+                        WHERE d.id=? AND d.root=? AND d.project=? AND d.signature<>'' AND d.seen=?
+                            AND s.format='markdownBody'
+                            AND NOT EXISTS (SELECT 1 FROM link_requests WHERE source=d.id)
+                        """, [link.source.rawValue, root, proj, String(scanID)]
+                    ) == 1
+                    let validTarget = try number(
+                        "SELECT count(*) FROM documents WHERE id=? AND root=? AND project=? AND signature<>'' AND seen=?",
+                        [link.target.rawValue, root, proj, String(scanID)]
+                    ) == 1
+                    guard validSource, validTarget else { continue }
+                    let existing = try number(
+                        "SELECT count(*) FROM links WHERE source=? AND target=? AND relation='internal'",
+                        [link.source.rawValue, link.target.rawValue]
+                    )
+                    if existing == 0 {
+                        try run("INSERT INTO links VALUES(?,?,'internal')", [link.source.rawValue, link.target.rawValue])
+                        added += 1
+                    }
+                }
+                if added > 0 { try advance() }
+            }
+            return added
+        }
+
+        func retireDocuments(
+            inRoot rootID: Policy.RootID,
+            scanID: Int64,
+            includeCurrentScan: Bool,
+            ticket: Ticket
+        ) throws -> Int {
+            let root = opaque("root:" + rootID.rawValue.precomposedStringWithCanonicalMapping)
+            let sql = includeCurrentScan
+                ? "SELECT id FROM documents WHERE root=? AND seen<=? LIMIT 64"
+                : "SELECT id FROM documents WHERE root=? AND (seen<?2 OR (seen=?2 AND signature='')) LIMIT 64"
+            var retired = 0
+            try transaction(ticket) {
+                try checkStoredRevision()
+                var affected = Set<String>()
+                while true {
+                    try check(ticket)
+                    let ids = try run(sql, [root, String(scanID)])
+                    if ids.isEmpty { break }
+                    for rawID in ids {
+                        try check(ticket)
+                        let docID = DocumentID(rawValue: rawID)
+                        if try withdrawInCurrentTransaction(docID, scanID: scanID, affected: &affected) {
+                            retired += 1
+                        } else {
+                            // Remove the row so the seen-less-than loop terminates on every row.
+                            affected.formUnion(try detach(rawID))
+                            try run("DELETE FROM documents WHERE id=?", [rawID])
+                            retired += 1
+                        }
+                    }
+                }
+                let rejectSQL = includeCurrentScan
+                    ? "DELETE FROM rejected_signatures WHERE root=?"
+                    : "DELETE FROM rejected_signatures WHERE root=? AND seen<?"
+                let rejectParams = includeCurrentScan ? [root] : [root, String(scanID)]
+                try run(rejectSQL, rejectParams)
+                if retired > 0 {
+                    try reconcile(affected, ticket: ticket)
+                    try advance()
+                }
+            }
+            return retired
+        }
+
+        private func canWithdrawRejection(
+            _ descriptor: Policy.SourceDescriptor,
+            decision: Policy.Decision,
+            allowPathRejections: Bool = false
+        ) -> Bool {
+            guard descriptor.policyRevision == config.environment.policyRevision,
+                  config.environment.roots.contains(where: { $0.id == descriptor.rootID }),
+                  !descriptor.rootID.rawValue.utf8.contains(0),
+                  !descriptor.relativeComponents.contains(where: { $0.utf8.contains(0) }) else {
+                return false
+            }
+            let baseReasons: [Policy.Reason] = [
+                .deniedByPolicy, .categoryDisabled, .mirrorDisabled, .policyDisabled, .sensitiveContent,
+                .packageOrBundle, .symlinkDetected, .datalessPlaceholder, .unsupportedSpecialFile,
+                .unreadableOrUnknown, .missingRequiredMetadata, .emptyFile
+            ]
+            if baseReasons.contains(decision.reason) { return true }
+            if allowPathRejections {
+                return [.hiddenComponent, .ignoredDirectoryTree, .generatedIndexMap, .unsupportedContentType]
+                    .contains(decision.reason) && !descriptor.relativeComponents.isEmpty
+            }
+            return false
+        }
+
+        private func isStaleForDocument(_ doc: String, scanID: Int64) throws -> Bool {
+            if try number("SELECT count(*) FROM documents WHERE id=? AND seen>?", [doc, String(scanID)]) > 0 {
+                return true
+            }
+            return try number("SELECT count(*) FROM withdrawals WHERE document=? AND through_scan>=?", [
+                doc, String(scanID)
+            ]) > 0
+        }
+
+        private func writeEvaluatedDocument(
+            _ descriptor: Policy.SourceDescriptor,
+            decision: Policy.Decision,
+            payload: Payload,
+            scanID: Int64,
+            emitCheckpoints: Bool,
+            ticket: Ticket,
+            affected: inout Set<String>
+        ) throws {
+            guard let doc = decision.documentID?.rawValue else { throw Failure.ineligible }
+            let root = opaque("root:" + descriptor.rootID.rawValue.precomposedStringWithCanonicalMapping)
+            let project = decision.projectID?.rawValue
+            let fingerprint = signature(descriptor, decision)
+            try checkScan(doc, scanID: scanID)
+            guard try number("SELECT count(*) FROM withdrawals WHERE document=? AND through_scan>=?", [
+                doc, String(scanID)
+            ]) == 0 else { throw Failure.staleScan }
+            try run("DELETE FROM withdrawals WHERE document=?", [doc])
+            try run("DELETE FROM rejected_signatures WHERE document=?", [doc])
+            affected.formUnion(try detach(doc))
+            if emitCheckpoints { try config.checkpoint(.afterRemoval) }
+            if let project, let kind = decision.projectKind {
+                try run("INSERT OR IGNORE INTO projects VALUES(?,?,?)", [project, root, kind.rawValue])
+            }
+            try run("""
+                INSERT INTO documents(id,root,project,kind,signature,seen) VALUES(?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET root=excluded.root,project=excluded.project,
+                    kind=excluded.kind,signature=excluded.signature,seen=excluded.seen
+                """, [doc, root, project, descriptor.sourceKind.rawValue, fingerprint, String(scanID)])
+            try recordScope(descriptor, decision: decision, doc: doc)
+            try registerAliases(descriptor, decision: decision)
+            // Reclassification invalidates incoming edges that no longer belong to this project.
+            try run("""
+                DELETE FROM links WHERE target=? AND source NOT IN
+                    (SELECT id FROM documents WHERE root=? AND project=?)
+                """, [doc, root, project])
+            try run("UPDATE links SET relation='internal' WHERE target=? AND relation='pending'", [doc])
+            for (offset, term) in payload.terms.enumerated() {
+                try check(ticket)
+                let id = try add(term, to: doc)
+                affected.insert(id)
+                if emitCheckpoints && offset == 0 { try config.checkpoint(.afterFirstTerm) }
+            }
+            for target in Set(payload.links) {
+                try check(ticket)
+                guard let project, target.rawValue != doc,
+                      try number("SELECT count(*) FROM documents WHERE id=? AND root=? AND project=? AND signature<>''", [
+                          target.rawValue, root, project
+                      ]) == 1 else { throw Failure.invalidLink }
+                try run("INSERT INTO links VALUES(?,?,'internal')", [doc, target.rawValue])
+            }
+        }
+
+        private func withdrawInCurrentTransaction(
+            _ id: DocumentID,
+            scanID: Int64,
+            affected: inout Set<String>
+        ) throws -> Bool {
+            try checkScan(id.rawValue, scanID: scanID)
+            let through = try number("SELECT coalesce(max(through_scan),-1) FROM withdrawals WHERE document=?",
+                                     [id.rawValue])
+            guard scanID > through else { return false }
+            // An absent document still needs a watermark against delayed writes.
+            try run("""
+                INSERT INTO withdrawals(document,through_scan) VALUES(?,?) ON CONFLICT(document) DO UPDATE SET
+                    through_scan=max(withdrawals.through_scan,excluded.through_scan)
+                """, [id.rawValue, String(scanID)])
+            affected.formUnion(try detach(id.rawValue))
+            try run("DELETE FROM documents WHERE id=?", [id.rawValue])
+            return true
         }
 
         private func checkScan(_ id: String, scanID: Int64) throws {
@@ -466,6 +1049,8 @@ private extension DictationContextIndex {
 
         private func detach(_ doc: String) throws -> Set<String> {
             let old = try run("SELECT term FROM evidence WHERE document=?", [doc])
+            try run("DELETE FROM link_requests WHERE source=?", [doc])
+            try run("DELETE FROM link_aliases WHERE document=?", [doc])
             try run("DELETE FROM links WHERE source=?", [doc])
             try run("DELETE FROM evidence WHERE document=?", [doc])
             return Set(old)
@@ -485,6 +1070,7 @@ private extension DictationContextIndex {
                     """, [id.rawValue, String(scanID)])
                 let affected = try detach(id.rawValue)
                 try run("DELETE FROM documents WHERE id=?", [id.rawValue])
+                try run("DELETE FROM rejected_signatures WHERE document=?", [id.rawValue])
                 try reconcile(affected, ticket: ticket)
                 try advance()
             }
