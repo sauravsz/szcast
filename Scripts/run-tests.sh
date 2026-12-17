@@ -431,7 +431,13 @@ run fallback-test          Szcast/Features/Launcher/Model/Fallback.swift \
                            Szcast/Platform/LocalizedResource.swift
 run dictionary-test        Szcast/Features/Dictionary/Model/DictionaryEntry.swift \
                            Szcast/Features/Dictionary/Model/DictionaryMarkup.swift
+run dictation-context-ranking-test \
+                           Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
+                           Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
+                           Szcast/Features/Dictation/Model/DictationContextRanking.swift \
+                           Szcast/Features/Dictation/Service/DictationContextIndex.swift
 run dictation-context-index-test \
+                           Szcast/Features/Dictation/Model/DictationContextRanking.swift \
                            Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
                            Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
                            Szcast/Features/Dictation/Service/DictationContextIndex.swift
@@ -439,6 +445,7 @@ run dictation-source-policy-test \
                            Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
                            Szcast/Features/Dictation/Model/DictationSourcePolicy.swift
 run dictation-source-scanner-test \
+                           Szcast/Features/Dictation/Model/DictationContextRanking.swift \
                            Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
                            Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
                            Szcast/Features/Dictation/Service/DictationContextIndex.swift \

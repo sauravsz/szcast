@@ -9,6 +9,7 @@ import Synchronization
 final class DictationContextIndex: Sendable {
     typealias Policy = DictationSourcePolicy
     typealias DocumentID = Policy.DocumentID
+    typealias Ranking = DictationContextRanking
 
     enum Failure: Error, Equatable {
         case invalidInput, ineligible, unrelatedStore, unsupportedVersion, staleRevision, invalidLink
@@ -206,6 +207,27 @@ final class DictationContextIndex: Sendable {
         }
         return try await perform { store, ticket in
             try store.retireDocuments(inRoot: rootID, scanID: scanID, includeCurrentScan: true, ticket: ticket)
+        }
+    }
+
+    /// Synthetic shadow path only. No document context means no database access.
+    func shadowEvidence(
+        for context: Policy.ActiveDocumentContext?, tokens: [String], request: Ranking.Request
+    ) async throws -> Ranking.Evidence? {
+        guard tokens.count <= Ranking.tokenLimit, tokens.allSatisfy({ $0.utf8.count <= 128 }) else {
+            throw Failure.invalidInput
+        }
+        guard request.policyRevision == configuration.environment.policyRevision else { throw Failure.staleRevision }
+        guard let context, !tokens.isEmpty, let descriptor = context.descriptor,
+              case .matched(let match) = Policy.resolveActiveDocument(
+                context, environment: configuration.environment, settings: configuration.settings
+              ), let project = match.projectID else { return nil }
+        return try await perform { store, ticket in
+            try store.read(ticket) {
+                try store.shadowEvidence(
+                    for: descriptor, project: project, tokens: tokens, request: request, ticket: ticket
+                )
+            }
         }
     }
 
@@ -1098,6 +1120,67 @@ private extension DictationContextIndex {
             try execute("DELETE FROM projects WHERE NOT EXISTS(SELECT 1 FROM documents WHERE project=projects.id)")
         }
 
+        func shadowEvidence(
+            for descriptor: Policy.SourceDescriptor, project: Policy.ProjectID, tokens: [String],
+            request: Ranking.Request, ticket: Ticket
+        ) throws -> Ranking.Evidence? {
+            guard try number("SELECT generation FROM meta") == request.generation else { throw Failure.staleScan }
+            let decision = Policy.evaluate(descriptor, environment: config.environment, settings: settings)
+            guard let doc = decision.documentID, decision.projectID == project,
+                  try number("SELECT count(*) FROM documents WHERE id=? AND project=? AND signature=?", [
+                    doc.rawValue, project.rawValue, signature(descriptor, decision)
+                  ]) == 1 else { return nil }
+            let words = tokens.map(Ranking.normalized).filter(Self.validWord)
+            var hits: [Ranking.Hit] = []
+            for lane in Ranking.Match.allCases {
+                try check(ticket)
+                let keys: Set<String>
+                let condition: String
+                switch lane {
+                case .exact:
+                    keys = Set(words)
+                    condition = "t.normalized=?"
+                case .prefix:
+                    keys = Set(words.filter { $0.count >= 3 }.map { String($0.prefix(3)) + "*" })
+                    condition = "t.normalized GLOB ?"
+                case .phonetic:
+                    keys = Set(words.filter { $0.count >= 3 }.map(config.phoneticKey).filter {
+                        $0.count >= 2 && $0.utf8.count <= 128 && $0.allSatisfy { $0.isLetter || $0.isNumber }
+                    })
+                    condition = "t.phonetic=?"
+                }
+                guard !keys.isEmpty else { continue }
+                let predicate = Array(repeating: condition, count: keys.count).joined(separator: " OR ")
+                // Select one spelling per term, never a sum of document weights or link counts.
+                let sql = """
+                    WITH candidates AS (
+                        SELECT t.normalized, e.spelling, e.weight, d.id,
+                            CASE WHEN d.id=? THEN 3 WHEN l.target IS NOT NULL THEN 1 ELSE 2 END AS proximity
+                        FROM terms t JOIN evidence e ON e.term=t.id JOIN documents d ON d.id=e.document
+                        LEFT JOIN links l ON l.source=? AND l.target=d.id AND l.relation='internal'
+                        WHERE d.project=? AND d.signature<>'' AND (\(predicate))
+                    ), winners AS (
+                        SELECT *,row_number() OVER (
+                            PARTITION BY normalized ORDER BY proximity DESC,weight DESC,spelling,id
+                        ) AS position FROM candidates
+                    )
+                    SELECT spelling,proximity FROM winners WHERE position=1
+                    ORDER BY proximity DESC,normalized LIMIT ?
+                    """
+                let args = [doc.rawValue, doc.rawValue, project.rawValue] + keys.sorted() + [String(Ranking.laneLimit)]
+                let laneHits: [Ranking.Hit] = try rows(sql, args) { statement in
+                    try check(ticket)
+                    guard let text = sqlite3_column_text(statement, 0),
+                          let proximity = Ranking.Proximity(rawValue: Int(sqlite3_column_int(statement, 1))) else {
+                        throw Failure.invalidInput
+                    }
+                    return Ranking.Hit(spelling: String(cString: text), match: lane, proximity: proximity)
+                }
+                hits.append(contentsOf: laneHits)
+            }
+            return Ranking.Evidence(request: request, document: doc, project: project, hits: hits)
+        }
+
         func lookup(_ words: [String], lane: Lane, limit: Int, ticket: Ticket) throws -> [String] {
             var hits: [String] = []
             var seen = Set<String>()
@@ -1147,6 +1230,15 @@ private extension DictationContextIndex {
 
         @discardableResult
         private func run(_ sql: String, _ values: [String?] = []) throws -> [String] {
+            try rows(sql, values) { statement in
+                guard let text = sqlite3_column_text(statement, 0) else { throw Failure.invalidInput }
+                return String(cString: text)
+            }
+        }
+
+        private func rows<Value>(
+            _ sql: String, _ values: [String?], decode: (OpaquePointer) throws -> Value
+        ) throws -> [Value] {
             var statement: OpaquePointer?
             try validate(sqlite3_prepare_v2(db, sql, -1, &statement, nil))
             guard let statement else { throw Failure.invalidInput }
@@ -1162,13 +1254,13 @@ private extension DictationContextIndex {
                     try validate(sqlite3_bind_null(statement, index))
                 }
             }
-            var result: [String] = []
+            var result: [Value] = []
             while true {
                 let code = sqlite3_step(statement)
                 if code == SQLITE_DONE { return result }
                 guard code == SQLITE_ROW else { try validate(code); throw Failure.invalidInput }
-                guard result.count < 128, let text = sqlite3_column_text(statement, 0) else { throw Failure.invalidInput }
-                result.append(String(cString: text))
+                guard result.count < 128 else { throw Failure.invalidInput }
+                result.append(try decode(statement))
             }
         }
     }

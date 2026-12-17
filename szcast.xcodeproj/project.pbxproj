@@ -229,6 +229,7 @@
 		2AAA05C828D6903197792AAE /* DictationHindiMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF4FD3FB1C00E4187A1C839B /* DictationHindiMode.swift */; };
 		2AFBEE009BB87B87D8C5DFE5 /* RoomMinimumSizeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 223D81B96B0AD94572A0C053 /* RoomMinimumSizeStore.swift */; };
 		2B449EE92723F20BE126129D /* PaletteScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 865DE0DAA979A381F2F848BA /* PaletteScreen.swift */; };
+		2B4B73DA2226BC7FE04522B8 /* DictationContextRanking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 73BC618245F7A048E3249AFF /* DictationContextRanking.swift */; };
 		2B782E6EABE7389ADA0BD292 /* RaycastImportSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 418C3FF627643925354ED39F /* RaycastImportSelection.swift */; };
 		2C157BB7192AAFB2E34D00FF /* RoomLayoutEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44F90B04B7CB540DB8F2337B /* RoomLayoutEngine.swift */; };
 		2CA66F2AFE6A53FA25487E91 /* ExtensionSearchAccessoryButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72D00CD290F364433DC1218 /* ExtensionSearchAccessoryButton.swift */; };
@@ -1747,6 +1748,7 @@
 		7369FCA2AFFEB37C417BB96F /* ChatChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatChoices.swift; sourceTree = "<group>"; };
 		738274D6A0FE6E177CFE5F5A /* UninstallSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UninstallSession.swift; sourceTree = "<group>"; };
 		73B29FEAF8A54A4B1B240AEF /* BatteryPopoverView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatteryPopoverView.swift; sourceTree = "<group>"; };
+		73BC618245F7A048E3249AFF /* DictationContextRanking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationContextRanking.swift; sourceTree = "<group>"; };
 		7415125B061B69D3A5AD4884 /* TOTPAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPAccount.swift; sourceTree = "<group>"; };
 		743E8763687B0DE673B06C29 /* StatsDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsDashboardView.swift; sourceTree = "<group>"; };
 		7444ADE045A82DF99A07A93C /* PalettePlacement.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PalettePlacement.swift; sourceTree = "<group>"; };
@@ -4127,6 +4129,7 @@
 				8B292D1F85F640549D66014B /* CustomWordsCSV.swift */,
 				7FFE244FFFF994C8A8DDB21D /* DictationAudioChunks.swift */,
 				90854B2FC294E43F445481CC /* DictationBengaliMode.swift */,
+				73BC618245F7A048E3249AFF /* DictationContextRanking.swift */,
 				DA0608AE34BB48E0368A0394 /* DictationDestination.swift */,
 				EF4FD3FB1C00E4187A1C839B /* DictationHindiMode.swift */,
 				8BC2088FFDCCEA59C545E5FB /* DictationHistoryItem.swift */,
@@ -5814,6 +5817,7 @@
 				F875DCA62E37583167BA65D7 /* DictationBengaliMode.swift in Sources */,
 				31CA0970CFB6A0F62E7264EB /* DictationCapture.swift in Sources */,
 				8A19394DE571D8D925142D7C /* DictationContextIndex.swift in Sources */,
+				2B4B73DA2226BC7FE04522B8 /* DictationContextRanking.swift in Sources */,
 				2036540545FC15299AC74B8B /* DictationCoordinator.swift in Sources */,
 				7EA497B1C345755C1E0FB2C3 /* DictationCueRunner.swift in Sources */,
 				0AF3542A65248E2942D0AB2A /* DictationDestination.swift in Sources */,
