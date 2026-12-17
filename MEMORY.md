@@ -30,9 +30,13 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint:** Batch 3.3 delivered on `main` at `fa2001b9`. Next: 3.4 synthetic shadow ranking. Prepare 3.5 in parallel, but wait for 3.4 proof before wiring. See local `docs/development-plan/02-PROGRESS.md`. No live testing or installation authorized. Faster compilation belongs in Phase 9.
+- **Source checkpoint:** 3.3 delivered on `main` at `fa2001b9`. Batch 3.4 shadow ranking is drafted, uncommitted and `BUILD_REQUESTED`; use Wave 1 in local `docs/development-plan/IMPLEMENTATION-INSTRUCTIONS.md`. Require explicit verification approval and separate delivery approval before 3.5 wiring. No live testing or installation authorized. Faster compilation belongs in Phase 9.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-17 — Session 2 (12:41) · Hydrogen wave plan
+- Astra prepared 29 work orders in 18 dependency-ordered waves, retaining 3/32 closed. See local `docs/development-plan/PACKETS-3-5.md`, `PACKETS-6-8.md`, `PACKETS-9.md` and controller. Parallel file owners, focused checkpoints, integrated proof and independent review. Notes external conflict semantics need a decision before a 7.3 change.
+- Planning base `f45b6d65`; all 11 Batch 3.4 hashes matched. Checked wave coverage, links, executable test references and shell example syntax only. No builds, app edits or delivery. Wave 1 is verification of the existing draft, not a rewrite.
 
 ### 2026-12-17 — Session 1 (07:57) · Batch 3.3 verified and pushed
 - GitHub main confirmed at `fa2001b9`. Reviewed streaming discovery, consent cleanup, root pinning, recoverable internal links and metadata-only PDFs. Scanner, 509 policy checks, SQLite/FTS5, 32 multilingual and 16 simulated polish cases, lint and clean unsigned Debug passed. No live scan, installation or release.
