@@ -39,6 +39,8 @@ if [[ $mode != current ]]; then
             sources[$i]="$scratch/${path##*/}"
         fi
     done
+else
+    sources+=(Tests/LauncherOrderReference.swift)
 fi
 swiftc "${flags[@]}" "${sources[@]}" Tests/latency-performance.swift -o "$scratch/latency"
-"$scratch/latency"
+"$scratch/latency" "${@:2}"

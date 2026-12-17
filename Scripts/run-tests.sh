@@ -116,7 +116,8 @@ L=Szcast/Features/Launcher/Model
 LEARNING="Szcast/Features/Learning/Model/*.swift Szcast/Features/Learning/Service/BehaviorLearningStore.swift Szcast/Platform/AppPaths.swift"
 run slow -O fuzz-test      $L/SearchRelevance.swift $L/ScriptRomanization.swift \
                            $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
-                           $L/LauncherRankingStore.swift $L/LauncherSuggestions.swift
+                           $L/LauncherRankingStore.swift $L/LauncherSuggestions.swift \
+                           Tests/LauncherOrderReference.swift
 FS=Szcast/Features/FileSearch
 FILE_INDEX="$FS/Service/FileIndex.swift $FS/Service/FileIndexSnapshot.swift $FS/Service/FileIndexCrawler.swift $LEARNING"
 run file-search-test       $FS/Model/*.swift
@@ -131,12 +132,13 @@ run window-switch-test     $L/SearchRelevance.swift \
                            Szcast/Features/WindowSwitcher/Model/*.swift
 run index file-search-performance $FS/Model/*.swift $FILE_INDEX
 if [ "$emit_db" -eq 1 ]; then
-    run index -O latency-performance $(bash Scripts/benchmark-latency.sh --sources)
+    run index -O latency-performance Tests/LauncherOrderReference.swift $(bash Scripts/benchmark-latency.sh --sources)
     run index -O dictation-correction-performance Tests/DictationAccuracyCases.swift $(bash Scripts/benchmark-correction.sh --sources)
 fi
 run learning-test          $FS/Model/*.swift $FILE_INDEX $L/SearchRelevance.swift
 run ranking-test           $L/SearchRelevance.swift $L/ScriptRomanization.swift \
-                           $L/LauncherMatch.swift $L/LauncherRankingStore.swift
+                           $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
+                           $L/LauncherRankingStore.swift Tests/LauncherOrderReference.swift
 run scopes-test            $L/SearchScopes.swift
 run app-name-test          Szcast/Platform/AppDisplayName.swift \
                            Szcast/Platform/BundleLocalization.swift \

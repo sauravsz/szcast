@@ -25,6 +25,7 @@ struct FuzzTest {
         suggestions()
         sharedFold()
         properties()
+        oracleParity()
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
     }
@@ -166,6 +167,7 @@ struct FuzzTest {
     // MARK: - The comparator, rule by rule
 
     struct Item {
+        var id: String?
         let name: String
         var alternates: [String] = []
         var subtitle: String?
@@ -177,6 +179,10 @@ struct FuzzTest {
         var priority = 3
         var boosted: Set<String> = []
         var acceptsArguments: Bool = false
+        var adaptiveBoost: Double = 0
+        var hasLearnedQueryMatch: Bool = false
+
+        var effectiveID: String { id ?? name }
 
         var profile: SearchProfile {
             FuzzTest.profile(name, alternates: alternates, subtitle: subtitle, keywords: keywords)
@@ -186,7 +192,8 @@ struct FuzzTest {
             LauncherOrder.Signals(
                 alias: alias.map { SearchText($0, transliterated: false) },
                 usage: LauncherUsage(frecency: frecency, searchTerms: terms), priority: priority,
-                title: name, boostedTerms: boosted, acceptsArguments: acceptsArguments)
+                title: name, boostedTerms: boosted, acceptsArguments: acceptsArguments,
+                adaptiveBoost: adaptiveBoost, hasLearnedQueryMatch: hasLearnedQueryMatch)
         }
     }
 
@@ -593,5 +600,131 @@ struct FuzzTest {
         check("scoring is deterministic", nondeterministic == 0, "\(nondeterministic) mismatches")
         check("typing more never widens a match", widened == 0, "\(widened) widened")
         check("a score stays within its alignment's bounds", strayed == 0, "\(strayed) strayed")
+    }
+
+    // MARK: - Batch 4.1 Model-Only Oracle Parity (Seed 4101)
+
+    static func oracleParity() {
+        print("\n# oracle parity (model-only, seed 4101)")
+        var rng = SplitMix64(seed: 4101)
+        let topics = ["Cedar", "Atlas", "Maple", "Quartz", "Harbor", "Delta", "Echo", "Solace"]
+        let kinds = ["App", "Runner", "Helper", "Workspace", "Note", "Tool"]
+        let storedTerms = ["a", "ce", "ced", "cedar", "at", "ma", "sig", "item"]
+
+        var corpus: [Item] = [
+            Item(id: "boost-head", name: "Cedar Boost", frecency: 100, priority: 3, boosted: ["ce"]),
+            Item(id: "boost-exact", name: "ce", frecency: 50, priority: 4),
+            Item(id: "boost-frec", name: "Cedar High", frecency: 80, priority: 1),
+            Item(id: "tie-0", name: "Cedar Tie", frecency: 42, priority: 4),
+            Item(id: "tie-1", name: "Cedar Tie", frecency: 42, priority: 4),
+            Item(id: "demoted", name: "Cedar", frecency: 900, priority: 4, adaptiveBoost: -1_000),
+            Item(
+                id: "learned", name: "Cedar Learned", frecency: 15, priority: 2,
+                adaptiveBoost: 1_400, hasLearnedQueryMatch: true),
+            Item(id: "nan-frec", name: "Cedar NaN", frecency: .nan, adaptiveBoost: .nan),
+            Item(id: "inf-frec", name: "Cedar Inf", frecency: .infinity, adaptiveBoost: -.infinity),
+            Item(id: "han", name: "微信", alternates: ["WeChat"], frecency: 65, priority: 4),
+            Item(id: "cyrillic", name: "Телеграм", frecency: 40, priority: 4),
+            Item(id: "accent", name: "Café Noir", alternates: ["Cafe Noir"], frecency: 35, priority: 4),
+            Item(
+                id: "variant", name: "System Settings",
+                alternates: ["Preferences", "Settings", "系统设置"], keywords: ["Preferences"],
+                frecency: 75, priority: 4),
+            Item(id: "args-yes", name: "Search Files", frecency: 30, acceptsArguments: true),
+            Item(id: "args-no", name: "Search Files Raw", frecency: 95, acceptsArguments: false)
+        ]
+
+        for i in 0..<220 {
+            let topic = topics[Int(rng.next() % UInt64(topics.count))]
+            let kind = kinds[Int(rng.next() % UInt64(kinds.count))]
+            let frecency = Double(1 + Int(rng.next() % 180))
+            let hasAlias = rng.next().isMultiple(of: 9)
+            let hasTerm = rng.next().isMultiple(of: 7)
+            let boostBucket = Int(rng.next() % 21)
+            let adaptive: Double = switch boostBucket {
+            case 0: -920
+            case 1: 1_250
+            case 2: 200
+            default: 0
+            }
+            corpus.append(
+                Item(
+                    id: "fuzz-\(i)",
+                    name: "\(topic) \(kind) \(i % 15)",
+                    alternates: i.isMultiple(of: 6) ? ["\(topic) Alt \(i)"] : [],
+                    subtitle: i.isMultiple(of: 3) ? "Cedar Suite" : "Workspace",
+                    keywords: ["research", "notes"],
+                    alias: hasAlias ? "\(topic.prefix(2).lowercased())\(i % 7)" : nil,
+                    frecency: frecency,
+                    terms: hasTerm ? [storedTerms[Int(rng.next() % UInt64(storedTerms.count))]] : [],
+                    priority: 1 + Int(rng.next() % 4),
+                    acceptsArguments: i.isMultiple(of: 17),
+                    adaptiveBoost: adaptive,
+                    hasLearnedQueryMatch: boostBucket == 1))
+        }
+        corpus.append(
+            Item(id: "late-boost", name: "Cedar Late Boost", frecency: 25, priority: 1, boosted: ["ce"]))
+
+        let profiles = corpus.map(\.profile)
+        let signalList = corpus.map(\.signals)
+        let indices = Array(corpus.indices)
+
+        var queries = [
+            "", " \t\n ", "zzznomatch", "a", "ce", "cedar", "cafe", "ｃａｆｅ", "weixin",
+            "telegram", "search files report"
+        ]
+        let chars = Array("acdeilmrst ")
+        for _ in 0..<24 {
+            let len = 1 + Int(rng.next() % 4)
+            let generated = String((0..<len).map { _ in chars[Int(rng.next() % UInt64(chars.count))] })
+            queries.append(generated)
+        }
+
+        let limits = [-1, 0, 1, 10, 200, corpus.count + 1]
+        var mismatchDetail = ""
+        var checksRun = 0
+        for sensitivity in SearchSensitivity.allCases {
+            for rawQuery in queries {
+                for limit in limits {
+                    checksRun += 1
+                    let actual = LauncherOrder.ranked(
+                        indices,
+                        query: LauncherOrder.Query(rawQuery),
+                        sensitivity: sensitivity,
+                        limit: limit,
+                        profile: { profiles[$0] },
+                        signals: { signalList[$0] }
+                    ).map { corpus[$0].effectiveID }
+                    let expected = LauncherOrderReference.ranked(
+                        indices,
+                        rawQuery: rawQuery,
+                        sensitivity: sensitivity,
+                        limit: limit,
+                        profile: { profiles[$0] },
+                        signals: { signalList[$0] }
+                    ).map { corpus[$0].effectiveID }
+                    if actual != expected, mismatchDetail.isEmpty {
+                        let shared = min(actual.count, expected.count)
+                        let diffIdx = (0..<shared).first { actual[$0] != expected[$0] }
+                        if let diffIdx {
+                            mismatchDetail = "q='\(rawQuery)' s=\(sensitivity.rawValue) k=\(limit) "
+                                + "i=\(diffIdx) exp=\(expected[diffIdx]) got=\(actual[diffIdx])"
+                        } else {
+                            mismatchDetail = "q='\(rawQuery)' s=\(sensitivity.rawValue) k=\(limit) "
+                                + "len exp=\(expected.count) got=\(actual.count)"
+                        }
+                    }
+                }
+            }
+        }
+        check(
+            "seeded full-sort oracle matches across \(checksRun) query/limit/sensitivity runs",
+            mismatchDetail.isEmpty, mismatchDetail)
+
+        let actualUsage = LauncherOrder.byUsage(indices, signals: { signalList[$0] })
+            .map { corpus[$0].effectiveID }
+        let expectedUsage = LauncherOrderReference.byUsage(indices, signals: { signalList[$0] })
+            .map { corpus[$0].effectiveID }
+        check("byUsage matches frozen full-sort reference", actualUsage == expectedUsage)
     }
 }
