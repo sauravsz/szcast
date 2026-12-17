@@ -30,9 +30,12 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 ## Active State & Next Steps
 - **Clean Release Live (`b46f3495`, `2.0.2`):** Signed Release (`Szcast Self-Signed`, `2.0.2`) installed at `/Applications/szcast.app` (`PID 67387`, no GitHub Release). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
-- **Source checkpoint:** Batch 3.2 delivered on `main` at `9ebdd939`. Paused at user request before 3.3; resume only when asked. See local `docs/development-plan/02-PROGRESS.md`. No live testing or installation authorized. Faster compilation belongs in Phase 9.
+- **Source checkpoint:** Batch 3.3 delivered on `main` at `fa2001b9`. Next: 3.4 synthetic shadow ranking. Prepare 3.5 in parallel, but wait for 3.4 proof before wiring. See local `docs/development-plan/02-PROGRESS.md`. No live testing or installation authorized. Faster compilation belongs in Phase 9.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-17 — Session 1 (07:57) · Batch 3.3 verified and pushed
+- GitHub main confirmed at `fa2001b9`. Reviewed streaming discovery, consent cleanup, root pinning, recoverable internal links and metadata-only PDFs. Scanner, 509 policy checks, SQLite/FTS5, 32 multilingual and 16 simulated polish cases, lint and clean unsigned Debug passed. No live scan, installation or release.
 
 ### 2026-12-16 — Session 7 (22:04) · Batch 3.2 verified and pushed
 - Final withdrawal changes passed SQLite 3.54.0 with FTS5, 509 policy checks, dictation, lint and clean unsigned Debug. Source `9ebdd939` verified on GitHub. Paused for quota before scanner implementation. No live data, installation or release.
