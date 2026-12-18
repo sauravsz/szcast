@@ -73,6 +73,8 @@ struct DictationSourceScannerTest {
         try await testMirrorRevocationAndRestart(in: canonicalBase)
         try await testRepositoryAndPDFSeams(in: canonicalBase)
         try await testDiscoveryHintsAndHardlinks(in: canonicalBase)
+        try await testDiskFullRollbackDuringScan(in: canonicalBase)
+        try await testConcurrentScanBusyAndIdleZeroReads(in: canonicalBase)
         print("Dictation source scanner tests passed")
     }
 
@@ -736,6 +738,171 @@ struct DictationSourceScannerTest {
         await index.close()
     }
 
+    static func testDiskFullRollbackDuringScan(in base: URL) async throws {
+        let dir = base.appending(path: "case-disk-full", directoryHint: .isDirectory)
+        let research = dir.appending(path: "ResearchLabDir", directoryHint: .isDirectory)
+        let keepURL = research.appending(path: "KeepNote.md")
+        let retireURL = research.appending(path: "RetireTarget.md")
+        try writeUTF8("KeepSurvivingSignal body.", to: keepURL)
+        try writeUTF8("RetireSurvivingSignal body.", to: retireURL)
+
+        let root = Policy.ApprovedRoot(
+            id: researchRootID, kind: .researchRoot, rawPath: research.path, resolvedPath: research.path
+        )
+        let env = Policy.Environment(
+            namespace: .init(bytes: Data(repeating: 77, count: 32)), policyRevision: 1, roots: [root]
+        )
+        let settings = Policy.Settings()
+        let dbURL = dir.appending(path: "dictation-context.sqlite", directoryHint: .notDirectory)
+        let injectFull = Mutex(false)
+        let index = Index(configuration: Index.Configuration(
+            url: dbURL,
+            environment: env,
+            settings: settings,
+            extractionVersion: 1,
+            phoneticKey: syntheticPhonetic,
+            clock: { instant },
+            checkpoint: { point in
+                if point == .beforeCommit && injectFull.withLock({ $0 }) {
+                    throw Index.Failure.sqlite(SQLITE_FULL)
+                }
+            }
+        ))
+        let scanner = Scanner(configuration: Scanner.Configuration(
+            index: index,
+            environment: env,
+            settings: settings,
+            extractionVersion: 1,
+            pageSize: 2,
+            isCommonEnglishWord: { commonEnglish.contains($0.lowercased()) },
+            phoneticKey: syntheticPhonetic
+        ))
+
+        let scan1 = try await scanner.scan(scanID: 1)
+        let snap1 = try await index.snapshot()
+        try expect(scan1.completedRoots == [researchRootID] && snap1.documents == 2, "Baseline seeded before fault")
+        try expect(try await !index.lookup(["KeepSurvivingSignal"], lane: .exact).isEmpty, "Baseline keep term indexed")
+        try expect(try await !index.lookup(["RetireSurvivingSignal"], lane: .exact).isEmpty, "Baseline retire term indexed")
+
+        // Disk-full during commitExtractedPage must roll back new docs and preserve prior rows.
+        let partialA = research.appending(path: "PartialA.md")
+        let partialB = research.appending(path: "PartialB.md")
+        try writeUTF8("PartialGhostAlpha body.", to: partialA)
+        try writeUTF8("PartialGhostBeta body.", to: partialB)
+        injectFull.withLock { $0 = true }
+        let scan2 = try await scanner.scan(scanID: 2)
+        try expect(scan2.incompleteRoots == [researchRootID] && scan2.completedRoots.isEmpty,
+                   "SQLITE_FULL on page commit marks root incomplete")
+        try expect(try await index.snapshot() == snap1, "SQLITE_FULL on commit rolls back snapshot and generation")
+        try expect(try await index.lookup(["PartialGhostAlpha", "PartialGhostBeta"], lane: .exact).isEmpty,
+                   "Partial page terms absent after SQLITE_FULL rollback")
+        try expect(try await index.lookup(["KeepSurvivingSignal"], lane: .exact) == ["KeepSurvivingSignal"],
+                   "Prior unrelated rows preserved after commit rollback")
+        try expect(try await index.lookup(["RetireSurvivingSignal"], lane: .exact) == ["RetireSurvivingSignal"],
+                   "Unseen or prior docs preserved without sweep")
+        try inspectDatabase(at: dbURL, extraForbidden: [dir.path, research.path])
+
+        // Disk-full during retireMissing must roll back deletion and keep generation intact.
+        try FileManager.default.removeItem(at: partialA)
+        try FileManager.default.removeItem(at: partialB)
+        try FileManager.default.removeItem(at: retireURL)
+        let scan3 = try await scanner.scan(scanID: 3)
+        try expect(scan3.incompleteRoots == [researchRootID] && scan3.completedRoots.isEmpty,
+                   "SQLITE_FULL during retireMissing marks root incomplete")
+        try expect(try await index.snapshot() == snap1, "SQLITE_FULL during retireMissing rolls back retirement")
+        try expect(try await index.lookup(["RetireSurvivingSignal"], lane: .exact) == ["RetireSurvivingSignal"],
+                   "Deleted file evidence preserved until retire commit succeeds")
+        try inspectDatabase(at: dbURL, extraForbidden: [dir.path, research.path])
+
+        // Clearing fault completes retirement cleanly without corrupting survivors.
+        injectFull.withLock { $0 = false }
+        let scan4 = try await scanner.scan(scanID: 4)
+        try expect(scan4.completedRoots == [researchRootID] && scan4.deletedCount == 1,
+                   "Recovery scan retires missing doc once disk space returns")
+        try expect(try await index.lookup(["RetireSurvivingSignal"], lane: .exact).isEmpty, "Retired term removed")
+        try expect(try await index.lookup(["KeepSurvivingSignal"], lane: .exact) == ["KeepSurvivingSignal"],
+                   "Survivor remains intact after recovery")
+        try inspectDatabase(at: dbURL, extraForbidden: [dir.path, research.path])
+        await index.close()
+    }
+
+    static func testConcurrentScanBusyAndIdleZeroReads(in base: URL) async throws {
+        let dir = base.appending(path: "case-busy-idle", directoryHint: .isDirectory)
+        let research = dir.appending(path: "ResearchLabDir", directoryHint: .isDirectory)
+        try writeUTF8("ConcurrentAlphaSignal body.", to: research.appending(path: "AlphaNote.md"))
+
+        let root = Policy.ApprovedRoot(
+            id: researchRootID, kind: .researchRoot, rawPath: research.path, resolvedPath: research.path
+        )
+        let env = Policy.Environment(
+            namespace: .init(bytes: Data(repeating: 88, count: 32)), policyRevision: 1, roots: [root]
+        )
+        let settings = Policy.Settings()
+        let dbURL = dir.appending(path: "dictation-context.sqlite", directoryHint: .notDirectory)
+        let index = Index(configuration: Index.Configuration(
+            url: dbURL, environment: env, settings: settings, extractionVersion: 1,
+            phoneticKey: syntheticPhonetic, clock: { instant }
+        ))
+        let tracker = ReadCounter()
+        let entered = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let gate = AsyncStream<Void>.makeStream()
+        let pauseFirst = Mutex(true)
+
+        let scanner = Scanner(configuration: Scanner.Configuration(
+            index: index,
+            environment: env,
+            settings: settings,
+            extractionVersion: 1,
+            isCommonEnglishWord: { commonEnglish.contains($0.lowercased()) },
+            phoneticKey: syntheticPhonetic,
+            sourceProvider: tracker.wrapping(.fileSystem),
+            checkpoint: { cp in
+                if case .afterRootOpen = cp, pauseFirst.withLock({ let v = $0; $0 = false; return v }) {
+                    entered.continuation.yield(())
+                    entered.continuation.finish()
+                    for await _ in gate.stream { break }
+                }
+            }
+        ))
+
+        // Creating a scanner and waiting idle must trigger zero unrequested scans or reads.
+        try await Task.sleep(for: .milliseconds(30))
+        try expect(tracker.enumerateCalls == 0 && tracker.readCalls == 0,
+                   "Idle scanner creation triggers zero scans or reads")
+        try expect(!FileManager.default.fileExists(atPath: dbURL.path),
+                   "Idle scanner opens no sidecar database")
+
+        let firstScan = Task { try await scanner.scan(scanID: 1) }
+        var iterator = entered.stream.makeAsyncIterator()
+        guard await iterator.next() != nil else {
+            gate.continuation.finish()
+            _ = await firstScan.result
+            throw TestError.assertion("First scan did not reach checkpoint")
+        }
+
+        do {
+            _ = try await scanner.scan(scanID: 2)
+            gate.continuation.finish()
+            _ = await firstScan.result
+            throw TestError.assertion("Overlapping scan must throw Failure.busy")
+        } catch Scanner.Failure.busy {}
+
+        gate.continuation.finish()
+        let report1 = try await firstScan.value
+        try expect(report1.completedRoots == [researchRootID] && report1.readCount == 1,
+                   "First scan completes after rejecting concurrent scan")
+
+        tracker.reset()
+        let report3 = try await scanner.scan(scanID: 3)
+        try expect(report3.completedRoots == [researchRootID] && report3.readCount == 0 && tracker.readCalls == 0,
+                   "Scanner lock releases cleanly for subsequent incremental scan")
+
+        await index.close()
+        try await Task.sleep(for: .milliseconds(20))
+        try expect(tracker.readCalls == 0 && tracker.enumerateCalls == 1,
+                   "Closing index and waiting idle triggers zero extra scans")
+    }
+
     static func inspectDatabase(at url: URL, extraForbidden: [String]) throws {
         let conn = try FixtureConnection(url)
         try expect(try conn.values("PRAGMA integrity_check") == ["ok"], "SQLite integrity_check ok")
@@ -758,18 +925,22 @@ struct DictationSourceScannerTest {
     }
 
     private final class ReadCounter: @unchecked Sendable {
-        private let lock = Mutex<(reads: Int, paths: [String])>((0, []))
+        private let lock = Mutex<(enumerations: Int, reads: Int, paths: [String])>((0, 0, []))
 
+        var enumerateCalls: Int { lock.withLock { $0.enumerations } }
         var readCalls: Int { lock.withLock { $0.reads } }
         var readPaths: [String] { lock.withLock { $0.paths } }
 
         func reset() {
-            lock.withLock { $0 = (0, []) }
+            lock.withLock { $0 = (0, 0, []) }
         }
 
         func wrapping(_ inner: Scanner.SourceProvider) -> Scanner.SourceProvider {
             Scanner.SourceProvider(
-                enumerateRoot: inner.enumerateRoot,
+                enumerateRoot: { [self] root, revision, pageSize, hints, onPage in
+                    lock.withLock { $0.enumerations += 1 }
+                    return try await inner.enumerateRoot(root, revision, pageSize, hints, onPage)
+                },
                 readDocument: { [self] descriptor, root, pin, maxBytes in
                     let rel = descriptor.relativeComponents.joined(separator: "/")
                     lock.withLock { state in

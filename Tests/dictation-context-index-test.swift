@@ -73,6 +73,9 @@ struct DictationContextIndexTest {
         try await rollbackAndIsolation(fixture)
         try await versions(directory)
         try await unrelated(directory)
+        try await pagedScanAndLinks(directory)
+        try await diskFullRollbacks(directory)
+        try await shadowLaneAndAdmissionSaturation(directory)
         print("Dictation context index tests passed; SQLite \(String(cString: sqlite3_libversion()))")
     }
 
@@ -327,6 +330,305 @@ struct DictationContextIndexTest {
         try await fails(.unrelatedStore) { _ = try await index.snapshot() }
         await index.close()
         try expect(try db.values("SELECT value FROM untouched") == ["untouched"], "Never reset an unrelated database")
+    }
+
+    static func pagedScanAndLinks(_ directory: URL) async throws {
+        let folder = directory.appending(path: "paged-links", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let secondRootID = Policy.RootID(rawValue: "SecondaryRootMarker")
+        let rootA = Policy.ApprovedRoot(
+            id: rootID, kind: .aiosWorkspace, rawPath: "/example/FixtureWorkspace", resolvedPath: "/example/FixtureWorkspace"
+        )
+        let rootB = Policy.ApprovedRoot(
+            id: secondRootID, kind: .researchRoot, rawPath: "/example/ResearchFixture", resolvedPath: "/example/ResearchFixture"
+        )
+        let env = Policy.Environment(
+            namespace: .init(bytes: Data(repeating: 49, count: 32)), policyRevision: 1, roots: [rootA, rootB]
+        )
+        let cfg = Config(
+            url: folder.appending(path: "dictation-context.sqlite", directoryHint: .notDirectory),
+            environment: env, settings: .init(), extractionVersion: 1,
+            phoneticKey: { $0.replacingOccurrences(of: "ph", with: "f") }, clock: { instant }
+        )
+        let index = Index(configuration: cfg)
+
+        let docA = source("AlphaNote.md", project: "LinkProj")
+        let docTarget = source("TargetNote.md", project: "LinkProj")
+        let docMeta = source("Config.json", project: "LinkProj")
+        let docSymlink = source("Sym.md", project: "LinkProj", linked: true)
+        let docDirect = source("DirectLink.md", project: "LinkProj")
+        let docForced = source("ForcedNote.md", project: "LinkProj")
+        let docOtherRoot = Policy.SourceDescriptor(
+            sourceKind: .regularFile, rootID: secondRootID, relativeComponents: ["Secondary.md"],
+            fileIdentity: .init(volumeID: "VolumeMarker", fileNumber: 91), size: 80, modifiedAt: instant,
+            policyRevision: 1, accessState: .readable,
+            pathEvidence: .init(hasSymlinkComponent: false, hasPackageComponent: false, isDatalessPlaceholder: false)
+        )
+
+        let docAID = try identity(docA, cfg)
+        let targetID = try identity(docTarget, cfg)
+        let directID = try identity(docDirect, cfg)
+
+        try await fails(.invalidInput) {
+            _ = try await index.prepareScanPage(Array(repeating: docA, count: 65), scanID: 1)
+        }
+        try await fails(.invalidInput) {
+            _ = try await index.commitExtractedPage(Array(repeating: .init(descriptor: docA, terms: []), count: 65), scanID: 1)
+        }
+
+        let statuses1 = try await index.prepareScanPage([docA, docTarget, docMeta, docSymlink], scanID: 1)
+        try expect(statuses1.count == 4, "Prepare returned status per descriptor")
+        if case .needsExtraction(let id, _, let previouslyStored) = statuses1[0] {
+            try expect(id == docAID && !previouslyStored, "Fresh markdown needs extraction")
+        } else {
+            throw TestError.assertion("Expected needsExtraction for docA")
+        }
+        if case .storedMetadataOnly = statuses1[2] {} else {
+            throw TestError.assertion("Expected storedMetadataOnly for JSON")
+        }
+        if case .rejected = statuses1[3] {} else {
+            throw TestError.assertion("Expected rejected for symlink")
+        }
+
+        let committed1 = try await index.commitExtractedPage([
+            .init(descriptor: docA, terms: [.init("AlphaToken")], selectors: [["name:TargetNote"]]),
+            .init(descriptor: docTarget, terms: [.init("TargetToken")])
+        ], scanID: 1)
+        try expect(committed1 == [.stored, .stored], "Committed extracted page items")
+        let resolved = try await index.resolveScanLinks(inRoot: rootID, scanID: 1)
+        let resolvedLinks = try await index.snapshot().links
+        try expect(resolved == 1 && resolvedLinks == 1, "Resolved unique scan link")
+
+        let statuses2 = try await index.prepareScanPage([docA, docTarget], scanID: 2)
+        try expect(statuses2 == [
+            .unchanged(docAID, .extractText),
+            .unchanged(targetID, .extractText)
+        ], "Unchanged page entries stay unchanged")
+
+        let forcedStatus = try await index.prepareScanPage([docA], scanID: 2, forceReevaluate: [docAID])
+        if case .needsExtraction(let id, _, let previouslyStored) = forcedStatus.first {
+            try expect(id == docAID && previouslyStored, "Force reevaluate marks previouslyStored")
+        } else {
+            throw TestError.assertion("Expected needsExtraction on forceReevaluate")
+        }
+        let staleStatus = try await index.prepareScanPage([docTarget], scanID: 1)
+        try expect(staleStatus == [.staleScan], "Older scanID returns staleScan")
+
+        let withdrawnResult = try await index.commitExtractedPage([
+            .init(descriptor: docForced, terms: [], forceWithdrawal: true)
+        ], scanID: 2)
+        try expect(withdrawnResult == [.withdrawn], "forceWithdrawal withdraws item")
+        let rejectedAgain = try await index.prepareScanPage([docForced], scanID: 3)
+        try expect(rejectedAgain == [.rejected(.sensitiveContent)], "Rejected signature persists across scans")
+
+        // Apply direct internal link and verify self-link and >512 bounds.
+        _ = try await index.prepareScanPage([docDirect, docTarget], scanID: 3)
+        _ = try await index.commitExtractedPage([
+            .init(descriptor: docDirect, terms: [.init("DirectSignal")]),
+            .init(descriptor: docTarget, terms: [.init("TargetToken")])
+        ], scanID: 3)
+        let decision = Policy.evaluate(docDirect, environment: env, settings: cfg.settings)
+        guard let projectID = decision.projectID else { throw TestError.assertion("Missing projectID") }
+        let applied = try await index.applyInternalLinks([
+            .init(source: directID, target: targetID, rootID: rootID, projectID: projectID),
+            .init(source: directID, target: directID, rootID: rootID, projectID: projectID)
+        ], scanID: 3)
+        try expect(applied == 1, "applyInternalLinks adds valid link and skips self-link")
+        try await fails(.invalidInput) {
+            _ = try await index.applyInternalLinks(
+                Array(repeating: .init(source: directID, target: targetID, rootID: rootID, projectID: projectID), count: 513),
+                scanID: 3
+            )
+        }
+
+        // retireMissing removes docA (left with signature='') and docMeta (seen=1), keeping scan 3 docs.
+        let retired = try await index.retireMissing(inRoot: rootID, scanID: 3)
+        try expect(retired == 2, "retireMissing retired stale docs: \(retired)")
+        try expect(try await index.lookup(["AlphaToken"], lane: .exact).isEmpty, "Retired docA term removed")
+        try expect(try await index.lookup(["DirectSignal"], lane: .exact) == ["DirectSignal"], "Current scan doc kept")
+
+        // withdrawRoot removes only secondRootID without touching rootID.
+        try await index.replace(docOtherRoot, terms: [.init("SecondaryRootSignal")], scanID: 3)
+        try expect(try await index.lookup(["SecondaryRootSignal"], lane: .exact) == ["SecondaryRootSignal"],
+                   "Secondary root indexed")
+        let withdrawnCount = try await index.withdrawRoot(secondRootID, scanID: 3)
+        try expect(withdrawnCount == 1, "withdrawRoot withdrew secondary root")
+        try expect(try await index.lookup(["SecondaryRootSignal"], lane: .exact).isEmpty, "Secondary root purged")
+        try expect(try await index.lookup(["DirectSignal"], lane: .exact) == ["DirectSignal"], "Primary root intact")
+
+        try inspect(cfg.url)
+        await index.close()
+    }
+
+    static func diskFullRollbacks(_ directory: URL) async throws {
+        let folder = directory.appending(path: "disk-full", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let failCommit = Mutex(false)
+        var cfg = config(folder)
+        cfg.checkpoint = { point in
+            if point == .beforeCommit && failCommit.withLock({ $0 }) {
+                throw Index.Failure.sqlite(SQLITE_FULL)
+            }
+        }
+        let index = Index(configuration: cfg)
+        let docA = source("DiskKeepA.md", project: "DiskProj")
+        let docB = source("DiskKeepB.md", project: "DiskProj")
+        let docC = source("DiskNewC.md", project: "DiskProj")
+        let docAID = try identity(docA, cfg)
+        let docBID = try identity(docB, cfg)
+
+        _ = try await index.prepareScanPage([docA, docB], scanID: 1)
+        _ = try await index.commitExtractedPage([
+            .init(descriptor: docB, terms: [.init("SurvivorBeta")]),
+            .init(descriptor: docA, terms: [.init("SurvivorAlpha")], links: [docBID])
+        ], scanID: 1)
+        let before = try await index.snapshot()
+        try expect(before.documents == 2 && before.links == 1, "Baseline seeded before disk-full faults")
+
+        failCommit.withLock { $0 = true }
+
+        // 1. SQLITE_FULL in prepareScanPage (didMutate == true because forceReevaluate detaches docA).
+        try await fails(.sqlite(SQLITE_FULL)) {
+            _ = try await index.prepareScanPage([docA], scanID: 2, forceReevaluate: [docAID])
+        }
+        try expect(try await index.snapshot() == before, "prepareScanPage disk-full preserves snapshot")
+        try expect(try await index.lookup(["SurvivorAlpha"], lane: .exact) == ["SurvivorAlpha"], "docA survived prepare rollback")
+
+        // 2. SQLITE_FULL in commitExtractedPage.
+        try await fails(.sqlite(SQLITE_FULL)) {
+            _ = try await index.commitExtractedPage([.init(descriptor: docC, terms: [.init("DiskFullGhost")])], scanID: 2)
+        }
+        try expect(try await index.snapshot() == before, "commitExtractedPage disk-full preserves snapshot")
+        try expect(try await index.lookup(["DiskFullGhost"], lane: .exact).isEmpty, "Partial commit absent")
+
+        // 3. SQLITE_FULL in retireMissing.
+        try await fails(.sqlite(SQLITE_FULL)) {
+            _ = try await index.retireMissing(inRoot: rootID, scanID: 2)
+        }
+        try expect(try await index.snapshot() == before, "retireMissing disk-full preserves snapshot and links")
+        try expect(try await index.lookup(["SurvivorAlpha", "SurvivorBeta"], lane: .exact) == ["SurvivorAlpha", "SurvivorBeta"],
+                   "Both surviving terms intact after retire rollback")
+        try inspect(cfg.url)
+
+        failCommit.withLock { $0 = false }
+        let retired = try await index.retireMissing(inRoot: rootID, scanID: 2)
+        let docsAfterRetire = try await index.snapshot().documents
+        try expect(retired == 2 && docsAfterRetire == 0, "Recovery retire succeeds once fault clears")
+        try inspect(cfg.url)
+        await index.close()
+    }
+
+    static func shadowLaneAndAdmissionSaturation(_ directory: URL) async throws {
+        let folder = directory.appending(path: "lane-admission", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        let cfg = config(folder)
+        let index = Index(configuration: cfg)
+
+        let active = source("Active.md", project: "LaneProj")
+        let sibA = source("SiblingA.md", project: "LaneProj")
+        let sibB = source("SiblingB.md", project: "LaneProj")
+
+        let directTerms = (0..<10).map { Index.Term(String(format: "QuartzDirect%02d", $0)) }
+        let sibATerms = (0..<95).map { Index.Term(String(format: "QuartzSib%03d", $0)) }
+        let sibBTerms = (95..<190).map { Index.Term(String(format: "QuartzSib%03d", $0)) }
+        _ = try await index.prepareScanPage([active, sibA, sibB], scanID: 1)
+        _ = try await index.commitExtractedPage([
+            .init(descriptor: active, terms: directTerms),
+            .init(descriptor: sibA, terms: sibATerms),
+            .init(descriptor: sibB, terms: sibBTerms)
+        ], scanID: 1)
+
+        let snap = try await index.snapshot()
+        let activeContext = Policy.ActiveDocumentContext(
+            documentURLString: "/example/FixtureWorkspace/AIOS — 1. Projects/LaneProj/Active.md",
+            descriptor: active
+        )
+        let req = DictationContextRanking.Request(
+            recording: UUID(), target: UUID(), query: UUID(), policyRevision: 1, generation: snap.generation
+        )
+        let evidence = try await index.shadowEvidence(for: activeContext, tokens: ["Quartz"], request: req)
+        let prefixHits = evidence?.hits.filter { $0.match == .prefix } ?? []
+        try expect(prefixHits.count == DictationContextRanking.laneLimit,
+                   "shadowEvidence caps prefix lane at 128, got \(prefixHits.count)")
+        try expect(prefixHits.prefix(10).allSatisfy { $0.proximity == .document && $0.spelling.hasPrefix("QuartzDirect") },
+                   "Direct document hits lead bounded lane")
+
+        try await fails(.invalidInput) {
+            _ = try await index.shadowEvidence(for: activeContext, tokens: Array(repeating: "Quartz", count: 65), request: req)
+        }
+        let badRevReq = DictationContextRanking.Request(
+            recording: req.recording, target: req.target, query: req.query, policyRevision: 2, generation: snap.generation
+        )
+        try await fails(.staleRevision) {
+            _ = try await index.shadowEvidence(for: activeContext, tokens: ["Quartz"], request: badRevReq)
+        }
+        let staleGenReq = DictationContextRanking.Request(
+            recording: req.recording, target: req.target, query: req.query, policyRevision: 1, generation: snap.generation - 1
+        )
+        try await fails(.staleScan) {
+            _ = try await index.shadowEvidence(for: activeContext, tokens: ["Quartz"], request: staleGenReq)
+        }
+        await index.close()
+
+        // Admission queue saturation: 1 blocked writer + 15 queued ops -> pending == 16 -> 17th fails .busy.
+        let entered = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        let release = DispatchSemaphore(value: 0)
+        var satCfg = cfg
+        satCfg.checkpoint = { point in
+            if point == .afterRemoval {
+                entered.continuation.yield(())
+                entered.continuation.finish()
+                guard release.wait(timeout: .now() + 5) == .success else { throw TestError.timeout }
+                throw TestError.injected
+            }
+        }
+        let satIndex = Index(configuration: satCfg)
+        let before = try await satIndex.snapshot()
+
+        let blocker = Task {
+            try await satIndex.replace(active, terms: [.init("BlockedWrite")], scanID: 2)
+        }
+        var iter = entered.stream.makeAsyncIterator()
+        guard await iter.next() != nil else {
+            release.signal()
+            _ = await blocker.result
+            await satIndex.close()
+            throw TestError.assertion("Blocker did not pause inside queue")
+        }
+
+        let startedCount = Mutex(0)
+        var queued: [Task<Index.Snapshot, Error>] = []
+        queued.reserveCapacity(15)
+        for _ in 0..<15 {
+            queued.append(Task {
+                startedCount.withLock { $0 += 1 }
+                return try await satIndex.snapshot()
+            })
+        }
+        while startedCount.withLock({ $0 }) < 15 {
+            await Task.yield()
+        }
+        // Allow all 15 tasks to enter perform() and increment admission.pending to 16.
+        try await Task.sleep(for: .milliseconds(25))
+
+        try await fails(.busy) {
+            _ = try await satIndex.snapshot()
+        }
+
+        release.signal()
+        do {
+            _ = try await blocker.value
+            throw TestError.assertion("Expected injected rollback")
+        } catch TestError.injected {}
+
+        for task in queued {
+            let queuedSnap = try await task.value
+            try expect(queuedSnap == before, "Queued snapshot reads committed generation")
+        }
+        try expect(try await satIndex.snapshot() == before, "Queue saturation did not corrupt committed state")
+        try expect(try await satIndex.lookup(["BlockedWrite"], lane: .exact).isEmpty, "Aborted write absent")
+        try inspect(cfg.url)
+        await satIndex.close()
     }
 
     static func inspect(_ url: URL) throws {

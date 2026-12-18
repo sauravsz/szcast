@@ -135,6 +135,7 @@ run index file-search-performance $FS/Model/*.swift $FILE_INDEX
 if [ "$emit_db" -eq 1 ]; then
     run index -O latency-performance Tests/LauncherOrderReference.swift $(bash Scripts/benchmark-latency.sh --sources)
     run index -O dictation-correction-performance Tests/DictationAccuracyCases.swift $(bash Scripts/benchmark-correction.sh --sources)
+    run index -O dictation-context-performance $(bash Scripts/benchmark-context.sh --sources)
 fi
 run learning-test          $FS/Model/*.swift $FILE_INDEX $L/SearchRelevance.swift
 run ranking-test           $L/SearchRelevance.swift $L/ScriptRomanization.swift \
