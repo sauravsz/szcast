@@ -3,8 +3,15 @@ import Foundation
 import OSLog
 
 actor GroqAudioService {
+    typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "GroqAudio")
     private static let endpoint = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
+    private let transport: Transport
+
+    init(transport: @escaping Transport = { try await URLSession.shared.data(for: $0) }) {
+        self.transport = transport
+    }
 
     enum GroqAudioError: LocalizedError {
         case missingAPIKey
@@ -32,7 +39,8 @@ actor GroqAudioService {
         apiKey: String,
         model: String = "whisper-large-v3-turbo",
         language: String? = nil,
-        prompt: String? = nil
+        prompt: String? = nil,
+        canShareVocabulary: (@Sendable () async -> Bool)? = nil
     ) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
@@ -76,7 +84,9 @@ actor GroqAudioService {
         }
 
         // 4. Contextual vocabulary & surrounding snippet prompt (bounded to stay within Whisper limits)
-        if let trimmedPrompt = prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedPrompt.isEmpty {
+        if let trimmedPrompt = prompt?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !trimmedPrompt.isEmpty,
+           await (canShareVocabulary?() ?? true) {
             let safePrompt = trimmedPrompt.count > 700 ? String(trimmedPrompt.prefix(700)) : trimmedPrompt
             body.append("--\(boundary)\r\n".data(using: .utf8)!)
             body.append("Content-Disposition: form-data; name=\"prompt\"\r\n\r\n".data(using: .utf8)!)
@@ -94,7 +104,7 @@ actor GroqAudioService {
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         request.httpBody = body
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else {
             throw GroqAudioError.decodingFailed
         }

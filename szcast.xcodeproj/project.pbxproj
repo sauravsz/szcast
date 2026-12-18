@@ -855,6 +855,7 @@
 		BBF08726570322527E925339 /* CountryZoneData.generated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36788597A4876A851A900B0C /* CountryZoneData.generated.swift */; };
 		BBFADCDEF5606E426AE7DFF6 /* AIChatSplitViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F70696BF9FFFEC8B9A215A2 /* AIChatSplitViewController.swift */; };
 		BC0DFCAE090914C0A2D76E73 /* KdbxChaCha20.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41749C6BE58D680ECD258292 /* KdbxChaCha20.swift */; };
+		BC4B38E8F30C6A12164F66CD /* DictationContextLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41702422A6F32C52FEB0A010 /* DictationContextLookup.swift */; };
 		BCB398FFC7035DB50C80A3A2 /* ExtensionStorePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 550BFD00249DF694FDE3C5E0 /* ExtensionStorePanel.swift */; };
 		BCDC444F2C2EAA1D378CD1AE /* MCPSettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 410FD03BD128B9E9B6108954 /* MCPSettingsStore.swift */; };
 		BD2D2EE2E89F81C5015FE789 /* ExecutablePicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99C7EFFF35AB8BF71478A645 /* ExecutablePicker.swift */; };
@@ -964,6 +965,7 @@
 		D3BBB6A9C44817E5A73FB562 /* NotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36DDF745795E9D8B1EBA872 /* NotesView.swift */; };
 		D4100BC48FC8440827107BFA /* VolumeSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F181DDDD250E02160FD967A7 /* VolumeSlider.swift */; };
 		D42EFC135CC7D1CEA6F0B09B /* CleanKeyboardSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 66A63C9BB98FC3478246191B /* CleanKeyboardSettingsView.swift */; };
+		D442927310AA7F97744FA1EE /* DictationContextGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 303D96A413A278FDCD4971FD /* DictationContextGate.swift */; };
 		D46FF84384E76C7B64A22B92 /* LauncherOrder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4CAC4BA9127BBDC5C53EE1 /* LauncherOrder.swift */; };
 		D4E2B6068E15F2E1ADE6C2B5 /* DictationHistoryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4817B1D4BD645C3E3301C7D /* DictationHistoryStore.swift */; };
 		D5F7EC00AFEDC48FC2BE4BFA /* CameraCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60C9CBAE65DB0205FD04F453 /* CameraCoordinator.swift */; };
@@ -1444,6 +1446,7 @@
 		2F7535E714B9FB387575CFC9 /* UpdateReadiness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateReadiness.swift; sourceTree = "<group>"; };
 		2FBC73BCC2412440A795CC99 /* AppSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSettings.swift; sourceTree = "<group>"; };
 		2FD448077E824AC760173A6D /* QuickActionPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickActionPrompt.swift; sourceTree = "<group>"; };
+		303D96A413A278FDCD4971FD /* DictationContextGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationContextGate.swift; sourceTree = "<group>"; };
 		3044E767965ED92F611E71F6 /* NOTICE.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = NOTICE.md; sourceTree = "<group>"; };
 		3086CC35B062E764FEBB7575 /* CalcFormatter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalcFormatter.swift; sourceTree = "<group>"; };
 		30BDEA38B17B73D190F26AFB /* ColorSpaces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorSpaces.swift; sourceTree = "<group>"; };
@@ -1523,6 +1526,7 @@
 		410FD03BD128B9E9B6108954 /* MCPSettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSettingsStore.swift; sourceTree = "<group>"; };
 		41312C552F92EE514C82EDB3 /* StatsPopoverController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsPopoverController.swift; sourceTree = "<group>"; };
 		4167AE9604D04BFD2D785C91 /* InstalledAIManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstalledAIManager.swift; sourceTree = "<group>"; };
+		41702422A6F32C52FEB0A010 /* DictationContextLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationContextLookup.swift; sourceTree = "<group>"; };
 		41749C6BE58D680ECD258292 /* KdbxChaCha20.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KdbxChaCha20.swift; sourceTree = "<group>"; };
 		418C3FF627643925354ED39F /* RaycastImportSelection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RaycastImportSelection.swift; sourceTree = "<group>"; };
 		41E3EDEB87D293DD203203AD /* WindowManagementFileFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowManagementFileFormat.swift; sourceTree = "<group>"; };
@@ -4129,6 +4133,7 @@
 				8B292D1F85F640549D66014B /* CustomWordsCSV.swift */,
 				7FFE244FFFF994C8A8DDB21D /* DictationAudioChunks.swift */,
 				90854B2FC294E43F445481CC /* DictationBengaliMode.swift */,
+				303D96A413A278FDCD4971FD /* DictationContextGate.swift */,
 				73BC618245F7A048E3249AFF /* DictationContextRanking.swift */,
 				DA0608AE34BB48E0368A0394 /* DictationDestination.swift */,
 				EF4FD3FB1C00E4187A1C839B /* DictationHindiMode.swift */,
@@ -5059,6 +5064,7 @@
 				B7E4B9F81A9BDF8192027EDE /* DictationAudioDucker.swift */,
 				FC0E5DDBD35652793454775E /* DictationCapture.swift */,
 				711C39190E7BD70A57CDCF3F /* DictationContextIndex.swift */,
+				41702422A6F32C52FEB0A010 /* DictationContextLookup.swift */,
 				AFCD40990D76F6C8765B116E /* DictationCoordinator.swift */,
 				98B1B37EC107001FBAEE516C /* DictationCueRunner.swift */,
 				B5B9027F406D1E2E9FDDA1E7 /* DictationDictionaryStore.swift */,
@@ -5816,7 +5822,9 @@
 				9ACCE1A130FB026B81EF8CFF /* DictationAudioDucker.swift in Sources */,
 				F875DCA62E37583167BA65D7 /* DictationBengaliMode.swift in Sources */,
 				31CA0970CFB6A0F62E7264EB /* DictationCapture.swift in Sources */,
+				D442927310AA7F97744FA1EE /* DictationContextGate.swift in Sources */,
 				8A19394DE571D8D925142D7C /* DictationContextIndex.swift in Sources */,
+				BC4B38E8F30C6A12164F66CD /* DictationContextLookup.swift in Sources */,
 				2B4B73DA2226BC7FE04522B8 /* DictationContextRanking.swift in Sources */,
 				2036540545FC15299AC74B8B /* DictationCoordinator.swift in Sources */,
 				7EA497B1C345755C1E0FB2C3 /* DictationCueRunner.swift in Sources */,

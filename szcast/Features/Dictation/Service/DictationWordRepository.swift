@@ -1,5 +1,7 @@
+import CryptoKit
 import Foundation
 import OSLog
+import Synchronization
 
 /// Thread-safe O(1) lowercase English dictionary backed by macOS's built-in lexicon.
 nonisolated enum DictationCommonEnglishLexicon {
@@ -92,8 +94,44 @@ final class DictationWordRepository {
     static let defaultMaxEntries: Int? = nil
     static let defaultCacheCap = 50_000
 
+    // The user store is independent of the disposable context index and its rebuild lifecycle.
+    private nonisolated struct Snapshot: Codable, Sendable {
+        let version: Int
+        let entries: [DictationWordEntry]
+        let decisions: Decisions
+    }
+
+    private nonisolated struct Decisions: Codable, Sendable {
+        let salt: UUID
+        var removed: Set<Data>
+        var clearEpoch: UUID?
+
+        func digest(_ term: String) -> Data {
+            let clean = DictationVocabularyExtractor.sanitizeTerm(term).lowercased().precomposedStringWithCanonicalMapping
+            return Data(SHA256.hash(data: Data((salt.uuidString + ":" + clean).utf8)))
+        }
+
+        func excludes(_ term: String) -> Bool {
+            !removed.isEmpty && removed.contains(digest(term))
+        }
+    }
+
+    private nonisolated struct MigrationMarker: Codable, Sendable {
+        let version: Int
+    }
+
     private let fileURL: URL
+    private let legacyMigrationURL: URL?
     private let maxEntries: Int?
+    private(set) var storageUnavailable = false
+    private(set) var savingDecision = false
+    @ObservationIgnored private var decisions = Decisions(salt: UUID(), removed: [], clearEpoch: nil)
+    @ObservationIgnored private var needsLegacyMigrationMarker = false
+    @ObservationIgnored private var pendingDecision: UUID?
+    @ObservationIgnored private var writeObserver: Task<Void, Never>?
+    private nonisolated static let workspaceSources: Set<DictationWordSource> = [.markdown, .folder, .file]
+    @ObservationIgnored private var canWrite = true
+    private var acceptsInput: Bool { isEnabled && !storageUnavailable && !savingDecision }
     private var entryIndexByID: [String: Int] = [:]
 
     private(set) var entries: [DictationWordEntry] = []
@@ -104,13 +142,31 @@ final class DictationWordRepository {
 
     var isEnabled: Bool = true {
         didSet {
-            if !isEnabled { discardRecoveryIndex() }
+            if oldValue && !isEnabled { withdrawWorkspace() }
         }
     }
 
     @ObservationIgnored private var saveTask: Task<Void, Never>?
+    private let snapshotQueue: DispatchQueue
+    private nonisolated final class WeakQueue: @unchecked Sendable {
+        weak var queue: DispatchQueue?
+        init(_ queue: DispatchQueue) { self.queue = queue }
+    }
+    private nonisolated static let snapshotQueues = Mutex<[URL: WeakQueue]>([:])
+
+    private nonisolated static func sharedSnapshotQueue(for url: URL) -> DispatchQueue {
+        let key = url.standardizedFileURL
+        return snapshotQueues.withLock { map in
+            map = map.filter { $0.value.queue != nil }
+            if let existing = map[key]?.queue { return existing }
+            let created = DispatchQueue(label: "szcast.dictation.word-snapshots", qos: .utility)
+            map[key] = WeakQueue(created)
+            return created
+        }
+    }
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var refreshGeneration: UInt64 = 0
+    @ObservationIgnored private var invalidationEpoch: UInt64 = 0
     @ObservationIgnored private var cachedPhoneticKeys: [String: String] = [:]
 
     // Cache only lexical facts. Transcript, screen, app, blocked words and scores are per request.
@@ -161,7 +217,7 @@ final class DictationWordRepository {
 
     /// Run while recording. A change to frequency or app affinity does not retokenize a spelling.
     func prewarmRecoveryIndex() {
-        guard isEnabled, !entries.isEmpty, preparation == nil, preparedRevision != recoveryRevision else { return }
+        guard acceptsInput, !entries.isEmpty, preparation == nil, preparedRevision != recoveryRevision else { return }
         let revision = recoveryRevision
         let snapshot = entries
         let previous = recoveryIndex
@@ -213,24 +269,44 @@ final class DictationWordRepository {
         return key
     }
 
-    init(
-        fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-word-repo.json"),
-        maxEntries: Int? = DictationWordRepository.defaultMaxEntries
-    ) {
-        self.fileURL = fileURL
-        self.maxEntries = maxEntries.map { max(200, $0) }
-        loadFromDisk()
+    convenience init() {
+        let root = AppPaths.applicationSupport()
+        self.init(fileURL: root.appending(path: "dictation-word-repo-v2.json"),
+                  legacyURL: root.appending(path: "dictation-word-repo.json"))
     }
 
-    func prepareForTermination() {
-        discardRecoveryIndex()
+    init(
+        fileURL: URL, maxEntries: Int? = DictationWordRepository.defaultMaxEntries, legacyURL: URL? = nil
+    ) {
+        self.fileURL = fileURL
+        self.legacyMigrationURL = legacyURL.map { _ in fileURL.appendingPathExtension("legacy-migrated") }
+        self.maxEntries = maxEntries.map { max(200, $0) }
+        self.snapshotQueue = Self.sharedSnapshotQueue(for: fileURL)
+        loadFromDisk(legacyURL: legacyURL)
+    }
+
+    /// Invalidate publication first, including a suspended provider that ignores cancellation.
+    func invalidatePendingWork() {
+        invalidationEpoch &+= 1
         refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
         isRefreshing = false
+        discardRecoveryIndex()
+    }
+
+    func prepareForTermination() {
+        invalidatePendingWork()
         saveTask?.cancel()
         saveTask = nil
-        writeSnapshotSync(entries)
+        // Flush after all earlier snapshots, including any write already in progress.
+        guard canWrite else { return }
+        let snapshot = currentSnapshot
+        let markerURL = needsLegacyMigrationMarker ? legacyMigrationURL : nil
+        let saved = snapshotQueue.sync { [fileURL] in
+            Self.writeSnapshot(snapshot, to: fileURL, migrationMarkerURL: markerURL)
+        }
+        finishDecision(pendingDecision, saved: saved, wroteMarker: markerURL != nil)
     }
 
     func count(for source: DictationWordSource) -> Int {
@@ -240,7 +316,7 @@ final class DictationWordRepository {
     // MARK: - Live Context & Continuous Learning
 
     func ingestScreenContext(_ context: DictationScreenContext, now: Date = Date()) {
-        guard isEnabled, !context.terms.isEmpty else { return }
+        guard acceptsInput, !context.terms.isEmpty else { return }
         var changed = false
         for term in context.terms.prefix(32) where upsertTerm(
             canonical: term,
@@ -265,7 +341,7 @@ final class DictationWordRepository {
         bundleID: String? = nil,
         now: Date = Date()
     ) {
-        guard isEnabled else { return }
+        guard acceptsInput else { return }
         let origClean = DictationVocabularyExtractor.sanitizeTerm(original)
         let corrClean = DictationVocabularyExtractor.sanitizeTerm(corrected)
         guard !origClean.isEmpty, !corrClean.isEmpty,
@@ -311,7 +387,7 @@ final class DictationWordRepository {
         appBundleID: String?,
         now: Date = Date()
     ) {
-        guard isEnabled else { return }
+        guard acceptsInput else { return }
         let cleanFinal = DictationVocabularyExtractor.stripControlCharacters(finalText)
         guard !cleanFinal.isEmpty else { return }
 
@@ -474,7 +550,7 @@ final class DictationWordRepository {
             return out.count < maxTerms
         }
 
-        let hasRepoEntries = isEnabled && !entries.isEmpty
+        let hasRepoEntries = acceptsInput && !entries.isEmpty
         let repoReservedSlots = hasRepoEntries ? maxTerms / 2 : 0
         let preRepoLimit = max(0, maxTerms - repoReservedSlots)
 
@@ -643,7 +719,7 @@ final class DictationWordRepository {
         blockedKeys: Set<String> = [], now: Date = Date()
     ) -> [(canonical: String, aliases: [String])] {
         Self.recoveryCandidates(
-            entries: isEnabled ? entries : [], index: [:], for: activeBundleID, screenTerms: screenTerms,
+            entries: acceptsInput ? entries : [], index: [:], for: activeBundleID, screenTerms: screenTerms,
             transcript: transcript, maxCount: maxCount, blockedKeys: blockedKeys, now: now)
     }
 
@@ -652,12 +728,13 @@ final class DictationWordRepository {
         useRepository: Bool = true, maxCount: Int = 400, blockedKeys: Set<String> = [], now: Date = Date()
     ) async -> [(canonical: String, aliases: [String])] {
         guard !Task.isCancelled, maxCount > 0 else { return [] }
-        let includeWords = useRepository && isEnabled && !entries.isEmpty
+        let includeWords = useRepository && acceptsInput && !entries.isEmpty
+        let epoch = invalidationEpoch
         if includeWords {
             if recoveryIndex.isEmpty { prewarmRecoveryIndex() }
             if let preparation { await preparation.value }
         }
-        guard !Task.isCancelled, !includeWords || isEnabled else { return [] }
+        guard !Task.isCancelled, !includeWords || (isEnabled && epoch == invalidationEpoch) else { return [] }
         let revision = recoveryRevision
         let result = await Self.rankOffMain(
             entries: includeWords ? entries : [], index: includeWords ? recoveryIndex : [:],
@@ -794,17 +871,25 @@ final class DictationWordRepository {
         minimumInterval: TimeInterval = 300,
         sourceProvider: @escaping @MainActor () async -> MacVocabularySnapshot
     ) {
-        guard isEnabled, refreshTask == nil else { return }
+        guard acceptsInput, decisions.clearEpoch == nil, refreshTask == nil else { return }
         if let lastRefreshedAt, Date().timeIntervalSince(lastRefreshedAt) < minimumInterval {
             return
         }
         triggerRefresh(sourceProvider: sourceProvider)
     }
 
-    func refreshNow(sourceProvider: @escaping @MainActor () async -> MacVocabularySnapshot) {
-        guard isEnabled else { return }
+    @discardableResult
+    func refreshNow(
+        resumeAfterClear: Bool = false, sourceProvider: @escaping @MainActor () async -> MacVocabularySnapshot
+    ) -> Task<Void, Never>? {
+        guard acceptsInput, decisions.clearEpoch == nil || resumeAfterClear else { return nil }
+        if resumeAfterClear, decisions.clearEpoch != nil {
+            decisions.clearEpoch = nil
+            scheduleSave()
+        }
         refreshTask?.cancel()
         triggerRefresh(sourceProvider: sourceProvider)
+        return refreshTask
     }
 
     private func triggerRefresh(sourceProvider: @escaping @MainActor () async -> MacVocabularySnapshot) {
@@ -819,24 +904,28 @@ final class DictationWordRepository {
                     self.refreshTask = nil
                 }
             }
+            guard !Task.isCancelled, self.refreshGeneration == gen, self.isEnabled else { return }
             let snapshot = await sourceProvider()
             guard !Task.isCancelled, self.refreshGeneration == gen, self.isEnabled else { return }
-            let batch = await Task.detached(priority: .utility) {
-                Self.extractBatch(from: snapshot)
-            }.value
+            let batch = await Self.extractForRefresh(snapshot)
             guard !Task.isCancelled, self.refreshGeneration == gen, self.isEnabled else { return }
             self.ingestDistilledBatch(batch)
         }
     }
 
+    @concurrent
+    private nonisolated static func extractForRefresh(_ snapshot: MacVocabularySnapshot) async -> DistilledBatch {
+        extractBatch(from: snapshot)
+    }
+
     func ingestMacMetadataSnapshot(_ snapshot: MacVocabularySnapshot, now: Date = Date()) {
-        guard isEnabled else { return }
+        guard acceptsInput, decisions.clearEpoch == nil else { return }
         let batch = Self.extractBatch(from: snapshot, now: now)
         ingestDistilledBatch(batch)
     }
 
     func ingestDistilledBatch(_ batch: DistilledBatch) {
-        guard isEnabled else { return }
+        guard acceptsInput, decisions.clearEpoch == nil, !Task.isCancelled else { return }
         var changed = false
         for idx in entries.indices where entries[idx].isFocused {
             if !batch.focusedKeys.contains(entries[idx].id) {
@@ -857,6 +946,7 @@ final class DictationWordRepository {
         var aggregated: [String: AggregatedItem] = [:]
         aggregated.reserveCapacity(batch.items.count)
         var orderedKeys: [String] = []
+        var orderedSet = Set<String>()
 
         for item in batch.items {
             let trimmed = DictationVocabularyExtractor.sanitizeTerm(item.canonical)
@@ -875,7 +965,13 @@ final class DictationWordRepository {
                 }
             }
             let key = trimmed.lowercased()
-            let focused = item.isFocused || batch.focusedKeys.contains(key)
+            guard !decisions.excludes(key) else { continue }
+            let fromWorkspace = Self.workspaceSources.contains(item.source)
+            let focused = fromWorkspace && (item.isFocused || batch.focusedKeys.contains(key))
+            if let previous = aggregated[key], previous.sources.isDisjoint(with: Self.workspaceSources) == fromWorkspace {
+                if fromWorkspace { continue }
+                aggregated[key] = nil
+            }
             if var existing = aggregated[key] {
                 existing.canonical = DictationVocabularyExtractor.preferredSpelling(
                     existing: existing.canonical,
@@ -890,7 +986,7 @@ final class DictationWordRepository {
                 if focused { existing.isFocused = true }
                 aggregated[key] = existing
             } else {
-                orderedKeys.append(key)
+                if orderedSet.insert(key).inserted { orderedKeys.append(key) }
                 aggregated[key] = AggregatedItem(
                     canonical: trimmed,
                     sources: [item.source],
@@ -906,6 +1002,14 @@ final class DictationWordRepository {
             guard let item = aggregated[key] else { continue }
             if let idx = entryIndexByID[key] {
                 var entry = entries[idx]
+                let existingIndependent = entry.sources.isDisjoint(with: Self.workspaceSources)
+                let incomingIndependent = item.sources.isDisjoint(with: Self.workspaceSources)
+                if existingIndependent && !incomingIndependent { continue }
+                if !existingIndependent && incomingIndependent {
+                    entry = DictationWordEntry(id: key, canonical: item.canonical, sources: [], aliases: [],
+                                               seenCount: 0, confirmationCount: 0, editLearnCount: 0,
+                                               appBundleIDs: [], lastSeenAt: item.seenAt)
+                }
                 let oldCanonical = entry.canonical
                 let oldSources = entry.sources
                 let oldSeenCount = entry.seenCount
@@ -976,6 +1080,7 @@ final class DictationWordRepository {
         // 1. User-focused folders and their contained filenames lead without arbitrary truncation.
         var focusedFolderSeen = Set<String>()
         for folderName in snapshot.focusedFolderNames {
+            if Task.isCancelled { break }
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: folderName, isDirectory: true, isCommonEnglishWord: isCommonEnglishWord
             ) where focusedFolderSeen.insert(term.lowercased()).inserted {
@@ -986,6 +1091,7 @@ final class DictationWordRepository {
 
         var focusedFileSeen = Set<String>()
         for fileName in snapshot.focusedFileNames {
+            if Task.isCancelled { break }
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: fileName, isDirectory: false, isCommonEnglishWord: isCommonEnglishWord
             ) where focusedFileSeen.insert(term.lowercased()).inserted {
@@ -996,6 +1102,7 @@ final class DictationWordRepository {
 
         // Focused Obsidian/Markdown file contents.
         for mdText in snapshot.focusedMarkdownTexts {
+            if Task.isCancelled { break }
             for term in DictationVocabularyExtractor.extractMarkdownTerms(
                 from: mdText, maxTerms: 60, isCommonEnglishWord: isCommonEnglishWord
             ) {
@@ -1006,6 +1113,7 @@ final class DictationWordRepository {
 
         // 2. Installed Mac apps & tools.
         for rawApp in snapshot.appTitles {
+            if Task.isCancelled { break }
             let trimmed = DictationVocabularyExtractor.sanitizeTerm(rawApp)
             guard !trimmed.isEmpty,
                   !DictationVocabularyExtractor.isSensitiveApp(bundleID: nil, appName: trimmed),
@@ -1032,6 +1140,7 @@ final class DictationWordRepository {
         // 3. Mac folder names across the entire system (higher signal for projects, courses & topics).
         var folderTermSeen = focusedFolderSeen
         for folderName in snapshot.folderNames {
+            if Task.isCancelled { break }
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: folderName, isDirectory: true, isCommonEnglishWord: isCommonEnglishWord
             ) where folderTermSeen.insert(term.lowercased()).inserted {
@@ -1042,6 +1151,7 @@ final class DictationWordRepository {
         // 4. Mac filenames across the entire system (metadata only — zero file contents touched).
         var fileTermSeen = focusedFileSeen
         for fileName in snapshot.fileNames {
+            if Task.isCancelled { break }
             for term in DictationVocabularyExtractor.extractFilenameTerms(
                 from: fileName, isDirectory: false, isCommonEnglishWord: isCommonEnglishWord
             ) where fileTermSeen.insert(term.lowercased()).inserted {
@@ -1051,6 +1161,7 @@ final class DictationWordRepository {
 
         // 5. Obsidian / Markdown notes (metadata + content when enabled by user).
         for mdText in snapshot.markdownTexts {
+            if Task.isCancelled { break }
             for term in DictationVocabularyExtractor.extractMarkdownTerms(
                 from: mdText, maxTerms: 60, isCommonEnglishWord: isCommonEnglishWord
             ) {
@@ -1060,6 +1171,7 @@ final class DictationWordRepository {
 
         // 6. In-app Notes & Snippets.
         for noteText in snapshot.noteTitlesAndSnippets {
+            if Task.isCancelled { break }
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(noteText) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: noteText, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
@@ -1070,6 +1182,7 @@ final class DictationWordRepository {
 
         // 7. Dictation & Meeting transcripts.
         for record in snapshot.dictationRecords {
+            if Task.isCancelled { break }
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(record.text) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: record.text, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
@@ -1080,6 +1193,7 @@ final class DictationWordRepository {
 
         // 8. AI Chat titles & recent non-sensitive snippets.
         for chatText in snapshot.chatTexts {
+            if Task.isCancelled { break }
             guard !DictationVocabularyExtractor.isSensitiveTextOrPath(chatText) else { continue }
             for term in DictationVocabularyExtractor.extractDistinctiveTerms(
                 from: chatText, maxTerms: 16, isCommonEnglishWord: isCommonEnglishWord
@@ -1103,22 +1217,42 @@ final class DictationWordRepository {
     }
 
     func removeEntry(id: String) {
-        discardRecoveryIndex()
-        entries.removeAll { $0.id == id }
+        guard let index = entryIndexByID[id], canWrite else { return }
+        invalidatePendingWork()
+        let removed = entries.remove(at: index)
+        let digest = decisions.digest(removed.canonical)
+        decisions.removed.insert(digest)
+        for i in entries.indices { entries[i].aliases.removeAll(where: decisions.excludes) }
         rebuildIndexes()
-        scheduleSave()
+        enqueueCurrentSnapshot(decision: true)
     }
 
     func clear() {
-        discardRecoveryIndex()
-        refreshGeneration &+= 1
-        refreshTask?.cancel()
-        refreshTask = nil
-        isRefreshing = false
+        guard canWrite else { return }
+        invalidatePendingWork()
         entries.removeAll()
         rebuildIndexes()
         lastRefreshedAt = nil
-        scheduleSave()
+        decisions.clearEpoch = UUID()
+        enqueueCurrentSnapshot(decision: true)
+    }
+
+    // No surviving workspace totals, affinity, recency or focus may influence later ranking.
+    func withdrawWorkspace() {
+        invalidatePendingWork()
+        entries = entries.compactMap(Self.independentEvidence)
+        lastRefreshedAt = nil
+        rebuildIndexes()
+    }
+
+    private nonisolated static func independentEvidence(_ entry: DictationWordEntry) -> DictationWordEntry? {
+        guard !entry.sources.isEmpty else { return nil }
+        guard !entry.sources.isDisjoint(with: workspaceSources) else { return entry }
+        guard entry.sources.contains(.learned), entry.editLearnCount > 0, !entry.aliases.isEmpty else { return nil }
+        return DictationWordEntry(
+            id: entry.id, canonical: entry.canonical, sources: [.learned], aliases: entry.aliases,
+            seenCount: 1, confirmationCount: 0, editLearnCount: entry.editLearnCount, appBundleIDs: [],
+            lastSeenAt: Date(timeIntervalSinceReferenceDate: 0), isFocused: false)
     }
 
     // MARK: - Internals
@@ -1152,9 +1286,16 @@ final class DictationWordRepository {
         }
 
         let key = trimmed.lowercased()
+        guard !decisions.excludes(key) else { return false }
         let sanitizedAlias = alias.map { DictationVocabularyExtractor.sanitizeTerm($0) }
+        if let sanitizedAlias, decisions.excludes(sanitizedAlias) { return false }
         if let idx = entryIndexByID[key] {
             var entry = entries[idx]
+            if !entry.sources.isDisjoint(with: Self.workspaceSources), !Self.workspaceSources.contains(source) {
+                entry = DictationWordEntry(id: key, canonical: trimmed, sources: [], aliases: [],
+                                           seenCount: 0, confirmationCount: 0, editLearnCount: 0,
+                                           appBundleIDs: [], lastSeenAt: seenAt)
+            }
             entry.canonical = DictationVocabularyExtractor.preferredSpelling(existing: entry.canonical, incoming: trimmed)
             entry.sources.insert(source)
             entry.seenCount += incrementSeen
@@ -1259,11 +1400,69 @@ final class DictationWordRepository {
 
     // MARK: - Persistence
 
-    private func loadFromDisk() {
-        guard FileManager.default.fileExists(atPath: fileURL.path),
-              let data = try? Data(contentsOf: fileURL),
-              let decoded = try? JSONDecoder().decode([DictationWordEntry].self, from: data)
-        else { return }
+    private func loadFromDisk(legacyURL: URL?) {
+        do {
+            let fileStd = fileURL.standardizedFileURL
+            if let legacyURL {
+                let legacyStd = legacyURL.standardizedFileURL
+                guard legacyStd != fileStd else { throw CocoaError(.fileReadCorruptFile) }
+                if let legacyMigrationURL {
+                    let markerStd = legacyMigrationURL.standardizedFileURL
+                    guard markerStd != fileStd, markerStd != legacyStd else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                }
+            }
+            let decoder = JSONDecoder()
+            let loaded = try snapshotQueue.sync { [fileURL, legacyMigrationURL] () throws -> (
+                marker: Data?, file: Data?, legacy: Data?
+            ) in
+                let marker = try legacyMigrationURL.flatMap { try Self.readIfPresent($0) }
+                let file = try Self.readIfPresent(fileURL)
+                let legacy = (file == nil && marker == nil)
+                    ? try legacyURL.flatMap { try Self.readIfPresent($0) }
+                    : nil
+                return (marker, file, legacy)
+            }
+            var hasMigrationMarker = false
+            if let markerData = loaded.marker {
+                let marker = try decoder.decode(MigrationMarker.self, from: markerData)
+                guard marker.version == 2 else { throw CocoaError(.fileReadCorruptFile) }
+                hasMigrationMarker = true
+            }
+            needsLegacyMigrationMarker = legacyMigrationURL != nil && !hasMigrationMarker
+
+            if let data = loaded.file {
+                if let saved = try? decoder.decode(Snapshot.self, from: data) {
+                    guard saved.version == 2, saved.decisions.removed.allSatisfy({ $0.count == 32 }) else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    decisions = saved.decisions
+                    restore(saved.entries.compactMap(Self.independentEvidence))
+                    if needsLegacyMigrationMarker { enqueueLegacyMarkerWrite() }
+                } else if legacyURL == nil {
+                    // Seeded fixtures use a trusted input array, never the app migration path.
+                    restore(try decoder.decode([DictationWordEntry].self, from: data))
+                } else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+            } else if !hasMigrationMarker, let data = loaded.legacy {
+                let original = try decoder.decode([DictationWordEntry].self, from: data)
+                restore(original.compactMap(Self.independentEvidence))
+                enqueueCurrentSnapshot(decision: true)
+            }
+        } catch {
+            canWrite = false
+            storageUnavailable = true
+            Self.logger.error("Word repository unavailable; preserving existing files")
+        }
+    }
+
+    private nonisolated static func readIfPresent(_ url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url) } catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    private func restore(_ decoded: [DictationWordEntry]) {
         // Scrub control bytes, empty/NUL-only legacy entries, ALL-CAPS/common English words, and noise tokens.
         var didMutate = false
         var cleaned: [DictationWordEntry] = []
@@ -1273,7 +1472,7 @@ final class DictationWordRepository {
 
         for var entry in decoded {
             let cleanCanonical = DictationVocabularyExtractor.sanitizeTerm(entry.canonical)
-            guard !cleanCanonical.isEmpty,
+            guard !cleanCanonical.isEmpty, !decisions.excludes(cleanCanonical),
                   cleanCanonical.rangeOfCharacter(from: .letters) != nil,
                   !DictationVocabularyExtractor.isSensitiveTextOrPath(cleanCanonical),
                   !DictationVocabularyExtractor.looksLikeSecretValue(cleanCanonical)
@@ -1287,7 +1486,7 @@ final class DictationWordRepository {
             var cleanAliases: [String] = []
             for rawAlias in entry.aliases {
                 let cleanAlias = DictationVocabularyExtractor.sanitizeTerm(rawAlias)
-                guard !cleanAlias.isEmpty,
+                guard !cleanAlias.isEmpty, !decisions.excludes(cleanAlias),
                       cleanAlias.caseInsensitiveCompare(cleanCanonical) != .orderedSame,
                       seenAliases.insert(cleanAlias.lowercased()).inserted
                 else {
@@ -1306,7 +1505,7 @@ final class DictationWordRepository {
                 cleanAliases.append(cleanAlias)
             }
 
-            if isLearnedOnly && cleanAliases.isEmpty {
+            if isLearnedOnly && cleanAliases.isEmpty && (entry.editLearnCount == 0 || !entry.aliases.isEmpty) {
                 didMutate = true
                 continue
             }
@@ -1381,30 +1580,114 @@ final class DictationWordRepository {
     }
 
     private func scheduleSave() {
-        let snapshot = entries
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(650))
-            guard let self, !Task.isCancelled else { return }
-            await Task.detached(priority: .utility) { [url = self.fileURL] in
-                Self.writeSnapshot(snapshot, to: url)
-            }.value
+            guard !Task.isCancelled else { return }
+            self?.enqueueCurrentSnapshot()
         }
     }
 
-    private func writeSnapshotSync(_ snapshot: [DictationWordEntry]) {
-        Self.writeSnapshot(snapshot, to: fileURL)
+    private var currentSnapshot: Snapshot { Snapshot(version: 2, entries: entries, decisions: decisions) }
+
+    private func enqueueCurrentSnapshot(decision: Bool = false) {
+        let markerURL = needsLegacyMigrationMarker ? legacyMigrationURL : nil
+        enqueueDiskTask(decision: decision, writesMarker: markerURL != nil) { [snapshot = currentSnapshot, fileURL] in
+            Self.writeSnapshot(snapshot, to: fileURL, migrationMarkerURL: markerURL)
+        }
     }
 
-    private nonisolated static func writeSnapshot(_ snapshot: [DictationWordEntry], to url: URL) {
+    private func enqueueLegacyMarkerWrite() {
+        if saveTask != nil {
+            enqueueCurrentSnapshot()
+            return
+        }
+        guard let markerURL = legacyMigrationURL else { return }
+        enqueueDiskTask(decision: false, writesMarker: true) {
+            Self.writeMigrationMarker(to: markerURL)
+        }
+    }
+
+    private func enqueueDiskTask(
+        decision: Bool,
+        writesMarker: Bool,
+        work: @escaping @Sendable () -> Bool
+    ) {
+        guard canWrite else { return }
+        saveTask?.cancel()
+        saveTask = nil
+        let ticket = UUID()
+        pendingDecision = ticket
+        if decision { savingDecision = true }
+        let result = AsyncStream<Bool>.makeStream()
+        snapshotQueue.async {
+            result.continuation.yield(work())
+            result.continuation.finish()
+        }
+        writeObserver = Task { [weak self] in
+            for await saved in result.stream {
+                self?.finishDecision(ticket, saved: saved, wroteMarker: writesMarker)
+            }
+        }
+    }
+
+    private func finishDecision(_ ticket: UUID?, saved: Bool, wroteMarker: Bool = false) {
+        if saved, wroteMarker { needsLegacyMigrationMarker = false }
+        guard ticket == pendingDecision else { return }
+        pendingDecision = nil
+        savingDecision = false
+        storageUnavailable = !saved
+        if !saved { invalidatePendingWork() }
+    }
+
+    // The single owner must drain submitted writes before handing off this file to another owner.
+    func drainSnapshotWrites() async {
+        await writeObserver?.value
+    }
+
+    private nonisolated static func writeSnapshot(
+        _ snapshot: Snapshot,
+        to url: URL,
+        migrationMarkerURL: URL? = nil
+    ) -> Bool {
         do {
-            let dir = url.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(snapshot)
-            try data.write(to: url, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            let persisted = Snapshot(version: snapshot.version, entries: snapshot.entries.compactMap(independentEvidence),
+                                     decisions: snapshot.decisions)
+            let data = try JSONEncoder().encode(persisted)
+            try writeAtomically(data, to: url)
+            if let migrationMarkerURL {
+                let marker = try JSONEncoder().encode(MigrationMarker(version: 2))
+                try writeAtomically(marker, to: migrationMarkerURL)
+            }
+            return true
         } catch {
-            logger.error("Failed to save dictation word repository: \(error.localizedDescription)")
+            logger.error("Unable to persist word repository; automatic refresh suspended")
+            return false
         }
+    }
+
+    private nonisolated static func writeMigrationMarker(to url: URL) -> Bool {
+        do {
+            let marker = try JSONEncoder().encode(MigrationMarker(version: 2))
+            try writeAtomically(marker, to: url)
+            return true
+        } catch {
+            logger.error("Unable to persist word repository; automatic refresh suspended")
+            return false
+        }
+    }
+
+    private nonisolated static func writeAtomically(_ data: Data, to url: URL) throws {
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let stage = dir.appending(path: UUID().uuidString + ".tmp")
+        guard FileManager.default.createFile(atPath: stage.path, contents: nil, attributes: [.posixPermissions: 0o600])
+        else { throw CocoaError(.fileWriteUnknown) }
+        defer { try? FileManager.default.removeItem(at: stage) }
+        let handle = try FileHandle(forWritingTo: stage)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+        guard rename(stage.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 }

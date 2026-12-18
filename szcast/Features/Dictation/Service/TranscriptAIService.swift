@@ -42,6 +42,8 @@ enum TranscriptAIService {
     }
 
     typealias AICleanupHandler = @Sendable (_ system: String, _ user: String) async throws -> String
+    typealias VocabularyConsentProvider = @Sendable (_ provider: DictationPolishProvider) async -> [String]
+    typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
     static func polishLongTranscript(
         _ text: String,
@@ -54,7 +56,10 @@ enum TranscriptAIService {
         ollamaBaseURL: String = "http://localhost:11434/v1",
         polisher: DictationS1Polisher,
         groq: GroqPolishService,
-        aiCleanup: AICleanupHandler? = nil
+        aiCleanup: AICleanupHandler? = nil,
+        canShareVocabulary: (@Sendable () async -> Bool)? = nil,
+        vocabularyProvider: VocabularyConsentProvider? = nil,
+        ollamaTransport: HTTPTransport? = nil
     ) async -> String {
         let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
         let wordLimit = (provider == .groq || provider == .aiDefault || provider == .ollama)
@@ -77,7 +82,10 @@ enum TranscriptAIService {
                 ollamaBaseURL: ollamaBaseURL,
                 polisher: polisher,
                 groq: groq,
-                aiCleanup: aiCleanup
+                aiCleanup: aiCleanup,
+                canShareVocabulary: canShareVocabulary,
+                vocabularyProvider: vocabularyProvider,
+                ollamaTransport: ollamaTransport
             )
             guard !Task.isCancelled else { return text }
             cleaned.append(DictationS1Settings.normalizeSentenceCapitalization(result))
@@ -96,7 +104,10 @@ enum TranscriptAIService {
         ollamaBaseURL: String,
         polisher: DictationS1Polisher,
         groq: GroqPolishService,
-        aiCleanup: AICleanupHandler?
+        aiCleanup: AICleanupHandler?,
+        canShareVocabulary: (@Sendable () async -> Bool)?,
+        vocabularyProvider: VocabularyConsentProvider?,
+        ollamaTransport: HTTPTransport?
     ) async -> String {
         func accepted(_ candidate: String?) -> String? {
             guard let candidate else { return nil }
@@ -106,74 +117,109 @@ enum TranscriptAIService {
             ) ? candidate : nil
         }
 
+        func resolvedTerms(for stepProvider: DictationPolishProvider) async -> [String] {
+            if let vocabularyProvider {
+                return await vocabularyProvider(stepProvider)
+            }
+            guard !vocabularyTerms.isEmpty else { return [] }
+            if stepProvider.permitsVocabulary(sharing: false) {
+                return vocabularyTerms
+            }
+            return await (canShareVocabulary?() ?? true) ? vocabularyTerms : []
+        }
+
         switch provider {
         case .localS1:
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let s1Terms = await resolvedTerms(for: .localS1)
+            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
                 return hit
             }
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let appleTerms = await resolvedTerms(for: .appleIntelligence)
+            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
                 return apple
             }
             return chunk
         case .aiDefault:
             if let aiCleanup {
+                let aiTerms = await resolvedTerms(for: .aiDefault)
                 let sys = s1Settings.effectiveSystemPrompt(for: chunk, isS1Mini: false)
-                let prompt = DictationS1Settings.wrappedTranscriptMessage(transcript: chunk, vocabularyTerms: vocabularyTerms)
+                let prompt = DictationS1Settings.wrappedTranscriptMessage(transcript: chunk, vocabularyTerms: aiTerms)
                 if let rawOut = try? await aiCleanup(sys, prompt),
                    let hit = accepted(DictationS1Polisher.cleanOutput(rawOut))
                 {
                     return hit
                 }
             }
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let s1Terms = await resolvedTerms(for: .localS1)
+            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
                 return hit
             }
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let appleTerms = await resolvedTerms(for: .appleIntelligence)
+            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
                 return apple
             }
             return chunk
         case .ollama:
+            let ollamaTerms = await resolvedTerms(for: .ollama)
             let sys = s1Settings.effectiveSystemPrompt(for: chunk, isS1Mini: false)
             let user = DictationS1Settings.normalizedUserMessage(
                 controlLine: s1Settings.controlLine,
                 transcript: chunk,
-                vocabularyTerms: vocabularyTerms,
+                vocabularyTerms: ollamaTerms,
                 isS1Mini: false
             )
             if let hit = accepted(
-                await polishWithLocalOllama(systemPrompt: sys, userMessage: user, model: ollamaModel, baseURL: ollamaBaseURL)
+                await polishWithLocalOllama(
+                    systemPrompt: sys, userMessage: user, model: ollamaModel, baseURL: ollamaBaseURL,
+                    transport: ollamaTransport
+                )
             ) {
                 return hit
             }
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let s1Terms = await resolvedTerms(for: .localS1)
+            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
                 return hit
             }
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let appleTerms = await resolvedTerms(for: .appleIntelligence)
+            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
                 return apple
             }
             return chunk
         case .appleIntelligence:
-            if let hit = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let appleTerms = await resolvedTerms(for: .appleIntelligence)
+            if let hit = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
                 return hit
             }
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let s1Terms = await resolvedTerms(for: .localS1)
+            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
                 return hit
             }
             return chunk
         case .groq:
+            let groqTerms = await resolvedTerms(for: .groq)
+            let groqShareCheck: (@Sendable () async -> Bool)? = if let canShareVocabulary {
+                canShareVocabulary
+            } else if let vocabularyProvider {
+                { !(await vocabularyProvider(.groq)).isEmpty }
+            } else {
+                nil
+            }
             if let rawGroq = try? await groq.polish(
                 chunk,
                 apiKey: groqAPIKey,
                 settings: s1Settings,
-                vocabularyTerms: vocabularyTerms,
-                model: groqModel
+                vocabularyTerms: groqTerms,
+                model: groqModel,
+                canShareVocabulary: groqShareCheck
             ), let hit = accepted(rawGroq) {
                 return hit
             }
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let s1Terms = await resolvedTerms(for: .localS1)
+            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
                 return hit
             }
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: vocabularyTerms)) {
+            let appleTerms = await resolvedTerms(for: .appleIntelligence)
+            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
                 return apple
             }
             return chunk
@@ -346,7 +392,8 @@ enum TranscriptAIService {
         systemPrompt: String,
         userMessage: String,
         model: String,
-        baseURL: String
+        baseURL: String,
+        transport: HTTPTransport? = nil
     ) async -> String? {
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedModel.isEmpty,
@@ -390,14 +437,20 @@ enum TranscriptAIService {
         guard let payload = try? JSONEncoder().encode(body) else { return nil }
         request.httpBody = payload
 
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-
-        guard let (data, response) = try? await session.data(for: request),
-              let http = response as? HTTPURLResponse,
+        let (data, response): (Data, URLResponse)
+        if let transport {
+            guard let pair = try? await transport(request) else { return nil }
+            (data, response) = pair
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+            let session = URLSession(configuration: config)
+            defer { session.invalidateAndCancel() }
+            guard let pair = try? await session.data(for: request) else { return nil }
+            (data, response) = pair
+        }
+        guard let http = response as? HTTPURLResponse,
               (200...299).contains(http.statusCode),
               let decoded = try? JSONDecoder().decode(Resp.self, from: data),
               let raw = decoded.choices.first?.message.content

@@ -73241,54 +73241,54 @@
         }
       }
     },
-    "Discovered from your Mac metadata, screen context, and continuous dictation feedback. Stored separately from Custom Terms.": {
+    "Discovered from your Mac metadata, screen context, and continuous dictation feedback. Removed words stay out of this repository. Clear pauses automatic scans until you choose Refresh Index. Custom Terms are separate.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aus Mac-Metadaten, Bildschirmkontext und fortlaufendem Diktat-Feedback ermittelt. Getrennt von eigenen Begriffen gespeichert."
+            "value": "Aus Mac-Metadaten, Bildschirmkontext und fortlaufendem Diktat-Feedback ermittelt. Entfernte Wörter bleiben aus diesem Wortarchiv ausgeschlossen. Löschen pausiert automatische Scans, bis Sie „Index aktualisieren“ wählen. Eigene Begriffe sind separat."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descubierto desde metadatos del Mac, contexto en pantalla y aprendizaje continuo del dictado. Se guarda aparte de Términos personalizados."
+            "value": "Descubierto desde metadatos del Mac, contexto en pantalla y aprendizaje continuo del dictado. Las palabras eliminadas quedan fuera de este repositorio. Borrar pausa los análisis automáticos hasta que elijas Actualizar índice. Términos personalizados es independiente."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Découvert depuis les métadonnées du Mac, le contexte à l'écran et le retour continu de dictée. Stocké séparément des termes personnalisés."
+            "value": "Découvert depuis les métadonnées du Mac, le contexte à l'écran et le retour continu de dictée. Les mots supprimés restent exclus de ce répertoire. Effacer met en pause les analyses automatiques jusqu'à ce que vous choisissiez Actualiser l'index. Termes personnalisés est séparé."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Macのメタデータ、画面コンテキスト、継続的なディクテーション学習から収集されます。カスタム用語とは別に保存されます。"
+            "value": "Macのメタデータ、画面コンテキスト、継続的なディクテーション学習から収集されます。削除した単語はこのリポジトリから除外されたままになります。「消去」を押すと「インデックスを更新」を選ぶまで自動スキャンが一時停止します。カスタム用語は別管理です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mac 메타데이터, 화면 컨텍스트 및 지속적인 받아쓰기 피드백에서 수집됩니다. 사용자 정의 용어와 별도로 저장됩니다."
+            "value": "Mac 메타데이터, 화면 컨텍스트 및 지속적인 받아쓰기 피드백에서 수집됩니다. 삭제한 단어는 이 저장소에서 계속 제외됩니다. 지우기를 누르면 색인 새로고침을 선택할 때까지 자동 스캔이 일시 중지됩니다. 사용자 지정 용어는 별도입니다."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descoberto nos metadados do Mac, contexto de tela e aprendizado contínuo de ditado. Armazenado separadamente dos Termos personalizados."
+            "value": "Descoberto nos metadados do Mac, contexto de tela e aprendizado contínuo de ditado. As palavras removidas permanecem fora deste repositório. Limpar pausa as verificações automáticas até você escolher Atualizar índice. Termos personalizados é separado."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Собрано из метаданных Mac, контекста экрана и обратной связи при диктовке. Хранится отдельно от пользовательских терминов."
+            "value": "Собрано из метаданных Mac, контекста экрана и обратной связи при диктовке. Удалённые слова не возвращаются в это хранилище. «Очистить» приостанавливает автоматическое сканирование, пока вы не выберете «Обновить индекс». Свои термины хранятся отдельно."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从 Mac 元数据、屏幕上下文与持续听写反馈中自动发现，并与自定义词条分开存储。"
+            "value": "从 Mac 元数据、屏幕上下文与持续听写反馈中自动发现。移除的词条不会再加入此词汇库。点击“清除”会暂停自动扫描，直到您选择“刷新索引”。自定义词汇独立存储。"
           }
         }
       }
@@ -168612,6 +168612,58 @@
         }
       }
     },
+    "Saving changes…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen werden gespeichert…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardando cambios…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrement des modifications…"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "変更を保存中…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "변경 사항 저장 중…"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvando alterações…"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сохранение изменений…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在保存更改…"
+          }
+        }
+      }
+    },
     "Saving…": {
       "localizations": {
         "de": {
@@ -218323,6 +218375,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "词汇库"
+          }
+        }
+      }
+    },
+    "Word storage is unavailable. Changes may not be saved. Automatic scans are paused.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wortspeicher nicht verfügbar. Änderungen werden möglicherweise nicht gespeichert. Automatische Scans sind pausiert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El almacenamiento de palabras no está disponible. Es posible que no se guarden los cambios. Los análisis automáticos están en pausa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le stockage des mots est indisponible. Les modifications risquent de ne pas être enregistrées. Les analyses automatiques sont en pause."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "単語ストレージを利用できません。変更が保存されない可能性があります。自動スキャンは一時停止しています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "단어 저장소를 사용할 수 없습니다. 변경 사항이 저장되지 않을 수 있습니다. 자동 스캔이 일시 중지되었습니다."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O armazenamento de palavras está indisponível. As alterações podem não ser salvas. As verificações automáticas estão pausadas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хранилище слов недоступно. Изменения могут не сохраниться. Автоматическое сканирование приостановлено."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "词库存储不可用。更改可能无法保存，自动扫描已暂停。"
           }
         }
       }

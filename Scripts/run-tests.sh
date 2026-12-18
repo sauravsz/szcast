@@ -433,6 +433,13 @@ run fallback-test          Szcast/Features/Launcher/Model/Fallback.swift \
                            Szcast/Platform/LocalizedResource.swift
 run dictionary-test        Szcast/Features/Dictionary/Model/DictionaryEntry.swift \
                            Szcast/Features/Dictionary/Model/DictionaryMarkup.swift
+run dictation-context-lifecycle-test \
+                           Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
+                           Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
+                           Szcast/Features/Dictation/Model/DictationContextRanking.swift \
+                           Szcast/Features/Dictation/Model/DictationContextGate.swift \
+                           Szcast/Features/Dictation/Service/DictationContextIndex.swift \
+                           Szcast/Features/Dictation/Service/DictationContextLookup.swift
 run dictation-context-ranking-test \
                            Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
                            Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
@@ -502,6 +509,11 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift \
                            Szcast/Features/Dictation/Service/DictationInsertionContext.swift \
                            Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
+                           Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
+                           Szcast/Features/Dictation/Model/DictationContextRanking.swift \
+                           Szcast/Features/Dictation/Model/DictationContextGate.swift \
+                           Szcast/Features/Dictation/Service/DictationContextIndex.swift \
+                           Szcast/Features/Dictation/Service/DictationContextLookup.swift \
                            Szcast/Features/Dictation/Service/DictationScreenContextService.swift \
                            Szcast/Features/Dictation/Service/DictationWordRepository.swift \
                            Szcast/Features/Dictation/Model/DictationUserPatterns.swift \
@@ -510,7 +522,6 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationHistoryStore.swift \
                            Szcast/Features/Dictation/Service/TranscriptAIService.swift \
                            Szcast/Features/Dictation/Service/DictationS1Polisher.swift \
-                           Szcast/Features/Dictation/Service/DictationS1Downloader.swift \
                            Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift \
                            Szcast/Features/Dictation/Model/OffMainModelTeardown.swift \
                            Szcast/Features/Dictation/Service/GroqAudioService.swift \

@@ -298,13 +298,23 @@ struct WordAtlasSection: View {
             trailingText: "\(coordinator.wordRepository.entries.count)",
             footer: """
                 Discovered from your Mac metadata, screen context, and continuous dictation feedback. \
-                Stored separately from Custom Terms.
+                Removed words stay out of this repository. Clear pauses automatic scans until you choose Refresh Index. \
+                Custom Terms are separate.
                 """
         ) {
+            if coordinator.wordRepository.storageUnavailable {
+                Text("Word storage is unavailable. Changes may not be saved. Automatic scans are paused.")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.rausch)
+            } else if coordinator.wordRepository.savingDecision {
+                Text("Saving changes…")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            }
             HStack(spacing: 8) {
                 Button {
                     if let provider = coordinator.macVocabularySourceProvider {
-                        coordinator.wordRepository.refreshNow(sourceProvider: provider)
+                        coordinator.wordRepository.refreshNow(resumeAfterClear: true, sourceProvider: provider)
                     }
                 } label: {
                     Label(
@@ -313,7 +323,8 @@ struct WordAtlasSection: View {
                     )
                 }
                 .buttonStyle(.brandSecondary(compact: true))
-                .disabled(coordinator.wordRepository.isRefreshing || !settings.dictationMacWordRepoEnabled)
+                .disabled(coordinator.wordRepository.isRefreshing || !settings.dictationMacWordRepoEnabled
+                          || coordinator.wordRepository.savingDecision || coordinator.wordRepository.storageUnavailable)
 
                 if !coordinator.wordRepository.entries.isEmpty {
                     Button(role: .destructive) {
@@ -322,6 +333,7 @@ struct WordAtlasSection: View {
                         Label("Clear", systemImage: "trash")
                     }
                     .buttonStyle(.brandSecondary(compact: true))
+                    .disabled(coordinator.wordRepository.savingDecision || coordinator.wordRepository.storageUnavailable)
                 }
 
                 Spacer()

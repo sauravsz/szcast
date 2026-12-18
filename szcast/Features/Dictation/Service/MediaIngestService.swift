@@ -152,7 +152,8 @@ final class MediaIngestService {
                             groqModel: settings.dictationGroqTranscriptionModel,
                             deepgramModel: settings.dictationDeepgramModel,
                             language: settings.dictationLanguage,
-                            keyterms: settings.dictationShareVocabulary ? dictionaryStore.promptVocabularyHint() : []
+                            keyterms: settings.dictationShareVocabulary ? dictionaryStore.promptVocabularyHint() : [],
+                            canShareVocabulary: { @MainActor in settings.dictationShareVocabulary }
                         )
                         timed = TimedTranscript(text: result.text)
                         usedModel = result.modelID

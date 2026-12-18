@@ -105,7 +105,9 @@ final class AppCore {
         windowController: windowController, paletteCoordinator: paletteCoordinator,
         palette: palette,
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) }, core: self)
+    @ObservationIgnored private var didCreateDictationCoordinator = false
     @ObservationIgnored private(set) lazy var dictationCoordinator: DictationCoordinator = {
+        didCreateDictationCoordinator = true
         let coordinator = DictationCoordinator(
             settings: settings, hotKeys: hotKeys, models: dictationModels, injector: textInjector,
             audioDucker: dictationAudioDucker,
@@ -1049,7 +1051,9 @@ final class AppCore {
     }
 
     func stopDictationForTermination() async {
-        if settings.dictationEnabled { dictationCoordinator.prepareForTermination() }
+        if didCreateDictationCoordinator || settings.dictationEnabled {
+            dictationCoordinator.prepareForTermination()
+        }
         DictationLlamaServerManager.shared.stop()
         dictationAudioDucker.restoreImmediately()
         await dictationAudioDucker.waitForTransition()
@@ -1094,7 +1098,9 @@ final class AppCore {
     }
 
     func prepareForTermination() {
-        if settings.dictationEnabled { dictationCoordinator.prepareForTermination() }
+        if didCreateDictationCoordinator || settings.dictationEnabled {
+            dictationCoordinator.prepareForTermination()
+        }
         DictationLlamaServerManager.shared.stop()
         settingsFile?.flush()
         clipboardTextIndexer?.stop()
@@ -1264,8 +1270,21 @@ final class AppCore {
             {
                 _ = $0.dictationEnabled
                 _ = $0.dictationMacWordRepoEnabled
+                _ = $0.dictationShareVocabulary
+                _ = $0.dictationScreenContextEnabled
+                _ = $0.dictationScreenOCREnabled
+                _ = $0.dictationInstantInsertion
             },
             reproject: { $0.applyDictationWordRepoSettings() })
+        track(
+            {
+                _ = $0.dictationWordRepoAutoScan
+                _ = $0.dictationWordRepoFolders
+                _ = $0.dictationWordRepoMarkdownEnabled
+                _ = $0.dictationWordRepoIncludeObsidianVaults
+                _ = $0.dictationWordRepoMarkdownFolders
+            },
+            reproject: { $0.dictationCoordinator.wordRepository.withdrawWorkspace() })
         track(
             {
                 _ = $0.notetakerEnabled
@@ -1395,7 +1414,11 @@ final class AppCore {
 
     private func applyDictationWordRepoSettings() {
         let repoEnabled = settings.dictationMacWordRepoEnabled
-        dictationCoordinator.wordRepository.isEnabled = repoEnabled
+        if didCreateDictationCoordinator || settings.dictationEnabled {
+            dictationCoordinator.wordRepository.isEnabled = repoEnabled
+            dictationCoordinator.syncContextConsent()
+            if !settings.dictationEnabled { dictationCoordinator.wordRepository.invalidatePendingWork() }
+        }
         if settings.dictationEnabled,
            repoEnabled,
            let provider = dictationCoordinator.macVocabularySourceProvider {
@@ -1768,7 +1791,7 @@ final class AppCore {
         let vocabEntries = autoScan
             ? fileIndexer.index.vocabularyEntries()
             : (snapshot: nil, addedFolders: [String](), addedFiles: [String]())
-        let collected = await Task.detached(priority: .utility) {
+        let collection = Task.detached(priority: .utility) {
             let fs = folderSnapshotProvider?() ?? Self.collectWholeMacFoldersAndFiles(
                 from: vocabEntries,
                 autoScan: autoScan,
@@ -1778,7 +1801,7 @@ final class AppCore {
             let md: (focused: [String], regular: [String])
             if let markdownProvider {
                 md = markdownProvider()
-            } else if markdownEnabled {
+            } else if markdownEnabled && !Task.isCancelled {
                 md = Self.collectMarkdownNotes(
                     folderScopes: folderScopes,
                     markdownFolders: markdownFolders,
@@ -1790,7 +1813,19 @@ final class AppCore {
                 md = (focused: [String](), regular: [String]())
             }
             return (fs: fs, md: md)
-        }.value
+        }
+        let collected = await withTaskCancellationHandler {
+            await collection.value
+        } onCancel: {
+            collection.cancel()
+        }
+        guard !Task.isCancelled, autoScan == settings.dictationWordRepoAutoScan,
+              folderScopes == settings.dictationWordRepoFolders, markdownEnabled == settings.dictationWordRepoMarkdownEnabled,
+              includeObsidianVaults == settings.dictationWordRepoIncludeObsidianVaults,
+              markdownFolders == settings.dictationWordRepoMarkdownFolders else {
+            if !Task.isCancelled { dictationCoordinator.wordRepository.withdrawWorkspace() }
+            return .init()
+        }
 
         return DictationWordRepository.MacVocabularySnapshot(
             appTitles: appTitles,

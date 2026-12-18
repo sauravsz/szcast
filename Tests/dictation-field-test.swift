@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Synchronization
 
 @main
 @MainActor
@@ -29,6 +30,8 @@ struct DictationFieldTest {
         try await testLongHoldRescueAndAutoStopGuard()
         try await testControlCharacterStrippingAndHealing()
         try await testCommandModeEditabilityAndWakeContext()
+        try await testContextLifecycleAndRankingInCoordinator()
+        try await testOutboundConsentAndTransportSpies()
         print("ALL PASSED")
     }
 
@@ -271,6 +274,29 @@ struct DictationFieldTest {
             try await wait { fixture.capture.isRecording }
             expect(fixture.coordinator.isHandsFreeLocked, "Rapid combo double-tap locks hands-free instead of stopping")
             expect(fixture.models.pending == nil, "Locked session keeps recording after second release")
+            fixture.coordinator.cancel()
+            try await wait { !fixture.capture.isRecording }
+        }
+
+        // 3. Injected secure input pauses shortcut recording without consulting host macOS state.
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.settings.dictationMode = .pushToTalk
+            fixture.settings.dictationDoubleTapToLock = true
+            fixture.hotKeys.dictationBinding = .init(shortcut: nil, holdKey: 63)
+            fixture.isSecureInput = true
+
+            fixture.coordinator.holdDoubleTapped()
+            try await Task.sleep(for: .milliseconds(20))
+            expect(!fixture.capture.isRecording && !fixture.panel.isVisible,
+                   "Injected secure input blocks shortcut recording")
+            expect(fixture.messages.last == String(localized: "Dictation is paused inside password fields"),
+                   "Injected secure input reports password-field pause message")
+
+            fixture.isSecureInput = false
+            fixture.coordinator.holdDoubleTapped()
+            try await wait { fixture.capture.isRecording }
             fixture.coordinator.cancel()
             try await wait { !fixture.capture.isRecording }
         }
@@ -683,7 +709,7 @@ struct DictationFieldTest {
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let suiteName = "com.sauravsz.szcast.nultest.\(UUID().uuidString)"
-        let isolatedDefaults = UserDefaults(suiteName: suiteName) ?? .standard
+        guard let isolatedDefaults = UserDefaults(suiteName: suiteName) else { fatalError("Missing fixture suite") }
         defer { UserDefaults().removePersistentDomain(forName: suiteName) }
 
         // 1. DictationDictionaryStore heals NUL-corrupted words & drops learned self-no-ops on load.
@@ -904,6 +930,654 @@ struct DictationFieldTest {
         )
     }
 
+    private static func testContextLifecycleAndRankingInCoordinator() async throws {
+        let nowClock = ContinuousClock.now
+        let fixedDate = Date(timeIntervalSince1970: 1_765_000_000)
+        let root = DictationSourcePolicy.ApprovedRoot(
+            id: .init(rawValue: "SyntheticRoot"), kind: .aiosWorkspace,
+            rawPath: "/example/Workspace", resolvedPath: "/example/Workspace"
+        )
+        let policyEnv = DictationSourcePolicy.Environment(
+            namespace: .init(bytes: Data(repeating: 0x33, count: 32)), roots: [root]
+        )
+        let policySettings = DictationSourcePolicy.Settings()
+        let descA = DictationSourcePolicy.SourceDescriptor(
+            sourceKind: .regularFile, rootID: root.id,
+            relativeComponents: ["AIOS — 1. Projects", "Aurora", "Plan.md"],
+            fileIdentity: .init(volumeID: "FixtureVol", fileNumber: 11),
+            size: 64, modifiedAt: fixedDate, policyRevision: 1, accessState: .readable,
+            pathEvidence: .init(hasSymlinkComponent: false, hasPackageComponent: false, isDatalessPlaceholder: false)
+        )
+        let descB = DictationSourcePolicy.SourceDescriptor(
+            sourceKind: .regularFile, rootID: root.id,
+            relativeComponents: ["AIOS — 1. Projects", "Boreal", "Plan.md"],
+            fileIdentity: .init(volumeID: "FixtureVol", fileNumber: 12),
+            size: 64, modifiedAt: fixedDate, policyRevision: 1, accessState: .readable,
+            pathEvidence: .init(hasSymlinkComponent: false, hasPackageComponent: false, isDatalessPlaceholder: false)
+        )
+        let docA = root.rawPath + "/" + descA.relativeComponents.joined(separator: "/")
+        let docB = root.rawPath + "/" + descB.relativeComponents.joined(separator: "/")
+
+        func makeContextIndexURL() throws -> (dir: URL, url: URL) {
+            let base = ProcessInfo.processInfo.environment["TMPDIR"].map {
+                URL(filePath: $0, directoryHint: .isDirectory)
+            } ?? FileManager.default.temporaryDirectory
+            let rawDir = base.appending(path: "szcast-field-ctx-\(UUID().uuidString)", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(
+                at: rawDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
+            )
+            let realDir: URL
+            if let ptr = realpath(rawDir.path, nil) {
+                defer { free(ptr) }
+                realDir = URL(filePath: String(cString: ptr), directoryHint: .isDirectory)
+            } else {
+                realDir = rawDir
+            }
+            return (realDir, realDir.appending(path: "dictation-context.sqlite", directoryHint: .notDirectory))
+        }
+
+        // 1. Denied paths (instant, raw, secure, bad OCR, no target/doc) skip index.
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            let (indexDir, indexURL) = try makeContextIndexURL()
+            defer { try? FileManager.default.removeItem(at: indexDir) }
+            let index = DictationContextIndex(configuration: .init(
+                url: indexURL, environment: policyEnv, settings: policySettings,
+                extractionVersion: 1, phoneticKey: { DictationCommonEnglishLexicon.phoneticKey($0) },
+                clock: { fixedDate }
+            ))
+            let lookupCount = Mutex(0)
+            let currentDocURL = Mutex<String?>(docA)
+            let currentUsedOCR = Mutex(false)
+            var currentForeground: NSRunningApplication? = NSRunningApplication.current
+            fixture.foregroundOverride = { currentForeground }
+            fixture.screenContextCapturer = { _, appName, bundleID, _ in
+                DictationScreenContext(
+                    appName: appName, bundleID: bundleID, windowTitle: "Plan.md",
+                    documentURL: currentDocURL.withLock { $0 }, selectedText: nil, surroundingText: nil,
+                    visibleScreenText: nil, terms: ["Cedar"], usedOCR: currentUsedOCR.withLock { $0 }
+                )
+            }
+            fixture.contextEnvironment = .init(
+                isEnabled: { true },
+                policyEnvironment: { policyEnv },
+                policySettings: { policySettings },
+                indexGeneration: { 1 },
+                resolveActiveDocument: { screen in
+                    guard let url = screen.documentURL else { return .init(documentURLString: nil) }
+                    let desc = url == docB ? descB : descA
+                    return .init(bundleID: screen.bundleID, appName: screen.appName,
+                                 windowTitle: screen.windowTitle, documentURLString: url, descriptor: desc)
+                },
+                lookup: { context, tokens, request in
+                    lookupCount.withLock { $0 += 1 }
+                    return try await index.shadowEvidence(for: context, tokens: tokens, request: request)
+                },
+                dateNow: { fixedDate },
+                maxLookupWait: .milliseconds(20)
+            )
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationScreenContextEnabled = true
+            fixture.settings.dictationMacWordRepoEnabled = true
+
+            let denialModes: [(String, () -> Void)] = [
+                ("instant", { fixture.settings.dictationInstantInsertion = true }),
+                ("disabled-repo", { fixture.settings.dictationMacWordRepoEnabled = false }),
+                ("disabled-screen", { fixture.settings.dictationScreenContextEnabled = false }),
+                ("secure", { fixture.isSecureInput = true }),
+                ("ocr-disallowed", { currentUsedOCR.withLock { $0 = true }; fixture.settings.dictationScreenOCREnabled = false }),
+                ("absent-target", { currentForeground = nil }),
+                ("absent-doc", { currentDocURL.withLock { $0 = nil } })
+            ]
+            for (label, mutate) in denialModes {
+                fixture.settings.dictationInstantInsertion = false
+                fixture.settings.dictationMacWordRepoEnabled = true
+                fixture.settings.dictationScreenContextEnabled = true
+                fixture.settings.dictationScreenOCREnabled = false
+                fixture.isSecureInput = false
+                currentForeground = NSRunningApplication.current
+                currentDocURL.withLock { $0 = docA }
+                currentUsedOCR.withLock { $0 = false }
+                mutate()
+                fixture.coordinator.pressed()
+                if label == "secure" {
+                    try await Task.sleep(for: .milliseconds(20))
+                    expect(!fixture.capture.isRecording, "Secure input blocks session")
+                    continue
+                }
+                try await wait { fixture.capture.isRecording }
+                fixture.coordinator.pressed()
+                try await wait { fixture.models.pending != nil }
+                fixture.models.finish("cedar")
+                try await wait { !fixture.panel.isVisible }
+                fixture.coordinator.cancel()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+
+            // Raw mode also avoids the context index.
+            fixture.settings.dictationInstantInsertion = false
+            fixture.settings.dictationMacWordRepoEnabled = true
+            fixture.settings.dictationScreenContextEnabled = true
+            currentForeground = NSRunningApplication.current
+            currentDocURL.withLock { $0 = docA }
+            fixture.coordinator.pressedSecondary()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressedSecondary()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("cedar")
+            try await wait { !fixture.panel.isVisible }
+            expect(lookupCount.withLock { $0 } == 0 && !FileManager.default.fileExists(atPath: indexURL.path),
+                   "Denied, instant, raw, secure, disallowed OCR, and absent paths never open the context index")
+            await index.close()
+        }
+
+        // 2. Stalled project A -> B keeps B only, and deadline + 1ms falls back fast.
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            let (indexDir, indexURL) = try makeContextIndexURL()
+            defer { try? FileManager.default.removeItem(at: indexDir) }
+            let index = DictationContextIndex(configuration: .init(
+                url: indexURL, environment: policyEnv, settings: policySettings,
+                extractionVersion: 1, phoneticKey: { DictationCommonEnglishLexicon.phoneticKey($0) },
+                clock: { fixedDate }
+            ))
+            try await index.replace(descA, terms: [.init("CedarDesk")], scanID: 1)
+            try await index.replace(descB, terms: [.init("CedarDisk")], scanID: 2)
+            let gen = try await index.snapshot().generation
+
+            var currentNow = nowClock
+            let activeDoc = Mutex(docA)
+            let stalledA = Mutex<CheckedContinuation<Void, Never>?>(nil)
+            let startedA = AsyncStream<Void>.makeStream()
+            let shouldStallA = Mutex(true)
+            fixture.nowOverride = { currentNow }
+            fixture.foregroundOverride = { NSRunningApplication.current }
+            fixture.screenContextCapturer = { _, appName, bundleID, _ in
+                DictationScreenContext(
+                    appName: appName, bundleID: bundleID, windowTitle: "Plan.md",
+                    documentURL: activeDoc.withLock { $0 }, selectedText: nil, surroundingText: nil,
+                    visibleScreenText: nil, terms: ["Cedar"], usedOCR: false
+                )
+            }
+            fixture.contextEnvironment = .init(
+                isEnabled: { true },
+                policyEnvironment: { policyEnv },
+                policySettings: { policySettings },
+                indexGeneration: { gen },
+                resolveActiveDocument: { screen in
+                    guard let url = screen.documentURL else { return .init(documentURLString: nil) }
+                    let desc = url == docB ? descB : descA
+                    return .init(bundleID: screen.bundleID, appName: screen.appName,
+                                 windowTitle: screen.windowTitle, documentURLString: url, descriptor: desc)
+                },
+                lookup: { context, tokens, request in
+                    if context.documentURLString == docA && shouldStallA.withLock({ $0 }) {
+                        startedA.continuation.yield(())
+                        await withCheckedContinuation { cont in
+                            stalledA.withLock { $0 = cont }
+                        }
+                    }
+                    return try await index.shadowEvidence(for: context, tokens: tokens, request: request)
+                },
+                dateNow: { fixedDate },
+                maxLookupWait: .milliseconds(80)
+            )
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationScreenContextEnabled = true
+            fixture.settings.dictationMacWordRepoEnabled = true
+            fixture.settings.dictationDestination = .copy
+            fixture.isolatedWordRepository.ingestDistilledBatch(.init(
+                items: [("CedarDesk", .markdown, nil, fixedDate, false),
+                        ("CedarDisk", .markdown, nil, fixedDate, false)],
+                focusedKeys: [], scannedAt: fixedDate
+            ))
+
+            // Start A and wait until lookup A is stalled.
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            var iter = startedA.stream.makeAsyncIterator()
+            _ = await iter.next()
+            fixture.coordinator.cancel()
+            try await wait { !fixture.capture.isRecording }
+
+            // Switch to B, release stalled A after B starts, and confirm B ranks CedarDisk.
+            activeDoc.withLock { $0 = docB }
+            shouldStallA.withLock { $0 = false }
+            Paster.copies.removeAll()
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            stalledA.withLock { let c = $0; $0 = nil; return c }?.resume()
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("check cedardusk today")
+            try await wait { !Paster.copies.isEmpty }
+            expect(Paster.copies.last?.contains("CedarDisk") == true
+                   && Paster.copies.last?.contains("CedarDesk") == false,
+                   "Stalled A -> B only applies B evidence (CedarDisk)")
+
+            // Stalled lookup falls back immediately at deadline + 1ms.
+            activeDoc.withLock { $0 = docA }
+            shouldStallA.withLock { $0 = true }
+            Paster.copies.removeAll()
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            _ = await iter.next()
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            currentNow = nowClock.advanced(by: .milliseconds(301))
+            fixture.models.finish("check cedardusk today")
+            try await wait { !Paster.copies.isEmpty }
+            stalledA.withLock { let c = $0; $0 = nil; return c }?.resume()
+            expect(Paster.copies.last?.contains("CedarDisk") == false,
+                   "At deadline + 1ms stalled lookup yields legacy result immediately")
+
+            // 4. setEnabled(false) and prepareForTermination invalidate active lookup cleanly.
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.setEnabled(false)
+            try await wait { !fixture.capture.isRecording }
+            fixture.coordinator.prepareForTermination()
+            await index.close()
+        }
+
+        // 3. Check 8/7/4/6 quotas, cap 48, blocked filter, and repo-slot project fit while live.
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            let (indexDir, indexURL) = try makeContextIndexURL()
+            defer { try? FileManager.default.removeItem(at: indexDir) }
+            let index = DictationContextIndex(configuration: .init(
+                url: indexURL, environment: policyEnv, settings: policySettings,
+                extractionVersion: 1, phoneticKey: { DictationCommonEnglishLexicon.phoneticKey($0) },
+                clock: { fixedDate }
+            ))
+            try await index.replace(descB, terms: [.init("CedarDisk")], scanID: 1)
+            let gen = try await index.snapshot().generation
+
+            let polishPaused = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+            let groqBodies = Mutex<[String]>([])
+            fixture.groqPolishOverride = GroqPolishService(transport: { req in
+                let body = String(bytes: req.httpBody ?? Data(), encoding: .utf8) ?? ""
+                groqBodies.withLock { $0.append(body) }
+                await withCheckedContinuation { cont in
+                    polishPaused.continuation.yield(cont)
+                    polishPaused.continuation.finish()
+                }
+                let reply = try JSONSerialization.data(withJSONObject: [
+                    "choices": [["message": ["content": "cedar"]]]
+                ])
+                guard let url = req.url,
+                      let resp = HTTPURLResponse(
+                          url: url, statusCode: 200, httpVersion: nil, headerFields: nil
+                      ) else {
+                    throw URLError(.badURL)
+                }
+                return (reply, resp)
+            })
+            fixture.nowOverride = { nowClock }
+            fixture.foregroundOverride = { NSRunningApplication.current }
+            fixture.screenContextCapturer = { _, appName, bundleID, _ in
+                DictationScreenContext(
+                    appName: appName, bundleID: bundleID, windowTitle: "Plan.md",
+                    documentURL: docB, selectedText: nil, surroundingText: nil,
+                    visibleScreenText: nil,
+                    terms: ["BlockedTerm"] + (1...12).map { "ScreenW\($0)" },
+                    usedOCR: false
+                )
+            }
+            fixture.contextEnvironment = .init(
+                isEnabled: { true },
+                policyEnvironment: { policyEnv },
+                policySettings: { policySettings },
+                indexGeneration: { gen },
+                resolveActiveDocument: { screen in
+                    guard let url = screen.documentURL else { return .init(documentURLString: nil) }
+                    return .init(bundleID: screen.bundleID, appName: screen.appName,
+                                 windowTitle: screen.windowTitle, documentURLString: url, descriptor: descB)
+                },
+                lookup: { context, tokens, request in
+                    try await index.shadowEvidence(for: context, tokens: tokens, request: request)
+                },
+                dateNow: { fixedDate },
+                maxLookupWait: .milliseconds(80)
+            )
+            let nowDate = Date()
+            fixture.isolatedWordRepository.ingestDistilledBatch(.init(
+                items: (1...12).map { ("RepoW\($0)", .markdown, nil, nowDate, true) },
+                focusedKeys: Set((1...12).map { "repow\($0)" }),
+                scannedAt: nowDate
+            ))
+            for idx in 1...12 {
+                fixture.isolatedDictionaryStore.addWord(canonical: "CustomW\(idx)")
+            }
+            let patternText = (1...8).map { "PatternW\($0)" }.joined(separator: " ")
+            fixture.isolatedPatternStore.ingestDictation(
+                recordID: UUID(), text: patternText, appBundleID: NSRunningApplication.current.bundleIdentifier
+            )
+            await fixture.isolatedPatternStore.flushForTesting()
+            fixture.isolatedDictionaryStore.blockWord(heard: "", canonical: "BlockedTerm")
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationScreenContextEnabled = true
+            fixture.settings.dictationMacWordRepoEnabled = true
+            fixture.settings.dictationS1Enabled = true
+            fixture.settings.dictationPolishProvider = .groq
+            fixture.settings.groqAPIKey = "groq-test-key"
+            fixture.settings.dictationShareVocabulary = true
+            fixture.settings.dictationDestination = .copy
+            Paster.copies.removeAll()
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("cedar")
+
+            var polishIter = polishPaused.stream.makeAsyncIterator()
+            let cont = await polishIter.next()
+            let merged = fixture.coordinator.mergedVocabularyHints(for: "cedar")
+            let sentBody = groqBodies.withLock { $0.first ?? "" }
+            cont?.resume()
+            try await wait { !Paster.copies.isEmpty }
+            let first25 = Array(merged.prefix(25))
+            expect(merged.count <= 48 && Set(merged).count == merged.count
+                   && !merged.contains("BlockedTerm") && !sentBody.contains("BlockedTerm"),
+                   "mergedVocabularyHints enforces cap 48, deduplication, and blocked word exclusion")
+            let customIn25 = first25.filter { $0.hasPrefix("CustomW") }.count
+            let screenIn25 = first25.filter { $0.hasPrefix("ScreenW") }.count
+            let patternIn25 = first25.filter { $0.hasPrefix("PatternW") }.count
+            let repoIn25 = first25.filter { $0.hasPrefix("RepoW") || $0 == "CedarDisk" }.count
+            expect(customIn25 == 8 && screenIn25 == 7 && patternIn25 == 4 && repoIn25 == 6
+                   && first25.contains("CedarDisk") && sentBody.contains("CedarDisk"),
+                   "First 25 merged hints keep exact 8/7/4/6 quotas with project terms inside repo slots")
+            await index.close()
+        }
+    }
+
+    private static func testOutboundConsentAndTransportSpies() async throws {
+        let okResp: @Sendable (URLRequest, Data) throws -> (Data, URLResponse) = { req, body in
+            guard let url = req.url,
+                  let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+                throw URLError(.badURL)
+            }
+            return (body, resp)
+        }
+
+        // 1. Deepgram stream start with consent revoked drops keyterms before connect.
+        do {
+            let capturedRequests = Mutex<[URLRequest]>([])
+            let session = DeepgramStreamingSession(socketFactory: { req in
+                capturedRequests.withLock { $0.append(req) }
+                return DeepgramStreamingSession.StreamSocket(
+                    resume: {},
+                    sendData: { _, done in done(nil) },
+                    sendText: { _ in },
+                    receive: { throw CancellationError() },
+                    cancel: { _, _ in }
+                )
+            })
+            let shareEnabled = Mutex(true)
+            let gate = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+            let startTask = Task {
+                await session.start(
+                    apiKey: "dg-key", model: "nova-3", language: "en",
+                    keyterms: ["CedarSecret"],
+                    canShareKeyterms: {
+                        await withCheckedContinuation { cont in
+                            gate.continuation.yield(cont)
+                            gate.continuation.finish()
+                        }
+                        return shareEnabled.withLock { $0 }
+                    }
+                )
+            }
+            var iter = gate.stream.makeAsyncIterator()
+            if let cont = await iter.next() {
+                shareEnabled.withLock { $0 = false }
+                cont.resume()
+            }
+            await startTask.value
+            let req = capturedRequests.withLock { $0.first }
+            let query = req?.url?.query() ?? ""
+            expect(req != nil && !query.contains("keyterm") && !query.contains("CedarSecret"),
+                   "Deepgram stream start re-checks consent before opening socket")
+            await session.cancel()
+        }
+
+        // 2. Deepgram stream miss -> REST fallback after sharing revoked sends zero keyterm/prompt.
+        do {
+            let streamRequests = Mutex<[URLRequest]>([])
+            let restRequests = Mutex<[URLRequest]>([])
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.deepgramStreamFactory = {
+                DeepgramStreamingSession(socketFactory: { req in
+                    streamRequests.withLock { $0.append(req) }
+                    return DeepgramStreamingSession.StreamSocket(
+                        resume: {},
+                        sendData: { _, done in done(nil) },
+                        sendText: { _ in throw URLError(.networkConnectionLost) },
+                        receive: { throw URLError(.networkConnectionLost) },
+                        cancel: { _, _ in }
+                    )
+                })
+            }
+            fixture.deepgramAudioOverride = DeepgramAudioService(transport: { req in
+                restRequests.withLock { $0.append(req) }
+                let json = Data("{\"results\":{\"channels\":[{\"alternatives\":[{\"transcript\":\"rest ok\"}]}]}}".utf8)
+                return try okResp(req, json)
+            })
+            fixture.isolatedDictionaryStore.addWord(canonical: "CedarSecret")
+            fixture.settings.dictationTranscriptionProvider = .cloud
+            fixture.settings.dictationCloudSpeechProvider = .deepgram
+            fixture.settings.deepgramAPIKey = "dg-test-key"
+            fixture.settings.dictationShareVocabulary = true
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .copy
+            Paster.copies.removeAll()
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            try await wait { !streamRequests.withLock { $0 }.isEmpty }
+            fixture.settings.dictationShareVocabulary = false
+            fixture.coordinator.pressed()
+            try await wait { !Paster.copies.isEmpty }
+            let restURL = restRequests.withLock { $0.first?.url?.absoluteString ?? "" }
+            expect(!restURL.isEmpty && !restURL.contains("keyterm") && !restURL.contains("CedarSecret"),
+                   "Deepgram stream miss -> REST fallback omits keyterms after revocation")
+        }
+
+        // 3. GroqAudioService and GroqPolishService re-check consent immediately before sending.
+        do {
+            let groqAudioBodies = Mutex<[Data]>([])
+            let groqAudio = GroqAudioService(transport: { req in
+                groqAudioBodies.withLock { $0.append(req.httpBody ?? Data()) }
+                return try okResp(req, Data("{\"text\":\"ok\"}".utf8))
+            })
+            let shareFlag = Mutex(true)
+            let samples = [Float](repeating: 0.1, count: 1_600)
+            _ = try await groqAudio.transcribe(
+                samples: samples, apiKey: "k", prompt: "Vocabulary: SecretTerm",
+                canShareVocabulary: {
+                    shareFlag.withLock { $0 = false }
+                    return false
+                }
+            )
+            let audioBody = groqAudioBodies.withLock { $0.first ?? Data() }
+            expect(!audioBody.isEmpty && audioBody.range(of: Data("SecretTerm".utf8)) == nil,
+                   "GroqAudioService omits prompt when consent is revoked before send")
+        }
+
+        // 4. Chunked polish re-checks consent between chunks across groq, aiDefault, ollama.
+        do {
+            let wordChunk = (1...1_700).map { "word\($0)" }.joined(separator: " ") + ". "
+            let twoChunkInput = wordChunk + (1...100).map { "tail\($0)" }.joined(separator: " ")
+            let groqBodies = Mutex<[String]>([])
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.groqPolishOverride = GroqPolishService(transport: { req in
+                let body = String(bytes: req.httpBody ?? Data(), encoding: .utf8) ?? ""
+                groqBodies.withLock { $0.append(body) }
+                let count = groqBodies.withLock { $0.count }
+                if count == 1 {
+                    Task { @MainActor in fixture.settings.dictationShareVocabulary = false }
+                }
+                let decoded = try JSONDecoder().decode(TestChatReq.self, from: req.httpBody ?? Data())
+                let userMsg = decoded.messages.last?.content ?? ""
+                let transcript = userMsg.split(separator: "\n", maxSplits: 1).last.map(String.init) ?? userMsg
+                let reply = try JSONSerialization.data(withJSONObject: [
+                    "choices": [["message": ["content": transcript]]]
+                ])
+                return try okResp(req, reply)
+            })
+            fixture.isolatedDictionaryStore.addWord(canonical: "ChunkTerm")
+            fixture.settings.dictationS1Enabled = true
+            fixture.settings.dictationPolishProvider = .groq
+            fixture.settings.groqAPIKey = "groq-test-key"
+            fixture.settings.dictationShareVocabulary = true
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .copy
+            Paster.copies.removeAll()
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish(twoChunkInput)
+            try await wait { !Paster.copies.isEmpty }
+            let calls = groqBodies.withLock { $0 }
+            expect(calls.count == 2 && calls[0].contains("ChunkTerm") && !calls[1].contains("ChunkTerm"),
+                   "Chunked Groq polish drops vocabulary on chunk 2 after mid-run revocation")
+
+            // Direct cascade check on aiDefault and ollama revocation between chunks.
+            let aiDefaultPrompts = Mutex<[String]>([])
+            let aiSharing = Mutex(true)
+            let outAI = await TranscriptAIService.polishLongTranscript(
+                twoChunkInput,
+                provider: .aiDefault,
+                s1Settings: .default,
+                vocabularyTerms: ["CascadeTerm"],
+                groqAPIKey: "",
+                groqModel: "openai/gpt-oss-120b",
+                polisher: DictationS1Polisher(),
+                groq: GroqPolishService(),
+                aiCleanup: { _, user in
+                    aiDefaultPrompts.withLock { $0.append(user) }
+                    if aiDefaultPrompts.withLock({ $0.count }) == 1 {
+                        aiSharing.withLock { $0 = false }
+                    }
+                    if let start = user.range(of: "<transcript>\n"), let end = user.range(of: "\n</transcript>") {
+                        return String(user[start.upperBound..<end.lowerBound])
+                    }
+                    return user
+                },
+                canShareVocabulary: { aiSharing.withLock { $0 } }
+            )
+            _ = outAI
+            let aiSent = aiDefaultPrompts.withLock { $0 }
+            expect(aiSent.count == 2 && aiSent[0].contains("CascadeTerm") && !aiSent[1].contains("CascadeTerm"),
+                   "aiDefault chunked polish stops sending vocabulary on subsequent chunks after revocation")
+
+            let ollamaPrompts = Mutex<[String]>([])
+            let ollamaSharing = Mutex(true)
+            _ = await TranscriptAIService.polishLongTranscript(
+                twoChunkInput,
+                provider: .ollama,
+                s1Settings: .default,
+                vocabularyTerms: ["OllamaTerm"],
+                groqAPIKey: "",
+                groqModel: "openai/gpt-oss-120b",
+                ollamaModel: "llama3.2",
+                polisher: DictationS1Polisher(),
+                groq: GroqPolishService(),
+                canShareVocabulary: { ollamaSharing.withLock { $0 } },
+                ollamaTransport: { req in
+                    let body = String(bytes: req.httpBody ?? Data(), encoding: .utf8) ?? ""
+                    ollamaPrompts.withLock { $0.append(body) }
+                    if ollamaPrompts.withLock({ $0.count }) == 1 {
+                        ollamaSharing.withLock { $0 = false }
+                    }
+                    let decoded = try JSONDecoder().decode(TestChatReq.self, from: req.httpBody ?? Data())
+                    let userMsg = decoded.messages.last?.content ?? ""
+                    let transcript = userMsg.components(separatedBy: "Transcript:\n").last ?? userMsg
+                    let reply = try JSONSerialization.data(withJSONObject: [
+                        "choices": [["message": ["content": transcript]]]
+                    ])
+                    return try okResp(req, reply)
+                }
+            )
+            let ollamaSent = ollamaPrompts.withLock { $0 }
+            expect(ollamaSent.count == 2 && ollamaSent[0].contains("OllamaTerm") && !ollamaSent[1].contains("OllamaTerm"),
+                   "Ollama chunked polish stops sending vocabulary on subsequent chunks after revocation")
+        }
+
+        // 5. File transcription excludes repo terms, rechecks consent; history stays local.
+        do {
+            let groqAudioCalls = Mutex<[Data]>([])
+            let groqPolishCalls = Mutex<[String]>([])
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.groqAudioOverride = GroqAudioService(transport: { req in
+                groqAudioCalls.withLock { $0.append(req.httpBody ?? Data()) }
+                return try okResp(req, Data("{\"text\":\"file spoken text\"}".utf8))
+            })
+            fixture.groqPolishOverride = GroqPolishService(transport: { req in
+                groqPolishCalls.withLock { $0.append(String(bytes: req.httpBody ?? Data(), encoding: .utf8) ?? "") }
+                let reply = try JSONSerialization.data(withJSONObject: [
+                    "choices": [["message": ["content": "File spoken text."]]]
+                ])
+                return try okResp(req, reply)
+            })
+            fixture.isolatedDictionaryStore.addWord(canonical: "DictOnlyTerm")
+            fixture.isolatedWordRepository.ingestDistilledBatch(.init(
+                items: [("RepoOnlySecret", .markdown, nil, Date(), true)],
+                focusedKeys: ["repoonlysecret"], scannedAt: Date()
+            ))
+            fixture.settings.dictationTranscriptionProvider = .cloud
+            fixture.settings.dictationCloudSpeechProvider = .groq
+            fixture.settings.dictationS1Enabled = true
+            fixture.settings.dictationPolishProvider = .groq
+            fixture.settings.groqAPIKey = "groq-test-key"
+            fixture.settings.dictationShareVocabulary = true
+
+            try? FileManager.default.createDirectory(at: fixture.isolatedDir, withIntermediateDirectories: true)
+            let wavURL = fixture.isolatedDir.appendingPathComponent("sample.wav")
+            let sine = (0..<3_200).map { Float(sin(Double($0) * 0.1)) * 0.25 }
+            DictationHistoryStore.writeWAV(samples: sine, to: wavURL)
+            await fixture.coordinator.executeFileTranscription(from: wavURL)
+
+            let sttBody = groqAudioCalls.withLock { $0.first ?? Data() }
+            let polishBody = groqPolishCalls.withLock { $0.first ?? "" }
+            expect(sttBody.range(of: Data("DictOnlyTerm".utf8)) != nil
+                   && sttBody.range(of: Data("RepoOnlySecret".utf8)) == nil,
+                   "File transcription permits dictionary terms when shared and excludes repo terms")
+            expect(polishBody.contains("DictOnlyTerm") && !polishBody.contains("RepoOnlySecret"),
+                   "File polish permits dictionary terms when shared and excludes repo terms")
+
+            // History retranscribe remains strictly local even when cloud & sharing are enabled.
+            let beforeAudio = groqAudioCalls.withLock { $0.count }
+            let beforePolish = groqPolishCalls.withLock { $0.count }
+            if let item = fixture.coordinator.historyStore.items.first {
+                let done = Task { @MainActor in
+                    try await wait { fixture.models.pending != nil }
+                    fixture.models.finish("local retranscribe")
+                }
+                fixture.coordinator.retranscribeHistoryItem(item, using: .redux)
+                try await done.value
+                try await Task.sleep(for: .milliseconds(30))
+            }
+            expect(groqAudioCalls.withLock { $0.count } == beforeAudio
+                   && groqPolishCalls.withLock { $0.count } == beforePolish,
+                   "History re-transcription makes zero outbound requests")
+        }
+    }
+
+    private struct TestChatReq: Decodable {
+        struct Msg: Decodable { let role: String; let content: String }
+        let messages: [Msg]
+    }
+
     /// The live poll sleeps longer than `wait` allows.
     private static func waitLong(until condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(8)
@@ -938,11 +1612,30 @@ struct DictationFieldTest {
         let hotKeys = HotKeyManager()
         let models = DictationModelStore()
         let queue = DeliveryQueue()
+        var isSecureInput = false
+        var foregroundOverride: (@MainActor () -> NSRunningApplication?)?
+        var nowOverride: (@MainActor () -> ContinuousClock.Instant)?
+        var screenContextCapturer: (@Sendable (
+            _ pid: pid_t, _ appName: String?, _ bundleID: String?, _ includeVisibleTree: Bool
+        ) -> DictationScreenContext)?
+        var screenContextOCREnricher: (@Sendable (
+            _ base: DictationScreenContext, _ pid: pid_t?, _ allowOCR: Bool,
+            _ hasScreenRecordingAccess: Bool, _ isSecureInputActive: Bool
+        ) async -> DictationScreenContext)?
+        var contextEnvironment: DictationCoordinator.ContextEnvironment?
+        var groqAudioOverride: GroqAudioService?
+        var deepgramAudioOverride: DeepgramAudioService?
+        var groqPolishOverride: GroqPolishService?
+        var deepgramStreamFactory: (@MainActor () -> DeepgramStreamingSession)?
+        var ollamaTransportOverride: TranscriptAIService.HTTPTransport?
         var messages: [String] = []
         private let isolatedSuiteName = "com.sauravsz.szcast.fieldtest.\(UUID().uuidString)"
         let isolatedDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("szcast-fieldtest-\(UUID().uuidString)")
-        lazy var isolatedDefaults: UserDefaults = UserDefaults(suiteName: isolatedSuiteName) ?? .standard
+        lazy var isolatedDefaults: UserDefaults = {
+            guard let defaults = UserDefaults(suiteName: isolatedSuiteName) else { fatalError("Missing fixture suite") }
+            return defaults
+        }()
         lazy var isolatedDictionaryStore: DictationDictionaryStore = {
             try? FileManager.default.createDirectory(at: isolatedDir, withIntermediateDirectories: true)
             let store = DictationDictionaryStore(
@@ -993,10 +1686,26 @@ struct DictationFieldTest {
             patternStore: isolatedPatternStore,
             voiceProfileStore: isolatedVoiceProfileStore,
             transformStore: isolatedTransformStore,
+            environment: .init(
+                target: { nil },
+                foreground: { [weak self] in self?.foregroundOverride?() },
+                feedback: { _ in },
+                isSecureInput: { [weak self] in self?.isSecureInput ?? false },
+                now: { [weak self] in self?.nowOverride?() ?? .now },
+                screenContextCapturer: screenContextCapturer,
+                screenContextOCREnricher: screenContextOCREnricher,
+                contextEnvironment: contextEnvironment,
+                groqAudio: groqAudioOverride,
+                deepgramAudio: deepgramAudioOverride,
+                groqPolish: groqPolishOverride,
+                deepgramStreamFactory: deepgramStreamFactory,
+                ollamaTransport: ollamaTransportOverride,
+                allowsModelDiscovery: false),
             confirmEnable: { false },
             showMessage: { [weak self] message, _ in self?.messages.append(message) })
 
         func cleanup() {
+            coordinator.prepareForTermination()
             isolatedPatternStore.prepareForTermination()
             isolatedWordRepository.prepareForTermination()
             isolatedVoiceProfileStore.prepareForTermination()
@@ -1083,6 +1792,12 @@ struct DictationFieldTest {
     }
 }
 
+// The real downloader schedules model cleanup at initialization, even with S1 disabled.
+@MainActor
+final class DictationS1Downloader {
+    func cancelDownload() {}
+}
+
 @MainActor
 final class AppSettings {
     var snippetsEnabled = false
@@ -1107,7 +1822,7 @@ final class AppSettings {
     var dictationS1Context = S1Context.general
     var dictationS1IdleRelease = DictationIdleRelease.tenMinutes
     var dictationPasteMode = DictationPasteMode.allAtOnce
-    var dictationLivePreviewEnabled = true
+    var dictationLivePreviewEnabled = false
     var dictationTranscriptionProvider = DictationTranscriptionProvider.local
     var dictationCloudSpeechProvider = DictationCloudSpeechProvider.groq
     var dictationPolishProvider = DictationPolishProvider.localS1
@@ -1125,7 +1840,7 @@ final class AppSettings {
     var dictationAutoLearnDictionary = true
     var dictationInstantInsertion = false
     var dictationShareVocabulary = false
-    var dictationScreenContextEnabled = true
+    var dictationScreenContextEnabled = false
     var dictationScreenOCREnabled = false
     var dictationMacWordRepoEnabled = true
     var dictationVoiceSubmit = true

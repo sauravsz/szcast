@@ -2,6 +2,8 @@ import Foundation
 import OSLog
 
 actor DeepgramAudioService {
+    typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DeepgramAudio")
     private static let endpoint = "https://api.deepgram.com/v1/listen"
     nonisolated static let ephemeralSession: URLSession = {
@@ -10,6 +12,11 @@ actor DeepgramAudioService {
         config.urlCache = nil
         return URLSession(configuration: config)
     }()
+    private let transport: Transport
+
+    init(transport: @escaping Transport = { try await DeepgramAudioService.ephemeralSession.data(for: $0) }) {
+        self.transport = transport
+    }
 
     enum DeepgramAudioError: LocalizedError {
         case missingAPIKey
@@ -40,7 +47,8 @@ actor DeepgramAudioService {
         apiKey: String,
         model: String = "nova-3",
         language: String? = nil,
-        keyterms: [String] = []
+        keyterms: [String] = [],
+        canShareVocabulary: (@Sendable () async -> Bool)? = nil
     ) async throws -> String {
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
@@ -64,11 +72,13 @@ actor DeepgramAudioService {
             items.append(URLQueryItem(name: "detect_language", value: "true"))
         }
 
-        let termParam = model.hasPrefix("nova-3") ? "keyterm" : "keywords"
-        for term in keyterms.prefix(25) {
-            let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                items.append(URLQueryItem(name: termParam, value: trimmed))
+        if !keyterms.isEmpty, await (canShareVocabulary?() ?? true) {
+            let termParam = model.hasPrefix("nova-3") ? "keyterm" : "keywords"
+            for term in keyterms.prefix(25) {
+                let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    items.append(URLQueryItem(name: termParam, value: trimmed))
+                }
             }
         }
         components.queryItems = items
@@ -85,7 +95,7 @@ actor DeepgramAudioService {
         request.timeoutInterval = 30.0
         request.httpBody = wavData
 
-        let (data, response) = try await Self.ephemeralSession.data(for: request)
+        let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else {
             throw DeepgramAudioError.decodingFailed
         }
@@ -166,9 +176,49 @@ actor DeepgramAudioService {
 
 /// Persistent Deepgram WebSocket client streaming live PCM16 frames during capture.
 actor DeepgramStreamingSession {
+    enum StreamMessage: Sendable {
+        case string(String)
+        case data(Data)
+        case other
+    }
+
+    struct StreamSocket: Sendable {
+        let resume: @Sendable () -> Void
+        let sendData: @Sendable (Data, @escaping @Sendable ((any Error)?) -> Void) -> Void
+        let sendText: @Sendable (String) async throws -> Void
+        let receive: @Sendable () async throws -> StreamMessage
+        let cancel: @Sendable (URLSessionWebSocketTask.CloseCode, Data?) -> Void
+    }
+
+    typealias SocketFactory = @Sendable (URLRequest) -> StreamSocket
+
+    private final class WebSocketBox: @unchecked Sendable {
+        // URLSessionWebSocketTask operations are thread-safe per Apple Foundation documentation.
+        let task: URLSessionWebSocketTask
+        init(_ task: URLSessionWebSocketTask) { self.task = task }
+    }
+
+    private static let liveSocketFactory: SocketFactory = { request in
+        let box = WebSocketBox(DeepgramAudioService.ephemeralSession.webSocketTask(with: request))
+        return StreamSocket(
+            resume: { box.task.resume() },
+            sendData: { data, completion in box.task.send(.data(data), completionHandler: completion) },
+            sendText: { text in try await box.task.send(.string(text)) },
+            receive: {
+                switch try await box.task.receive() {
+                case .string(let text): return .string(text)
+                case .data(let data): return .data(data)
+                @unknown default: return .other
+                }
+            },
+            cancel: { code, reason in box.task.cancel(with: code, reason: reason) }
+        )
+    }
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DeepgramStream")
     private static let maxPendingBytes = 160_000 // ~5s of 16 kHz mono PCM16 pre-connect buffer
-    private var task: URLSessionWebSocketTask?
+    private let socketFactory: SocketFactory
+    private var task: StreamSocket?
     private var receiveTask: Task<Void, Never>?
     private var transcripts: [String] = []
     private var failed = false
@@ -181,30 +231,43 @@ actor DeepgramStreamingSession {
     private var pendingBytes = 0
     private var droppedEarlyAudio = false
 
+    init(socketFactory: @escaping SocketFactory = DeepgramStreamingSession.liveSocketFactory) {
+        self.socketFactory = socketFactory
+    }
+
     func start(
         apiKey: String,
         model: String,
         language: String?,
-        keyterms: [String]
-    ) {
+        keyterms: [String],
+        canShareKeyterms: (@Sendable () async -> Bool)? = nil
+    ) async {
         guard !closed else { return }
+        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanKey.isEmpty else {
+            cancelPendingStartup()
+            return
+        }
+        let allowedKeyterms: [String]
+        if !keyterms.isEmpty {
+            let permitted = await (canShareKeyterms?() ?? true)
+            guard !closed else { return }
+            allowedKeyterms = permitted ? keyterms : []
+        } else {
+            allowedKeyterms = []
+        }
         receiveTask?.cancel()
         receiveTask = nil
-        task?.cancel(with: .normalClosure, reason: nil)
+        task?.cancel(.normalClosure, nil)
         task = nil
-        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanKey.isEmpty,
-              let url = DeepgramAudioService.streamingURL(model: model, language: language, keyterms: keyterms)
-        else {
-            failed = true
-            pendingFrames.removeAll(keepingCapacity: false)
-            pendingBytes = 0
+        guard let url = DeepgramAudioService.streamingURL(model: model, language: language, keyterms: allowedKeyterms) else {
+            cancelPendingStartup()
             return
         }
         var request = URLRequest(url: url)
         request.setValue("Token \(cleanKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 15
-        let ws = DeepgramAudioService.ephemeralSession.webSocketTask(with: request)
+        let ws = socketFactory(request)
         self.task = ws
         self.failed = false
         self.started = true
@@ -214,7 +277,7 @@ actor DeepgramStreamingSession {
         ws.resume()
 
         for frame in pendingFrames {
-            ws.send(.data(frame)) { [weak self] error in
+            ws.sendData(frame) { [weak self] error in
                 if error != nil {
                     Task { await self?.markFailed() }
                 }
@@ -233,7 +296,7 @@ actor DeepgramStreamingSession {
                     case .data(let data):
                         if let text = String(data: data, encoding: .utf8),
                             await self.handleMessageText(text) { return }
-                    @unknown default:
+                    case .other:
                         break
                     }
                 } catch {
@@ -242,6 +305,12 @@ actor DeepgramStreamingSession {
                 }
             }
         }
+    }
+
+    private func cancelPendingStartup() {
+        failed = true
+        pendingFrames.removeAll(keepingCapacity: false)
+        pendingBytes = 0
     }
 
     private static func pcm16Data(from samples: [Float]) -> Data {
@@ -274,7 +343,7 @@ actor DeepgramStreamingSession {
             droppedEarlyAudio = true
             return
         }
-        task.send(.data(data)) { [weak self] error in
+        task.sendData(data) { [weak self] error in
             if error != nil {
                 Task { await self?.markFailed() }
             }
@@ -288,7 +357,7 @@ actor DeepgramStreamingSession {
               let ws = task, let reader = receiveTask else { return nil }
         isFinishing = true
         do {
-            try await ws.send(.string("{\"type\":\"CloseStream\"}"))
+            try await ws.sendText("{\"type\":\"CloseStream\"}")
         } catch {
             return nil
         }
@@ -305,7 +374,7 @@ actor DeepgramStreamingSession {
             let first = await group.next() ?? false
             if !first {
                 reader.cancel()
-                ws.cancel(with: .goingAway, reason: nil)
+                ws.cancel(.goingAway, nil)
             }
             group.cancelAll()
             return first
@@ -329,7 +398,7 @@ actor DeepgramStreamingSession {
         isFinishing = false
         receiveTask?.cancel()
         receiveTask = nil
-        task?.cancel(with: .normalClosure, reason: nil)
+        task?.cancel(.normalClosure, nil)
         task = nil
         started = false
         droppedEarlyAudio = false
@@ -407,7 +476,8 @@ enum DictationCloudSpeechService {
         deepgramModel: String,
         language: String?,
         keyterms: [String] = [],
-        groqPrompt: String? = nil
+        groqPrompt: String? = nil,
+        canShareVocabulary: (@Sendable () async -> Bool)? = nil
     ) async throws -> (text: String, modelID: String) {
         switch provider {
         case .groq:
@@ -416,7 +486,8 @@ enum DictationCloudSpeechService {
                 apiKey: groqAPIKey,
                 model: groqModel,
                 language: language,
-                prompt: groqPrompt
+                prompt: groqPrompt,
+                canShareVocabulary: canShareVocabulary
             )
             return (text, groqModel)
         case .deepgram:
@@ -425,7 +496,8 @@ enum DictationCloudSpeechService {
                 apiKey: deepgramAPIKey,
                 model: deepgramModel,
                 language: language,
-                keyterms: keyterms
+                keyterms: keyterms,
+                canShareVocabulary: canShareVocabulary
             )
             return (text, deepgramModel)
         }

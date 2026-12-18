@@ -2,8 +2,15 @@ import Foundation
 import OSLog
 
 actor GroqPolishService {
+    typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "GroqPolish")
     private static let endpoint = URL(string: "https://api.groq.com/openai/v1/chat/completions")!
+    private let transport: Transport
+
+    init(transport: @escaping Transport = { try await URLSession.shared.data(for: $0) }) {
+        self.transport = transport
+    }
 
     enum GroqPolishError: LocalizedError {
         case missingAPIKey
@@ -31,18 +38,25 @@ actor GroqPolishService {
         apiKey: String,
         settings: DictationS1Settings,
         vocabularyTerms: [String] = [],
-        model: String = "openai/gpt-oss-120b"
+        model: String = "openai/gpt-oss-120b",
+        canShareVocabulary: (@Sendable () async -> Bool)? = nil
     ) async throws -> String {
         let trimmedTranscript = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTranscript.isEmpty else {
             return transcript
         }
 
+        let allowedTerms: [String]
+        if !vocabularyTerms.isEmpty {
+            allowedTerms = await (canShareVocabulary?() ?? true) ? vocabularyTerms : []
+        } else {
+            allowedTerms = []
+        }
         let isS1 = DictationS1Polisher.isS1Mini(model)
         let userMessage = DictationS1Settings.normalizedUserMessage(
             controlLine: settings.controlLine,
             transcript: trimmedTranscript,
-            vocabularyTerms: vocabularyTerms,
+            vocabularyTerms: allowedTerms,
             isS1Mini: isS1
         )
         let transcriptWordCount = trimmedTranscript.split(separator: " ").count
@@ -152,7 +166,7 @@ actor GroqPolishService {
         request.timeoutInterval = 20.0
         request.httpBody = try JSONEncoder().encode(body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await transport(request)
         guard let http = response as? HTTPURLResponse else {
             throw GroqPolishError.decodingFailed
         }

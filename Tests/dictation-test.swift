@@ -981,6 +981,8 @@ struct DictationTest {
             appBundleID: "com.tinyspeck.slackmacgap"
         )
         await testRecoveryIndex(in: repoURL.deletingLastPathComponent())
+        await testRefreshInvalidation(in: repoURL.deletingLastPathComponent())
+        await testStorageDecisions(in: repoURL.deletingLastPathComponent())
         let rankingDate = Date()
         let ranked = await repo.rankedRecoveryCandidates(
             for: "com.tinyspeck.slackmacgap", screenTerms: ["Subramanian"], transcript: "ping sarab", now: rankingDate)
@@ -2064,6 +2066,229 @@ struct DictationTest {
         )
 
         print("Dictation text formatting passed")
+    }
+
+    @MainActor
+    private static func testRefreshInvalidation(in directory: URL) async {
+        for action in ["remove", "disable", "withdraw", "clear", "terminate"] {
+            let url = directory.appending(path: "refresh-\(UUID()).json")
+            let repo = DictationWordRepository(fileURL: url)
+            defer {
+                repo.prepareForTermination()
+                try? FileManager.default.removeItem(at: url)
+            }
+            let now = Date(timeIntervalSince1970: 1_800_000_000)
+            repo.ingestDistilledBatch(.init(
+                items: [("CedarDesk", .markdown, nil, now, true)], focusedKeys: ["cedardesk"], scannedAt: now))
+            assertTrue(repo.entries.contains { $0.id == "cedardesk" }, "Fixture must exist before \(action)")
+            let started = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+            let finished = AsyncStream<Bool>.makeStream()
+            let pendingRefresh = repo.refreshNow {
+                await withCheckedContinuation { pause in
+                    started.continuation.yield(pause)
+                    started.continuation.finish()
+                }
+                finished.continuation.yield(Task.isCancelled)
+                finished.continuation.finish()
+                return .init(appTitles: ["CedarDesk", "StaleFixture"])
+            }
+            guard let refresh = pendingRefresh else { fatalError("Refresh never started") }
+            var iterator = started.stream.makeAsyncIterator()
+            guard let pause = await iterator.next() else { fatalError("Missing refresh barrier") }
+            switch action {
+            case "remove": repo.removeEntry(id: "cedardesk")
+            case "disable":
+                repo.isEnabled = false
+                repo.isEnabled = true
+            case "withdraw": repo.withdrawWorkspace()
+            case "clear": repo.clear()
+            default: repo.prepareForTermination()
+            }
+            let expected = repo.entries.map(\.id)
+            let timestamp = repo.lastRefreshedAt
+            assertTrue(!repo.isRefreshing, "\(action) releases the refresh slot immediately")
+            pause.resume()
+            await refresh.value
+            for await cancelled in finished.stream {
+                assertTrue(cancelled, "\(action) cancels the suspended source provider")
+            }
+            assertTrue(repo.entries.map(\.id) == expected, "A stale refresh cannot repopulate after \(action)")
+            assertTrue(repo.lastRefreshedAt == timestamp, "A stale refresh cannot mark \(action) fresh")
+            if action == "remove" || action == "clear" {
+                assertTrue(!expected.contains("cedardesk"), "\(action) removed the fixture")
+                await repo.drainSnapshotWrites()
+                struct Saved: Decodable { let version: Int; let entries: [DictationWordEntry] }
+                let snapshot = try? JSONDecoder().decode(Saved.self, from: Data(contentsOf: url))
+                assertTrue(snapshot?.version == 2 && snapshot?.entries.isEmpty == true,
+                           "Missing, corrupt or stale snapshot after \(action)")
+                let reopened = DictationWordRepository(fileURL: url)
+                assertTrue(reopened.entries.isEmpty, "Snapshot flush resurrected a removed entry after \(action)")
+            }
+        }
+    }
+
+    @MainActor
+    private static func testStorageDecisions(in directory: URL) async {
+        let root = directory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let legacy = root.appending(path: "legacy.json")
+        let current = root.appending(path: "current.json")
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func entry(_ name: String, _ sources: Set<DictationWordSource>, _ aliases: [String] = []) -> DictationWordEntry {
+            DictationWordEntry(id: name.lowercased(), canonical: name, sources: sources, aliases: aliases,
+                               seenCount: 57, confirmationCount: 28, editLearnCount: aliases.count,
+                               appBundleIDs: ["org.example.synthetic"], lastSeenAt: now, isFocused: true)
+        }
+        let seed = [entry("CedarDesk", [.file, .markdown]), entry("MaplePlan", [.app]),
+                    entry("Saurav", [.markdown, .learned], ["sarab"]), entry("RiverWorks", [.note, .folder])]
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+            let original = try JSONEncoder().encode(seed)
+            try original.write(to: legacy)
+            let repo = DictationWordRepository(fileURL: current, legacyURL: legacy)
+            await repo.drainSnapshotWrites()
+            assertTrue(!repo.storageUnavailable && Set(repo.entries.map(\.id)) == ["mapleplan", "saurav"],
+                       "Migration keeps independent words, not ambiguous source totals")
+            let learned = repo.entries.first { $0.id == "saurav" }
+            assertTrue(learned?.aliases == ["sarab"] && learned?.sources == [.learned] && learned?.seenCount == 1
+                       && learned?.confirmationCount == 0 && learned?.appBundleIDs.isEmpty == true
+                       && learned?.isFocused == false && learned?.lastSeenAt != now, "Only the learned pair survives")
+            let fresh = DictationWordRepository.DistilledBatch(
+                items: [("CedarDesk", .markdown, nil, now, true), ("MaplePlan", .file, nil, now, true)],
+                focusedKeys: ["cedardesk", "mapleplan"], scannedAt: now)
+            repo.ingestDistilledBatch(fresh)
+            assertTrue(repo.entries.contains { $0.id == "cedardesk" }, "Current, authorized observations can rebuild")
+            repo.withdrawWorkspace()
+            assertTrue(Set(repo.entries.map(\.id)) == ["mapleplan", "saurav"], "Withdrawal preserves independent evidence")
+            repo.removeEntry(id: "mapleplan")
+            await repo.drainSnapshotWrites()
+            let reopened = DictationWordRepository(fileURL: current, legacyURL: legacy)
+            reopened.ingestDistilledBatch(fresh)
+            reopened.ingestMacMetadataSnapshot(.init(appTitles: ["MaplePlan"]))
+            reopened.learnCorrection(original: "maple plan", corrected: "MaplePlan")
+            assertTrue(!reopened.entries.contains { $0.id == "mapleplan" }, "Removed term reappeared after restart")
+            assertTrue(reopened.entries.contains { $0.id == "saurav" }, "Removal erased an unrelated correction")
+            reopened.clear()
+            await reopened.drainSnapshotWrites()
+            let cleared = DictationWordRepository(fileURL: current, legacyURL: legacy)
+            cleared.refreshIfNeeded(minimumInterval: 0) { fatalError("Clear allowed automatic rescan") }
+            assertTrue(!cleared.isRefreshing && cleared.entries.isEmpty, "Clear survived restart without legacy fallback")
+            let rebuild = cleared.refreshNow(resumeAfterClear: true) { .init(appTitles: ["MaplePlan", "CedarDesk"]) }
+            await rebuild?.value
+            assertTrue(cleared.entries.contains { $0.id == "cedardesk" } && !cleared.entries.contains { $0.id == "mapleplan" },
+                       "Explicit rescan honors prior removal decisions")
+            cleared.prepareForTermination()
+            let damaged = Data("invalid".utf8)
+            try damaged.write(to: current)
+            let failed = DictationWordRepository(fileURL: current, legacyURL: legacy)
+            failed.prepareForTermination()
+            let unchanged = try Data(contentsOf: current)
+            let preserved = try Data(contentsOf: legacy)
+            assertTrue(failed.storageUnavailable && failed.entries.isEmpty && unchanged == damaged && preserved == original,
+                       "Read failure must preserve both files and reject stale legacy fallback")
+            let blocked = root.appending(path: "blocked.json")
+            let writer = DictationWordRepository(fileURL: blocked)
+            writer.ingestDistilledBatch(fresh)
+            try FileManager.default.createDirectory(at: blocked, withIntermediateDirectories: false)
+            writer.clear()
+            await writer.drainSnapshotWrites()
+            let retry = writer.refreshNow(resumeAfterClear: true) { fatalError("Failed write allowed rescan") }
+            assertTrue(writer.storageUnavailable && retry == nil, "Failed decision write must fail closed")
+
+            // Deleting v2 after migration keeps legacy untouched without resurrecting it.
+            let isolated = root.appending(path: "resurrection", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: isolated, withIntermediateDirectories: false)
+            let isolatedLegacy = isolated.appending(path: "legacy.json")
+            let isolatedCurrent = isolated.appending(path: "current.json")
+            let isolatedMarker = isolatedCurrent.appendingPathExtension("legacy-migrated")
+            try original.write(to: isolatedLegacy)
+            let first = DictationWordRepository(fileURL: isolatedCurrent, legacyURL: isolatedLegacy)
+            await first.drainSnapshotWrites()
+            assertTrue(FileManager.default.fileExists(atPath: isolatedMarker.path),
+                       "Initial legacy migration must commit a completion marker")
+            first.removeEntry(id: "mapleplan")
+            first.clear()
+            await first.drainSnapshotWrites()
+            try FileManager.default.removeItem(at: isolatedCurrent)
+            let afterDelete = DictationWordRepository(fileURL: isolatedCurrent, legacyURL: isolatedLegacy)
+            assertTrue(!afterDelete.storageUnavailable && afterDelete.entries.isEmpty,
+                       "Deleting v2 after migration must not resurrect legacy entries")
+            let isolatedPreserved = try Data(contentsOf: isolatedLegacy)
+            assertTrue(isolatedPreserved == original,
+                       "Legacy JSON must stay untouched across migration and deletion")
+
+            // Upgrading pre-marker v2 commits the marker so later v2 deletion cannot resurrect.
+            try FileManager.default.removeItem(at: isolatedMarker)
+            afterDelete.ingestDistilledBatch(fresh)
+            afterDelete.prepareForTermination()
+            assertTrue(!afterDelete.entries.isEmpty && FileManager.default.fileExists(atPath: isolatedCurrent.path)
+                       && !FileManager.default.fileExists(atPath: isolatedMarker.path),
+                       "Pre-marker v2 fixture written")
+            let upgraded = DictationWordRepository(fileURL: isolatedCurrent, legacyURL: isolatedLegacy)
+            await upgraded.drainSnapshotWrites()
+            assertTrue(FileManager.default.fileExists(atPath: isolatedMarker.path),
+                       "Existing v2 store must backfill migration completion marker")
+            upgraded.clear()
+            await upgraded.drainSnapshotWrites()
+            try FileManager.default.removeItem(at: isolatedCurrent)
+            let postUpgradeDelete = DictationWordRepository(fileURL: isolatedCurrent, legacyURL: isolatedLegacy)
+            assertTrue(!postUpgradeDelete.storageUnavailable && postUpgradeDelete.entries.isEmpty,
+                       "Deleting v2 after pre-marker upgrade must not resurrect legacy entries")
+
+            // Corrupt completion marker fails closed instead of falling back to legacy JSON.
+            try Data("corrupt".utf8).write(to: isolatedMarker)
+            let corrupt = DictationWordRepository(fileURL: isolatedCurrent, legacyURL: isolatedLegacy)
+            corrupt.prepareForTermination()
+            let corruptPreserved = try Data(contentsOf: isolatedLegacy)
+            assertTrue(corrupt.storageUnavailable && corrupt.entries.isEmpty && corruptPreserved == original,
+                       "Corrupt migration marker must fail closed and preserve legacy JSON")
+
+            // Unwritable completion marker fails closed rather than dropping migration durability.
+            let blockedMarkerRoot = root.appending(path: "blocked-marker", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: blockedMarkerRoot, withIntermediateDirectories: false)
+            let blockedMarkerCurrent = blockedMarkerRoot.appending(path: "current.json")
+            let blockedMarkerLegacy = blockedMarkerRoot.appending(path: "legacy.json")
+            try original.write(to: blockedMarkerLegacy)
+            try FileManager.default.createDirectory(
+                at: blockedMarkerCurrent.appendingPathExtension("legacy-migrated"),
+                withIntermediateDirectories: false
+            )
+            let blockedMigration = DictationWordRepository(
+                fileURL: blockedMarkerCurrent,
+                legacyURL: blockedMarkerLegacy
+            )
+            await blockedMigration.drainSnapshotWrites()
+            assertTrue(blockedMigration.storageUnavailable,
+                       "Unwritable migration marker must fail closed")
+
+            // Immediate reopen without draining waits behind in-flight writes on the same URL.
+            let raceRoot = root.appending(path: "same-url-race", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: raceRoot, withIntermediateDirectories: false)
+            let raceLegacy = raceRoot.appending(path: "legacy.json")
+            let raceCurrent = raceRoot.appending(path: "current.json")
+            try original.write(to: raceLegacy)
+            let seededRepo = DictationWordRepository(fileURL: raceCurrent, legacyURL: raceLegacy)
+            await seededRepo.drainSnapshotWrites()
+            seededRepo.ingestDistilledBatch(fresh)
+            seededRepo.removeEntry(id: "mapleplan")
+            let immediateAfterRemove = DictationWordRepository(fileURL: raceCurrent, legacyURL: raceLegacy)
+            assertTrue(!immediateAfterRemove.entries.contains { $0.id == "mapleplan" },
+                       "Immediate reopen without drain must honor pending remove decision")
+            assertTrue(immediateAfterRemove.entries.contains { $0.id == "saurav" },
+                       "Immediate reopen preserves unrelated independent corrections")
+            immediateAfterRemove.clear()
+            let immediateAfterClear = DictationWordRepository(fileURL: raceCurrent, legacyURL: raceLegacy)
+            immediateAfterClear.refreshIfNeeded(minimumInterval: 0) {
+                fatalError("Immediate reopen after clear allowed automatic rescan")
+            }
+            assertTrue(!immediateAfterClear.isRefreshing && immediateAfterClear.entries.isEmpty,
+                       "Immediate reopen without drain must honor pending clear decision")
+            await seededRepo.drainSnapshotWrites()
+            await immediateAfterRemove.drainSnapshotWrites()
+            await immediateAfterClear.drainSnapshotWrites()
+        } catch {
+            fatalError("Synthetic storage fixture could not complete: \(error)")
+        }
     }
 
     @MainActor

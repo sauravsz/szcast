@@ -677,7 +677,8 @@ final class MeetingNotetakerCoordinator {
                 groqModel: settings.dictationGroqTranscriptionModel,
                 deepgramModel: settings.dictationDeepgramModel,
                 language: settings.dictationLanguage,
-                keyterms: settings.dictationShareVocabulary ? dictionaryStore.promptVocabularyHint() : []
+                keyterms: settings.dictationShareVocabulary ? dictionaryStore.promptVocabularyHint() : [],
+                canShareVocabulary: { @MainActor [weak self] in self?.settings.dictationShareVocabulary == true }
             )
             return TimedTranscript(text: result.text)
         }
