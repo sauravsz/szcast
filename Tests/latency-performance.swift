@@ -34,6 +34,13 @@ struct LatencyPerformance {
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
 
+        #if !PRE_RELIABILITY && !PHASE_ONE
+        if CommandLine.arguments.contains("--compare-prefix") {
+            print("stage,entries,n,median_ms,p95_ms,max_ms,total_hits")
+            for size in [100, 1_000, 5_000] { await comparePrefix(size) }
+            return
+        }
+        #endif
         print("# launcher_coverage=model-only (LauncherOrder.ranked + EntryNaming; AppIndex excluded)")
         print("stage,entries,n,median_ms,p95_ms,max_ms,total_hits")
         for size in [1_000, 5_000] { await launcher(size) }
@@ -214,6 +221,49 @@ struct LatencyPerformance {
     }
 
     #if !PRE_RELIABILITY && !PHASE_ONE
+    private static func comparePrefix(_ size: Int) async {
+        let items = makeLauncherItems(size: size)
+        let reverse = CommandLine.arguments.contains("--reverse")
+        let ceMatches = LauncherOrderReference.ranked(
+            items, rawQuery: "ce", sensitivity: .default, limit: size, profile: \.profile, signals: \.signals).count
+        let workloads: [(String, [String], Int)] = [
+            ("mixed", queries, 200), ("a", ["a"], 200), ("ce", ["ce"], 200), ("cedar", ["cedar"], 200),
+            ("ce_1", ["ce"], 1), ("ce_10", ["ce"], 10), ("ce_all", ["ce"], size + 1),
+            ("ce_half", ["ce"], ceMatches / 2), ("ce_near", ["ce"], ceMatches * 95 / 100)
+        ]
+        func rank(_ query: String, _ limit: Int, bounded: Bool) -> [Command] {
+            LauncherOrder.ranked(
+                items, query: .init(query), sensitivity: .default, limit: limit,
+                useBoundedPrefix: bounded, profile: \.profile, signals: \.signals)
+        }
+        for (name, inputs, limit) in workloads {
+            var selectedCount = 0
+            for query in inputs {
+                let expected = LauncherOrderReference.ranked(
+                    items, rawQuery: query, sensitivity: .default, limit: limit,
+                    profile: \.profile, signals: \.signals).map(\.id)
+                precondition(rank(query, limit, bounded: false).map(\.id) == expected, "Full sort mismatch: \(query)")
+                let selected = LauncherOrder.ranked(
+                    items, query: .init(query), sensitivity: .default, limit: limit, useBoundedPrefix: true,
+                    observeSelection: { count, bounded in
+                        precondition(count > 0 && bounded == (limit < count), "Unexpected selection: \(query)")
+                        if bounded { selectedCount += 1 }
+                        let ratio = Double(limit) / Double(count)
+                        print("# prefix.route n=\(size) q=\(query) matches=\(count) k=\(limit) ratio=\(ratio) heap=\(bounded)")
+                    }, profile: \.profile, signals: \.signals)
+                precondition(selected.map(\.id) == expected, "Prefix mismatch size=\(size) query=\(query) k=\(limit)")
+            }
+            let strategy = selectedCount == 0 ? "fallback" : (selectedCount == inputs.count ? "bounded" : "mixed")
+            for bounded in [reverse, !reverse] {
+                let method = bounded ? strategy : "full"
+                await measure("prefix.\(method).\(name)", size) { i in
+                    rank(inputs[i % inputs.count], limit, bounded: bounded).count
+                }
+            }
+        }
+        print("# prefix.parity entries=\(size) status=ok reverse=\(reverse)")
+    }
+
     private static func distinctQueries(_ raw: [String]) -> [String] {
         var seen = Set<String>()
         return raw.filter { seen.insert($0).inserted }

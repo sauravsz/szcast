@@ -682,6 +682,7 @@ struct FuzzTest {
 
         let limits = [-1, 0, 1, 10, 200, corpus.count + 1]
         var mismatchDetail = ""
+        var selections = 0
         var checksRun = 0
         for sensitivity in SearchSensitivity.allCases {
             for rawQuery in queries {
@@ -703,6 +704,16 @@ struct FuzzTest {
                         profile: { profiles[$0] },
                         signals: { signalList[$0] }
                     ).map { corpus[$0].effectiveID }
+                    let selected = LauncherOrder.ranked(
+                        indices, query: .init(rawQuery), sensitivity: sensitivity, limit: limit,
+                        useBoundedPrefix: true, observeSelection: { _, bounded in
+                            if bounded { selections += 1 }
+                        }, profile: { profiles[$0] }, signals: { signalList[$0] }
+                    ).map { corpus[$0].effectiveID }
+                    if selected != expected, mismatchDetail.isEmpty {
+                        let index = zip(selected, expected).prefix { $0.0 == $0.1 }.count
+                        mismatchDetail = "bounded seed=4101 q='\(rawQuery)' s=\(sensitivity.rawValue) k=\(limit) i=\(index)"
+                    }
                     if actual != expected, mismatchDetail.isEmpty {
                         let shared = min(actual.count, expected.count)
                         let diffIdx = (0..<shared).first { actual[$0] != expected[$0] }
@@ -718,8 +729,8 @@ struct FuzzTest {
             }
         }
         check(
-            "seeded full-sort oracle matches across \(checksRun) query/limit/sensitivity runs",
-            mismatchDetail.isEmpty, mismatchDetail)
+            "seeded full-sort oracle matches across \(checksRun) runs including \(selections) heap selections",
+            selections > 0 && mismatchDetail.isEmpty, mismatchDetail)
 
         let actualUsage = LauncherOrder.byUsage(indices, signals: { signalList[$0] })
             .map { corpus[$0].effectiveID }

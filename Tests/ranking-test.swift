@@ -167,10 +167,102 @@ struct RankingTest {
 
         // MARK: - Batch 4.1 Model-Only Ordering Oracle Parity (Seed 4101)
 
+        runOrderLawChecks(check: check)
         runOracleChecks(check: check)
 
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    private static func runOrderLawChecks(check: (String, @autoclosure () -> Bool) -> Void) {
+        let overflow = OracleItem(id: "overflow", name: "Cedar", frecency: 1.2e308, adaptiveBoost: 1.2e308)
+        let finite = OracleItem(id: "finite", name: "Cedar", frecency: 1e308, adaptiveBoost: 6e307)
+        let raw = OracleItem(id: "raw", name: "Cedar", frecency: 1.4e308)
+        let overflowPair = OracleItem(id: "overflow-high", name: "Cedar", frecency: 1.3e308, adaptiveBoost: 1.3e308)
+        check(
+            "Adaptive overflow stays strictly weak-ordered in full sort and byUsage",
+            !LauncherOrder.supportsSelection(overflow.signals)
+                && hasStrictOrder(
+                    [overflow, finite, raw, overflowPair], query: "cedar", floor: nil,
+                    requireSelectionSupport: false)
+                && LauncherOrder.byUsage(
+                    [raw, finite, overflow, overflowPair], signals: \.signals
+                ).map(\.id) == ["overflow-high", "overflow", "finite", "raw"])
+        let rotations = [[overflow, finite, raw], [raw, overflow, finite], [finite, raw, overflow]]
+        for items in rotations + rotations.map({ Array($0.reversed()) }) {
+            let fullSorted = LauncherOrder.ranked(
+                items, query: .init("cedar"), sensitivity: .medium, limit: 2, useBoundedPrefix: false,
+                profile: \.profile, signals: \.signals)
+            var fellBack = false
+            let actual = LauncherOrder.ranked(
+                items, query: .init("cedar"), sensitivity: .medium, limit: 2, useBoundedPrefix: true,
+                observeSelection: { fellBack = $0 == 3 && !$1 }, profile: \.profile, signals: \.signals)
+            check(
+                "Overflow fallback preserves strict order: \(items.map(\.id))",
+                fellBack && actual.map(\.id) == ["overflow", "finite"]
+                    && fullSorted.map(\.id) == ["overflow", "finite"])
+        }
+        var rng = SplitMix64(seed: 4201)
+        let clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let seed = makeSeededCorpus(clock: clock, rng: &rng)
+        let fixtures = Array(seed.prefix(54)) + [
+            OracleItem(id: "argument-tie", name: "Search Files", acceptsArguments: true),
+            OracleItem(id: "argument-exact", name: "Search Files Report"),
+            OracleItem(id: "floor-equal", name: "Cedar", frecency: 25),
+            OracleItem(id: "floor-above", name: "Cedar", frecency: Double(25).nextUp),
+            OracleItem(id: "alias", name: "Cedar", alias: "ce"),
+            OracleItem(id: "boost-limit", name: "Cedar", adaptiveBoost: 1_200),
+            OracleItem(id: "below-limit", name: "Cedar", adaptiveBoost: 1_199),
+            OracleItem(id: "at-demotion", name: "Cedar", adaptiveBoost: -900),
+            OracleItem(id: "demoted", name: "Cedar", adaptiveBoost: -901),
+            OracleItem(id: "overbounds", name: "Cedar", terms: ["ced"]),
+            OracleItem(id: "exact-term", name: "Cedar", terms: ["ce", "cedar"]),
+            OracleItem(id: "equal-sum", name: "Cedar", frecency: 2, adaptiveBoost: 1_198)
+        ]
+        for query in ["ce", "ced", "ceda", "cedar", "item", "search files report"] {
+            let expected = LauncherOrderReference.ranked(
+                fixtures, rawQuery: query, sensitivity: .medium, limit: fixtures.count,
+                profile: \.profile, signals: \.signals).map(\.id)
+            guard expected.count >= 3 else {
+                check("Missing comparator triple: \(query)", false)
+                continue
+            }
+            for limit in [expected.count - 1, expected.count, expected.count + 1] {
+                var usedExpectedBranch = false
+                let actual = LauncherOrder.ranked(
+                    fixtures, query: .init(query), sensitivity: .medium, limit: limit, useBoundedPrefix: true,
+                    observeSelection: { usedExpectedBranch = $0 == expected.count && $1 == (limit < expected.count) },
+                    profile: \.profile, signals: \.signals)
+                check("Cutoff: \(query) k=\(limit)",
+                      usedExpectedBranch && actual.map(\.id).elementsEqual(expected.prefix(limit)))
+            }
+            for floor in [Double?.none, 25, 100] {
+                let valid = hasStrictOrder(fixtures, query: query, floor: floor)
+                check("Strict order: \(query), fixed floor \(floor ?? 0)", valid)
+            }
+        }
+    }
+
+    // Hold the floor and input positions fixed for every pair, including reversed comparisons.
+    private static func hasStrictOrder(
+        _ items: [OracleItem], query: String, floor: Double?, requireSelectionSupport: Bool = true
+    ) -> Bool {
+        if requireSelectionSupport {
+            guard items.allSatisfy({ LauncherOrder.supportsSelection($0.signals) }) else { return false }
+        }
+        let wins = LauncherOrder.orderMatrix(
+            items, query: .init(query), sensitivity: .medium, floor: floor, profile: \.profile, signals: \.signals)
+        guard wins.count >= 3 else { return false }
+        for i in wins.indices {
+            guard !wins[i][i] else { return false }
+            for j in wins.indices where i != j {
+                guard wins[i][j] != wins[j][i] else { return false }
+                if wins[i][j] {
+                    for k in wins.indices where wins[j][k] && !wins[i][k] { return false }
+                }
+            }
+        }
+        return true
     }
 
     private static func runOracleChecks(check: (String, @autoclosure () -> Bool) -> Void) {
@@ -228,6 +320,15 @@ struct RankingTest {
                         profile: \.profile,
                         signals: \.signals
                     ).map(\.id)
+                    let selected = LauncherOrder.ranked(
+                        corpus, query: .init(rawQuery), sensitivity: sensitivity, limit: limit,
+                        useBoundedPrefix: true, profile: \.profile, signals: \.signals
+                    ).map(\.id)
+                    if selected != expected, firstMismatch == nil {
+                        firstMismatch = mismatchSummary(
+                            query: "bounded:" + rawQuery, sensitivity: sensitivity, limit: limit,
+                            expected: expected, actual: selected)
+                    }
                     if actual != expected, firstMismatch == nil {
                         firstMismatch = mismatchSummary(
                             query: rawQuery, sensitivity: sensitivity, limit: limit,
@@ -300,6 +401,10 @@ struct RankingTest {
         let topWithoutLate = ceMediumIDs(floorWithoutLate, limit: 3)
         let topWithLate = ceMediumIDs(floorWithLate, limit: 3)
         let fullWithLate = ceMediumIDs(floorWithLate, limit: floorWithLate.count)
+        let bounded = LauncherOrder.ranked(
+            floorWithLate, query: .init("ce"), sensitivity: .medium, limit: 3,
+            useBoundedPrefix: true, profile: \.profile, signals: \.signals)
+        check("Selection uses the late floor before discarding the fourth match", bounded.map(\.id) == expectedWithLate)
         check(
             "late boosted entry shifts boostedFloor inside top-3",
             floorWithLate.map(\.id) == floorShiftIDs

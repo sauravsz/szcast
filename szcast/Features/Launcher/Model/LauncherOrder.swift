@@ -57,6 +57,8 @@ enum LauncherOrder {
 
     static func ranked<Item>(
         _ items: [Item], query: Query, sensitivity: SearchSensitivity, limit: Int,
+        useBoundedPrefix: Bool = true,
+        observeSelection: (_ matches: Int, _ bounded: Bool) -> Void = { _, _ in },
         profile: (Item) -> SearchProfile, signals: (Item) -> Signals
     ) -> [Item] {
         guard !query.isEmpty, limit > 0 else { return [] }
@@ -73,11 +75,66 @@ enum LauncherOrder {
             .map { max(1.0, finiteFrecency($0.1.signals.usage.frecency)) }
             .min()
         let length = query.latin.units.count
+        // Bounded prefix selection verified across crossover and parity checks; falls back on non-finite sums.
+        if useBoundedPrefix, limit < scored.count, scored.allSatisfy({ supportsSelection($0.1.signals) }) {
+            let winners = bestPrefix(scored.indices, limit: limit) {
+                orders(scored[$0].1, before: scored[$1].1, length: length, boostedFloor: boostedFloor)
+            }
+            observeSelection(scored.count, true)
+            return winners.map { scored[$0].0 }
+        }
+        observeSelection(scored.count, false)
         return
             scored
             .sorted { orders($0.1, before: $1.1, length: length, boostedFloor: boostedFloor) }
             .prefix(limit)
             .map(\.0)
+    }
+
+    // An overflowing sum makes adaptiveOrFrecency fall back to raw usage for only some pairs.
+    static func supportsSelection(_ signals: Signals) -> Bool {
+        (finiteFrecency(signals.usage.frecency) + finiteBoost(signals.adaptiveBoost)).isFinite
+    }
+
+    #if SZCAST_ORDER_CHECKS
+    // Evaluate actual pair decisions, including self-comparisons, at fixed positions and floor.
+    static func orderMatrix<Item>(
+        _ items: [Item], query: Query, sensitivity: SearchSensitivity, floor: Double?,
+        profile: (Item) -> SearchProfile, signals: (Item) -> Signals
+    ) -> [[Bool]] {
+        let matches = items.enumerated().compactMap { position, item -> Candidate? in
+            let signals = signals(item)
+            guard let facts = Facts(profile: profile(item), signals: signals, query: query, sensitivity: sensitivity)
+            else { return nil }
+            return Candidate(facts: facts, signals: signals, position: position)
+        }
+        return matches.map { left in
+            matches.map { orders(left, before: $0, length: query.latin.units.count, boostedFloor: floor) }
+        }
+    }
+    #endif
+
+    /// Keep the worst retained match at the root. Move indices, not profiles or payloads.
+    private static func bestPrefix(_ indices: Range<Int>, limit: Int, before: (Int, Int) -> Bool) -> [Int] {
+        var heap = Array(indices.prefix(limit))
+        func siftDown(from start: Int) {
+            var parent = start
+            while parent < heap.count / 2 {
+                var worse = 2 * parent + 1
+                let right = worse + 1
+                if right < heap.count, before(heap[worse], heap[right]) { worse = right }
+                guard before(heap[parent], heap[worse]) else { break }
+                heap.swapAt(parent, worse)
+                parent = worse
+            }
+        }
+        for parent in (0..<(heap.count / 2)).reversed() { siftDown(from: parent) }
+        for index in indices.dropFirst(limit) where before(index, heap[0]) {
+            heap[0] = index
+            siftDown(from: 0)
+        }
+        heap.sort(by: before)
+        return heap
     }
 
     /// The empty list: most frecent first, then aliased entries, then by kind and name.
@@ -312,7 +369,8 @@ enum LauncherOrder {
         if aBoost != 0 || bBoost != 0 {
             let aScore = finiteFrecency(a.signals.usage.frecency) + aBoost
             let bScore = finiteFrecency(b.signals.usage.frecency) + bBoost
-            if aScore.isFinite, bScore.isFinite, aScore != bScore {
+            // Extended Double sums (±inf for finite overflows) stay strictly weak-ordered.
+            if aScore != bScore {
                 return descending(aScore, bScore)
             }
         }

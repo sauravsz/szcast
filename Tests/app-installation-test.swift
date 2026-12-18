@@ -31,6 +31,7 @@ struct AppInstallationTest {
             try await testLocalizedIndex(root, language: CommandLine.arguments[argument + 1])
         } else {
             try await testIndex(root)
+            try await testAppIndexRankingParity(root)
             testFileFavorites(root)
             try await testLanguageOverride(root)
             if ProcessInfo.processInfo.environment["SZCAST_TEST_APP_LAUNCH"] == "1"
@@ -158,6 +159,120 @@ struct AppInstallationTest {
         check(
             "the last installation regains single-app actions",
             index.apps.first { $0.bundleID == id }?.primaryInstallationID == nil)
+        await ranking.flush()
+    }
+
+    private static func testAppIndexRankingParity(_ root: URL) async throws {
+        let corpusRoot = root.appendingPathComponent("RankingCorpus", isDirectory: true)
+        try FileManager.default.createDirectory(at: corpusRoot, withIntermediateDirectories: true)
+        for idx in 0..<225 {
+            let label = String(format: "%03d", idx)
+            let app = corpusRoot.appendingPathComponent("Cedar App \(label).app", isDirectory: true)
+            try makeApp(app, id: "com.example.cedar.\(label)", version: "1.0")
+        }
+        for (idx, name) in ["Harbor Tool", "Maple Note", "Atlas Helper"].enumerated() {
+            let app = corpusRoot.appendingPathComponent("\(name).app", isDirectory: true)
+            try makeApp(app, id: "com.example.other.\(idx)", version: "1.0")
+        }
+
+        let domain = "szcast.appindex-parity.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let aliases = AliasStore(defaults: defaults)
+        let visibility = VisibilityStore(defaults: defaults)
+        let favorites = FavoritesStore(defaults: defaults)
+        let hotKeys = HotKeyManager()
+        let ranking = LauncherRankingStore(fileURL: root.appendingPathComponent("parity-ranking.json"))
+        let settings = AppSettings()
+        settings.launcherShowsSuggestions = false
+        settings.searchScopes = [corpusRoot.path]
+
+        let index = AppIndex(ranking: ranking, aliases: aliases)
+        index.start(settings: settings)
+        await index.refresh()
+        index.setCustomCommands([
+            CustomCommand(name: "Cedar Command"),
+            CustomCommand(name: "Custom Flow"),
+            CustomCommand(name: "Atlas Action")
+        ])
+
+        ranking.visit(itemKey: "com.example.cedar.215", query: "ce")
+        ranking.visit(itemKey: "com.example.cedar.215", query: "ce")
+        ranking.visit(itemKey: "com.example.cedar.005", query: "cedar")
+        aliases.setAlias("cdx", for: "com.example.cedar.220")
+        visibility.setItemVisible(false, forKey: "com.example.cedar.001")
+
+        func ordered(_ query: String) -> AppIndex.Results {
+            index.orderedResults(query: query, visibility: visibility, favorites: favorites, hotKeys: hotKeys)
+        }
+
+        let empty = ordered("")
+        let whitespace = ordered("   \n\t ")
+        check("empty and whitespace queries skip ranked matching", empty == whitespace && empty.matchCount == 0)
+        check(
+            "empty query places visited entries first and excludes hidden apps",
+            empty.entries.first?.bundleID == "com.example.cedar.215"
+                && !empty.entries.contains { $0.bundleID == "com.example.cedar.001" })
+
+        let noMatch = ordered("zzzznomatch")
+        check("no-match query returns empty results", noMatch.entries.isEmpty && noMatch.matchCount == 0)
+
+        let appsCategory = ordered("Applications")
+        check(
+            "exact category listing preserves kind and skips ranking count",
+            appsCategory.matchCount == 0 && appsCategory.entries.count == 227
+                && appsCategory.entries.allSatisfy { $0.kind == .application }
+                && appsCategory.entries.first?.bundleID == "com.example.cedar.215")
+
+        let partialCategory = ordered("Custom")
+        let customRemainder = partialCategory.entries.dropFirst(partialCategory.matchCount)
+        check(
+            "partial category query separates ranked matches from byUsage remainder",
+            partialCategory.matchCount == 1
+                && partialCategory.entries.first?.name == "Custom Flow"
+                && customRemainder.map(\.name) == ["Atlas Action", "Cedar Command"])
+
+        let usage = ranking.snapshot()
+        let pool = index.apps
+        func signals(for entry: AppEntry) -> LauncherOrder.Signals {
+            LauncherOrder.Signals(
+                alias: aliases.alias(for: entry.preferenceKey).map { SearchText($0, transliterated: false) },
+                usage: usage.usage(for: entry.preferenceKey),
+                priority: entry.kind.descriptor.rankPriority,
+                title: entry.name)
+        }
+        let expectedCe = LauncherOrder.ranked(
+            pool, query: LauncherOrder.Query("ce"), sensitivity: settings.rootSearchSensitivity,
+            limit: 200, useBoundedPrefix: false, profile: \.search, signals: signals)
+        let actualCe = ordered("ce")
+        let expectedVisibleCe = expectedCe.filter(visibility.isVisible)
+        check(
+            "AppIndex bounded-prefix ranking (>200 matches) matches full sort",
+            actualCe.matchCount == expectedVisibleCe.count && actualCe.entries.count == expectedVisibleCe.count
+                && actualCe.entries.map(\.id) == expectedVisibleCe.map(\.id)
+                && index.matches("ce", limit: 200).map(\.id) == expectedCe.map(\.id))
+
+        check(
+            "AppIndex alias match resolves aliased entry first",
+            ordered("cdx").entries.first?.bundleID == "com.example.cedar.220")
+
+        visibility.setItemVisible(false, forKey: "com.example.cedar.215")
+        let afterHide = ordered("ce")
+        check(
+            "ResultsKey invalidates on visibility toggle without altering MatchKey",
+            afterHide.matchCount == expectedVisibleCe.count - 1
+                && !afterHide.entries.contains { $0.bundleID == "com.example.cedar.215" }
+                && index.matches("ce", limit: 200).contains { $0.bundleID == "com.example.cedar.215" })
+
+        aliases.setAlias("zztop", for: "com.example.cedar.221")
+        check(
+            "MatchKey invalidates on alias revision",
+            ordered("zztop").entries.first?.bundleID == "com.example.cedar.221")
+
+        ranking.visit(itemKey: "com.example.cedar.219", query: "ce")
+        check(
+            "MatchKey invalidates on ranking revision",
+            ordered("ce").entries.first?.bundleID == "com.example.cedar.219")
         await ranking.flush()
     }
 
