@@ -32,6 +32,7 @@ struct AppInstallationTest {
         } else {
             try await testIndex(root)
             try await testAppIndexRankingParity(root)
+            try await testCacheKeyDimensions(root)
             testFileFavorites(root)
             try await testLanguageOverride(root)
             if ProcessInfo.processInfo.environment["SZCAST_TEST_APP_LAUNCH"] == "1"
@@ -273,6 +274,272 @@ struct AppInstallationTest {
         check(
             "MatchKey invalidates on ranking revision",
             ordered("ce").entries.first?.bundleID == "com.example.cedar.219")
+        await ranking.flush()
+    }
+
+    private static func testCacheKeyDimensions(_ root: URL) async throws {
+        let corpusRoot = root.appendingPathComponent("CacheKeysCorpus", isDirectory: true)
+        try FileManager.default.createDirectory(at: corpusRoot, withIntermediateDirectories: true)
+        for idx in 1...8 {
+            let label = String(format: "%02d", idx)
+            try makeApp(
+                corpusRoot.appendingPathComponent("Cedar Alpha \(label).app", isDirectory: true),
+                id: "com.example.ck.\(label)", version: "1.0")
+        }
+        try makeApp(
+            corpusRoot.appendingPathComponent("Cedar CtxA.app", isDirectory: true),
+            id: "com.example.ck.ctxa", version: "1.0")
+        try makeApp(
+            corpusRoot.appendingPathComponent("Cedar CtxB.app", isDirectory: true),
+            id: "com.example.ck.ctxb", version: "1.0")
+        try makeApp(
+            corpusRoot.appendingPathComponent("abxxcdxe.app", isDirectory: true),
+            id: "com.example.ck.sens.med", version: "1.0")
+        try makeApp(
+            corpusRoot.appendingPathComponent("axbxcxdxe.app", isDirectory: true),
+            id: "com.example.ck.sens.low", version: "1.0")
+        try makeApp(
+            corpusRoot.appendingPathComponent("Harbor Cache.app", isDirectory: true),
+            id: "com.example.ck.harbor", version: "1.0")
+        try makeApp(
+            corpusRoot.appendingPathComponent("00 Fresh Install.app", isDirectory: true),
+            id: "com.example.ck.fresh", version: "1.0")
+
+        let domain = "szcast.cache-keys-test.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let aliases = AliasStore(defaults: defaults)
+        let visibility = VisibilityStore(defaults: defaults)
+        let favorites = FavoritesStore(defaults: defaults)
+        let hotKeys = HotKeyManager()
+        var fakeNow = Date().addingTimeInterval(250)
+        let ranking = LauncherRankingStore(
+            fileURL: root.appendingPathComponent("ck-ranking.json"),
+            now: { fakeNow })
+        let learning = BehaviorLearningStore(databaseURL: root.appendingPathComponent("ck-learning.sqlite"))
+        learning.startSync()
+        let settings = AppSettings()
+        settings.launcherShowsSuggestions = true
+        settings.rootSearchSensitivity = .default
+        settings.searchScopes = [corpusRoot.path]
+
+        var activeContext = LearningContext(frontmostBundleID: "com.apple.Xcode", hourBucket: 2)
+        let index = AppIndex(ranking: ranking, aliases: aliases)
+        index.learning = learning
+        index.contextProvider = { activeContext }
+        index.start(settings: settings)
+        await index.refresh()
+
+        func ordered(_ query: String) -> AppIndex.Results {
+            index.orderedResults(query: query, visibility: visibility, favorites: favorites, hotKeys: hotKeys)
+        }
+
+        // 1. MatchKey: query
+        let firstCedar = ordered("cedar")
+        let matchAfterQuery1 = index.memoStats.matchEvaluations
+        let resultsAfterQuery1 = index.memoStats.resultsEvaluations
+        let secondCedar = ordered("cedar")
+        check(
+            "identical query hits both MatchKey and ResultsKey memos",
+            firstCedar == secondCedar
+                && index.memoStats.matchEvaluations == matchAfterQuery1
+                && index.memoStats.resultsEvaluations == resultsAfterQuery1)
+        let harbor = ordered("harbor")
+        check(
+            "MatchKey invalidates on query change",
+            harbor.entries.first?.bundleID == "com.example.ck.harbor"
+                && index.memoStats.matchEvaluations == matchAfterQuery1 + 1)
+
+        // 2. MatchKey: limit
+        let limited5 = index.matches("cedar", limit: 5)
+        let matchAfterLimit5 = index.memoStats.matchEvaluations
+        let limited200 = index.matches("cedar", limit: 200)
+        check(
+            "MatchKey invalidates on limit change (5 vs 200)",
+            limited5.count == 5 && limited200.count == 10
+                && index.memoStats.matchEvaluations == matchAfterLimit5 + 1)
+
+        // 3. MatchKey: entriesRevision
+        let matchBeforeEntries = index.memoStats.matchEvaluations
+        index.setCustomCommands([CustomCommand(name: "Cedar Extra Command")])
+        let afterCustomCommand = index.matches("cedar", limit: 200)
+        check(
+            "MatchKey invalidates on entriesRevision",
+            afterCustomCommand.contains { $0.name == "Cedar Extra Command" }
+                && index.memoStats.matchEvaluations == matchBeforeEntries + 1)
+
+        // 4. MatchKey: rankingRevision
+        _ = ordered("cedar")
+        let matchBeforeRanking = index.memoStats.matchEvaluations
+        ranking.visit(itemKey: "com.example.ck.07", query: "cedar")
+        let afterRankingVisit = ordered("cedar")
+        check(
+            "MatchKey invalidates on rankingRevision",
+            afterRankingVisit.entries.first?.bundleID == "com.example.ck.07"
+                && index.memoStats.matchEvaluations == matchBeforeRanking + 1)
+
+        // 5. MatchKey: aliasRevision
+        _ = ordered("qalias")
+        let matchBeforeAlias = index.memoStats.matchEvaluations
+        aliases.setAlias("qalias", for: "com.example.ck.06")
+        let afterAlias = ordered("qalias")
+        check(
+            "MatchKey invalidates on aliasRevision",
+            afterAlias.entries.first?.bundleID == "com.example.ck.06"
+                && index.memoStats.matchEvaluations == matchBeforeAlias + 1)
+
+        // 6. MatchKey: learningRevision
+        _ = ordered("cedar")
+        let matchBeforeLearning = index.memoStats.matchEvaluations
+        for _ in 0..<4 {
+            learning.recordInteraction(
+                scope: .launcher, itemKey: "com.example.ck.05", query: "cedar", signal: .open, at: fakeNow)
+        }
+        let afterLearning = ordered("cedar")
+        check(
+            "MatchKey invalidates on learningRevision",
+            afterLearning.entries.first?.bundleID == "com.example.ck.05"
+                && index.memoStats.matchEvaluations == matchBeforeLearning + 1)
+
+        // 7. MatchKey: contextKey (frontmostBundleID and hourBucket)
+        for _ in 0..<3 {
+            learning.recordInteraction(
+                scope: .launcher, itemKey: "com.example.ck.ctxa", query: "cedar ctx", signal: .open,
+                context: LearningContext(frontmostBundleID: "com.apple.Xcode", hourBucket: 2),
+                at: fakeNow)
+            learning.recordInteraction(
+                scope: .launcher, itemKey: "com.example.ck.ctxb", query: "cedar ctx", signal: .open,
+                context: LearningContext(frontmostBundleID: "com.apple.Safari", hourBucket: 4),
+                at: fakeNow)
+        }
+        let ctxXcode = ordered("cedar ctx")
+        let matchAfterCtx1 = index.memoStats.matchEvaluations
+        check("contextKey favors Xcode-trained entry in Xcode context", ctxXcode.entries.first?.bundleID == "com.example.ck.ctxa")
+
+        activeContext = LearningContext(frontmostBundleID: "com.apple.Safari", hourBucket: 2)
+        let ctxSafari = ordered("cedar ctx")
+        let matchAfterCtx2 = index.memoStats.matchEvaluations
+        check(
+            "MatchKey invalidates when frontmostBundleID changes",
+            matchAfterCtx2 == matchAfterCtx1 + 1
+                && ctxSafari.entries.first?.bundleID == "com.example.ck.ctxb")
+
+        activeContext = LearningContext(frontmostBundleID: "com.apple.Safari", hourBucket: 4)
+        _ = ordered("cedar ctx")
+        check(
+            "MatchKey invalidates when hourBucket changes",
+            index.memoStats.matchEvaluations == matchAfterCtx2 + 1)
+
+        // 8. MatchKey: sensitivity (.low vs .medium/.default vs .high)
+        settings.rootSearchSensitivity = .low
+        let lowMatches = index.matches("abcde", limit: 200)
+        let matchAfterLow = index.memoStats.matchEvaluations
+        settings.rootSearchSensitivity = .medium
+        let medMatches = index.matches("abcde", limit: 200)
+        let matchAfterMed = index.memoStats.matchEvaluations
+        settings.rootSearchSensitivity = .high
+        let highMatches = index.matches("abcde", limit: 200)
+        let matchAfterHigh = index.memoStats.matchEvaluations
+        check(
+            "MatchKey invalidates across SearchSensitivity levels",
+            lowMatches.contains { $0.bundleID == "com.example.ck.sens.low" }
+                && lowMatches.contains { $0.bundleID == "com.example.ck.sens.med" }
+                && !medMatches.contains { $0.bundleID == "com.example.ck.sens.low" }
+                && medMatches.contains { $0.bundleID == "com.example.ck.sens.med" }
+                && !highMatches.contains { $0.bundleID == "com.example.ck.sens.med" }
+                && matchAfterMed == matchAfterLow + 1
+                && matchAfterHigh == matchAfterMed + 1)
+        settings.rootSearchSensitivity = .default
+
+        // 9. ResultsKey: visibilityRevision without invalidating MatchKey
+        _ = ordered("cedar")
+        let matchBeforeVis = index.memoStats.matchEvaluations
+        let resultsBeforeVis = index.memoStats.resultsEvaluations
+        visibility.setItemVisible(false, forKey: "com.example.ck.02")
+        let afterVisHide = ordered("cedar")
+        check(
+            "ResultsKey refreshes on visibilityRevision without invalidating MatchKey",
+            index.memoStats.resultsEvaluations == resultsBeforeVis + 1
+                && index.memoStats.matchEvaluations == matchBeforeVis
+                && !afterVisHide.entries.contains { $0.bundleID == "com.example.ck.02" }
+                && index.matches("cedar", limit: 200).contains { $0.bundleID == "com.example.ck.02" })
+
+        // 10. ResultsKey: favoritesRevision
+        let emptyBeforeFav = ordered("")
+        let matchBeforeFav = index.memoStats.matchEvaluations
+        let resultsBeforeFav = index.memoStats.resultsEvaluations
+        if let entry03 = index.apps.first(where: { $0.bundleID == "com.example.ck.03" }) {
+            favorites.toggle(entry03)
+        }
+        let emptyAfterFav = ordered("")
+        check(
+            "ResultsKey refreshes on favoritesRevision without invalidating MatchKey",
+            index.memoStats.resultsEvaluations == resultsBeforeFav + 1
+                && index.memoStats.matchEvaluations == matchBeforeFav
+                && emptyBeforeFav.favoriteCount == 0
+                && emptyAfterFav.favoriteCount == 1
+                && emptyAfterFav.entries.first?.bundleID == "com.example.ck.03")
+
+        // 11. ResultsKey: hotKeysRevision
+        for _ in 0..<10 {
+            ranking.visit(itemKey: "com.example.ck.04", query: "cedar")
+            learning.recordInteraction(
+                scope: .launcher, itemKey: "com.example.ck.04", query: "", signal: .open, at: fakeNow)
+        }
+        let emptyBeforeHotKey = ordered("")
+        let suggestedBeforeHotKey = emptyBeforeHotKey.entries
+            .dropFirst(emptyBeforeHotKey.favoriteCount + emptyBeforeHotKey.meetingCount)
+            .prefix(emptyBeforeHotKey.suggestionCount)
+        let matchBeforeHotKey = index.memoStats.matchEvaluations
+        let resultsBeforeHotKey = index.memoStats.resultsEvaluations
+        hotKeys.setAppBinding(true, bundleID: "com.example.ck.04")
+        let emptyAfterHotKey = ordered("")
+        let suggestedAfterHotKey = emptyAfterHotKey.entries
+            .dropFirst(emptyAfterHotKey.favoriteCount + emptyAfterHotKey.meetingCount)
+            .prefix(emptyAfterHotKey.suggestionCount)
+        check(
+            "ResultsKey refreshes on hotKeysRevision without invalidating MatchKey",
+            index.memoStats.resultsEvaluations == resultsBeforeHotKey + 1
+                && index.memoStats.matchEvaluations == matchBeforeHotKey
+                && suggestedBeforeHotKey.contains { $0.bundleID == "com.example.ck.04" }
+                && !suggestedAfterHotKey.contains { $0.bundleID == "com.example.ck.04" })
+
+        // 12. ResultsKey: showsSuggestions
+        let matchBeforeSugg = index.memoStats.matchEvaluations
+        let resultsBeforeSugg = index.memoStats.resultsEvaluations
+        settings.launcherShowsSuggestions = false
+        let afterHideSugg = ordered("")
+        check(
+            "ResultsKey refreshes when showsSuggestions toggles off",
+            index.memoStats.resultsEvaluations == resultsBeforeSugg + 1
+                && index.memoStats.matchEvaluations == matchBeforeSugg
+                && afterHideSugg.suggestionCount == 0)
+        settings.launcherShowsSuggestions = true
+        let afterShowSugg = ordered("")
+        check(
+            "ResultsKey refreshes when showsSuggestions toggles on",
+            index.memoStats.resultsEvaluations == resultsBeforeSugg + 2
+                && index.memoStats.matchEvaluations == matchBeforeSugg
+                && afterShowSugg.suggestionCount > 0)
+
+        // 13. ResultsKey: minute (advancing clock by 60s expires fresh-install suggestion)
+        let suggestedBeforeMinute = afterShowSugg.entries
+            .dropFirst(afterShowSugg.favoriteCount + afterShowSugg.meetingCount)
+            .prefix(afterShowSugg.suggestionCount)
+        let matchBeforeMinute = index.memoStats.matchEvaluations
+        let resultsBeforeMinute = index.memoStats.resultsEvaluations
+        fakeNow = fakeNow.addingTimeInterval(60)
+        let afterMinute = ordered("")
+        let suggestedAfterMinute = afterMinute.entries
+            .dropFirst(afterMinute.favoriteCount + afterMinute.meetingCount)
+            .prefix(afterMinute.suggestionCount)
+        check(
+            "ResultsKey refreshes when minute advances by 60s",
+            index.memoStats.resultsEvaluations == resultsBeforeMinute + 1
+                && index.memoStats.matchEvaluations == matchBeforeMinute
+                && suggestedBeforeMinute.contains { $0.bundleID == "com.example.ck.fresh" }
+                && !suggestedAfterMinute.contains { $0.bundleID == "com.example.ck.fresh" })
+
         await ranking.flush()
     }
 
@@ -747,7 +1014,14 @@ struct StoredSnippet {
 }
 enum SettingsPaneScanner {
     struct Cache: Sendable {}
-    static func scan(languages: [String], cache: Cache?) -> ([AppEntry], Cache?) { ([], nil) }
+    struct ScanResult: Sendable {
+        let entries: [AppEntry]
+        let cache: Cache?
+        let succeeded: Bool
+    }
+    static func scan(languages: [String], cache: Cache?) -> ScanResult {
+        ScanResult(entries: [], cache: nil, succeeded: true)
+    }
 }
 @Observable
 final class AppSettings {
@@ -758,5 +1032,17 @@ final class AppSettings {
 @MainActor
 final class HotKeyManager {
     var revision = 0
-    func binding(for action: HotKeyAction) -> Int? { nil }
+    private var boundBundleIDs: Set<String> = []
+
+    func setAppBinding(_ bound: Bool, bundleID: String) {
+        let changed = bound ? boundBundleIDs.insert(bundleID).inserted : (boundBundleIDs.remove(bundleID) != nil)
+        if changed { revision &+= 1 }
+    }
+
+    func binding(for action: HotKeyAction) -> Int? {
+        if case .app(let bundleID) = action, boundBundleIDs.contains(bundleID) {
+            return 1
+        }
+        return nil
+    }
 }

@@ -373,9 +373,56 @@ final class AppIndex {
         let minute: Int
     }
 
+    enum RefreshReason: Sendable {
+        case reopen
+        case explicit
+        case scopes
+        case languages
+        case install
+    }
+
+    enum ScanOutcome: Sendable {
+        case succeeded(
+            entries: [AppEntry],
+            nameCache: BundleNameCache,
+            paneCache: SettingsPaneScanner.Cache?,
+            trustFreshness: Bool
+        )
+        case failed
+    }
+
+    struct RefreshStats: Equatable, Sendable {
+        var scanStarts = 0
+        var publishes = 0
+        var onScanCallbacks = 0
+        var freshnessSkips = 0
+    }
+
+    struct MemoStats: Equatable, Sendable {
+        var matchEvaluations = 0
+        var resultsEvaluations = 0
+    }
+
+    private struct FreshnessSnapshot: Sendable {
+        let timestamp: ContinuousClock.Instant
+        let epoch: UInt64
+        let scopes: [String]
+        let languages: [String]
+    }
+
+    private static let freshnessTTL: Duration = .seconds(30)
+
     /// Repeated renders for the same query reuse the ranking instead of re-matching every frame.
     @ObservationIgnored private var matchMemo = Memo<MatchKey, Results>()
     @ObservationIgnored private var resultsMemo = Memo<ResultsKey, Results>()
+    @ObservationIgnored private(set) var refreshStats = RefreshStats()
+    @ObservationIgnored private(set) var memoStats = MemoStats()
+    @ObservationIgnored private var dirtyEpoch: UInt64 = 0
+    @ObservationIgnored private var lastFreshSuccess: FreshnessSnapshot?
+    @ObservationIgnored private let clock: @MainActor () -> ContinuousClock.Instant
+    @ObservationIgnored private let languagesProvider: @MainActor () -> [String]
+    @ObservationIgnored private let scanner:
+        @Sendable ([String], [String], BundleNameCache, SettingsPaneScanner.Cache?) async -> ScanOutcome
     private var entriesRevision = 0
 
     private static let systemActionEntries: [AppEntry] = SystemActionCatalog.all
@@ -419,9 +466,28 @@ final class AppIndex {
     /// Fires after every scan, even unchanged: LaunchServices can trail a deletion by seconds.
     @ObservationIgnored var onScan: (() -> Void)?
 
-    init(ranking: LauncherRankingStore, aliases: AliasStore) {
+    init(
+        ranking: LauncherRankingStore,
+        aliases: AliasStore,
+        clock: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
+        languagesProvider: @escaping @MainActor () -> [String] = { SystemLanguages.preferred },
+        scanner: @escaping @Sendable ([String], [String], BundleNameCache, SettingsPaneScanner.Cache?) async -> ScanOutcome = {
+            scopes, languages, cache, paneCache in
+            await Task.detached(priority: .utility) {
+                AppIndex.liveScan(
+                    scopes: scopes,
+                    languages: languages,
+                    cache: cache,
+                    paneCache: paneCache
+                )
+            }.value
+        }
+    ) {
         self.ranking = ranking
         self.aliases = aliases
+        self.clock = clock
+        self.languagesProvider = languagesProvider
+        self.scanner = scanner
     }
 
     private var commandEntries: [AppEntry] {
@@ -620,36 +686,184 @@ final class AppIndex {
             Task { @MainActor in
                 guard let self else { return }
                 self.observeSearchScopes()
-                await self.refresh()
+                await self.requestRefresh(reason: .scopes)
             }
         }
     }
 
-    /// Re-scan on every open; reopens collapse, and an unchanged set does no UI work.
+    /// Re-scan on explicit request; reopens reuse a recent trustworthy snapshot when eligible.
     func refresh() async {
+        await requestRefresh(reason: .explicit)
+    }
+
+    func requestRefresh(reason: RefreshReason, now: ContinuousClock.Instant? = nil) async {
+        let currentScopes = settings?.searchScopes ?? SearchScopes.defaults
+        switch reason {
+        case .reopen:
+            let timestamp = now ?? clock()
+            let currentLanguages = BundleLocalization.indexedLanguages(languagesProvider())
+            if !isRefreshing,
+               !refreshPending,
+               let fresh = lastFreshSuccess,
+               timestamp >= fresh.timestamp,
+               timestamp - fresh.timestamp < Self.freshnessTTL,
+               fresh.epoch == dirtyEpoch,
+               fresh.scopes == currentScopes,
+               fresh.languages == currentLanguages
+            {
+                refreshStats.freshnessSkips += 1
+                return
+            }
+        case .scopes:
+            dirtyEpoch &+= 1
+            lastFreshSuccess = nil
+            pruneDiscoveredApplications(for: currentScopes)
+        case .explicit, .languages, .install:
+            dirtyEpoch &+= 1
+            lastFreshSuccess = nil
+        }
+
         guard !isRefreshing else {
             refreshPending = true
             return
         }
         isRefreshing = true
         defer { isRefreshing = false }
+
+        var anySucceeded = false
+        var iteration = 0
         repeat {
             refreshPending = false
-            let scopes = settings?.searchScopes ?? SearchScopes.defaults
+            let capturedEpoch = dirtyEpoch
+            let capturedScopes = settings?.searchScopes ?? SearchScopes.defaults
+            let capturedLanguages = BundleLocalization.indexedLanguages(languagesProvider())
             let reusingPanes = paneCache
-            let languages = BundleLocalization.indexedLanguages(SystemLanguages.preferred)
-            let reusing = BundleNameCache(reusing: nameCache, languages: languages)
-            let (found, cache, panes) = await Task.detached(priority: .utility) {
-                AppIndex.scan(
-                    scopes: scopes, languages: languages, cache: reusing, paneCache: reusingPanes)
-            }.value
-            nameCache = cache
-            paneCache = panes
-            guard found != discoveredEntries else { continue }
-            discoveredEntries = found
-            publishEntries()
+            let reusing = BundleNameCache(reusing: nameCache, languages: capturedLanguages)
+            refreshStats.scanStarts += 1
+
+            let outcome = await scanner(capturedScopes, capturedLanguages, reusing, reusingPanes)
+
+            let latestScopes = settings?.searchScopes ?? SearchScopes.defaults
+            let latestLanguages = BundleLocalization.indexedLanguages(languagesProvider())
+            let isCurrent =
+                capturedEpoch == dirtyEpoch
+                && capturedScopes == latestScopes
+                && capturedLanguages == latestLanguages
+
+            guard isCurrent else {
+                // Invalidation landed while scanning; discard stale results and run one follow-up.
+                refreshPending = true
+                iteration += 1
+                continue
+            }
+
+            switch outcome {
+            case .failed:
+                lastFreshSuccess = nil
+            case .succeeded(let entries, let updatedNameCache, let updatedPaneCache, let trustFreshness):
+                anySucceeded = true
+                nameCache = updatedNameCache
+                paneCache = updatedPaneCache
+                if trustFreshness && !refreshPending {
+                    let completedAt = iteration == 0 ? (now ?? clock()) : clock()
+                    lastFreshSuccess = FreshnessSnapshot(
+                        timestamp: completedAt,
+                        epoch: capturedEpoch,
+                        scopes: capturedScopes,
+                        languages: capturedLanguages
+                    )
+                } else {
+                    lastFreshSuccess = nil
+                }
+                if entries != discoveredEntries {
+                    discoveredEntries = entries
+                    publishEntries()
+                }
+            }
+            iteration += 1
         } while refreshPending
-        onScan?()
+
+        // Unchanged scan completions still notify `onScan` (LaunchServices can trail deletions);
+        // freshness-skipped reopens and failed scans do not.
+        if anySucceeded {
+            refreshStats.onScanCallbacks += 1
+            onScan?()
+        }
+    }
+
+    private func pruneDiscoveredApplications(for scopes: [String]) {
+        let filtered = discoveredEntries.filter { entry in
+            guard entry.kind == .application else { return true }
+            return scopes.contains { Self.entryMatchesScope(entry.url, scope: $0) }
+        }
+        guard filtered.count != discoveredEntries.count else { return }
+
+        var countsByBundleID: [String: Int] = [:]
+        var firstIDByBundleID: [String: String] = [:]
+        for entry in filtered where entry.kind == .application {
+            guard let bundleID = entry.bundleID else { continue }
+            countsByBundleID[bundleID, default: 0] += 1
+            if firstIDByBundleID[bundleID] == nil {
+                firstIDByBundleID[bundleID] = entry.id
+            }
+        }
+        let survivingIDs = Set(filtered.map(\.id))
+        let normalized = filtered.map { entry -> AppEntry in
+            guard entry.kind == .application, let bundleID = entry.bundleID else { return entry }
+            var updated = entry
+            if countsByBundleID[bundleID, default: 0] <= 1 {
+                updated.primaryInstallationID = nil
+            } else if let primaryID = entry.primaryInstallationID, !survivingIDs.contains(primaryID) {
+                updated.primaryInstallationID = firstIDByBundleID[bundleID]
+            }
+            return updated
+        }
+        discoveredEntries = normalized
+        publishEntries()
+    }
+
+    private static func entryMatchesScope(_ entryURL: URL, scope: String) -> Bool {
+        let expanded = SearchScopes.expand(scope)
+        guard !expanded.isEmpty else { return false }
+        let scopeURL = URL(fileURLWithPath: expanded).standardizedFileURL
+        let scopeComponents = scopeURL.pathComponents
+        let entryComponents = entryURL.standardizedFileURL.pathComponents
+        guard entryComponents.starts(with: scopeComponents) else { return false }
+        let relative = entryComponents.dropFirst(scopeComponents.count)
+
+        if scopeURL.pathExtension == "app" {
+            return isEmbeddedAppTail(relative)
+        }
+        guard let first = relative.first else { return false }
+        if first.hasSuffix(".app") {
+            return isEmbeddedAppTail(relative.dropFirst())
+        }
+        let secondSlice = relative.dropFirst()
+        guard let second = secondSlice.first, second.hasSuffix(".app") else { return false }
+        return isEmbeddedAppTail(secondSlice.dropFirst())
+    }
+
+    private static func isEmbeddedAppTail(_ tail: ArraySlice<String>) -> Bool {
+        var remaining = tail
+        while !remaining.isEmpty {
+            if remaining.count >= 3,
+               remaining[remaining.startIndex] == "Contents",
+               remaining[remaining.index(remaining.startIndex, offsetBy: 1)] == "Applications",
+               remaining[remaining.index(remaining.startIndex, offsetBy: 2)].hasSuffix(".app")
+            {
+                remaining = remaining.dropFirst(3)
+            } else if remaining.count >= 4,
+                      remaining[remaining.startIndex] == "Contents",
+                      remaining[remaining.index(remaining.startIndex, offsetBy: 1)] == "Developer",
+                      remaining[remaining.index(remaining.startIndex, offsetBy: 2)] == "Applications",
+                      remaining[remaining.index(remaining.startIndex, offsetBy: 3)].hasSuffix(".app")
+            {
+                remaining = remaining.dropFirst(4)
+            } else {
+                return false
+            }
+        }
+        return true
     }
 
     /// Out of the index *and* unknown to LaunchServices, so dropping a search scope isn't a delete.
@@ -658,16 +872,27 @@ final class AppIndex {
             && NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) == nil
     }
 
+    /// Reports `.failed` whenever any scope or Settings pane read fails, so `<30 s` freshness
+    /// only caches verified complete snapshots.
+    nonisolated static func liveScan(
+        scopes: [String], languages: [String], cache: BundleNameCache,
+        paneCache: SettingsPaneScanner.Cache?
+    ) -> ScanOutcome {
+        scan(scopes: scopes, languages: languages, cache: cache, paneCache: paneCache)
+    }
+
     nonisolated private static func scan(
         scopes: [String], languages: [String], cache: BundleNameCache,
         paneCache: SettingsPaneScanner.Cache?
-    ) -> ([AppEntry], BundleNameCache, SettingsPaneScanner.Cache?) {
+    ) -> ScanOutcome {
         Signposts.interval("AppIndex.scan") {
+            let scopeResult = SearchScopes.scanAppBundles(in: scopes)
+            guard !scopeResult.hadReadFailure else { return .failed }
             var cache = cache
             var indexByBundleID: [String: Int] = [:]
             var paths = Set<String>()
             var result: [AppEntry] = []
-            for url in SearchScopes.appBundles(in: scopes) {
+            for url in scopeResult.urls {
                 let path = url.resolvingSymlinksInPath().standardizedFileURL.path
                 guard paths.insert(path).inserted else { continue }
                 let bundle = Bundle(url: url)
@@ -723,9 +948,15 @@ final class AppIndex {
                 return $0.id < $1.id
             }
             // Settings panes are `.appex` bundles, which carry no Spotlight alternate names.
-            let (panes, panesCache) = SettingsPaneScanner.scan(languages: languages, cache: paneCache)
+            let panesResult = SettingsPaneScanner.scan(languages: languages, cache: paneCache)
+            guard panesResult.succeeded else { return .failed }
             // Named here, not at publish: romanizing a CJK index is ~50 ms of main-actor time.
-            return (AppIndex.named(apps + panes), cache, panesCache)
+            return .succeeded(
+                entries: AppIndex.named(apps + panesResult.entries),
+                nameCache: cache,
+                paneCache: panesResult.cache,
+                trustFreshness: true
+            )
         }
     }
 
@@ -751,6 +982,7 @@ final class AppIndex {
         searchEntries = updated
         apps = updated.filter(\.isPrimaryInstallation)
         entriesRevision &+= 1
+        refreshStats.publishes += 1
     }
 
     func matches(_ query: String, limit: Int = 200) -> [AppEntry] {
@@ -782,6 +1014,7 @@ final class AppIndex {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return Results(entries: searchEntries) }
         return matchMemo.value(for: matchKey(q, limit: limit)) {
+            memoStats.matchEvaluations += 1
             let category = LauncherOrder.CategoryQuery(q)
             if let kind = AppEntry.Kind.named(by: category) {
                 return Results(entries: categoryListing(kind, query: category.name))
@@ -820,6 +1053,7 @@ final class AppIndex {
             favoritesRevision: favorites.revision, hotKeysRevision: hotKeys.revision,
             showsSuggestions: showsSuggestions, minute: Int(usage.now.timeIntervalSince1970 / 60))
         return resultsMemo.value(for: key) {
+            memoStats.resultsEvaluations += 1
             // Filtering stays downstream of `matches` so that memo is never keyed on hidden state.
             let matched = searchResults(q)
             let visible = matched.entries.filter(visibility.isVisible)

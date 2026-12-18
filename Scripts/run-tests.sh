@@ -166,6 +166,24 @@ run app-installation-test  $L/SearchRelevance.swift $L/ScriptRomanization.swift 
                            Szcast/Platform/Images/FileIconStamp.swift Szcast/Platform/Memo.swift \
                            Szcast/Platform/Signposts.swift Szcast/Platform/NotificationToken.swift \
                            Szcast/Platform/LocalizedResource.swift
+run launcher-refresh-test  $L/SearchRelevance.swift $L/ScriptRomanization.swift \
+                           $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
+                           $L/LauncherSuggestions.swift $L/SearchScopes.swift \
+                           $L/LauncherRankingStore.swift \
+                           $LEARNING \
+                           Szcast/Features/Launcher/Service/AppIndex.swift \
+                           Szcast/Features/Launcher/Service/AppLauncher.swift \
+                           Szcast/Features/Launcher/Service/RunningAppsMonitor.swift \
+                           Szcast/Features/Launcher/Service/FavoritesStore.swift \
+                           $FS/Model/FileSearchResult.swift \
+                           Szcast/Features/Launcher/Service/AliasStore.swift \
+                           Szcast/Features/Launcher/Service/VisibilityStore.swift \
+                           Szcast/Features/Launcher/Service/BundleNameCache.swift \
+                           Szcast/Platform/AppDisplayName.swift Szcast/Platform/BundleLocalization.swift \
+                           Szcast/Platform/SystemLanguages.swift \
+                           Szcast/Platform/Images/FileIconStamp.swift Szcast/Platform/Memo.swift \
+                           Szcast/Platform/Signposts.swift Szcast/Platform/NotificationToken.swift \
+                           Szcast/Platform/LocalizedResource.swift
 run launcher-file-test     $L/LauncherFileFormat.swift \
                            Szcast/Features/Settings/Model/SettingsFileJSON.swift
 run launcher-settings-file-test \

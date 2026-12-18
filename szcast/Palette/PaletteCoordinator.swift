@@ -107,7 +107,7 @@ final class PaletteCoordinator {
         if palette.mode == .switchWindows { windowSwitch.filter(palette.query) }
         // Re-scan on open so an app uninstalled since the last scan drops out of the launcher.
         if palette.mode == .launcher {
-            Task { await appIndex.refresh() }
+            Task { await appIndex.requestRefresh(reason: .reopen) }
             onLauncherShown?()
         }
     }

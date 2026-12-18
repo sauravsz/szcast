@@ -36,38 +36,68 @@ enum SearchScopes {
         "Contents/Applications", "Contents/Developer/Applications"
     ]
 
+    struct BundleScanResult: Sendable, Equatable {
+        let urls: [URL]
+        let hadReadFailure: Bool
+    }
+
     /// Every `.app` the scopes point at. One subfolder deep; deeper nesting needs its own scope.
     static func appBundles(in scopes: [String]) -> [URL] {
+        scanAppBundles(in: scopes).urls
+    }
+
+    /// Enumerates `.app` bundles while reporting whether any scope or subfolder failed to read.
+    static func scanAppBundles(in scopes: [String]) -> BundleScanResult {
         let fm = FileManager.default
         var result: [URL] = []
+        var hadReadFailure = false
         for scope in scopes {
-            let url = URL(fileURLWithPath: expand(scope))
+            let expanded = expand(scope)
+            guard !expanded.isEmpty else { continue }
+            let url = URL(fileURLWithPath: expanded)
             if url.pathExtension == "app" {
-                if fm.fileExists(atPath: url.path) { result.append(contentsOf: withEmbedded(url)) }
+                if fm.fileExists(atPath: url.path) {
+                    let embedded = withEmbedded(url)
+                    result.append(contentsOf: embedded.urls)
+                    if embedded.hadReadFailure { hadReadFailure = true }
+                } else if hasAccessFailure(at: url) {
+                    hadReadFailure = true
+                }
                 continue
             }
-            result.append(contentsOf: appBundles(under: url, subfolderDepth: 1))
+            let scanned = appBundles(under: url, subfolderDepth: 1)
+            result.append(contentsOf: scanned.urls)
+            if scanned.hadReadFailure { hadReadFailure = true }
         }
         var seen = Set<String>()
-        return result.filter { seen.insert($0.standardizedFileURL.path).inserted }
+        let unique = result.filter { seen.insert($0.standardizedFileURL.path).inserted }
+        return BundleScanResult(urls: unique, hadReadFailure: hadReadFailure)
     }
 
     /// An `.app` is never descended into beyond its embedded-app folders.
     private static func appBundles(
         under url: URL, subfolderDepth: Int, ancestors: Set<String> = []
-    ) -> [URL] {
+    ) -> BundleScanResult {
         let fm = FileManager.default
         var isDirectory: ObjCBool = false
         // Skip non-directories early without rejecting directory symlinks.
-        guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue
-        else { return [] }
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            return BundleScanResult(urls: [], hadReadFailure: hasAccessFailure(at: url))
+        }
+        guard isDirectory.boolValue else {
+            return BundleScanResult(urls: [], hadReadFailure: false)
+        }
         let resolved = url.resolvingSymlinksInPath()
-        guard
-            !ancestors.contains(resolved.path),
-            let items = try? fm.contentsOfDirectory(
-                at: resolved, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
-            )
-        else { return [] }
+        guard !ancestors.contains(resolved.path) else {
+            return BundleScanResult(urls: [], hadReadFailure: false)
+        }
+        let items: [URL]
+        do {
+            items = try fm.contentsOfDirectory(
+                at: resolved, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        } catch {
+            return BundleScanResult(urls: [], hadReadFailure: true)
+        }
         let ancestors = ancestors.union([resolved.path])
         // Keep logical app paths stable when a directory link points to a new target.
         let scopedItems =
@@ -78,16 +108,45 @@ enum SearchScopes {
             }
 
         var result: [URL] = []
+        var hadReadFailure = false
         for item in newestFirst(scopedItems) {
             if item.pathExtension == "app" {
-                result.append(contentsOf: withEmbedded(item, ancestors: ancestors))
+                let embedded = withEmbedded(item, ancestors: ancestors)
+                result.append(contentsOf: embedded.urls)
+                if embedded.hadReadFailure { hadReadFailure = true }
             } else if subfolderDepth > 0 {
-                result.append(
-                    contentsOf: appBundles(
-                        under: item, subfolderDepth: subfolderDepth - 1, ancestors: ancestors))
+                let nested = appBundles(
+                    under: item, subfolderDepth: subfolderDepth - 1, ancestors: ancestors)
+                result.append(contentsOf: nested.urls)
+                if nested.hadReadFailure { hadReadFailure = true }
             }
         }
-        return result
+        return BundleScanResult(urls: result, hadReadFailure: hadReadFailure)
+    }
+
+    private static func hasAccessFailure(at url: URL) -> Bool {
+        do {
+            _ = try url.checkResourceIsReachable()
+            return false
+        } catch {
+            return !isMissingFileError(error)
+        }
+    }
+
+    private static func isMissingFileError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain {
+            if nsError.code == NSFileNoSuchFileError || nsError.code == NSFileReadNoSuchFileError {
+                return true
+            }
+        }
+        if nsError.domain == NSPOSIXErrorDomain {
+            return nsError.code == Int(ENOENT) || nsError.code == Int(ENOTDIR)
+        }
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? Error {
+            return isMissingFileError(underlying)
+        }
+        return false
     }
 
     /// The scan keeps a bundle ID's first copy, so a folder lists its newest version first.
@@ -115,11 +174,16 @@ enum SearchScopes {
         url.deletingPathExtension().lastPathComponent
     }
 
-    private static func withEmbedded(_ app: URL, ancestors: Set<String> = []) -> [URL] {
-        [app]
-            + embeddedAppFolders.flatMap {
-                appBundles(under: app.appendingPathComponent($0), subfolderDepth: 0, ancestors: ancestors)
-            }
+    private static func withEmbedded(_ app: URL, ancestors: Set<String> = []) -> BundleScanResult {
+        var urls = [app]
+        var hadReadFailure = false
+        for folder in embeddedAppFolders {
+            let nested = appBundles(
+                under: app.appendingPathComponent(folder), subfolderDepth: 0, ancestors: ancestors)
+            urls.append(contentsOf: nested.urls)
+            if nested.hadReadFailure { hadReadFailure = true }
+        }
+        return BundleScanResult(urls: urls, hadReadFailure: hadReadFailure)
     }
 
     private static func trimTrailingSlash(_ path: String) -> String {

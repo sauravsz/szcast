@@ -28,18 +28,31 @@ enum SettingsPaneScanner {
         fileprivate let panes: [AppEntry]
     }
 
+    struct ScanResult: Sendable {
+        let entries: [AppEntry]
+        let cache: Cache?
+        let succeeded: Bool
+    }
+
     /// All Settings panes, sorted by display name.
-    nonisolated static func scan(languages: [String], cache: Cache?) -> ([AppEntry], Cache?) {
+    nonisolated static func scan(
+        languages: [String],
+        cache: Cache?,
+        directory: URL = extensionsDir
+    ) -> ScanResult {
         let fm = FileManager.default
-        let modified = try? extensionsDir.resourceValues(forKeys: [.contentModificationDateKey])
+        let modified = try? directory.resourceValues(forKeys: [.contentModificationDateKey])
             .contentModificationDate
         if let cache, cache.modified == modified, cache.languages == languages {
-            return (cache.panes, cache)
+            return ScanResult(entries: cache.panes, cache: cache, succeeded: true)
         }
-        guard
-            let items = try? fm.contentsOfDirectory(
-                at: extensionsDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
-        else { return ([], nil) }
+        let items: [URL]
+        do {
+            items = try fm.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])
+        } catch {
+            return ScanResult(entries: [], cache: nil, succeeded: false)
+        }
 
         var result: [AppEntry] = []
         for url in items where url.pathExtension == "appex" {
@@ -66,7 +79,10 @@ enum SettingsPaneScanner {
         let panes = result.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
-        return (panes, modified.map { Cache(modified: $0, languages: languages, panes: panes) })
+        return ScanResult(
+            entries: panes,
+            cache: modified.map { Cache(modified: $0, languages: languages, panes: panes) },
+            succeeded: true)
     }
 
     private static func isSettingsPane(info: [String: Any]) -> Bool {

@@ -258,6 +258,30 @@ struct ScopesTest {
             "defaults are already normalized",
             SearchScopes.normalize(SearchScopes.defaults) == SearchScopes.defaults)
 
+        let genuineEmpty = root.appendingPathComponent("GenuineEmpty")
+        makeDir(genuineEmpty)
+        let emptyScan = SearchScopes.scanAppBundles(in: [genuineEmpty.path])
+        check("genuine empty scope succeeds without read failure", emptyScan.urls.isEmpty && !emptyScan.hadReadFailure)
+
+        let missingScan = SearchScopes.scanAppBundles(in: [root.appendingPathComponent("AbsentOptional").path])
+        check("missing optional scope does not report read failure", missingScan.urls.isEmpty && !missingScan.hadReadFailure)
+
+        let lockedDir = root.appendingPathComponent("LockedScope")
+        makeDir(lockedDir)
+        let lockedParent = root.appendingPathComponent("LockedParent")
+        let lockedChild = lockedParent.appendingPathComponent("Child")
+        makeDir(lockedChild)
+        try? fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedDir.path)
+        try? fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: lockedParent.path)
+        let lockedScan = SearchScopes.scanAppBundles(in: [lockedDir.path])
+        let lockedParentScan = SearchScopes.scanAppBundles(in: [lockedChild.path])
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: lockedDir.path)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: lockedParent.path)
+        check("unreadable scope directory reports read failure", lockedScan.urls.isEmpty && lockedScan.hadReadFailure)
+        check(
+            "unreadable parent directory reports read failure",
+            lockedParentScan.urls.isEmpty && lockedParentScan.hadReadFailure)
+
         try? fm.removeItem(at: root)
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
