@@ -47,10 +47,23 @@ enum ExtensionSessionState: Equatable {
     case finished
 }
 
+enum ExtensionLane: Equatable, Sendable {
+    case foreground
+    case background(requiresGrant: Bool)
+}
+
 /// Owns the installed set, the runtime and the running command.
 @MainActor
 @Observable
 final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
+    struct SessionLease: Equatable, Sendable {
+        let ownerID: String
+        let commandID: String
+        let sessionID: String
+        let generation: Int
+        let lane: ExtensionLane
+    }
+
     private(set) var installed: [InstalledExtension] = []
     /// The store's newer version of each installed extension that has one, keyed by manifest name.
     private(set) var updates: [String: ExtensionListing] = [:]
@@ -75,9 +88,14 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     let storage: ExtensionStorage
     /// Extension-scoped state the launcher and Settings read through here, like `storage`.
     let appearances = ExtensionAppearanceStore()
-    private let commandMetadata = ExtensionCommandMetadataStore(
-        fileURL: ExtensionCatalog.commandMetadataFile())
-    private let storeVersions = ExtensionVersionStore(fileURL: ExtensionCatalog.storeVersionsFile())
+    private let commandMetadata: ExtensionCommandMetadataStore
+    private let storeVersions: ExtensionVersionStore
+    @ObservationIgnored private let supportDirectory: URL
+    @ObservationIgnored private let runtimeURL: URL?
+    @ObservationIgnored private let catalogScanner: @Sendable () -> [InstalledExtension]
+    @ObservationIgnored private let bundleLoader: @Sendable (URL) async throws -> String
+    @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let backgroundTimeoutOverride: TimeInterval?
     @ObservationIgnored private let runtime: ExtensionRuntime
     @ObservationIgnored private let bridge: ExtensionHostBridge
     @ObservationIgnored private weak var appIndex: AppIndex?
@@ -91,24 +109,102 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     @ObservationIgnored var onBackgroundConsent: ((String, String, TimeInterval) async -> Bool)?
 
     @ObservationIgnored private var sessionID: String?
+    @ObservationIgnored private var foregroundLease: SessionLease?
+    @ObservationIgnored private var foregroundHostContext: ManagerSessionHostContext?
     @ObservationIgnored private var backgroundSessionID: String?
+    @ObservationIgnored private var backgroundLease: SessionLease?
+    @ObservationIgnored private var backgroundHostContext: ManagerSessionHostContext?
     @ObservationIgnored private var backgroundRef: ExtensionCommandRef?
     @ObservationIgnored private var backgroundContinuation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var backgroundResult: Bool?
     @ObservationIgnored private var backgroundFailure: String?
     @ObservationIgnored private var backgroundRevoked = false
+    @ObservationIgnored private var backgroundGeneration = 0
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
     @ObservationIgnored private var refreshNowTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var runGeneration = 0
+    @ObservationIgnored private var stoppingToken: UInt64 = 0
     @ObservationIgnored private var stoppingSession: Task<Void, Never>?
+    @ObservationIgnored private var prewarmTask: Task<Void, Never>?
+    @ObservationIgnored private var toastDismissTasks: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored private var toastDismissTokens: [Int: UUID] = [:]
     @ObservationIgnored private var nextToastID = 1
     @ObservationIgnored private var searchState = ExtensionSearchState()
 
-    init(clipboardStore: ClipboardStore) {
-        storage = ExtensionStorage(directory: ExtensionCatalog.storageDirectory())
+    init(
+        clipboardStore: ClipboardStore,
+        runtimeURL: URL? = nil,
+        storageDirectory: URL = ExtensionCatalog.storageDirectory(),
+        commandMetadataFile: URL = ExtensionCatalog.commandMetadataFile(),
+        storeVersionsFile: URL = ExtensionCatalog.storeVersionsFile(),
+        supportDirectory: URL = ExtensionCatalog.supportRoot(),
+        catalogScanner: (@Sendable () -> [InstalledExtension])? = nil,
+        bundleLoader: (@Sendable (URL) async throws -> String)? = nil,
+        now: @escaping @MainActor () -> Date = Date.init,
+        backgroundTimeoutOverride: TimeInterval? = nil
+    ) {
+        storage = ExtensionStorage(directory: storageDirectory)
+        commandMetadata = ExtensionCommandMetadataStore(fileURL: commandMetadataFile)
+        storeVersions = ExtensionVersionStore(fileURL: storeVersionsFile)
+        self.supportDirectory = supportDirectory
+        self.runtimeURL = runtimeURL
+        self.catalogScanner = catalogScanner ?? { ExtensionCatalog.scan() }
+        self.bundleLoader = bundleLoader ?? { bundle in
+            ExtensionBundleCache.shared.code(for: bundle) ?? ""
+        }
+        self.now = now
+        self.backgroundTimeoutOverride = backgroundTimeoutOverride
         bridge = ExtensionHostBridge(clipboardStore: clipboardStore)
-        runtime = ExtensionRuntime(hostAPI: bridge)
-        bridge.context = self
+        runtime = ExtensionRuntime(hostAPI: bridge, runtimeURL: runtimeURL)
+        runtime.setDelegate(self)
+    }
+
+    var diagnosticsRuntimeCounts: (timers: Int, hostCalls: Int, idleWaiters: Int) {
+        runtime.diagnosticsCounts
+    }
+
+    var hasPendingPrewarmTask: Bool { prewarmTask != nil }
+    var isDrainingSession: Bool { stoppingSession != nil }
+    var hasActiveForegroundSession: Bool { sessionID != nil }
+    var hasActiveBackgroundSession: Bool { backgroundSessionID != nil }
+
+    func isCurrent(_ lease: SessionLease) -> Bool {
+        isCurrent(
+            owner: lease.ownerID,
+            command: lease.commandID,
+            session: lease.sessionID,
+            generation: lease.generation,
+            lane: lease.lane)
+    }
+
+    func isCurrent(
+        owner ownerID: String,
+        command commandID: String,
+        session: String,
+        generation: Int,
+        lane: ExtensionLane
+    ) -> Bool {
+        guard isEnabled,
+            let owner = extensionNamed(ownerID),
+            let command = owner.command(named: commandID)
+        else { return false }
+        let ref = ExtensionCommandRef(extensionName: ownerID, commandName: commandID)
+        switch lane {
+        case .foreground:
+            return sessionID == session && runGeneration == generation && running == ref
+        case .background(let requiresGrant):
+            guard backgroundSessionID == session,
+                backgroundGeneration == generation,
+                !backgroundRevoked,
+                backgroundRef == ref
+            else { return false }
+            guard requiresGrant else { return true }
+            let metadata = commandMetadata.metadata(extension: ownerID, command: commandID)
+            let expected = grantKey(for: owner, command: command, mode: .background)
+            return metadata.backgroundEnabled
+                && ExtensionGrantPolicy.canReuseApproval(
+                    stored: metadata.backgroundGrantKey, incoming: expected)
+        }
     }
 
     /// Wires collaborators only; the coordinator decides whether anything scans.
@@ -129,7 +225,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         isEnabled = enabled
         guard enabled else {
             runGeneration &+= 1
+            backgroundGeneration &+= 1
             backgroundRevoked = true
+            prewarmTask?.cancel()
+            prewarmTask = nil
             for task in refreshNowTasks.values { task.cancel() }
             refreshNowTasks.removeAll()
             backgroundTask?.cancel()
@@ -147,7 +246,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             menuBars = ExtensionMenuBarManager(
                 storage: storage,
                 commandMetadata: commandMetadata,
-                supportDirectory: ExtensionCatalog.supportRoot(),
+                supportDirectory: supportDirectory,
                 makeExecution: { [weak self, weak coordinator] owner, command, type in
                     guard let self, let coordinator else { return nil }
                     let host = ExtensionMenuBarHost(
@@ -157,9 +256,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                     return .init(
                         runtime: ExtensionRuntime(
                             hostAPI: bridge,
+                            runtimeURL: self.runtimeURL,
                             priority: type == .background ? .utility : .userInitiated),
                         stop: {
-                            bridge.context = nil
+                            bridge.sessionEnded()
                         }, enableInteraction: { host.enableInteraction() })
                 },
                 onError: { [weak coordinator] message, owner, needsPreferences in
@@ -181,7 +281,8 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     func refresh() async {
         guard isEnabled else { return }
-        let found = await Task.detached(priority: .utility) { ExtensionCatalog.scan() }.value
+        let scanner = catalogScanner
+        let found = await Task.detached(priority: .utility) { scanner() }.value
         guard isEnabled else { return }
         for owner in found {
             reconcileProvenance(for: owner, sourceIdentity: sourceIdentity(for: owner))
@@ -578,7 +679,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         }
         runGeneration &+= 1
         let activeRun = runGeneration
-        await endSession()
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        await endSession(prewarm: false)
         guard isEnabled, activeRun == runGeneration else { return }
         let schemas = owner.manifest.preferences + command.preferences
         let missing = storage.missingRequiredPreferences(
@@ -623,7 +726,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 commandMetadata.activateBackgroundRefresh(
                     extension: owner.manifest.name,
                     command: command.name,
-                    now: Date(),
+                    now: now(),
                     grantKey: grantKey(
                         for: owner, command: command, mode: .background, sourceIdentity: source))
                 restartBackgroundLoop()
@@ -631,7 +734,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             commandMetadata.flush()
         }
 
-        let supportPath = ExtensionCatalog.supportPath(for: owner.manifest.name)
+        let supportPath = supportDirectory.appendingPathComponent(ExtensionCatalog.safeName(owner.manifest.name))
         try? FileManager.default.createDirectory(at: supportPath, withIntermediateDirectories: true)
 
         do {
@@ -646,8 +749,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard isEnabled, activeRun == runGeneration else { return }
 
         // Reading a few hundred KB of bundle is IO; keep it off the main actor with in-memory caching.
+        let loader = bundleLoader
         let code = await Task.detached(priority: .userInitiated) {
-            ExtensionBundleCache.shared.code(for: bundle) ?? ""
+            (try? await loader(bundle)) ?? ""
         }.value
         guard isEnabled, activeRun == runGeneration else { return }
         guard !code.isEmpty else {
@@ -656,7 +760,17 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         }
 
         let session = UUID().uuidString
+        let lease = SessionLease(
+            ownerID: owner.manifest.name,
+            commandID: command.name,
+            sessionID: session,
+            generation: activeRun,
+            lane: .foreground)
         sessionID = session
+        foregroundLease = lease
+        let hostContext = ManagerSessionHostContext(lease: lease, manager: self, storage: storage)
+        foregroundHostContext = hostContext
+        bridge.context = hostContext
         let context = makeLaunchContext(
             owner: owner, command: command, arguments: arguments, supportPath: supportPath,
             fallbackText: fallbackText,
@@ -687,16 +801,24 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             arguments: command.completeArguments(arguments),
             fallbackText: fallbackText,
             launchType: launchType,
-            isDarkAppearance: NSApp.effectiveAppearance.isDark,
+            isDarkAppearance: NSApp?.effectiveAppearance.isDark ?? false,
             launchContext: launchContext)
     }
 
     func stop() async {
         runGeneration &+= 1
-        await endSession()
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        await endSession(prewarm: true)
     }
 
-    private func endSession() async {
+    private func endSession(prewarm: Bool = true) async {
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        foregroundLease = nil
+        foregroundHostContext = nil
+        bridge.context = nil
+        bridge.sessionEnded()
         resetSessionState()
         if let stoppingSession {
             await stoppingSession.value
@@ -704,17 +826,32 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         }
         guard let sessionID else { return }
         self.sessionID = nil
-        await tearDownRuntime(sessionID, prewarm: true)
+        await tearDownRuntime(sessionID, prewarm: prewarm)
     }
 
     private func tearDownRuntime(_ sessionID: String, prewarm: Bool) async {
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        stoppingToken &+= 1
+        let token = stoppingToken
+        let expectedRunGeneration = runGeneration
         let teardown = Task { @MainActor in
             await runtime.stop(session: sessionID)
-            guard !Task.isCancelled else { return }
-            runtime.shutdown()
+            await runtime.drainHostCalls()
+            await runtime.shutdownAsync()
             storage.flush()
-            stoppingSession = nil
-            if prewarm { prewarmRuntimeIfNeeded() }
+            if self.stoppingToken == token {
+                self.stoppingSession = nil
+            }
+            if prewarm,
+                !Task.isCancelled,
+                isEnabled,
+                runGeneration == expectedRunGeneration,
+                self.sessionID == nil,
+                self.backgroundSessionID == nil
+            {
+                prewarmRuntimeIfNeeded()
+            }
         }
         stoppingSession = teardown
         await teardown.value
@@ -722,19 +859,31 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     func prepareForTermination() {
         runGeneration &+= 1
+        backgroundGeneration &+= 1
         backgroundRevoked = true
+        prewarmTask?.cancel()
+        prewarmTask = nil
         for task in refreshNowTasks.values { task.cancel() }
         refreshNowTasks.removeAll()
+        stoppingToken &+= 1
         stoppingSession?.cancel()
         stoppingSession = nil
-        resumeBackground(with: false)
+        if let backgroundSessionID {
+            resumeBackground(forSession: backgroundSessionID, with: false)
+        }
         backgroundSessionID = nil
+        backgroundLease = nil
+        backgroundHostContext = nil
         backgroundRef = nil
         backgroundTask?.cancel()
         backgroundTask = nil
         menuBars?.stop()
         menuBars = nil
         sessionID = nil
+        foregroundLease = nil
+        foregroundHostContext = nil
+        bridge.context = nil
+        bridge.sessionEnded()
         runtime.shutdown()
         storage.flush()
         commandMetadata.flush()
@@ -742,16 +891,42 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     private func prewarmRuntimeIfNeeded() {
-        guard isEnabled else { return }
+        guard isEnabled,
+            sessionID == nil,
+            backgroundSessionID == nil,
+            stoppingSession == nil
+        else { return }
+        prewarmTask?.cancel()
+        let expectedRunGeneration = runGeneration
+        let support = supportDirectory
         let runtime = self.runtime
-        Task.detached(priority: .utility) {
-            let support = ExtensionCatalog.supportRoot()
-            try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-            try? await runtime.boot(config: .current(supportDirectory: support))
+        prewarmTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.runGeneration == expectedRunGeneration {
+                    self.prewarmTask = nil
+                }
+            }
+            do {
+                try await Task.detached(priority: .utility) {
+                    try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+                }.value
+                guard !Task.isCancelled,
+                    let self,
+                    self.isEnabled,
+                    self.runGeneration == expectedRunGeneration,
+                    self.sessionID == nil,
+                    self.backgroundSessionID == nil,
+                    self.stoppingSession == nil
+                else { return }
+                try await runtime.boot(config: .current(supportDirectory: support))
+            } catch {}
         }
     }
 
     private func resetSessionState() {
+        for task in toastDismissTasks.values { task.cancel() }
+        toastDismissTasks.removeAll()
+        toastDismissTokens.removeAll()
         state = .idle
         running = nil
         toasts = []
@@ -858,7 +1033,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             guard let self, self.isEnabled, self.extensionNamed(owner.manifest.name) != nil else {
                 return
             }
-            await self.runInBackground(owner, command: command)
+            await self.runInBackground(owner, command: command, requiresGrant: false)
             if self.isEnabled { self.restartBackgroundLoop() }
         }
     }
@@ -927,7 +1102,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard !due.isEmpty else { return }
         for (owner, command) in due {
             guard !Task.isCancelled, isEnabled, running == nil else { break }
-            await runInBackground(owner, command: command)
+            await runInBackground(owner, command: command, requiresGrant: true)
         }
     }
 
@@ -951,7 +1126,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     /// A headless `no-view` run: the palette never moves and no feedback fires, only the subtitle can.
-    private func runInBackground(_ owner: InstalledExtension, command: ExtensionCommand) async {
+    private func runInBackground(
+        _ owner: InstalledExtension, command: ExtensionCommand, requiresGrant: Bool = true
+    ) async {
         guard isEnabled,
             extensionNamed(owner.manifest.name) != nil,
             backgroundSessionID == nil,
@@ -961,49 +1138,81 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         else {
             return
         }
+        if requiresGrant {
+            let metadata = commandMetadata.metadata(
+                extension: owner.manifest.name, command: command.name)
+            let expected = grantKey(for: owner, command: command, mode: .background)
+            guard metadata.backgroundEnabled,
+                ExtensionGrantPolicy.canReuseApproval(
+                    stored: metadata.backgroundGrantKey, incoming: expected)
+            else { return }
+        }
         guard let bundle = owner.bundleURL(for: command) else { return }
         let reference = ExtensionCommandRef(
             extensionName: owner.manifest.name, commandName: command.name)
-        let supportPath = ExtensionCatalog.supportPath(for: owner.manifest.name)
+        let supportPath = supportDirectory.appendingPathComponent(
+            ExtensionCatalog.safeName(owner.manifest.name))
         try? FileManager.default.createDirectory(at: supportPath, withIntermediateDirectories: true)
 
+        prewarmTask?.cancel()
+        prewarmTask = nil
+        backgroundGeneration &+= 1
+        let activeBG = backgroundGeneration
         let session = UUID().uuidString
+        let lease = SessionLease(
+            ownerID: owner.manifest.name,
+            commandID: command.name,
+            sessionID: session,
+            generation: activeBG,
+            lane: .background(requiresGrant: requiresGrant))
         backgroundSessionID = session
+        backgroundLease = lease
         backgroundRef = reference
         backgroundFailure = nil
         backgroundResult = nil
         backgroundRevoked = false
+        let bgContext = ManagerSessionHostContext(lease: lease, manager: self, storage: storage)
+        backgroundHostContext = bgContext
+        bridge.context = bgContext
         var succeeded = false
-        defer {
-            // Only the owner can retire a session. A superseded boot may resume much later.
-            if backgroundSessionID == session {
-                finishBackgroundSession(reference, succeeded: succeeded)
-            }
-        }
-
+        var needsTeardown = false
         do {
+            needsTeardown = true
             try await runtime.boot(config: .current(supportDirectory: supportPath))
         } catch {
-            if backgroundSessionID == session { backgroundFailure = error.localizedDescription }
+            if backgroundSessionID == session && backgroundGeneration == activeBG {
+                backgroundFailure = error.localizedDescription
+            }
+            if backgroundSessionID == session && backgroundGeneration == activeBG {
+                finishBackgroundSession(reference, succeeded: false)
+                await tearDownRuntime(session, prewarm: false)
+            }
             return
         }
-        guard isEnabled,
-            !backgroundRevoked,
-            extensionNamed(owner.manifest.name) != nil,
-            backgroundSessionID == session,
-            !Task.isCancelled
-        else { return }
+        guard isCurrent(lease), !Task.isCancelled else {
+            if needsTeardown, backgroundSessionID == session && backgroundGeneration == activeBG {
+                finishBackgroundSession(reference, succeeded: false)
+                await tearDownRuntime(session, prewarm: false)
+            }
+            return
+        }
+        let loader = bundleLoader
         let code = await Task.detached(priority: .utility) {
-            (try? String(contentsOf: bundle, encoding: .utf8)) ?? ""
+            (try? await loader(bundle)) ?? ""
         }.value
-        guard isEnabled,
-            !backgroundRevoked,
-            extensionNamed(owner.manifest.name) != nil,
-            backgroundSessionID == session,
-            !Task.isCancelled
-        else { return }
+        guard isCurrent(lease), !Task.isCancelled else {
+            if backgroundSessionID == session && backgroundGeneration == activeBG {
+                finishBackgroundSession(reference, succeeded: false)
+                await tearDownRuntime(session, prewarm: false)
+            }
+            return
+        }
         guard !code.isEmpty else {
-            backgroundFailure = ExtensionLaunchError.notBuilt(command.title).localizedDescription
+            if backgroundSessionID == session && backgroundGeneration == activeBG {
+                backgroundFailure = ExtensionLaunchError.notBuilt(command.title).localizedDescription
+                finishBackgroundSession(reference, succeeded: false)
+                await tearDownRuntime(session, prewarm: false)
+            }
             return
         }
         let context = makeLaunchContext(
@@ -1011,18 +1220,22 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             launchType: .background)
         await runtime.start(
             session: session, code: code, file: bundle, mode: command.mode, context: context)
-        guard isEnabled,
-            !backgroundRevoked,
-            extensionNamed(owner.manifest.name) != nil,
-            backgroundSessionID == session
-        else { return }
-        succeeded = await waitForBackgroundResult(
-            session: session, timeout: ExtensionRefreshPolicy.timeout(interval: interval))
-        guard isEnabled,
-            !backgroundRevoked,
-            extensionNamed(owner.manifest.name) != nil,
-            backgroundSessionID == session
-        else { return }
+        guard isCurrent(lease) else {
+            if backgroundSessionID == session && backgroundGeneration == activeBG {
+                finishBackgroundSession(reference, succeeded: false)
+                await tearDownRuntime(session, prewarm: false)
+            }
+            return
+        }
+        let timeout = backgroundTimeoutOverride ?? ExtensionRefreshPolicy.timeout(interval: interval)
+        succeeded = await waitForBackgroundResult(session: session, timeout: timeout)
+        guard isCurrent(lease) else {
+            if backgroundSessionID == session && backgroundGeneration == activeBG {
+                finishBackgroundSession(reference, succeeded: false)
+                await tearDownRuntime(session, prewarm: false)
+            }
+            return
+        }
         finishBackgroundSession(reference, succeeded: succeeded)
         await tearDownRuntime(session, prewarm: false)
     }
@@ -1034,13 +1247,19 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 extension: reference.extensionName, command: reference.commandName,
                 success: succeeded,
                 error: succeeded ? nil : (backgroundFailure ?? String(localized: "Timed out.")),
-                now: Date())
+                now: now())
         }
         backgroundSessionID = nil
+        backgroundLease = nil
+        backgroundHostContext = nil
         backgroundRef = nil
         backgroundFailure = nil
         backgroundResult = nil
         backgroundRevoked = false
+        if sessionID == nil {
+            bridge.context = nil
+            bridge.sessionEnded()
+        }
         publishLauncherEntries()
         storage.flush()
         commandMetadata.flush()
@@ -1048,18 +1267,22 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     private func waitForBackgroundResult(session: String, timeout: TimeInterval) async -> Bool {
         // A fast command can finish before runtime.start returns.
-        if let backgroundResult { return backgroundResult }
+        if let backgroundResult, backgroundSessionID == session { return backgroundResult }
+        let capturedBG = backgroundGeneration
         let timer = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(timeout)) } catch { return }
-            guard let self, backgroundSessionID == session else { return }
-            resumeBackground(with: false)
+            guard let self,
+                self.backgroundSessionID == session,
+                self.backgroundGeneration == capturedBG
+            else { return }
+            self.resumeBackground(forSession: session, with: false)
         }
         defer { timer.cancel() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                if let backgroundResult {
+                if let backgroundResult, backgroundSessionID == session {
                     continuation.resume(returning: backgroundResult)
-                } else if backgroundSessionID != session || Task.isCancelled {
+                } else if backgroundSessionID != session || backgroundGeneration != capturedBG || Task.isCancelled {
                     continuation.resume(returning: !backgroundRevoked && isEnabled)
                 } else {
                     backgroundContinuation = continuation
@@ -1067,8 +1290,11 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             }
         } onCancel: {
             Task { @MainActor [weak self] in
-                guard let self, backgroundSessionID == session else { return }
-                resumeBackground(with: !backgroundRevoked && isEnabled)
+                guard let self,
+                    self.backgroundSessionID == session,
+                    self.backgroundGeneration == capturedBG
+                else { return }
+                self.resumeBackground(forSession: session, with: !self.backgroundRevoked && self.isEnabled)
             }
         }
     }
@@ -1076,15 +1302,19 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     /// Ends the in-flight background run; preemption preserves schedule, revocation does not.
     private func abortBackgroundRun(revoked: Bool = false) async {
         guard let session = backgroundSessionID, let reference = backgroundRef else { return }
+        let capturedBG = backgroundGeneration
         if revoked { backgroundRevoked = true }
-        resumeBackground(with: !revoked)
-        finishBackgroundSession(reference, succeeded: !revoked)
+        resumeBackground(forSession: session, with: !revoked)
+        if backgroundSessionID == session && backgroundGeneration == capturedBG {
+            finishBackgroundSession(reference, succeeded: !revoked)
+        }
         await tearDownRuntime(session, prewarm: false)
     }
 
     /// Main-actor serial, so no two of those exits can resume the same continuation.
-    private func resumeBackground(with result: Bool) {
-        guard backgroundSessionID != nil, backgroundResult == nil else { return }
+    private func resumeBackground(forSession session: String? = nil, with result: Bool) {
+        guard let activeSession = backgroundSessionID, backgroundResult == nil else { return }
+        if let session, session != activeSession { return }
         backgroundResult = result
         guard let continuation = backgroundContinuation else { return }
         backgroundContinuation = nil
@@ -1156,7 +1386,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     // MARK: - ExtensionRuntimeDelegate
 
     func runtime(_ runtime: ExtensionRuntime, session: String, didRender tree: RenderTree) {
-        guard session == sessionID else { return }
+        guard let foregroundLease, isCurrent(foregroundLease), session == foregroundLease.sessionID else {
+            return
+        }
         if let current = coordinator?.extensionSearch,
             let search = searchState.navigate(to: tree.depth, current: current)
         {
@@ -1168,30 +1400,37 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     func runtime(_ runtime: ExtensionRuntime, session: String, didFail message: String) {
-        if session == backgroundSessionID {
+        if let backgroundLease, isCurrent(backgroundLease), session == backgroundLease.sessionID {
             backgroundFailure = message
-            resumeBackground(with: false)
+            resumeBackground(forSession: session, with: false)
             return
         }
-        guard session == sessionID else { return }
+        guard let foregroundLease, isCurrent(foregroundLease), session == foregroundLease.sessionID else {
+            return
+        }
         state = .failed(message)
     }
 
     func runtime(_ runtime: ExtensionRuntime, session: String, navigationDepth depth: Int) {
-        guard session == sessionID else { return }
+        guard let foregroundLease, isCurrent(foregroundLease), session == foregroundLease.sessionID else {
+            return
+        }
         navigationDepth = depth
     }
 
     func runtime(_ runtime: ExtensionRuntime, session: String, didFinish: Void) {
-        if session == backgroundSessionID {
-            resumeBackground(with: true)
+        if let backgroundLease, isCurrent(backgroundLease), session == backgroundLease.sessionID {
+            resumeBackground(forSession: session, with: true)
             return
         }
-        guard session == sessionID else { return }
+        guard let foregroundLease, isCurrent(foregroundLease), session == foregroundLease.sessionID else {
+            return
+        }
         // A no-view command is done: the palette is already closing, so just release the session.
         state = .finished
+        let capturedRunGeneration = runGeneration
         Task { [weak self] in
-            guard let self, self.sessionID == session else { return }
+            guard let self, self.sessionID == session, self.runGeneration == capturedRunGeneration else { return }
             await self.stop()
         }
     }
@@ -1273,9 +1512,19 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     private func scheduleToastDismissal(id: Int) {
-        Task { [weak self] in
+        toastDismissTasks[id]?.cancel()
+        let token = UUID()
+        toastDismissTokens[id] = token
+        toastDismissTasks[id] = Task { [weak self] in
+            defer {
+                if let self, self.toastDismissTokens[id] == token {
+                    self.toastDismissTokens.removeValue(forKey: id)
+                    self.toastDismissTasks.removeValue(forKey: id)
+                }
+            }
             try? await Task.sleep(for: .seconds(3))
-            self?.hide(toast: id)
+            guard !Task.isCancelled, let self, self.toastDismissTokens[id] == token else { return }
+            self.hide(toast: id)
         }
     }
 
@@ -1288,6 +1537,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     func openWithPicker(path: String) async {
+        await openWithPicker(path: path, lease: nil)
+    }
+
+    func openWithPicker(path: String, lease: SessionLease?) async {
         let target = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         let candidates = NSWorkspace.shared.urlsForApplications(toOpen: target)
         guard candidates.count > 1 else {
@@ -1299,7 +1552,11 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard let choice = await coordinator?.chooseOpenWithOption(
             fileName: target.lastPathComponent,
             appNames: appNames
-        ), options.indices.contains(choice) else { return }
+        ),
+            isEnabled,
+            lease.map({ isCurrent($0) }) ?? true,
+            options.indices.contains(choice)
+        else { return }
         NSWorkspace.shared.open(
             [target], withApplicationAt: options[choice],
             configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
@@ -1343,5 +1600,103 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             entry(for: command, in: owner), arguments: link.arguments,
             fallbackText: link.fallbackText, launchType: link.launchType,
             launchContext: link.launchContext)
+    }
+}
+
+/// Binds each `ExtensionManager` session to an immutable `SessionLease`, preventing stale
+/// host callbacks from mutating or re-triggering a successor session.
+@MainActor
+private final class ManagerSessionHostContext: ExtensionHostContext {
+    private let lease: ExtensionManager.SessionLease
+    private weak var manager: ExtensionManager?
+    let storage: ExtensionStorage
+
+    init(lease: ExtensionManager.SessionLease, manager: ExtensionManager, storage: ExtensionStorage) {
+        self.lease = lease
+        self.manager = manager
+        self.storage = storage
+    }
+
+    private var currentManager: ExtensionManager? {
+        guard let manager, manager.isCurrent(lease) else { return nil }
+        return manager
+    }
+
+    var activeExtensionName: String? { currentManager != nil ? lease.ownerID : nil }
+    var activeLaunchType: ExtensionLaunchType {
+        if case .background = lease.lane { return .background }
+        return .userInitiated
+    }
+    var pasteTarget: NSRunningApplication? { currentManager?.pasteTarget }
+    var applicationURLs: [URL] { currentManager?.applicationURLs ?? [] }
+
+    func closeMainWindow(clearRootSearch: Bool) {
+        currentManager?.closeMainWindow(clearRootSearch: clearRootSearch)
+    }
+
+    func reopenPalette() {
+        currentManager?.reopenPalette()
+    }
+
+    func popToRoot() {
+        currentManager?.popToRoot()
+    }
+
+    func clearSearchBar() {
+        currentManager?.clearSearchBar()
+    }
+
+    func openPreferences(scope: String) {
+        currentManager?.openPreferences(scope: scope)
+    }
+
+    func updateCommandMetadata(subtitle: String?) {
+        currentManager?.updateCommandMetadata(subtitle: subtitle)
+    }
+
+    func present(toast: ExtensionToast) -> Int {
+        currentManager?.present(toast: toast) ?? 0
+    }
+
+    func update(toast id: Int, with toast: ExtensionToast) {
+        currentManager?.update(toast: id, with: toast)
+    }
+
+    func hide(toast id: Int) {
+        currentManager?.hide(toast: id)
+    }
+
+    func showHUD(_ text: String) {
+        currentManager?.showHUD(text)
+    }
+
+    func confirmAlert(_ alert: ExtensionAlert) async -> Bool {
+        guard let manager = currentManager else { return false }
+        let confirmed = await manager.confirmAlert(alert)
+        return currentManager != nil && confirmed
+    }
+
+    func openWithPicker(path: String) async {
+        guard let manager = currentManager else { return }
+        await manager.openWithPicker(path: path, lease: lease)
+    }
+
+    func launch(
+        command: String, extensionName: String?, arguments: [String: String],
+        fallbackText: String?, launchType: ExtensionLaunchType, launchContext: [String: RenderValue]
+    ) throws {
+        guard let manager = currentManager else {
+            throw ExtensionHostError.noActiveExtension
+        }
+        try manager.launch(
+            command: command, extensionName: extensionName, arguments: arguments,
+            fallbackText: fallbackText, launchType: launchType, launchContext: launchContext)
+    }
+
+    func launch(_ link: ExtensionDeepLink) throws {
+        guard let manager = currentManager else {
+            throw ExtensionHostError.noActiveExtension
+        }
+        try manager.launch(link)
     }
 }

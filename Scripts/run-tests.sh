@@ -1042,15 +1042,30 @@ run ext-accessory-test     $E/Model/RenderNode.swift \
 run slow ext-test          -parse-as-library \
                            Tests/ext-menu-bar-test.swift \
                            Tests/ext-fetch-test.swift \
+                           Tests/ext-session-test.swift \
                            $E/Model/ExtensionLaunchError.swift \
                            $E/Model/ExtensionMenuBarSnapshot.swift \
                            Szcast/Platform/KeychainSecretStore.swift \
                            $E/Service/ExtensionStorage.swift \
+                           $E/Service/ExtensionMenuBarHost.swift \
                            $E/Service/ExtensionMenuBarManager.swift \
                            $E/Model/ExtensionCommandMetadata.swift \
+                           $E/Model/ExtensionInstallPolicy.swift \
+                           $E/Model/ExtensionListing.swift \
+                           $E/Model/ExtensionGitHubSource.swift \
+                           $E/Model/ExtensionPackageManager.swift \
+                           $E/Model/ExtensionStoreResponse.swift \
+                           $E/Model/ExtensionAppearance.swift \
                            $E/Service/ExtensionCommandMetadataStore.swift \
+                           $E/Service/ExtensionVersionStore.swift \
+                           $E/Service/ExtensionAppearanceStore.swift \
+                           $E/Service/ExtensionCleanup.swift \
+                           $E/Service/ExtensionStoreClient.swift \
+                           $E/Service/ExtensionInstaller.swift \
+                           $E/Service/ExtensionSignInSession.swift \
                            $E/UI/ExtensionMenuBarController.swift \
                            $E/UI/ExtensionMenuBarImage.swift \
+                           $E/UI/ExtensionTintColors.swift \
                            Szcast/Platform/Appearance.swift \
                            Szcast/Platform/AppDisplayName.swift \
                            Szcast/Platform/Images/SystemIconTheme.swift \
@@ -1078,6 +1093,8 @@ run slow ext-test          -parse-as-library \
                            $E/Service/ExtensionRuntime.swift \
                            $E/Service/ExtensionNameResolver.swift \
                            $E/Service/ExtensionWebSocketBridge.swift \
+                           $E/Service/ExtensionHostBridge.swift \
+                           $E/Service/ExtensionManager.swift \
                            $E/UI/ExtensionAnimatedImage.swift \
                            $E/UI/ExtensionImage.swift \
                            $E/UI/ExtensionScreen.swift \

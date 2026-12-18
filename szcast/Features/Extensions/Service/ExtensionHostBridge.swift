@@ -133,6 +133,8 @@ final class ExtensionHostBridge: ExtensionHostAPI {
     private let fetcher: ExtensionFetcher
     private let sockets = ExtensionWebSocketBridge()
     private var reportedSocketFailures: Set<String> = []
+    private var sessionGeneration: UInt64 = 0
+    private var pendingTasks: [UUID: Task<Void, Never>] = [:]
     /// One browser sign-in at a time; the palette keeps its command alive while it is out.
     private(set) var isSigningIn = false
 
@@ -147,9 +149,17 @@ final class ExtensionHostBridge: ExtensionHostAPI {
         return bridge
     }
 
+    private func isSameSession(_ capturedContext: ExtensionHostContext, generation: UInt64) -> Bool {
+        !Task.isCancelled && sessionGeneration == generation && context === capturedContext
+    }
+
     func perform(api: String, method: String, arguments: [RenderValue]) async throws -> String {
-        guard context != nil else { throw ExtensionHostError.noActiveExtension }
+        guard let capturedContext = context else { throw ExtensionHostError.noActiveExtension }
+        let capturedGeneration = sessionGeneration
         let value = try await dispatch(api: api, method: method, arguments: arguments)
+        guard isSameSession(capturedContext, generation: capturedGeneration) else {
+            throw ExtensionHostError.noActiveExtension
+        }
         return ExtensionRuntime.jsonString(from: value)
     }
 
@@ -173,12 +183,16 @@ final class ExtensionHostBridge: ExtensionHostAPI {
     }
 
     private func fetch(_ spec: RenderValue?) async throws -> [String: Any] {
-        let context = context
-        let name = context?.activeExtensionName
+        guard let capturedContext = context else { throw ExtensionHostError.noActiveExtension }
+        let capturedGeneration = sessionGeneration
+        let name = capturedContext.activeExtensionName
         do {
             let response = try await fetcher.request(spec)
             try Task.checkCancellation()
-            if self.context === context, context?.activeExtensionName == name,
+            guard isSameSession(capturedContext, generation: capturedGeneration) else {
+                throw ExtensionHostError.noActiveExtension
+            }
+            if capturedContext.activeExtensionName == name,
                 let path = spec?.objectValue?["socketPath"]?.stringValue
             {
                 reportedSocketFailures.remove(path)
@@ -186,11 +200,14 @@ final class ExtensionHostBridge: ExtensionHostAPI {
             return response
         } catch let error as ExtensionFetcher.FetchError {
             try Task.checkCancellation()
+            guard isSameSession(capturedContext, generation: capturedGeneration) else {
+                throw ExtensionHostError.noActiveExtension
+            }
             if case .socketUnavailable(let path) = error,
-                let context, self.context === context, context.activeExtensionName == name,
-                context.activeLaunchType != .background, reportedSocketFailures.insert(path).inserted
+                capturedContext.activeExtensionName == name,
+                capturedContext.activeLaunchType != .background, reportedSocketFailures.insert(path).inserted
             {
-                _ = context.present(
+                _ = capturedContext.present(
                     toast: ExtensionToast(
                         style: .failure, title: String(localized: "Connection failed"),
                         message: String(
@@ -209,6 +226,11 @@ final class ExtensionHostBridge: ExtensionHostAPI {
 
     /// Called wherever a command's context is discarded: nothing left open outlives its session.
     func sessionEnded() {
+        context = nil
+        sessionGeneration &+= 1
+        for task in pendingTasks.values { task.cancel() }
+        pendingTasks.removeAll()
+        isSigningIn = false
         sockets.closeAll()
         reportedSocketFailures.removeAll()
     }
@@ -225,16 +247,22 @@ final class ExtensionHostBridge: ExtensionHostAPI {
                 || options["transient"]?.boolValue == true
             // A file goes on the pasteboard as a file, so it pastes as the picture it is.
             if let path = content["file"]?.stringValue, !path.isEmpty {
-                let target = context?.pasteTarget
-                if method == "paste" { context?.closeMainWindow(clearRootSearch: false) }
+                guard let capturedContext = context else { throw ExtensionHostError.noActiveExtension }
+                let capturedGeneration = sessionGeneration
+                let target = capturedContext.pasteTarget
+                if method == "paste" { capturedContext.closeMainWindow(clearRootSearch: false) }
                 writeFileToPasteboard(path, concealed: method == "copy" && concealed)
                 guard method == "paste" else { return nil }
                 guard let target, !target.isTerminated else { return nil }
                 let written = NSPasteboard.general.changeCount
                 target.activate()
-                Task { @MainActor in
+                let taskID = UUID()
+                pendingTasks[taskID] = Task { @MainActor [weak self] in
+                    defer { self?.pendingTasks.removeValue(forKey: taskID) }
                     try? await Task.sleep(for: .milliseconds(350))
-                    guard !Task.isCancelled, !target.isTerminated, target.isActive,
+                    guard let self,
+                        self.isSameSession(capturedContext, generation: capturedGeneration),
+                        !target.isTerminated, target.isActive,
                         NSPasteboard.general.changeCount == written
                     else { return }
                     Paster.postCommandV(toPid: target.processIdentifier)
@@ -440,11 +468,16 @@ final class ExtensionHostBridge: ExtensionHostAPI {
             guard let url = arguments.first?.stringValue.flatMap(URL.init(string:)),
                 let scheme = arguments[safe: 1]?.stringValue
             else { throw URLError(.badURL) }
+            let capturedGeneration = sessionGeneration
             isSigningIn = true
             defer {
-                isSigningIn = false
-                // Come forward like Raycast once the redirect lands, unless the command stopped.
-                if !Task.isCancelled { context.reopenPalette() }
+                if sessionGeneration == capturedGeneration {
+                    isSigningIn = false
+                    // Come forward like Raycast once the redirect lands, unless the command stopped.
+                    if isSameSession(context, generation: capturedGeneration) {
+                        context.reopenPalette()
+                    }
+                }
             }
             return try await ExtensionSignInSession().run(url: url, callbackScheme: scheme)
                 .absoluteString

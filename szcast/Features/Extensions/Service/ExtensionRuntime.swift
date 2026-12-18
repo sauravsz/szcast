@@ -58,13 +58,23 @@ final class ExtensionExecutionQueue: @unchecked Sendable {
 
 /// The one `JSContext` a command runs in; every touch is on `queue`, only values cross.
 final class ExtensionRuntime: @unchecked Sendable {
+    private struct IdleWaiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
     private let queue: ExtensionExecutionQueue
     private var context: JSContext?
+    private var activeSessions: Set<String> = []
     private var timers: [String: DispatchSourceTimer] = [:]
     private var hostTasks: [String: Task<Void, Never>] = [:]
-    private var generation = UUID()
-    private var idleWaiters: [CheckedContinuation<Void, Never>] = []
+    private var hostGeneration = UUID()
+    private var timerGeneration = UUID()
+    private var idleWaiters: [IdleWaiter] = []
     private let nodeShims = ExtensionNodeShims()
+
+    private let countsLock = NSLock()
+    private var cachedCounts = (timers: 0, hostCalls: 0, idleWaiters: 0)
 
     private nonisolated(unsafe) static var cachedRuntimeSource: (url: URL, source: String)?
     private static let cacheLock = NSLock()
@@ -95,6 +105,19 @@ final class ExtensionRuntime: @unchecked Sendable {
     @MainActor
     func setDelegate(_ delegate: ExtensionRuntimeDelegate) {
         self.delegate = delegate
+    }
+
+    var diagnosticsCounts: (timers: Int, hostCalls: Int, idleWaiters: Int) {
+        countsLock.lock()
+        defer { countsLock.unlock() }
+        return cachedCounts
+    }
+
+    private func publishCountsOnQueue() {
+        let snapshot = (timers: timers.count, hostCalls: hostTasks.count, idleWaiters: idleWaiters.count)
+        countsLock.lock()
+        cachedCounts = snapshot
+        countsLock.unlock()
     }
 
     // MARK: - Lifecycle
@@ -166,6 +189,7 @@ final class ExtensionRuntime: @unchecked Sendable {
     ) async {
         let payload = launchContext.jsonString()
         await onQueue { context in
+            self.activeSessions.insert(session)
             let compiled = context.objectForKeyedSubscript("__szcast")
             _ = compiled?.invokeMethod(
                 "start",
@@ -206,12 +230,14 @@ final class ExtensionRuntime: @unchecked Sendable {
     func stop(session: String) async {
         await withCheckedContinuation { continuation in
             queue.async {
+                self.activeSessions.remove(session)
                 if let context = self.context {
                     _ = context.objectForKeyedSubscript("__szcast")?
                         .invokeMethod("stop", withArguments: [session])
                 }
                 self.nodeShims.closeFiles()
                 self.nodeShims.terminateProcesses()
+                self.publishCountsOnQueue()
                 continuation.resume()
             }
         }
@@ -271,7 +297,7 @@ final class ExtensionRuntime: @unchecked Sendable {
             self?.startTimer(id: id, milliseconds: milliseconds, repeats: repeats)
         }
         let clearTimer: @convention(block) (String) -> Void = { [weak self] id in
-            self?.clearTimer(id: id)
+            self?.clearTimerOnQueue(id: id)
         }
 
         host?.setObject(log, forKeyedSubscript: "log" as NSString)
@@ -301,7 +327,7 @@ final class ExtensionRuntime: @unchecked Sendable {
         // Decode to `RenderValue` here so only `Sendable` values reach the main actor.
         let arguments = RenderValue.arguments(from: argsJSON)
         let hostAPI = self.hostAPI
-        let generation = self.generation
+        let generation = self.hostGeneration
         hostTasks[callId] = Task { @MainActor [weak self] in
             guard !Task.isCancelled else { return }
             do {
@@ -314,37 +340,61 @@ final class ExtensionRuntime: @unchecked Sendable {
                     payload: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             }
         }
+        publishCountsOnQueue()
     }
 
     private func settle(callId: String, generation: UUID, ok: Bool, payload: String) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async {
                 defer { continuation.resume() }
-                guard generation == self.generation else { return }
+                guard generation == self.hostGeneration else { return }
                 self.hostTasks[callId] = nil
                 _ = self.context?.objectForKeyedSubscript("__szcast")?
                     .invokeMethod("settle", withArguments: [callId, ok, payload])
                 if self.hostTasks.isEmpty { self.resumeIdleWaiters() }
+                self.publishCountsOnQueue()
             }
         }
     }
 
-    func drainHostCalls() async {
+    func drainHostCalls(timeout: Duration = .seconds(2)) async {
+        let waiterID = UUID()
+        let timeoutTask = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            self?.timeoutDrainWaiter(id: waiterID)
+        }
         await withCheckedContinuation { continuation in
             queue.async {
                 if self.hostTasks.isEmpty {
+                    timeoutTask.cancel()
                     continuation.resume()
                 } else {
-                    self.idleWaiters.append(continuation)
+                    self.idleWaiters.append(IdleWaiter(id: waiterID, continuation: continuation))
+                    self.publishCountsOnQueue()
                 }
             }
+        }
+        timeoutTask.cancel()
+    }
+
+    private func timeoutDrainWaiter(id: UUID) {
+        queue.async {
+            guard self.idleWaiters.contains(where: { $0.id == id }) else { return }
+            self.hostGeneration = UUID()
+            for task in self.hostTasks.values { task.cancel() }
+            self.hostTasks.removeAll()
+            self.report(
+                level: "warning",
+                message: "Extension host calls exceeded drain timeout and were cancelled.")
+            self.resumeIdleWaiters()
         }
     }
 
     private func resumeIdleWaiters() {
         let waiters = idleWaiters
         idleWaiters.removeAll()
-        for waiter in waiters { waiter.resume() }
+        publishCountsOnQueue()
+        for waiter in waiters { waiter.continuation.resume() }
     }
 
     private func deliverRender(session: String, json: String) {
@@ -365,6 +415,7 @@ final class ExtensionRuntime: @unchecked Sendable {
     // MARK: - Timers
 
     private func startTimer(id: String, milliseconds: Double, repeats: Bool) {
+        let timerGeneration = self.timerGeneration
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
         let interval = max(milliseconds, 0) / 1000
         if repeats {
@@ -375,19 +426,42 @@ final class ExtensionRuntime: @unchecked Sendable {
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             self.queue.async {
-                if !repeats { self.timers[id] = nil }
+                guard timerGeneration == self.timerGeneration, self.timers[id] != nil else { return }
+                if !repeats {
+                    self.timers[id] = nil
+                    self.publishCountsOnQueue()
+                }
                 _ = self.context?.objectForKeyedSubscript("__szcast")?
                     .invokeMethod("fireTimer", withArguments: [id])
             }
         }
         timers[id]?.cancel()
         timers[id] = timer
+        publishCountsOnQueue()
         timer.resume()
     }
 
-    private func clearTimer(id: String) {
+    func clearTimer(id: String) {
+        queue.async {
+            self.clearTimerOnQueue(id: id)
+        }
+    }
+
+    private func clearTimerOnQueue(id: String) {
         timers[id]?.cancel()
         timers[id] = nil
+        publishCountsOnQueue()
+    }
+
+    private func cancelOwnedResourcesOnQueue() {
+        for timer in timers.values { timer.cancel() }
+        timers.removeAll()
+        for task in hostTasks.values { task.cancel() }
+        hostTasks.removeAll()
+        hostGeneration = UUID()
+        timerGeneration = UUID()
+        resumeIdleWaiters()
+        publishCountsOnQueue()
     }
 
     /// Timers are global and React's scheduler rides them, so a context is never reused.
@@ -396,16 +470,29 @@ final class ExtensionRuntime: @unchecked Sendable {
         Task { @MainActor in hostAPI.sessionEnded() }
         nodeShims.terminateProcesses(shuttingDown: true)
         queue.async {
-            for timer in self.timers.values { timer.cancel() }
-            self.timers.removeAll()
-            for task in self.hostTasks.values { task.cancel() }
-            self.hostTasks.removeAll()
-            self.resumeIdleWaiters()
-            self.generation = UUID()
-            self.context = nil
-            self.nodeShims.closeFiles()
-            self.nodeShims.terminateProcesses(shuttingDown: true)
+            self.shutdownOnQueue()
         }
+    }
+
+    /// Awaits JS queue completion so post-drain callers observe zero active timers/calls/waiters.
+    func shutdownAsync() async {
+        let hostAPI = self.hostAPI
+        await MainActor.run { hostAPI.sessionEnded() }
+        nodeShims.terminateProcesses(shuttingDown: true)
+        await withCheckedContinuation { continuation in
+            queue.async {
+                self.shutdownOnQueue()
+                continuation.resume()
+            }
+        }
+    }
+
+    private func shutdownOnQueue() {
+        activeSessions.removeAll()
+        context = nil
+        cancelOwnedResourcesOnQueue()
+        nodeShims.closeFiles()
+        nodeShims.terminateProcesses(shuttingDown: true)
     }
 
     // MARK: - JSON helpers

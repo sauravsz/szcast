@@ -212,6 +212,7 @@ struct ExtensionTests {
         await menuBarHostChecks()
         await ExtensionFetchTests.runChecks()
         await surfaceMatrixChecks()
+        await sessionOwnershipChecks()
 
         print("\n\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
