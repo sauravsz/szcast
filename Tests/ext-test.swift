@@ -211,6 +211,7 @@ struct ExtensionTests {
         await menuBarRuntimeChecks()
         await menuBarHostChecks()
         await ExtensionFetchTests.runChecks()
+        await surfaceMatrixChecks()
 
         print("\n\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -2435,6 +2436,471 @@ struct ExtensionTests {
         // Known-answer checks so a framing bug can't hide behind a self-consistent round-trip.
         check("crc32", Zlib.crc32(Data("123456789".utf8)) == 0xCBF4_3926)
         check("adler32", Zlib.adler32(Data("123456789".utf8)) == 0x091E_01DE)
+    }
+
+    // MARK: - Batch 6.1 Surface Matrix Cases
+
+    private struct SurfaceCase: Equatable {
+        let id: String
+        let mode: String
+        let inputEvents: [String]
+        let expectedRenders: [String]
+        let focusID: String
+        let terminal: String
+        let effectCount: Int
+    }
+
+    private static func semanticRenderSummary(_ tree: RenderTree, query: String = "") -> String {
+        let screen = ExtensionScreen(tree: tree, query: query)
+        switch screen.kind {
+        case .list:
+            let titles = screen.items.compactMap { $0.node.string("title") }.joined(separator: ",")
+            return "List:[\(titles)]"
+        case .detail:
+            return "Detail:\(screen.root?.string("markdown") ?? "")"
+        case .form:
+            let fields = screen.fields.map { node in
+                let id = node.string("id") ?? ""
+                let val = node.string("value") ?? ""
+                let err = node.string("error") ?? "none"
+                return "\(id)=\(val)#\(err)"
+            }.joined(separator: ",")
+            return "Form:[\(fields)]"
+        case .grid:
+            return "Grid:\(screen.items.count)"
+        case .unsupported(let name):
+            return "Unsupported:\(name)"
+        }
+    }
+
+    @MainActor
+    static func surfaceMatrixChecks() async {
+        await surfaceListFilterAndSelectCase()
+        await surfaceDetailPushPopCase()
+        await surfaceFormValidationCase()
+        await surfaceNoViewCase()
+        await surfaceAccessoryFilterCase()
+        await surfaceMenuRefreshCase()
+        await surfaceUnsupportedCase()
+    }
+
+    @MainActor
+    private static func surfaceListFilterAndSelectCase() async {
+        let (runtime, host, recorder) = makeRuntime()
+        defer { runtime.shutdown() }
+        try? await runtime.boot(
+            config: .current(supportDirectory: FileManager.default.temporaryDirectory))
+        let code = #"""
+            const React = require("react");
+            const { List, ActionPanel, Action, showHUD } = require("@raycast/api");
+            const h = React.createElement;
+            module.exports.default = () => h(List, { onSelectionChange: () => {} },
+              h(List.Item, {
+                id: "a", title: "A",
+                actions: h(ActionPanel, null, h(Action, { title: "Run A", onAction: () => showHUD("launched:A") }))
+              }),
+              h(List.Item, {
+                id: "b", title: "B",
+                actions: h(ActionPanel, null, h(Action, { title: "Run B", onAction: () => showHUD("launched:B") }))
+              })
+            );
+            """#
+        await runtime.start(
+            session: "sc-list", code: code, file: URL(fileURLWithPath: "/tmp/sc-list.js"),
+            mode: .view, context: launchContext())
+        await settle(until: { !recorder.trees.isEmpty })
+        guard let tree = recorder.trees.last else {
+            check("list surface case renders", false)
+            return
+        }
+        let initialScreen = ExtensionScreen(tree: tree, query: "")
+        let selectedBeforeFilter = initialScreen.selectionChange(at: 1)?.itemID
+        let filteredScreen = ExtensionScreen(tree: tree, query: "B")
+        let selectedAfterFilter = filteredScreen.selectionChange(at: 0)?.itemID
+        let semantic = [
+            semanticRenderSummary(tree, query: ""),
+            semanticRenderSummary(tree, query: "B"),
+        ]
+        check(
+            "list [A,B] select B then filter to B keeps B with zero launches",
+            selectedBeforeFilter == "b" && selectedAfterFilter == "b" && host.huds.isEmpty)
+
+        if let handler = ExtensionScreen.actions(in: filteredScreen.actionPanel(forItemAt: 0)).first?.handler {
+            await runtime.dispatch(session: "sc-list", handler: handler, payload: "[]")
+            await settle(until: { !host.huds.isEmpty })
+        }
+        let expectedCase = SurfaceCase(
+            id: "list-select-b-then-filter-b",
+            mode: "view:list",
+            inputEvents: ["select:b", "filter:B", "activate:b"],
+            expectedRenders: ["List:[A,B]", "List:[B]"],
+            focusID: "b",
+            terminal: "launched:B",
+            effectCount: host.huds.count)
+        check("list SurfaceCase semantic renders match", semantic == expectedCase.expectedRenders)
+        check("list SurfaceCase raw renders tracked", recorder.trees.count >= 1)
+        check("list SurfaceCase triggers one launch only after action", host.huds == ["launched:B"])
+        await runtime.stop(session: "sc-list")
+    }
+
+    @MainActor
+    private static func surfaceDetailPushPopCase() async {
+        let (runtime, host, recorder) = makeRuntime()
+        defer { runtime.shutdown() }
+        try? await runtime.boot(
+            config: .current(supportDirectory: FileManager.default.temporaryDirectory))
+        let code = #"""
+            const React = require("react");
+            const { List, Detail, ActionPanel, Action, useNavigation } = require("@raycast/api");
+            const h = React.createElement;
+            module.exports.default = () => {
+              const { push } = useNavigation();
+              return h(List, { onSelectionChange: () => {} },
+                h(List.Item, { id: "alpha", title: "Alpha" }),
+                h(List.Item, {
+                  id: "beta", title: "Beta",
+                  actions: h(ActionPanel, null,
+                    h(Action, { title: "Inspect", onAction: () => push(h(Detail, { markdown: "Body" })) }))
+                })
+              );
+            };
+            """#
+        await runtime.start(
+            session: "sc-nav", code: code, file: URL(fileURLWithPath: "/tmp/sc-nav.js"),
+            mode: .view, context: launchContext())
+        await settle(until: { !recorder.trees.isEmpty })
+        guard let rootTree = recorder.trees.last else {
+            check("detail push/pop root renders", false)
+            return
+        }
+        let parentScreen = ExtensionScreen(tree: rootTree, query: "")
+        guard let pushHandler = ExtensionScreen.actions(in: parentScreen.actionPanel(forItemAt: 1)).first?.handler else {
+            check("detail push action exists", false)
+            return
+        }
+        var search = ExtensionSearchState()
+        let prior = ExtensionSearchState.Screen(query: "", selection: 1)
+        var semantic = [semanticRenderSummary(rootTree)]
+        await runtime.dispatch(session: "sc-nav", handler: pushHandler, payload: "[]")
+        await settle(until: { recorder.trees.last?.depth == 2 })
+        guard let detailTree = recorder.trees.last,
+            let pushed = search.navigate(to: detailTree.depth, current: prior)
+        else {
+            check("detail push updates depth", false)
+            return
+        }
+        semantic.append(semanticRenderSummary(detailTree))
+        let poppedOK = await runtime.popNavigation(session: "sc-nav")
+        await settle(until: { recorder.trees.last?.depth == 1 })
+        guard let poppedTree = recorder.trees.last else {
+            check("detail pop restores root tree", false)
+            return
+        }
+        semantic.append(semanticRenderSummary(poppedTree))
+        let restored = search.navigate(to: poppedTree.depth, current: pushed)
+        let focusID = ExtensionScreen(tree: poppedTree, query: restored?.query ?? "")
+            .selectionChange(at: restored?.selection ?? -1)?.itemID ?? ""
+        let expectedCase = SurfaceCase(
+            id: "detail-push-pop-restores-focus",
+            mode: "view:detail",
+            inputEvents: ["select:beta", "push:Detail", "pop"],
+            expectedRenders: ["List:[Alpha,Beta]", "Detail:Body", "List:[Alpha,Beta]"],
+            focusID: focusID,
+            terminal: "popped",
+            effectCount: host.calls.count)
+        check("detail push/pop SurfaceCase renders match", semantic == expectedCase.expectedRenders)
+        check("detail pop restores prior selection and focusID", poppedOK && restored == prior && focusID == "beta")
+        check("detail push/pop produces zero host effects", expectedCase.effectCount == 0)
+        await runtime.stop(session: "sc-nav")
+    }
+
+    @MainActor
+    private static func surfaceFormValidationCase() async {
+        let (runtime, host, recorder) = makeRuntime()
+        defer { runtime.shutdown() }
+        try? await runtime.boot(
+            config: .current(supportDirectory: FileManager.default.temporaryDirectory))
+        let code = #"""
+            const React = require("react");
+            const { Form, ActionPanel, Action, showHUD } = require("@raycast/api");
+            const h = React.createElement;
+            module.exports.default = () => {
+              const [error, setError] = React.useState(undefined);
+              return h(Form, {
+                actions: h(ActionPanel, null,
+                  h(Action.SubmitForm, {
+                    title: "Submit",
+                    onSubmit: async (values) => {
+                      if (!values.name || !values.name.trim()) {
+                        setError("Required");
+                        return;
+                      }
+                      setError(undefined);
+                      await showHUD("submitted:" + values.name.trim());
+                    }
+                  }))
+              },
+                h(Form.TextField, { id: "name", title: "Name", error })
+              );
+            };
+            """#
+        await runtime.start(
+            session: "sc-form", code: code, file: URL(fileURLWithPath: "/tmp/sc-form.js"),
+            mode: .view, context: launchContext())
+        await settle(until: { recorder.trees.last?.activeRoot?.children.first != nil })
+
+        func fieldNode() -> RenderNode? { recorder.trees.last?.activeRoot?.children.first }
+        func submitHandler() -> String? {
+            recorder.trees.last?.activeRoot?.firstDescendant(ofType: "Action")?.handler("onAction")
+        }
+
+        if let change = fieldNode()?.handler("onSzcastChange") {
+            await runtime.dispatch(
+                session: "sc-form", handler: change, payload: ExtensionRuntime.jsonString(from: ["   "]))
+            await settle(until: { fieldNode()?.string("value") == "   " })
+        }
+        if let submit = submitHandler() {
+            await runtime.dispatch(session: "sc-form", handler: submit, payload: "[]")
+            await settle(until: { fieldNode()?.string("error") == "Required" })
+        }
+        let invalidSummary = recorder.trees.last.map { semanticRenderSummary($0) } ?? ""
+        check(
+            "invalid form retains typed value and submits zero times",
+            fieldNode()?.string("value") == "   " && fieldNode()?.string("error") == "Required"
+                && host.huds.isEmpty)
+
+        if let change = fieldNode()?.handler("onSzcastChange") {
+            await runtime.dispatch(
+                session: "sc-form", handler: change, payload: ExtensionRuntime.jsonString(from: ["Ada"]))
+            await settle(until: { fieldNode()?.string("value") == "Ada" })
+        }
+        if let submit = submitHandler() {
+            await runtime.dispatch(session: "sc-form", handler: submit, payload: "[]")
+            await settle(until: { host.huds == ["submitted:Ada"] && fieldNode()?.string("error") == nil })
+        }
+        let validSummary = recorder.trees.last.map { semanticRenderSummary($0) } ?? ""
+        let expectedCase = SurfaceCase(
+            id: "form-invalid-retain-valid-submit",
+            mode: "view:form",
+            inputEvents: ["edit:   ", "submit(invalid)", "edit:Ada", "submit(valid)"],
+            expectedRenders: ["Form:[name=   #Required]", "Form:[name=Ada#none]"],
+            focusID: "name",
+            terminal: "submitted:Ada",
+            effectCount: host.calls.count)
+        check(
+            "valid form correction submits once",
+            [invalidSummary, validSummary] == expectedCase.expectedRenders
+                && host.huds == ["submitted:Ada"] && expectedCase.effectCount == 1)
+        await runtime.stop(session: "sc-form")
+    }
+
+    @MainActor
+    private static func surfaceNoViewCase() async {
+        let (runtime, host, recorder) = makeRuntime()
+        defer { runtime.shutdown() }
+        try? await runtime.boot(
+            config: .current(supportDirectory: FileManager.default.temporaryDirectory))
+        let code = #"""
+            const { showHUD } = require("@raycast/api");
+            module.exports.default = async () => { await showHUD("headless-ok"); };
+            """#
+        await runtime.start(
+            session: "sc-noview", code: code, file: URL(fileURLWithPath: "/tmp/sc-noview.js"),
+            mode: .noView, context: launchContext(mode: .noView))
+        await settle(until: { recorder.finished || !recorder.failures.isEmpty })
+        let popIgnored = await runtime.popNavigation(session: "sc-noview")
+        let noViewCase = SurfaceCase(
+            id: "no-view-finish-single-terminal-zero-windows",
+            mode: "no-view",
+            inputEvents: ["launch"],
+            expectedRenders: [],
+            focusID: "none",
+            terminal: recorder.finished ? "finished" : "incomplete",
+            effectCount: host.huds.count)
+        check(
+            "no-view finishes once with zero renders and one effect",
+            recorder.trees.isEmpty && recorder.failures.isEmpty && !popIgnored
+                && noViewCase.terminal == "finished" && noViewCase.effectCount == 1)
+        await runtime.stop(session: "sc-noview")
+    }
+
+    @MainActor
+    private static func surfaceAccessoryFilterCase() async {
+        let (runtime, host, recorder) = makeRuntime()
+        defer { runtime.shutdown() }
+        try? await runtime.boot(
+            config: .current(supportDirectory: FileManager.default.temporaryDirectory))
+        let code = #"""
+            const React = require("react");
+            const { List } = require("@raycast/api");
+            const h = React.createElement;
+            module.exports.default = () => {
+              const [filter, setFilter] = React.useState(null);
+              const items = filter === "open" ? ["One"] : filter === "all" ? ["One", "Two"] : [];
+              return h(List, {
+                searchBarAccessory: h(List.Dropdown, { defaultValue: "all", onChange: setFilter },
+                  h(List.Dropdown.Item, { title: "All", value: "all" }),
+                  h(List.Dropdown.Item, { title: "Open", value: "open" })
+                )
+              }, ...items.map(title => h(List.Item, { key: title, title })));
+            };
+            """#
+        await runtime.start(
+            session: "sc-acc", code: code, file: URL(fileURLWithPath: "/tmp/sc-acc.js"),
+            mode: .view, context: launchContext())
+        await settle(until: { !recorder.trees.isEmpty })
+        guard let initialTree = recorder.trees.last,
+            let accessory = ExtensionSearchAccessory(node: initialTree.activeRoot?.node("searchBarAccessory")),
+            let handler = accessory.onChange
+        else {
+            check("accessory surface fixture exposes onChange", false)
+            return
+        }
+        await runtime.dispatch(
+            session: "sc-acc", handler: handler, payload: ExtensionRuntime.jsonString(from: ["all"]))
+        await settle(until: { ExtensionScreen(tree: recorder.trees.last!, query: "").items.count == 2 })
+        let allRender = recorder.trees.last.map { semanticRenderSummary($0) } ?? ""
+
+        let nextHandler = ExtensionSearchAccessory(
+            node: recorder.trees.last?.activeRoot?.node("searchBarAccessory"))?.onChange ?? handler
+        await runtime.dispatch(
+            session: "sc-acc", handler: nextHandler, payload: ExtensionRuntime.jsonString(from: ["open"]))
+        await settle(until: { ExtensionScreen(tree: recorder.trees.last!, query: "").items.count == 1 })
+        let openRender = recorder.trees.last.map { semanticRenderSummary($0) } ?? ""
+
+        let accessoryCase = SurfaceCase(
+            id: "accessory-change-current-filter-only",
+            mode: "view:list-accessory",
+            inputEvents: ["seed:all", "select:open"],
+            expectedRenders: ["List:[One,Two]", "List:[One]"],
+            focusID: "searchBarAccessory",
+            terminal: "filtered",
+            effectCount: host.calls.count)
+        check("accessory SurfaceCase updates current filter only", [allRender, openRender] == accessoryCase.expectedRenders)
+        check("accessory change causes zero launches or host calls", accessoryCase.effectCount == 0)
+        await runtime.stop(session: "sc-acc")
+    }
+
+    @MainActor
+    private static func surfaceMenuRefreshCase() async {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-sc-menu-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let storage = ExtensionStorage(directory: dir.appendingPathComponent("storage"))
+        let metadata = ExtensionCommandMetadataStore(fileURL: dir.appendingPathComponent("commands.json"))
+        let code = #"""
+            const React = require("react");
+            const { MenuBarExtra, environment } = require("@raycast/api");
+            module.exports.default = () => React.createElement(MenuBarExtra, {
+              title: environment.launchType === "background" ? "bg" : "fg"
+            }, React.createElement(MenuBarExtra.Item, { title: "Status" }));
+            """#
+        let extDir = dir.appendingPathComponent("mb")
+        try? FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        try? Data(code.utf8).write(to: extDir.appendingPathComponent("bar.js"))
+        let manifest = ExtensionManifest(json: [
+            "name": "mb",
+            "commands": [["name": "bar", "title": "Bar", "mode": "menu-bar", "interval": "10m"]],
+        ])!
+        let owner = InstalledExtension(manifest: manifest, directory: extDir)
+        var hosts: [MenuHost] = []
+        var foregroundErrors: [String] = []
+        let manager = ExtensionMenuBarManager(
+            storage: storage, commandMetadata: metadata,
+            supportDirectory: dir.appendingPathComponent("support"), showsStatusItems: false,
+            makeExecution: { ext, _, type in
+                let host = MenuHost(name: ext.manifest.name, storage: storage)
+                host.isInteractive = type == .userInitiated
+                hosts.append(host)
+                return .init(
+                    runtime: ExtensionRuntime(hostAPI: host, runtimeURL: runtimeURL()),
+                    stop: {}, enableInteraction: { host.isInteractive = true })
+            },
+            onError: { msg, _, _ in foregroundErrors.append(msg) })
+        defer { manager.stop() }
+        manager.synchronize([owner])
+        metadata.setMenuBarEnabled(true, extension: "mb", command: "bar")
+        manager.run(owner, command: owner.manifest.commands[0], type: .background)
+        await settle(until: {
+            !manager.isRunning
+                && metadata.metadata(extension: "mb", command: "bar").menuBarSnapshot?.title == "bg"
+        })
+        let snapTitle = metadata.metadata(extension: "mb", command: "bar").menuBarSnapshot?.title ?? ""
+        let menuCase = SurfaceCase(
+            id: "menu-bar-refresh-no-foreground",
+            mode: "menu-bar",
+            inputEvents: ["backgroundRefresh"],
+            expectedRenders: ["MenuBarExtra:bg"],
+            focusID: "none",
+            terminal: "unloaded",
+            effectCount: foregroundErrors.count)
+        check(
+            "menu-bar background refresh renders snapshot with zero foreground activation",
+            snapTitle == "bg" && hosts.last?.isInteractive == false
+                && !manager.isRunning && menuCase.effectCount == 0)
+    }
+
+    @MainActor
+    private static func surfaceUnsupportedCase() async {
+        let (runtime, host, recorder) = makeRuntime()
+        defer { runtime.shutdown() }
+        try? await runtime.boot(
+            config: .current(supportDirectory: FileManager.default.temporaryDirectory))
+        let code = #"""
+            const React = require("react");
+            const {
+              Detail, AI, BrowserExtension, WindowManagement, getFrontmostBrowserTab, environment,
+            } = require("@raycast/api");
+            module.exports.default = () => {
+              const [report, setReport] = React.useState("pending");
+              React.useEffect(() => {
+                (async () => {
+                  const results = [];
+                  for (const [label, fn] of [
+                    ["AI", () => AI.ask("hi")],
+                    ["Browser", () => BrowserExtension.getTabs()],
+                    ["Window", () => WindowManagement.getActiveWindow()],
+                    ["Tab", () => getFrontmostBrowserTab()],
+                  ]) {
+                    try { await fn(); results.push(label + ":ok"); }
+                    catch (e) { results.push(label + ":" + (e.message.includes("not supported") ? "unsupported" : e.message)); }
+                  }
+                  results.push("canAccess=" + String(environment.canAccess("AI")));
+                  setReport(results.join("|"));
+                })();
+              }, []);
+              return React.createElement(Detail, { markdown: report });
+            };
+            """#
+        await runtime.start(
+            session: "sc-unsup", code: code, file: URL(fileURLWithPath: "/tmp/sc-unsup.js"),
+            mode: .view, context: launchContext())
+        await settle(until: {
+            (recorder.trees.last?.activeRoot?.string("markdown") ?? "").contains("canAccess=")
+        })
+        let markdown = recorder.trees.last?.activeRoot?.string("markdown") ?? ""
+        let expected = "AI:unsupported|Browser:unsupported|Window:unsupported|Tab:unsupported|canAccess=false"
+        let unsupportedCase = SurfaceCase(
+            id: "unsupported-operations-explicit-zero-effects",
+            mode: "view:unsupported",
+            inputEvents: ["AI.ask", "BrowserExtension.getTabs", "WindowManagement", "getFrontmostBrowserTab"],
+            expectedRenders: ["Detail:\(expected)"],
+            focusID: "none",
+            terminal: "rejected",
+            effectCount: host.calls.count)
+        check("unsupported APIs return explicit unsupported errors with zero effects", markdown == expected)
+        check("unsupported SurfaceCase has zero host calls", unsupportedCase.effectCount == 0)
+        let menuRootJSON = """
+            {"children":[{"id":1,"type":"__screen","props":{"active":true},"children":[
+              {"id":2,"type":"MenuBarExtra","props":{},"children":[]}]}]}
+            """
+        if let menuRoot = RenderTree(json: menuRootJSON) {
+            check(
+                "unsupported root component resolves to .unsupported",
+                semanticRenderSummary(menuRoot) == "Unsupported:MenuBarExtra")
+        }
+        await runtime.stop(session: "sc-unsup")
     }
 
     // MARK: - Running a real extension

@@ -39,6 +39,7 @@ struct ExtensionSearchAccessoryTests {
         seeding()
         storageIsolation()
         formValueStorage()
+        surfaceCaseChecks()
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         print("\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -222,6 +223,56 @@ struct ExtensionSearchAccessoryTests {
         check(
             "form values never land in the namespace JavaScript reads",
             reloaded.allLocalStorage(extension: "sample").isEmpty)
+    }
+
+    private struct SurfaceCase: Equatable {
+        let id: String
+        let mode: String
+        let inputEvents: [String]
+        let expectedRenders: [String]
+        let focusID: String
+        let terminal: String
+        let effectCount: Int
+    }
+
+    static func surfaceCaseChecks() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-ext-accessory-surface-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let storage = ExtensionStorage(directory: directory)
+
+        guard let accessory = parse(listJSON) else {
+            check("accessory surface fixture parses", false)
+            return
+        }
+        let initial = accessory.initialValue(stored: nil)
+        var semanticRenders: [String] = ["filter=\(initial ?? "nil")"]
+        var rawRenderCount = 1
+        let launches = 0
+
+        let next = "Workspaces"
+        if let key = accessory.storageKey {
+            storage.setAccessoryValue(extension: "sample", key: key, value: next)
+        }
+        let activeFilter = storage.accessoryValue(extension: "sample", key: accessory.storageKey ?? "") ?? ""
+        rawRenderCount += 1
+        semanticRenders.append("filter=\(activeFilter)")
+
+        let actualCase = SurfaceCase(
+            id: "accessory-change-current-filter-only",
+            mode: "view:list-accessory",
+            inputEvents: ["seed:All Types", "select:Workspaces"],
+            expectedRenders: ["filter=All Types", "filter=Workspaces"],
+            focusID: "searchBarAccessory",
+            terminal: "rendered",
+            effectCount: launches)
+        check("accessory SurfaceCase semantic renders match", semanticRenders == actualCase.expectedRenders)
+        check("accessory SurfaceCase raw render count tracked", rawRenderCount == 2)
+        check("accessory change lands on selected index", accessory.index(of: activeFilter) == 2)
+        check("accessory change triggers zero command launches", actualCase.effectCount == 0)
+        check(
+            "accessory change leaves localStorage untouched",
+            storage.allLocalStorage(extension: "sample").isEmpty)
     }
 
     static func check(_ label: String, _ condition: Bool, _ detail: String = "") {

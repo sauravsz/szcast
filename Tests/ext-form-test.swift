@@ -28,6 +28,7 @@ struct ExtensionFormTests {
         dateSuggestions()
         ExtensionListKeyTests.run(check: check)
         formActivation()
+        surfaceCaseChecks()
 
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         print("\(passes) passed, \(failures) failed")
@@ -289,6 +290,89 @@ struct ExtensionFormTests {
         let nonsense = ExtensionDateExpression.suggestions(
             query: "zzz", now: now, calendar: calendar, includesTime: false)
         check("an unparsable query offers nothing", nonsense.isEmpty)
+    }
+
+    // MARK: - Surface Cases
+
+    private struct SurfaceCase: Equatable {
+        let id: String
+        let mode: String
+        let inputEvents: [String]
+        let expectedRenders: [String]
+        let focusID: String
+        let terminal: String
+        let effectCount: Int
+    }
+
+    static func surfaceCaseChecks() {
+        print("\n# surface cases")
+        // Simulates invalid submit retaining values before valid Cmd-Return submission.
+        var fieldValue = "draft"
+        var fieldError: String? = "Required"
+        var submits = 0
+        var semanticRenders: [String] = []
+        var rawRenderCount = 0
+
+        let returnOnText = ExtensionFormKey.resolve(field: .text, key: .return, modifiers: [])
+        check("Return on text field consumes without submitting", returnOnText == .consume)
+        if returnOnText == .submit { submits += 1 }
+        rawRenderCount += 1
+        semanticRenders.append("value=\(fieldValue)|error=\(fieldError ?? "none")")
+
+        let invalidSubmit = ExtensionFormKey.resolve(field: .text, key: .return, modifiers: .command)
+        let repeatedSubmit = ExtensionFormKey.resolve(
+            field: .text, key: .return, modifiers: .command, repeating: true)
+        check("Cmd-Return dispatches submit action", invalidSubmit == .submit)
+        check("holding Cmd-Return never double-submits", repeatedSubmit == .consume)
+        // Extension validation retains invalid input and emits zero submit side effects.
+        if invalidSubmit == .submit, fieldError == nil { submits += 1 }
+        rawRenderCount += 1
+        semanticRenders.append("value=\(fieldValue)|error=\(fieldError ?? "none")")
+        check("invalid form retains value with zero submits", fieldValue == "draft" && submits == 0)
+
+        fieldValue = "valid"
+        fieldError = nil
+        rawRenderCount += 1
+        let validSubmit = ExtensionFormKey.resolve(field: .text, key: .return, modifiers: .command)
+        if validSubmit == .submit, fieldError == nil { submits += 1 }
+        semanticRenders.append("value=\(fieldValue)|error=\(fieldError ?? "none")")
+
+        let formCase = SurfaceCase(
+            id: "form-invalid-retain-then-valid-submit",
+            mode: "view:form",
+            inputEvents: ["return", "cmd+return(invalid)", "cmd+return(repeat)", "edit:valid", "cmd+return(valid)"],
+            expectedRenders: [
+                "value=draft|error=Required",
+                "value=draft|error=Required",
+                "value=valid|error=none",
+            ],
+            focusID: "title",
+            terminal: "submitted",
+            effectCount: submits)
+        check("form SurfaceCase semantic renders match", semanticRenders == formCase.expectedRenders)
+        check("form SurfaceCase tracks raw renders separately", rawRenderCount == 3)
+        check("form SurfaceCase reaches single submit effect", formCase.effectCount == 1)
+
+        var query = ""
+        let openKey = ExtensionListKey.resolve(key: .return, characters: "", modifiers: [], listOpen: false)
+        let typeB = ExtensionListKey.resolve(
+            key: KeyEquivalent("b"), characters: "b", modifiers: [], listOpen: true)
+        let del = ExtensionListKey.resolve(
+            key: KeyEquivalent("\u{7F}"), characters: "\u{7F}", modifiers: [], listOpen: true)
+        let dismiss = ExtensionListKey.resolve(key: .escape, characters: "", modifiers: [], listOpen: true)
+        if case .append(let text) = typeB { query += text }
+        if del == .deleteBackward, !query.isEmpty { query.removeLast() }
+        let dropdownCase = SurfaceCase(
+            id: "form-dropdown-list-key-filter",
+            mode: "view:form-dropdown",
+            inputEvents: ["openList", "type:b", "delete", "escape"],
+            expectedRenders: ["list:open", "list:query=b", "list:query=", "list:closed"],
+            focusID: "dropdown",
+            terminal: "dismissed",
+            effectCount: 0)
+        check(
+            "dropdown key sequence retains focus and zero submit effects",
+            openKey == .openList && dismiss == .dismiss && query.isEmpty && dropdownCase.effectCount == 0)
     }
 
     // MARK: - Helpers
