@@ -414,7 +414,274 @@ struct PaletteRowIndexTests {
             }
         }
 
+        expectActivationStampValidation()
+        expectSurvivingIDReselection()
+        expectScriptedReplayAndPendingRemovedReturn()
+        expectRapid100ChangeStress()
+
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
+    }
+
+    static func expectActivationStampValidation() {
+        let snapshot = PaletteSnapshot(
+            generation: 7, mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["app-alpha", "app-beta", "app-gamma"])
+        let stamp = snapshot.stamp(at: 1)
+        expect(stamp != nil, "stamp: captures visible row at index 1")
+        if let stamp {
+            expect(stamp.snapshotGeneration == 7, "stamp: records snapshot generation")
+            expect(stamp.query == "ce", "stamp: records query")
+            expect(stamp.filter == "all", "stamp: records filter")
+            expect(stamp.rowID == "app-beta", "stamp: records stable row ID")
+            expect(snapshot.validatedIndex(for: stamp), 1, "stamp: validates against matching snapshot")
+
+            let wrongGen = PaletteSnapshot(
+                generation: 8, mode: "launcher", query: "ce", filter: "all",
+                rowIDs: ["app-alpha", "app-beta", "app-gamma"])
+            expect(wrongGen.validatedIndex(for: stamp), nil, "stamp: generation mismatch drops dispatch")
+
+            let wrongQuery = PaletteSnapshot(
+                generation: 7, mode: "launcher", query: "cedar", filter: "all",
+                rowIDs: ["app-alpha", "app-beta", "app-gamma"])
+            expect(wrongQuery.validatedIndex(for: stamp), nil, "stamp: query mismatch drops dispatch")
+
+            let wrongFilter = PaletteSnapshot(
+                generation: 7, mode: "launcher", query: "ce", filter: "images",
+                rowIDs: ["app-alpha", "app-beta", "app-gamma"])
+            expect(wrongFilter.validatedIndex(for: stamp), nil, "stamp: filter mismatch drops dispatch")
+
+            let removedAtOldIndex = PaletteSnapshot(
+                generation: 7, mode: "launcher", query: "ce", filter: "all",
+                rowIDs: ["app-alpha", "app-gamma"])
+            expect(
+                removedAtOldIndex.validatedIndex(for: stamp), nil,
+                "stamp: missing row never redirects to replacement at old index 1")
+        }
+    }
+
+    static func expectSurvivingIDReselection() {
+        var tracker = PaletteSnapshotTracker()
+        let first = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["A", "B", "C"], currentSelection: 0, landingSelection: 0)
+        expect(first.selectedIndex == 0 && first.selectedRowID == "A", "reconcile: initial row lands at 0")
+
+        tracker.noteSelection(index: 1)
+        expect(tracker.selectedRowID == "B", "reconcile: moving selection tracks row B")
+
+        let reorderedFar = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["C", "A", "B"], currentSelection: 1, landingSelection: 0)
+        expect(
+            reorderedFar.selectedIndex == 2 && reorderedFar.selectedRowID == "B"
+                && reorderedFar.preservedSelection,
+            "reconcile: [A,B,C] -> [C,A,B] preserves B at new index 2")
+
+        let reorderedMid = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["C", "B", "A"], currentSelection: 2, landingSelection: 0)
+        expect(
+            reorderedMid.selectedIndex == 1 && reorderedMid.selectedRowID == "B"
+                && reorderedMid.preservedSelection,
+            "reconcile: [C,A,B] -> [C,B,A] preserves B at index 1")
+
+        let pendingReturnOnB = reorderedMid.snapshot.stamp(at: reorderedMid.selectedIndex)
+        let removedB = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["C", "A"], currentSelection: 1, landingSelection: 0)
+        expect(
+            removedB.selectedIndex == 0 && removedB.selectedRowID == "C"
+                && !removedB.preservedSelection,
+            "reconcile: [C,B,A] -> [C,A] lands on landing policy when B is removed")
+        if let pendingReturnOnB {
+            expect(
+                removedB.snapshot.validatedIndex(for: pendingReturnOnB), nil,
+                "reconcile: pending Return for removed B performs zero actions")
+        }
+
+        // Clipboard-like landing past two pinned entries when the selected item leaves.
+        var clipboardTracker = PaletteSnapshotTracker()
+        _ = clipboardTracker.reconcile(
+            mode: "clipboard", query: "", filter: "all",
+            rowIDs: ["pin-1", "pin-2", "clip-3", "clip-4"], currentSelection: 2, landingSelection: 2)
+        clipboardTracker.noteSelection(index: 3)
+        let afterClipRemoval = clipboardTracker.reconcile(
+            mode: "clipboard", query: "", filter: "all",
+            rowIDs: ["pin-1", "pin-2", "clip-3"], currentSelection: 3, landingSelection: 2)
+        expect(
+            afterClipRemoval.selectedIndex == 2 && afterClipRemoval.selectedRowID == "clip-3",
+            "reconcile: removing selected row respects non-zero landingSelection")
+    }
+
+    static func expectScriptedReplayAndPendingRemovedReturn() {
+        var tracker = PaletteSnapshotTracker()
+        var dispatched: [String] = []
+
+        func dispatch(_ stamp: ActivationStamp?) -> Bool {
+            guard let stamp, let index = tracker.current.validatedIndex(for: stamp),
+                  let rowID = tracker.current.rowID(at: index)
+            else { return false }
+            dispatched.append(rowID)
+            return true
+        }
+
+        // 1. Empty launcher
+        let emptyRes = tracker.reconcile(
+            mode: "launcher", query: "", filter: "all",
+            rowIDs: ["fav-notes", "app-alpha", "app-cedar", "app-gamma"],
+            currentSelection: 0, landingSelection: 0, forceLanding: true)
+        expect(emptyRes.selectedRowID == "fav-notes", "replay: empty lands on first favorite")
+
+        // 2. Type "ce"
+        let ceRes = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["app-celadon", "app-cedar", "app-cerulean"],
+            currentSelection: 0, landingSelection: 0, forceLanding: true)
+        expect(ceRes.selectedRowID == "app-celadon", "replay: ce lands on top match")
+
+        // 3. Stale file completion from empty query tries to fire under "ce"
+        let staleFileStamp = ActivationStamp(
+            snapshotGeneration: emptyRes.snapshot.generation, query: "", filter: "all",
+            rowID: "file-old-note")
+        expect(!dispatch(staleFileStamp), "replay: stale file stamp drops under ce")
+
+        // 4. Type "cedar"
+        let cedarRes = tracker.reconcile(
+            mode: "launcher", query: "cedar", filter: "all",
+            rowIDs: ["app-cedar", "file-cedar-brief"],
+            currentSelection: 0, landingSelection: 0, forceLanding: true)
+        expect(cedarRes.selectedRowID == "app-cedar", "replay: cedar lands on app-cedar")
+
+        // 5. Backspace back to "ce"
+        let backRes = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["app-celadon", "app-cedar", "app-cerulean"],
+            currentSelection: 0, landingSelection: 0, forceLanding: true)
+        expect(backRes.selectedRowID == "app-celadon", "replay: backspace lands on row 0")
+
+        // 6. Arrow down to "app-cedar"
+        tracker.noteSelection(index: 1)
+        expect(tracker.selectedRowID == "app-cedar", "replay: arrow selects app-cedar")
+
+        // 7. Alias edit reorders results under "ce" while "app-cedar" stays selected
+        let aliasRes = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["app-cerulean", "app-celadon", "app-cedar"],
+            currentSelection: 1, landingSelection: 0)
+        expect(
+            aliasRes.selectedIndex == 2 && aliasRes.selectedRowID == "app-cedar",
+            "replay: alias edit reselects surviving app-cedar at new index 2")
+
+        // 8. Action menu stamp captured on app-cedar, then row removed before dispatch
+        let menuStamp = aliasRes.snapshot.stamp(at: aliasRes.selectedIndex)
+        let pendingReturnStamp = aliasRes.snapshot.stamp(at: aliasRes.selectedIndex)
+        let removedRes = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["app-cerulean", "app-celadon"],
+            currentSelection: aliasRes.selectedIndex, landingSelection: 0)
+        expect(removedRes.selectedIndex == 0 && removedRes.selectedRowID == "app-cerulean",
+               "replay: removing app-cedar lands on index 0")
+        expect(!dispatch(menuStamp), "replay: stale action menu drops when row vanishes")
+        expect(!dispatch(pendingReturnStamp), "replay: pending removed-row Return performs zero actions")
+
+        // 9. Compact layout switch invalidates expanded stamp
+        let expandedStamp = removedRes.snapshot.stamp(at: 0)
+        let compactRes = tracker.reconcile(
+            mode: "launcher:compact", query: "", filter: "all",
+            rowIDs: ["app-cerulean", "app-celadon"],
+            currentSelection: 0, landingSelection: 0, forceLanding: true)
+        expect(!dispatch(expandedStamp), "replay: compact toggle invalidates expanded stamp")
+
+        // 10. Filter change invalidates previous filter stamp
+        let compactStamp = compactRes.snapshot.stamp(at: 0)
+        let filterRes = tracker.reconcile(
+            mode: "fileSearch", query: "ce", filter: "documents",
+            rowIDs: ["file-cedar-plan"],
+            currentSelection: 0, landingSelection: 0, forceLanding: true)
+        expect(!dispatch(compactStamp), "replay: filter switch invalidates prior stamp")
+
+        // 11. Reopen lands fresh and invalidates pre-close stamp
+        let preCloseStamp = filterRes.snapshot.stamp(at: 0)
+        let reopenedRes = tracker.reconcile(
+            mode: "launcher", query: "ce", filter: "all",
+            rowIDs: ["app-celadon", "app-cedar"],
+            currentSelection: 1, landingSelection: 0, forceLanding: true)
+        expect(!dispatch(preCloseStamp), "replay: reopen invalidates pre-close stamp")
+        tracker.noteSelection(index: 1)
+        let validReturn = reopenedRes.snapshot.stamp(at: 1)
+        expect(dispatch(validReturn), "replay: settled Return launches expected row")
+        expect(dispatched == ["app-cedar"], "replay: observed dispatched IDs match expected")
+    }
+
+    static func expectRapid100ChangeStress() {
+        var tracker = PaletteSnapshotTracker()
+        let baseSets: [[String]] = [
+            ["app-cedar", "app-celadon", "app-cerulean", "file-cedar-notes"],
+            ["app-cerulean", "app-cedar", "file-cedar-notes", "app-celadon"],
+            ["app-celadon", "app-cerulean"],
+            ["fav-one", "app-cedar", "app-alpha", "fallback-ask"]
+        ]
+        let queries = ["", "ce", "cedar", "ce"]
+        let filters = ["all", "documents", "images", "all"]
+        let modes = ["launcher", "launcher", "launcher:compact", "fileSearch"]
+
+        var expectedIDs: [String] = []
+        var observedIDs: [String] = []
+        var wrongActions = 0
+        var removedRowActions = 0
+        var staleStampDispatches = 0
+
+        for step in 0..<100 {
+            let mode = modes[step % modes.count]
+            let query = queries[step % queries.count]
+            let filter = filters[(step / 2) % filters.count]
+            let rows = baseSets[(step * 3 + 1) % baseSets.count]
+            let forceLanding = (step % 5 == 0)
+
+            let previousStamp = tracker.current.stamp(at: 0)
+            let res = tracker.reconcile(
+                mode: mode, query: query, filter: filter, rowIDs: rows,
+                currentSelection: step % max(rows.count, 1),
+                landingSelection: 0, forceLanding: forceLanding)
+
+            if let previousStamp,
+               res.snapshot.generation != previousStamp.snapshotGeneration
+                || res.snapshot.query != previousStamp.query
+                || res.snapshot.filter != previousStamp.filter
+            {
+                if res.snapshot.validatedIndex(for: previousStamp) != nil {
+                    staleStampDispatches += 1
+                }
+            }
+
+            if step % 3 == 1, rows.count > 1 {
+                tracker.noteSelection(index: 1)
+                let chosenID = rows[1]
+                let captured = res.snapshot.stamp(at: 1)
+                // Mutate immediately by removing chosenID and check zero actions on removed row.
+                let withoutChosen = rows.filter { $0 != chosenID }
+                let afterRemove = tracker.reconcile(
+                    mode: mode, query: query, filter: filter, rowIDs: withoutChosen,
+                    currentSelection: 1, landingSelection: 0)
+                if let captured, afterRemove.snapshot.validatedIndex(for: captured) != nil {
+                    removedRowActions += 1
+                }
+            } else if let validStamp = res.snapshot.stamp(at: res.selectedIndex),
+                      let expectedID = res.snapshot.rowID(at: res.selectedIndex),
+                      let resolvedIndex = res.snapshot.validatedIndex(for: validStamp),
+                      let observedID = res.snapshot.rowID(at: resolvedIndex)
+            {
+                expectedIDs.append(expectedID)
+                observedIDs.append(observedID)
+                if expectedID != observedID { wrongActions += 1 }
+            }
+        }
+
+        expect(wrongActions == 0, "stress-100: zero wrong actions across 100 rapid changes")
+        expect(removedRowActions == 0, "stress-100: zero actions on pending removed-row Returns")
+        expect(staleStampDispatches == 0, "stress-100: zero stale stamp dispatches")
+        expect(!observedIDs.isEmpty && expectedIDs == observedIDs,
+               "stress-100: every valid observed ID matches expected ID")
     }
 }

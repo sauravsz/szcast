@@ -12,10 +12,16 @@ struct LauncherScreen: PaletteScreen {
     /// The join card's meeting, resolved by the coordinator; nil unless one is due.
     let meeting: MeetingEvent?
     let now: Date
+    var snapshotGeneration: UInt64
+    var displaySelection: Int?
+    let snapshotQuery: String
+    let snapshotFilter: String
     let openActions: () -> Void
     let openArgumentOptions: (String) -> Void
     /// Called when an action reorders the list, so the highlight scrolls back into view.
     let scrollToFollow: () -> Void
+    let validateStamp: (ActivationStamp) -> (screen: LauncherScreen, index: Int)?
+    let commitSelection: (Int) -> Void
 
     private let results: [AppEntry]
     private let calc: CalcResult?
@@ -41,8 +47,12 @@ struct LauncherScreen: PaletteScreen {
         appIndex: AppIndex, favorites: FavoritesStore, visibility: VisibilityStore,
         currencyRates: CurrencyRateStore, core: AppCore, vm: PaletteState, running: Bool,
         meeting: MeetingEvent?, now: Date,
+        snapshotGeneration: UInt64 = 0,
+        displaySelection: Int? = nil,
         openActions: @escaping () -> Void, openArgumentOptions: @escaping (String) -> Void,
-        scrollToFollow: @escaping () -> Void
+        scrollToFollow: @escaping () -> Void,
+        validateStamp: @escaping (ActivationStamp) -> (screen: LauncherScreen, index: Int)?,
+        commitSelection: @escaping (Int) -> Void
     ) {
         self.appIndex = appIndex
         self.favorites = favorites
@@ -51,9 +61,15 @@ struct LauncherScreen: PaletteScreen {
         self.vm = vm
         self.running = running
         self.now = now
+        self.snapshotGeneration = snapshotGeneration
+        self.displaySelection = displaySelection
+        self.snapshotQuery = vm.query
+        self.snapshotFilter = ""
         self.openActions = openActions
         self.openArgumentOptions = openArgumentOptions
         self.scrollToFollow = scrollToFollow
+        self.validateStamp = validateStamp
+        self.commitSelection = commitSelection
 
         // Listed even when hidden from search: the shortcut that opened it must still be answered.
         let pinned = vm.argumentEntryID.flatMap(core.customCommands.command(entryID:))
@@ -74,12 +90,16 @@ struct LauncherScreen: PaletteScreen {
         // No card over a pinned row: its fields hang off the selection, which must start on it.
         let weather = pinned == nil ? WeatherService.shared.resolveWeather(query: vm.query) : nil
         let travel = pinned == nil && weather == nil ? TravelTimeService.shared.resolveTravel(query: vm.query) : nil
-        let flight = pinned == nil && weather == nil && travel == nil ? FlightTrackerService.shared.resolveFlight(query: vm.query) : nil
+        let flight =
+            (pinned == nil && weather == nil && travel == nil)
+            ? FlightTrackerService.shared.resolveFlight(query: vm.query) : nil
         let calc =
             (pinned == nil && weather == nil && travel == nil && flight == nil)
             ? CalcMemo.evaluate(vm.query, rates: currencyRates.rates, format: core.calcNumberFormat) : nil
         // After the calculator: `#FF5733` is never arithmetic, so the two can't both answer.
-        let color = calc == nil && pinned == nil && weather == nil && travel == nil && flight == nil ? ColorValue.parse(vm.query) : nil
+        let color =
+            (calc == nil && pinned == nil && weather == nil && travel == nil && flight == nil)
+            ? ColorValue.parse(vm.query) : nil
         let files = pinned == nil ? core.fileSearchCoordinator.launcherFiles(for: vm.query) : []
         let fallbacks = core.fallbackCoordinator.entries(for: vm.query)
         let pinsFavorites = vm.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -172,7 +192,41 @@ struct LauncherScreen: PaletteScreen {
     /// The pill carries no selection, so the screen applies the clamp the palette applies.
     private var clampedSelection: Int {
         let count = rows.count
-        return count == 0 ? 0 : min(max(vm.selection, 0), count - 1)
+        let raw = displaySelection ?? vm.selection
+        return count == 0 ? 0 : min(max(raw, 0), count - 1)
+    }
+
+    var snapshot: PaletteSnapshot {
+        PaletteSnapshot(
+            generation: snapshotGeneration,
+            mode: PaletteMode.launcher.rawValue,
+            query: snapshotQuery,
+            filter: snapshotFilter,
+            rowIDs: rows.map(\.id))
+    }
+
+    func stamp(at selection: Int) -> ActivationStamp? {
+        guard let row = row(at: selection) else { return nil }
+        return ActivationStamp(
+            snapshotGeneration: snapshotGeneration,
+            query: snapshotQuery,
+            filter: snapshotFilter,
+            rowID: row.id)
+    }
+
+    func row(for stamp: ActivationStamp) -> (index: Int, row: Row)? {
+        guard let index = snapshot.validatedIndex(for: stamp),
+              let row = row(at: index)
+        else { return nil }
+        return (index, row)
+    }
+
+    private func stamp(forRowID rowID: String) -> ActivationStamp {
+        ActivationStamp(
+            snapshotGeneration: snapshotGeneration,
+            query: snapshotQuery,
+            filter: snapshotFilter,
+            rowID: rowID)
     }
 
     var primaryActionTitle: String {
@@ -211,25 +265,31 @@ struct LauncherScreen: PaletteScreen {
     )
         -> PaletteHeaderAccessory?
     {
-        guard let entry = entry(at: selection) else { return nil }
+        guard let entry = entry(at: selection), let entryStamp = stamp(at: selection) else {
+            return nil
+        }
+        let onSubmit = {
+            guard let target = validateStamp(entryStamp) else { return }
+            target.screen.activate(at: target.index)
+        }
         // A quicklink asks for its values in root search too, so the fallback never leaves it.
         if entry.kind == .quicklink {
             return QuicklinkArgumentsAccessory.make(
                 quicklink: quicklink(for: entry), core: core, vm: vm, focus: focus,
                 placement: .afterQuery, onOpenOptions: openArgumentOptions,
-                onSubmit: { activate(at: selection) })
+                onSubmit: onSubmit)
         }
         if entry.kind == .customCommand {
             return CustomCommandArgumentsAccessory.make(
                 command: core.customCommands.command(entryID: entry.id), vm: vm,
                 metrics: core.settings.interfaceSize.metrics, focus: focus,
-                onSubmit: { activate(at: selection) })
+                onSubmit: onSubmit)
         }
         return ExtensionArgumentsAccessory.make(
             entry: entry, coordinator: core.extensionCoordinator,
             values: { name in headerFieldBinding(entry: entry, name: name) },
             focus: focus, metrics: core.settings.interfaceSize.metrics,
-            onSubmit: { activate(at: selection) })
+            onSubmit: onSubmit)
     }
 
     private func headerFieldBinding(entry: AppEntry, name: String) -> Binding<String> {
@@ -274,7 +334,10 @@ struct LauncherScreen: PaletteScreen {
     }
 
     func actions(at selection: Int) -> PopoverMenuContent? {
-        switch row(at: selection) {
+        guard let currentRow = row(at: selection), let rowStamp = stamp(at: selection) else {
+            return nil
+        }
+        switch currentRow {
         case .calc(let result):
             return result.isActionable ? CalcActionsMenu.content(result: result, core: core) : nil
         case .color(let color):
@@ -289,24 +352,32 @@ struct LauncherScreen: PaletteScreen {
             return MeetingActionsMenu.content(meeting: meeting, core: core)
         case .entry(let app):
             return AppActionsMenu.content(
-                app: app, searchQuery: vm.query, core: core, running: running,
-                favorites: favoriteActions(for: .entry(app), at: selection),
+                app: app, searchQuery: snapshotQuery, core: core, running: running,
+                favorites: favoriteActions(for: currentRow, stamp: rowStamp),
                 onResetRanking: {
-                    core.launcherCoordinator.resetRanking(for: app)
-                    // Reset can move the item; keep the highlight on the item whose action ran.
-                    if let index = rows.firstIndex(of: .entry(app)) { vm.selection = index }
+                    guard let target = validateStamp(rowStamp),
+                          case .entry(let currentApp) = target.screen.row(at: target.index)
+                    else { return }
+                    target.screen.core.launcherCoordinator.resetRanking(for: currentApp)
+                    target.screen.follow(.entry(currentApp))
                 },
-                onHideFromSearch: { _ = hideFromSearch(at: selection) })
+                onHideFromSearch: {
+                    guard let target = validateStamp(rowStamp) else { return }
+                    _ = target.screen.hideFromSearch(at: target.index)
+                })
         case .file(let result):
             return FileSearchActionsMenu.content(
                 result: result, core: core, target: vm.pasteTarget,
-                favorites: favoriteActions(for: .file(result), at: selection))
+                favorites: favoriteActions(for: currentRow, stamp: rowStamp))
         case .fallback(let fallback, let app):
             return FallbackActionsMenu.content(
-                fallback: fallback, entry: app, query: vm.query, core: core)
-        case nil:
-            return nil
+                fallback: fallback, entry: app, query: snapshotQuery, core: core)
         }
+    }
+
+    func actions(for stamp: ActivationStamp) -> PopoverMenuContent? {
+        guard let match = row(for: stamp) else { return nil }
+        return actions(at: match.index)
     }
 
     func activate(at selection: Int) {
@@ -329,12 +400,29 @@ struct LauncherScreen: PaletteScreen {
         case .meeting(let meeting): core.calendarCoordinator.activateMeeting(id: meeting.id)
         case .entry(let app):
             core.launcherCoordinator.launch(
-                app, searchQuery: vm.query, arguments: core.launcherCoordinator.argumentValues(for: app))
+                app, searchQuery: snapshotQuery,
+                arguments: core.launcherCoordinator.argumentValues(for: app))
         case .file(let result): core.fileSearchCoordinator.open(result)
         case .fallback(let fallback, _):
-            core.fallbackCoordinator.run(fallback, query: vm.query)
+            core.fallbackCoordinator.run(fallback, query: snapshotQuery)
         case nil: break
         }
+    }
+
+    func activate(stamp: ActivationStamp) -> Bool {
+        guard let target = validateStamp(stamp) else { return false }
+        target.screen.activate(at: target.index)
+        return true
+    }
+
+    func perform(_ shortcut: PaletteShortcut, stamp: ActivationStamp) -> Bool {
+        guard let target = validateStamp(stamp) else { return false }
+        return target.screen.perform(shortcut, at: target.index)
+    }
+
+    func secondary(stamp: ActivationStamp) -> Bool {
+        guard let target = validateStamp(stamp) else { return false }
+        return target.screen.secondary(at: target.index)
     }
 
     /// The card's meeting or a meeting row's; both answer the meeting menu's chords.
@@ -580,11 +668,11 @@ struct LauncherScreen: PaletteScreen {
 
     /// ⌘1–⌘9/⌘0 — a favorite on a blank launcher; otherwise the Nth visible row, Alfred style.
     private func launchSlot(at index: Int) -> Bool {
-        guard case .row(let row) = FavoriteSlots.target(
-            slot: index, rowCount: rows.count, leadCardOffset: leadCard == nil ? 0 : 1)
+        guard case .row(let rowIndex) = FavoriteSlots.target(
+            slot: index, rowCount: rows.count, leadCardOffset: leadCard == nil ? 0 : 1),
+            let rowStamp = stamp(at: rowIndex)
         else { return false }
-        activate(at: row)
-        return true
+        return activate(stamp: rowStamp)
     }
 
     /// ⌥⌘↑/↓ — swap with the neighbouring favorite; the ends of the section have nowhere to go.
@@ -598,18 +686,20 @@ struct LauncherScreen: PaletteScreen {
     }
 
     /// The ends drop the move they can't run; both rows call back here, never drifting.
-    private func favoriteActions(
-        for row: Row, at selection: Int
-    )
-        -> FavoriteActions
-    {
+    private func favoriteActions(for row: Row, stamp rowStamp: ActivationStamp) -> FavoriteActions {
         let index = favoriteIndex(of: row)
         return FavoriteActions(
             isFavorite: row.favoriteKey.map(favorites.keys.contains) ?? false,
             canMoveUp: index.map { $0 > 0 } ?? false,
             canMoveDown: index.map { $0 < pinnedFavorites.count - 1 } ?? false,
-            toggle: { _ = toggleFavorite(at: selection) },
-            move: { _ = moveFavorite($0, at: selection) })
+            toggle: {
+                guard let target = validateStamp(rowStamp) else { return }
+                _ = target.screen.toggleFavorite(at: target.index)
+            },
+            move: { delta in
+                guard let target = validateStamp(rowStamp) else { return }
+                _ = target.screen.moveFavorite(delta, at: target.index)
+            })
     }
 
     private func favoriteIndex(of row: Row) -> Int? {
@@ -665,8 +755,17 @@ struct LauncherScreen: PaletteScreen {
     }
 
     private func select(row index: Int) {
-        vm.selection = index + (leadCard == nil ? 0 : 1)
+        let next = index + (leadCard == nil ? 0 : 1)
+        vm.selection = next
+        commitSelection(next)
         scrollToFollow()
+    }
+
+    private func openStampedActions(_ rowStamp: ActivationStamp) {
+        guard let target = validateStamp(rowStamp) else { return }
+        vm.selection = target.index
+        commitSelection(target.index)
+        target.screen.openActions()
     }
 
     /// The sample `openActions` takes; only an app row can ever carry the running-only actions.
@@ -681,6 +780,7 @@ struct LauncherScreen: PaletteScreen {
 
     @ViewBuilder
     private func content(selection: Int, scroll: ScrollIntent) -> some View {
+        let cardStamp = leadCard != nil ? stamp(at: 0) : nil
         LauncherList(
             results: results,
             selectedRowID: row(at: selection)?.id,
@@ -692,26 +792,32 @@ struct LauncherScreen: PaletteScreen {
             card: leadCard,
             cardSelected: isCardSelected(selection),
             onActivateCard: {
-                vm.selection = 0
-                activate(at: 0)
+                guard let cardStamp, let target = validateStamp(cardStamp) else { return }
+                vm.selection = target.index
+                commitSelection(target.index)
+                target.screen.activate(at: target.index)
             },
             onCardActions: {
-                guard hasPrimaryAction(at: 0) else { return }
-                vm.selection = 0
-                openActions()
+                guard let cardStamp, let target = validateStamp(cardStamp),
+                      target.screen.hasPrimaryAction(at: target.index)
+                else { return }
+                vm.selection = target.index
+                commitSelection(target.index)
+                target.screen.openActions()
             },
-            onActivate: {
-                core.launcherCoordinator.launch(
-                    $0, searchQuery: vm.query, arguments: core.launcherCoordinator.argumentValues(for: $0))
+            onActivate: { app in
+                _ = activate(stamp: stamp(forRowID: app.id))
             },
             onActions: { app in
-                if let index = rows.firstIndex(of: .entry(app)) { vm.selection = index }
-                openActions()
+                openStampedActions(stamp(forRowID: app.id))
             },
-            onActivateFavorite: { _ = launchSlot(at: $0) },
-            onFavoriteActions: {
-                vm.selection = $0 + (leadCard == nil ? 0 : 1)
-                openActions()
+            onActivateFavorite: { index in
+                guard pinnedFavorites.indices.contains(index) else { return }
+                _ = activate(stamp: stamp(forRowID: pinnedFavorites[index].id))
+            },
+            onFavoriteActions: { index in
+                guard pinnedFavorites.indices.contains(index) else { return }
+                openStampedActions(stamp(forRowID: pinnedFavorites[index].id))
             },
             onDropped: { core.paletteCoordinator.dragLanded() },
             files: fileSection,
@@ -729,29 +835,30 @@ struct LauncherScreen: PaletteScreen {
         guard !files.isEmpty else { return nil }
         return LauncherList.FileSection(
             results: files,
-            onActivate: { activate(at: fileRow(at: $0)) },
-            onActions: {
-                vm.selection = fileRow(at: $0)
-                openActions()
+            onActivate: { index in
+                guard files.indices.contains(index) else { return }
+                _ = activate(stamp: stamp(forRowID: "file-" + files[index].id))
+            },
+            onActions: { index in
+                guard files.indices.contains(index) else { return }
+                openStampedActions(stamp(forRowID: "file-" + files[index].id))
             })
     }
-
-    private func fileRow(at index: Int) -> Int { rows.count - fallbacks.count - files.count + index }
 
     /// Nil when nothing is typed, which is the one state the section has no input for.
     private var fallbackSection: LauncherList.FallbackSection? {
         guard !fallbacks.isEmpty else { return nil }
         return LauncherList.FallbackSection(
-            title: Fallback.sectionTitle(query: vm.query),
+            title: Fallback.sectionTitle(query: snapshotQuery),
             entries: fallbacks.map(\.entry),
-            onActivate: { activate(at: fallbackRow(at: $0)) },
-            onActions: {
-                vm.selection = fallbackRow(at: $0)
-                openActions()
+            onActivate: { index in
+                guard fallbacks.indices.contains(index) else { return }
+                _ = activate(stamp: stamp(forRowID: "fallback-" + fallbacks[index].fallback.id))
+            },
+            onActions: { index in
+                guard fallbacks.indices.contains(index) else { return }
+                openStampedActions(stamp(forRowID: "fallback-" + fallbacks[index].fallback.id))
             },
             onConfigure: core.fallbackCoordinator.showSettings)
     }
-
-    /// Fallbacks are the tail of `rows`, so a click maps to its flat index without a search.
-    private func fallbackRow(at index: Int) -> Int { rows.count - fallbacks.count + index }
 }
