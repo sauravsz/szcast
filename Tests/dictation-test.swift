@@ -2159,7 +2159,11 @@ struct DictationTest {
             repo.ingestDistilledBatch(fresh)
             assertTrue(repo.entries.contains { $0.id == "cedardesk" }, "Current, authorized observations can rebuild")
             repo.withdrawWorkspace()
+            await repo.drainSnapshotWrites()
             assertTrue(Set(repo.entries.map(\.id)) == ["mapleplan", "saurav"], "Withdrawal preserves independent evidence")
+            let afterWithdraw = DictationWordRepository(fileURL: current, legacyURL: legacy)
+            assertTrue(Set(afterWithdraw.entries.map(\.id)) == ["mapleplan", "saurav"],
+                       "Workspace withdrawal persists immediately without awaiting termination")
             repo.removeEntry(id: "mapleplan")
             await repo.drainSnapshotWrites()
             let reopened = DictationWordRepository(fileURL: current, legacyURL: legacy)

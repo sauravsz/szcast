@@ -731,7 +731,11 @@ final class DictationCoordinator {
                         until: streamDeadline, acceptEarlyTerms: true)
                 }
                 guard token == current, deepgramStream === stream, deepgramStreamActive,
-                      settings.dictationEnabled, !rawModeSession, !environment.isSecureInput() else { return }
+                      settings.dictationEnabled, !rawModeSession, !environment.isSecureInput(),
+                      !isFocusedFieldSecure(in: target) else {
+                    await stream.cancel()
+                    return
+                }
                 if settings.dictationShareVocabulary {
                     _ = consumeReadyProjectEvidence(usedOCR: activeScreenContext.usedOCR, deadline: nil)
                 }

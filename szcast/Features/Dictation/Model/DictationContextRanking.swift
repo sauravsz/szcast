@@ -126,11 +126,20 @@ enum DictationContextRanking {
             self.key = key
         }
 
+        private static func wholeTerm(_ value: String) -> String {
+            let clean = normalized(value)
+            let joined = clean.components(separatedBy: CharacterSet.alphanumerics.inverted)
+                .filter { !$0.isEmpty }
+                .joined()
+            return joined.isEmpty ? clean : joined
+        }
+
         func match(_ candidate: Candidate) -> Match? {
             var best: Match?
             for value in [candidate.spelling] + candidate.aliases {
+                let target = Self.wholeTerm(value)
                 for word in tokens(from: value) {
-                    if exact.contains(word), word == normalized(value) { return .exact }
+                    if exact.contains(word), word == target { return .exact }
                     guard word.count >= 3 else { continue }
                     if prefixes.contains(String(word.prefix(3))) { best = .prefix }
                     if best == nil && phonetic.contains(key(word)) { best = .phonetic }
@@ -142,12 +151,14 @@ enum DictationContextRanking {
 
     private static func eligible(_ word: String, inputs: Inputs) -> Bool {
         let id = normalized(word)
-        guard !id.isEmpty, !inputs.blockedKeys.contains(id), !inputs.blockedKeys.contains("→" + id),
+        let parts = word.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !id.isEmpty, !parts.isEmpty, !inputs.blockedKeys.contains(id), !inputs.blockedKeys.contains("→" + id),
               !inputs.ambiguousKeys.contains(id), !Extractor.isSensitiveTextOrPath(word),
-              !Extractor.looksLikeSecretValue(word), !Extractor.looksLikeNoiseOrHashToken(word) else { return false }
+              !Extractor.looksLikeSecretValue(word),
+              !parts.contains(where: { Extractor.looksLikeNoiseOrHashToken($0) }) else { return false }
         guard word.count >= 4 || (word.count == 3 && !word.contains(where: \.isLowercase)
             && word.filter(\.isUppercase).count >= 2) else { return false }
-        return !Extractor.isGenericEnglishTerm(word, isCommonEnglishWord: inputs.isCommonWord)
+        return !parts.allSatisfy { Extractor.isGenericEnglishTerm($0, isCommonEnglishWord: inputs.isCommonWord) }
     }
 
     private static func clean(_ value: Candidate, inputs: Inputs) -> Candidate? {

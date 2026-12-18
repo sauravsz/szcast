@@ -6,9 +6,15 @@ actor GroqPolishService {
 
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "GroqPolish")
     private static let endpoint = URL(string: "https://api.groq.com/openai/v1/chat/completions")!
+    private nonisolated static let ephemeralSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
     private let transport: Transport
 
-    init(transport: @escaping Transport = { try await URLSession.shared.data(for: $0) }) {
+    init(transport: @escaping Transport = { try await GroqPolishService.ephemeralSession.data(for: $0) }) {
         self.transport = transport
     }
 

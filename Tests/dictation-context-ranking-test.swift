@@ -184,6 +184,29 @@ struct DictationContextRankingTest {
                 try expect(output?.ordered == [], "No short, common or unmatched additions")
             }
         }
+        let multiRequest = request
+        let multiTokens = Rank.tokens(from: "Cedar Desk")
+        let multiEvidence = Rank.Evidence(
+            request: multiRequest, document: try identity(file), project: .init(rawValue: "Borealis"),
+            hits: [.init(spelling: "Cedar Desk", match: .exact, proximity: .document),
+                   .init(spelling: "CedarDusk", match: .prefix, proximity: .document)]
+        )
+        let multiBaseline = [Candidate("CedarDusk"), Candidate("Cedar Desk")]
+        let multiOut = Rank.compare(inputs(multiBaseline, for: multiRequest), tokens: multiTokens,
+                                    evidence: multiEvidence, current: multiRequest)
+        try expect(multiOut?.ordered.first == Candidate("Cedar Desk"), "Multi-word whole term wins exact match")
+        let componentTokens = Rank.tokens(from: "Cedar")
+        let componentEvidence = Rank.Evidence(
+            request: multiRequest, document: try identity(file), project: .init(rawValue: "Borealis"),
+            hits: [.init(spelling: "Cedar_Desk", match: .prefix, proximity: .document),
+                   .init(spelling: "Cedar", match: .exact, proximity: .project)]
+        )
+        let componentOut = Rank.compare(
+            inputs([Candidate("Cedar_Desk"), Candidate("Cedar")], for: multiRequest),
+            tokens: componentTokens, evidence: componentEvidence, current: multiRequest
+        )
+        try expect(componentOut?.ordered.first == Candidate("Cedar"),
+                   "Component match stays prefix and never outranks true exact match")
         let tokens = Rank.tokens(from: (0..<200).map { "term\($0)" }.joined(separator: " "))
         try expect(tokens.count == 64 && Set(tokens).count == 64 && tokens.first == "term199", "Recent token cap")
         do {

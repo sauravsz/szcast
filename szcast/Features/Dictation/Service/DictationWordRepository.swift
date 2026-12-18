@@ -1240,9 +1240,14 @@ final class DictationWordRepository {
     // No surviving workspace totals, affinity, recency or focus may influence later ranking.
     func withdrawWorkspace() {
         invalidatePendingWork()
-        entries = entries.compactMap(Self.independentEvidence)
+        let filtered = entries.compactMap(Self.independentEvidence)
+        let changed = filtered != entries
+        entries = filtered
         lastRefreshedAt = nil
         rebuildIndexes()
+        if changed, canWrite {
+            enqueueCurrentSnapshot()
+        }
     }
 
     private nonisolated static func independentEvidence(_ entry: DictationWordEntry) -> DictationWordEntry? {

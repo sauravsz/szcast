@@ -7,9 +7,15 @@ actor GroqAudioService {
 
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "GroqAudio")
     private static let endpoint = URL(string: "https://api.groq.com/openai/v1/audio/transcriptions")!
+    private nonisolated static let ephemeralSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
     private let transport: Transport
 
-    init(transport: @escaping Transport = { try await URLSession.shared.data(for: $0) }) {
+    init(transport: @escaping Transport = { try await GroqAudioService.ephemeralSession.data(for: $0) }) {
         self.transport = transport
     }
 
