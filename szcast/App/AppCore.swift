@@ -796,6 +796,10 @@ final class AppCore {
                     self?.extensionWidgetManager.purgeRemovedExtension(name: name)
                 }
             }
+            extensions.onDidUninstallExtension = { [weak self] name in
+                self?.rootWidgetStore.purgeRemovedExtensionWidgets(extensionName: name)
+                self?.extensionWidgetManager.purgeRemovedExtension(name: name)
+            }
             // A schedule runs with nobody watching, so it is asked for rather than assumed.
             extensions.onBackgroundConsent = { [weak self] extensionName, commandTitle, interval
                 in

@@ -85,6 +85,8 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     /// The entry ids an uninstall invalidated, so another feature can drop what it keyed to them.
     @ObservationIgnored var onDidUninstall: (([String]) -> Void)?
+    /// The uninstalled extension name (covers widget-only extensions with zero commands).
+    @ObservationIgnored var onDidUninstallExtension: ((String) -> Void)?
     /// Asked once per schedulable command, on the first manual run. Nil consents to nothing.
     @ObservationIgnored var onBackgroundConsent: ((String, String, TimeInterval) async -> Bool)?
 
@@ -94,7 +96,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     @ObservationIgnored private var backgroundContinuation: CheckedContinuation<Bool, Never>?
     @ObservationIgnored private var backgroundResult: Bool?
     @ObservationIgnored private var backgroundFailure: String?
+    @ObservationIgnored private var backgroundRevoked = false
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshNowTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var runGeneration = 0
     @ObservationIgnored private var stoppingSession: Task<Void, Never>?
     @ObservationIgnored private var nextToastID = 1
@@ -124,13 +128,19 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
         guard enabled else {
-            menuBars?.stop()
-            menuBars = nil
-            await stop()
+            runGeneration &+= 1
+            backgroundRevoked = true
+            for task in refreshNowTasks.values { task.cancel() }
+            refreshNowTasks.removeAll()
             backgroundTask?.cancel()
             backgroundTask = nil
             installed = []
             appIndex?.setExtensionCommands([])
+            menuBars?.stop()
+            menuBars = nil
+            await abortBackgroundRun(revoked: true)
+            await stop()
+            commandMetadata.flush()
             return
         }
         if let coordinator {
@@ -173,6 +183,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard isEnabled else { return }
         let found = await Task.detached(priority: .utility) { ExtensionCatalog.scan() }.value
         guard isEnabled else { return }
+        for owner in found {
+            reconcileProvenance(for: owner, sourceIdentity: sourceIdentity(for: owner))
+        }
         if found != installed {
             installed = found
             publishLauncherEntries()
@@ -263,7 +276,14 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     func install(from source: URL) async throws {
         try requireUnreviewedSourceAllowed()
-        untrack(try ExtensionCatalog.install(from: source).manifest.name)
+        if let candidate = try? ExtensionManifest.load(directory: source) {
+            await stopActiveWork(forExtensionNamed: candidate.name)
+        }
+        let installedExtension = try ExtensionCatalog.install(from: source)
+        ExtensionBundleCache.shared.clear()
+        storeVersions.record(nil, for: installedExtension.manifest.name, sourceKind: .localUnverified)
+        updates[installedExtension.manifest.name] = nil
+        reconcileProvenance(for: installedExtension, sourceIdentity: .localUnverified)
         await refresh()
     }
 
@@ -304,7 +324,15 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         let installer = ExtensionInstaller(
             packageManager: packageManager, additionalSearchPaths: additionalSearchPaths)
         let installed = try await installer.install(source, onProgress: onProgress)
-        untrack(installed.manifest.name)
+        ExtensionBundleCache.shared.clear()
+        let identity = ExtensionSourceIdentity.github(
+            owner: source.owner, repository: source.repository, path: source.path, ref: source.ref)
+        storeVersions.record(
+            nil, for: installed.manifest.name, sourceKind: .github,
+            sourceHandle: "\(source.owner)/\(source.repository)",
+            githubPath: source.path, githubRef: source.ref)
+        updates[installed.manifest.name] = nil
+        reconcileProvenance(for: installed, sourceIdentity: identity)
         await refresh()
         return installed
     }
@@ -322,9 +350,13 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         var failed: [String] = []
         for (index, candidate) in candidates.enumerated() {
             do {
-                let name = try ExtensionCatalog.install(from: candidate.directory).manifest.name
-                storeVersions.record(nil, for: name)
-                updates[name] = nil
+                await stopActiveWork(forExtensionNamed: candidate.manifest.name)
+                let imported = try ExtensionCatalog.install(from: candidate.directory)
+                ExtensionBundleCache.shared.clear()
+                storeVersions.record(
+                    nil, for: imported.manifest.name, sourceKind: .raycastImport)
+                updates[imported.manifest.name] = nil
+                reconcileProvenance(for: imported, sourceIdentity: .localUnverified)
             } catch {
                 failed.append(candidate.title)
             }
@@ -344,7 +376,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         let client = ExtensionStoreClient()
         let latest = await withTaskGroup(of: ExtensionListing?.self) { group in
             for manifest in lookups {
-                let (handle, name) = (manifest.storeHandle, manifest.name)
+                let handle =
+                    storeVersions.provenance(for: manifest.name)?.sourceHandle
+                    ?? manifest.storeHandle
+                let name = manifest.name
                 group.addTask { try? await client.lookup(handle: handle, name: name) }
             }
             var found: [ExtensionListing] = []
@@ -360,11 +395,12 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     /// One at a time, like an import; returns the titles that failed so the pane can name them.
     func update(_ names: [String]) async -> [String] {
+        guard isEnabled else { return [] }
         updating.formUnion(names)
         var failed: [String] = []
         for name in names {
             defer { updating.remove(name) }
-            guard let listing = updates[name] else { continue }
+            guard isEnabled, let listing = updates[name] else { continue }
             do {
                 try await installFromStore(listing, onProgress: { _ in })
             } catch {
@@ -375,7 +411,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         return failed
     }
 
-    /// Replaces only the extension's directory, so its preferences and storage carry over.
+    /// Replaces only the extension's directory after staging and stops active sessions first.
     private func installFromStore(
         _ listing: ExtensionListing,
         onProgress: @Sendable @escaping (ExtensionInstaller.Progress) -> Void
@@ -384,9 +420,16 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard ExtensionInstallPolicy.isTrustedDownloadURL(listing.downloadURL) else {
             throw ExtensionInstallPolicyError.untrustedDownloadHost(listing.downloadURL.host ?? "")
         }
+        await stopActiveWork(forExtensionNamed: listing.name)
         let installed = try await ExtensionInstaller().install(listing, onProgress: onProgress)
-        storeVersions.record(listing.commitSHA, for: installed.manifest.name)
+        ExtensionBundleCache.shared.clear()
+        let handle = installed.manifest.storeHandle
+        let identity = ExtensionSourceIdentity.store(handle: handle, listingID: listing.id)
+        storeVersions.record(
+            listing.commitSHA, for: installed.manifest.name, sourceKind: .store,
+            sourceHandle: handle, listingID: listing.id)
         updates[installed.manifest.name] = nil
+        reconcileProvenance(for: installed, sourceIdentity: identity)
     }
 
     /// A folder or GitHub install is the user's own copy, so the store has nothing to offer it.
@@ -397,23 +440,93 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     /// Takes everything keyed to it: files, storage, icon, and its shortcuts.
     func uninstall(_ installedExtension: InstalledExtension) async {
-        menuBars?.remove(extensionName: installedExtension.manifest.name)
-        if running?.extensionName == installedExtension.manifest.name { await stop() }
-        if backgroundRef?.extensionName == installedExtension.manifest.name {
-            await abortBackgroundRun()
-        }
+        let name = installedExtension.manifest.name
         let entryIDs = installedExtension.manifest.commands.map {
-            ExtensionCommandRef(
-                extensionName: installedExtension.manifest.name, commandName: $0.name
-            ).entryID
+            ExtensionCommandRef(extensionName: name, commandName: $0.name).entryID
         }
+        installed.removeAll { $0.manifest.name == name }
+        for entryID in entryIDs {
+            refreshNowTasks.removeValue(forKey: entryID)?.cancel()
+        }
+        await stopActiveWork(forExtensionNamed: name)
         try? ExtensionCatalog.uninstall(installedExtension)
-        storage.removeAll(extension: installedExtension.manifest.name)
-        commandMetadata.removeAll(extension: installedExtension.manifest.name)
-        untrack(installedExtension.manifest.name)
-        appearances.set(nil, for: installedExtension.manifest.name)
+        ExtensionBundleCache.shared.clear()
+        storage.removeAll(extension: name)
+        commandMetadata.removeAll(extension: name)
+        commandMetadata.flush()
+        untrack(name)
+        appearances.set(nil, for: name)
         onDidUninstall?(entryIDs)
+        onDidUninstallExtension?(name)
         await refresh()
+    }
+
+    private func stopActiveWork(forExtensionNamed name: String) async {
+        menuBars?.remove(extensionName: name)
+        if running?.extensionName == name { await stop() }
+        if backgroundRef?.extensionName == name {
+            await abortBackgroundRun(revoked: true)
+        }
+    }
+
+    private func sourceIdentity(for owner: InstalledExtension) -> ExtensionSourceIdentity {
+        guard let provenance = storeVersions.provenance(for: owner.manifest.name) else {
+            return .localUnverified
+        }
+        switch provenance.sourceKind {
+        case .store:
+            return .store(
+                handle: provenance.sourceHandle ?? owner.manifest.storeHandle,
+                listingID: provenance.listingID)
+        case .github:
+            let parts = (provenance.sourceHandle ?? "").split(separator: "/").map(String.init)
+            guard parts.count >= 2 else { return .localUnverified }
+            return .github(
+                owner: parts[0],
+                repository: parts[1],
+                path: provenance.githubPath ?? "",
+                ref: provenance.githubRef ?? "")
+        case .localUnverified, .raycastImport, .legacyUnverified:
+            return .localUnverified
+        }
+    }
+
+    private func grantKey(
+        for owner: InstalledExtension,
+        command: ExtensionCommand,
+        mode: ExtensionUnattendedMode,
+        sourceIdentity override: ExtensionSourceIdentity? = nil
+    ) -> ExtensionGrantKey {
+        ExtensionGrantKey(
+            ownerID: owner.manifest.name,
+            sourceIdentity: override ?? sourceIdentity(for: owner),
+            commandID: command.name,
+            unattendedMode: mode,
+            capabilityRevision: ExtensionCapabilityRevision(
+                modeRaw: command.mode.rawValue, intervalSeconds: command.interval)
+        )
+    }
+
+    private func reconcileProvenance(
+        for owner: InstalledExtension,
+        sourceIdentity: ExtensionSourceIdentity
+    ) {
+        var keys: [String: (background: ExtensionGrantKey?, menuBar: ExtensionGrantKey?)] = [:]
+        for command in owner.manifest.commands {
+            let bgKey =
+                ExtensionRefreshPolicy.isSchedulable(mode: command.mode, interval: command.interval)
+                ? grantKey(
+                    for: owner, command: command, mode: .background, sourceIdentity: sourceIdentity)
+                : nil
+            let menuKey =
+                command.mode == .menuBar
+                ? grantKey(
+                    for: owner, command: command, mode: .menuBar, sourceIdentity: sourceIdentity)
+                : nil
+            keys[command.name] = (background: bgKey, menuBar: menuKey)
+        }
+        commandMetadata.reconcileProvenance(
+            extension: owner.manifest.name, sourceIdentity: sourceIdentity, commandKeys: keys)
     }
 
     // MARK: - Running a command
@@ -455,8 +568,12 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     ) async {
         guard isEnabled else { return }
         if command.mode == .menuBar || (command.mode == .noView && launchType == .background) {
+            let key =
+                command.mode == .menuBar
+                ? grantKey(for: owner, command: command, mode: .menuBar) : nil
             menuBars?.run(
-                owner, command: command, arguments: arguments, type: launchType, context: launchContext)
+                owner, command: command, arguments: arguments, type: launchType,
+                context: launchContext, grantKey: key)
             return
         }
         runGeneration &+= 1
@@ -491,17 +608,27 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         // A first manual run used to arm the schedule silently, which meant one click bought
         // permanent unattended execution. Consent is now explicit, and asked once per command.
         if ExtensionRefreshPolicy.isSchedulable(mode: command.mode, interval: command.interval),
+            let interval = command.interval,
             !commandMetadata.metadata(
                 extension: owner.manifest.name, command: command.name
-            ).backgroundAsked
+            ).backgroundAsked,
+            let consentPrompt = onBackgroundConsent
         {
-            commandMetadata.markBackgroundAsked(extension: owner.manifest.name, command: command.name)
-            if await onBackgroundConsent?(owner.manifest.title, command.title, command.interval!) == true {
+            let approved = await consentPrompt(owner.manifest.title, command.title, interval)
+            guard isEnabled, activeRun == runGeneration else { return }
+            let source = sourceIdentity(for: owner)
+            commandMetadata.markBackgroundAsked(
+                extension: owner.manifest.name, command: command.name, sourceIdentity: source)
+            if approved {
                 commandMetadata.activateBackgroundRefresh(
-                    extension: owner.manifest.name, command: command.name, now: Date())
+                    extension: owner.manifest.name,
+                    command: command.name,
+                    now: Date(),
+                    grantKey: grantKey(
+                        for: owner, command: command, mode: .background, sourceIdentity: source))
                 restartBackgroundLoop()
             }
-            guard isEnabled, activeRun == runGeneration else { return }
+            commandMetadata.flush()
         }
 
         let supportPath = ExtensionCatalog.supportPath(for: owner.manifest.name)
@@ -595,9 +722,12 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     func prepareForTermination() {
         runGeneration &+= 1
+        backgroundRevoked = true
+        for task in refreshNowTasks.values { task.cancel() }
+        refreshNowTasks.removeAll()
         stoppingSession?.cancel()
         stoppingSession = nil
-        resumeBackground(with: true)
+        resumeBackground(with: false)
         backgroundSessionID = nil
         backgroundRef = nil
         backgroundTask?.cancel()
@@ -607,6 +737,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         sessionID = nil
         runtime.shutdown()
         storage.flush()
+        commandMetadata.flush()
         resetSessionState()
     }
 
@@ -636,8 +767,24 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     func setBackgroundEnabled(_ enabled: Bool, extension name: String, command: String) {
-        commandMetadata.setBackgroundEnabled(enabled, extension: name, command: command)
-        if !enabled { commandMetadata.clearBackgroundError(extension: name, command: command) }
+        let ref = ExtensionCommandRef(extensionName: name, commandName: command)
+        let key: ExtensionGrantKey?
+        if enabled, let owner = extensionNamed(name), let cmd = owner.command(named: command) {
+            key = grantKey(for: owner, command: cmd, mode: .background)
+        } else {
+            key = nil
+        }
+        commandMetadata.setBackgroundEnabled(
+            enabled, extension: name, command: command, grantKey: key)
+        if !enabled {
+            refreshNowTasks.removeValue(forKey: ref.entryID)?.cancel()
+            if backgroundRef == ref {
+                backgroundRevoked = true
+                Task { [weak self] in await self?.abortBackgroundRun(revoked: true) }
+            }
+            commandMetadata.clearBackgroundError(extension: name, command: command)
+        }
+        commandMetadata.flush()
         publishLauncherEntries()
         restartBackgroundLoop()
     }
@@ -651,13 +798,21 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     /// Switching one on runs it: the item it draws is whatever that run renders.
     func setMenuBarEnabled(_ enabled: Bool, reference: ExtensionCommandRef) {
         guard enabled else {
-            menuBars?.disable(reference.entryID)
+            if let menuBars {
+                menuBars.disable(reference.entryID)
+            } else {
+                commandMetadata.setMenuBarEnabled(
+                    false, extension: reference.extensionName, command: reference.commandName)
+                commandMetadata.flush()
+            }
             return
         }
         guard let owner = extensionNamed(reference.extensionName),
             let command = owner.command(named: reference.commandName)
         else { return }
-        menuBars?.run(owner, command: command)
+        menuBars?.run(
+            owner, command: command,
+            grantKey: grantKey(for: owner, command: command, mode: .menuBar))
     }
 
     func isBackgroundSchedulable(for entry: AppEntry) -> Bool {
@@ -697,9 +852,14 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             coordinator?.showHUD(refusal)
             return
         }
-        Task { [weak self] in
-            await self?.runInBackground(owner, command: command)
-            self?.restartBackgroundLoop()
+        refreshNowTasks[reference.entryID]?.cancel()
+        refreshNowTasks[reference.entryID] = Task { [weak self] in
+            defer { self?.refreshNowTasks.removeValue(forKey: reference.entryID) }
+            guard let self, self.isEnabled, self.extensionNamed(owner.manifest.name) != nil else {
+                return
+            }
+            await self.runInBackground(owner, command: command)
+            if self.isEnabled { self.restartBackgroundLoop() }
         }
     }
 
@@ -792,7 +952,13 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     /// A headless `no-view` run: the palette never moves and no feedback fires, only the subtitle can.
     private func runInBackground(_ owner: InstalledExtension, command: ExtensionCommand) async {
-        guard backgroundSessionID == nil, stoppingSession == nil, running == nil, let interval = command.interval else {
+        guard isEnabled,
+            extensionNamed(owner.manifest.name) != nil,
+            backgroundSessionID == nil,
+            stoppingSession == nil,
+            running == nil,
+            let interval = command.interval
+        else {
             return
         }
         guard let bundle = owner.bundleURL(for: command) else { return }
@@ -806,6 +972,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         backgroundRef = reference
         backgroundFailure = nil
         backgroundResult = nil
+        backgroundRevoked = false
         var succeeded = false
         defer {
             // Only the owner can retire a session. A superseded boot may resume much later.
@@ -820,11 +987,21 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             if backgroundSessionID == session { backgroundFailure = error.localizedDescription }
             return
         }
-        guard backgroundSessionID == session, !Task.isCancelled else { return }
+        guard isEnabled,
+            !backgroundRevoked,
+            extensionNamed(owner.manifest.name) != nil,
+            backgroundSessionID == session,
+            !Task.isCancelled
+        else { return }
         let code = await Task.detached(priority: .utility) {
             (try? String(contentsOf: bundle, encoding: .utf8)) ?? ""
         }.value
-        guard backgroundSessionID == session, !Task.isCancelled else { return }
+        guard isEnabled,
+            !backgroundRevoked,
+            extensionNamed(owner.manifest.name) != nil,
+            backgroundSessionID == session,
+            !Task.isCancelled
+        else { return }
         guard !code.isEmpty else {
             backgroundFailure = ExtensionLaunchError.notBuilt(command.title).localizedDescription
             return
@@ -834,17 +1011,25 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             launchType: .background)
         await runtime.start(
             session: session, code: code, file: bundle, mode: command.mode, context: context)
-        guard backgroundSessionID == session else { return }
+        guard isEnabled,
+            !backgroundRevoked,
+            extensionNamed(owner.manifest.name) != nil,
+            backgroundSessionID == session
+        else { return }
         succeeded = await waitForBackgroundResult(
             session: session, timeout: ExtensionRefreshPolicy.timeout(interval: interval))
-        guard backgroundSessionID == session else { return }
+        guard isEnabled,
+            !backgroundRevoked,
+            extensionNamed(owner.manifest.name) != nil,
+            backgroundSessionID == session
+        else { return }
         finishBackgroundSession(reference, succeeded: succeeded)
         await tearDownRuntime(session, prewarm: false)
     }
 
     private func finishBackgroundSession(_ reference: ExtensionCommandRef, succeeded: Bool) {
-        // Gone mid-run means uninstalled: recording would resurrect its storage file.
-        if extensionNamed(reference.extensionName) != nil {
+        // Gone mid-run or revoked means disabled/uninstalled: never write stale metadata.
+        if isEnabled, !backgroundRevoked, extensionNamed(reference.extensionName) != nil {
             commandMetadata.recordBackgroundResult(
                 extension: reference.extensionName, command: reference.commandName,
                 success: succeeded,
@@ -855,6 +1040,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         backgroundRef = nil
         backgroundFailure = nil
         backgroundResult = nil
+        backgroundRevoked = false
         publishLauncherEntries()
         storage.flush()
         commandMetadata.flush()
@@ -871,23 +1057,28 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         defer { timer.cancel() }
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                if let backgroundResult { continuation.resume(returning: backgroundResult) }
-                else if backgroundSessionID != session || Task.isCancelled { continuation.resume(returning: true) }
-                else { backgroundContinuation = continuation }
+                if let backgroundResult {
+                    continuation.resume(returning: backgroundResult)
+                } else if backgroundSessionID != session || Task.isCancelled {
+                    continuation.resume(returning: !backgroundRevoked && isEnabled)
+                } else {
+                    backgroundContinuation = continuation
+                }
             }
         } onCancel: {
             Task { @MainActor [weak self] in
                 guard let self, backgroundSessionID == session else { return }
-                resumeBackground(with: true)
+                resumeBackground(with: !backgroundRevoked && isEnabled)
             }
         }
     }
 
-    /// Ends the in-flight background run as a success so its schedule survives the preemption.
-    private func abortBackgroundRun() async {
+    /// Ends the in-flight background run; preemption preserves schedule, revocation does not.
+    private func abortBackgroundRun(revoked: Bool = false) async {
         guard let session = backgroundSessionID, let reference = backgroundRef else { return }
-        resumeBackground(with: true)
-        finishBackgroundSession(reference, succeeded: true)
+        if revoked { backgroundRevoked = true }
+        resumeBackground(with: !revoked)
+        finishBackgroundSession(reference, succeeded: !revoked)
         await tearDownRuntime(session, prewarm: false)
     }
 
@@ -1126,6 +1317,18 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard isEnabled else { throw ExtensionLaunchError.unsupported("Extensions are disabled.") }
         guard launchType != .background || command.mode != .view else {
             throw ExtensionLaunchError.unsupported("A view command cannot run in the background.")
+        }
+        if launchType == .background && command.mode == .noView {
+            let metadata = commandMetadata.metadata(
+                extension: owner.manifest.name, command: command.name)
+            let expected = grantKey(for: owner, command: command, mode: .background)
+            guard metadata.backgroundEnabled,
+                ExtensionGrantPolicy.canReuseApproval(
+                    stored: metadata.backgroundGrantKey, incoming: expected)
+            else {
+                throw ExtensionLaunchError.unsupported(
+                    "Background execution requires explicit permission for \(command.title).")
+            }
         }
         coordinator?.runExtensionCommand(
             entry(for: command, in: owner), arguments: arguments, fallbackText: fallbackText,

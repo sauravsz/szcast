@@ -33,6 +33,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
         var arguments: [String: String] = [:]
         var context: [String: RenderValue] = [:]
         var scheduled = false
+        var grantKey: ExtensionGrantKey?
     }
 
     private final class Session {
@@ -77,6 +78,29 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
 
     func synchronize(_ installed: [InstalledExtension]) {
         self.installed = installed
+        let allowedEntryIDs = Set(
+            installed.flatMap { owner in
+                owner.manifest.commands.compactMap { command -> String? in
+                    guard command.mode == .menuBar else { return nil }
+                    let ref = ExtensionCommandRef(
+                        extensionName: owner.manifest.name, commandName: command.name)
+                    return metadata(ref).menuBarEnabled ? ref.entryID : nil
+                }
+            }
+        )
+        requests.removeAll { request in
+            guard let (_, command) = resolve(request.reference) else { return true }
+            if command.mode == .noView {
+                return request.type == .background && !metadata(request.reference).backgroundEnabled
+            }
+            return !allowedEntryIDs.contains(request.reference.entryID)
+        }
+        if let active,
+            active.mode == .menuBar,
+            !allowedEntryIDs.contains(active.request.reference.entryID)
+        {
+            finish()
+        }
         for reference in menuBarReferences() {
             guard let (owner, command) = resolve(reference), command.mode == .menuBar
             else {
@@ -92,15 +116,32 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
 
     func run(
         _ owner: InstalledExtension, command: ExtensionCommand, arguments: [String: String] = [:],
-        type: ExtensionLaunchType = .userInitiated, context: [String: RenderValue] = [:]
+        type: ExtensionLaunchType = .userInitiated, context: [String: RenderValue] = [:],
+        grantKey: ExtensionGrantKey? = nil
     ) {
         let reference = ExtensionCommandRef(extensionName: owner.manifest.name, commandName: command.name)
+        if command.mode == .noView, type == .background, !metadata(reference).backgroundEnabled {
+            return
+        }
         if command.mode == .menuBar, type == .userInitiated, !metadata(reference).menuBarEnabled {
+            let effectiveKey =
+                grantKey
+                ?? ExtensionGrantKey(
+                    ownerID: owner.manifest.name,
+                    sourceIdentity: metadata(reference).sourceIdentity ?? .localUnverified,
+                    commandID: command.name,
+                    unattendedMode: .menuBar,
+                    capabilityRevision: ExtensionCapabilityRevision(
+                        modeRaw: command.mode.rawValue, intervalSeconds: command.interval))
             commandMetadata.setMenuBarEnabled(
                 true, extension: reference.extensionName,
-                command: reference.commandName)
+                command: reference.commandName, grantKey: effectiveKey)
+            commandMetadata.flush()
         }
-        enqueue(Request(reference: reference, type: type, arguments: arguments, context: context))
+        enqueue(
+            Request(
+                reference: reference, type: type, arguments: arguments, context: context,
+                grantKey: grantKey))
     }
 
     func disable(_ entryID: String) {
@@ -110,6 +151,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
             commandMetadata.setMenuBarEnabled(
                 false, extension: reference.extensionName,
                 command: reference.commandName)
+            commandMetadata.flush()
         }
         if active?.request.reference.entryID == entryID { finish() }
         runNext()
@@ -122,6 +164,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
         for reference in menuBarReferences() where reference.extensionName == extensionName {
             disable(reference.entryID)
         }
+        commandMetadata.flush()
         runNext()
     }
 
@@ -133,6 +176,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
         for controller in controllers.values { controller.remove() }
         controllers.removeAll()
         installed = []
+        commandMetadata.flush()
     }
 
     private func resolve(_ reference: ExtensionCommandRef) -> (InstalledExtension, ExtensionCommand)? {
@@ -164,12 +208,28 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
         let request = requests.removeFirst()
         let entryID = request.reference.entryID
         guard let (owner, command) = resolve(request.reference),
-            command.mode == .noView || metadata(request.reference).menuBarEnabled
+            (command.mode == .noView && (request.type != .background || metadata(request.reference).backgroundEnabled))
+                || (command.mode == .menuBar && metadata(request.reference).menuBarEnabled)
         else { runNext(); return }
         if command.mode == .menuBar {
+            let revision = ExtensionCapabilityRevision(
+                modeRaw: command.mode.rawValue, intervalSeconds: command.interval)
+            let stored = metadata(request.reference)
+            let grantKey =
+                request.grantKey
+                ?? (stored.menuBarGrantKey?.capabilityRevision == revision
+                    ? stored.menuBarGrantKey : nil)
+                ?? ExtensionGrantKey(
+                    ownerID: owner.manifest.name,
+                    sourceIdentity: stored.sourceIdentity ?? .localUnverified,
+                    commandID: command.name,
+                    unattendedMode: .menuBar,
+                    capabilityRevision: revision)
             commandMetadata.recordMenuBarRun(
                 extension: request.reference.extensionName,
-                command: request.reference.commandName, now: Date())
+                command: request.reference.commandName,
+                now: Date(),
+                grantKey: grantKey)
             scheduleRefresh()
         }
 

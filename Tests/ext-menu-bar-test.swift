@@ -808,6 +808,36 @@ extension ExtensionTests {
         await settle(until: { !recorder.trees.isEmpty })
         let foregroundRenders = recorder.trees.count
         manager.run(
+            job, command: job.manifest.commands[0], type: .background,
+            context: ["origin": .string("denied")])
+        await settle(80)
+        check(
+            "unconsented background no-view is refused",
+            storage.localStorageValue(extension: "job", key: "context") == nil && !manager.isRunning)
+        let storeSource = ExtensionSourceIdentity.store(handle: "alice", listingID: "first-id")
+        let provenanceOwner = owner("provenance", code: source)
+        let provenanceKey = ExtensionGrantKey(
+            ownerID: "provenance",
+            sourceIdentity: storeSource,
+            commandID: "bar",
+            unattendedMode: .menuBar,
+            capabilityRevision: ExtensionCapabilityRevision(
+                modeRaw: "menu-bar", intervalSeconds: provenanceOwner.manifest.commands[0].interval))
+        manager.synchronize([first, second, empty, hanging, job, provenanceOwner])
+        manager.run(
+            provenanceOwner, command: provenanceOwner.manifest.commands[0], grantKey: provenanceKey)
+        await settle(until: {
+            metadata.metadata(extension: "provenance", command: "bar").menuBarSnapshot != nil
+                && !manager.isRunning
+        })
+        check(
+            "explicit menu-bar grantKey preserves store sourceIdentity across run and runNext",
+            metadata.metadata(extension: "provenance", command: "bar").sourceIdentity == storeSource
+                && metadata.metadata(extension: "provenance", command: "bar").menuBarGrantKey
+                    == provenanceKey)
+        manager.synchronize(installed)
+        metadata.setBackgroundEnabled(true, extension: "job", command: "bar")
+        manager.run(
             job, command: job.manifest.commands[0], type: .background, context: ["origin": .string("menu")])
         await settle(until: {
             storage.localStorageValue(extension: "job", key: "context")
@@ -843,7 +873,9 @@ extension ExtensionTests {
             stateDetails())
         check(
             "disable removes snapshot and schedule",
-            !metadata.metadata(extension: "hanging", command: "bar").menuBarEnabled)
+            !metadata.metadata(extension: "hanging", command: "bar").menuBarEnabled
+                && !ExtensionCommandMetadataStore(fileURL: metadataFile)
+                    .metadata(extension: "hanging", command: "bar").menuBarEnabled)
         manager.run(hanging, command: hanging.manifest.commands[0])
         await settle(1250)
         check(

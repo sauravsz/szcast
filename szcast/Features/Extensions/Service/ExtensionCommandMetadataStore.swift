@@ -31,17 +31,46 @@ final class ExtensionCommandMetadataStore {
         mutate(name, command) { $0.subtitle = subtitle }
     }
 
-    func setBackgroundEnabled(_ enabled: Bool, extension name: String, command: String) {
+    func setBackgroundEnabled(
+        _ enabled: Bool,
+        extension name: String,
+        command: String,
+        grantKey: ExtensionGrantKey? = nil
+    ) {
         mutate(name, command) {
             $0.backgroundEnabled = enabled
             // An explicit choice in Settings answers the question too.
             $0.backgroundAsked = true
+            if enabled {
+                let effectiveKey =
+                    grantKey
+                    ?? ExtensionGrantKey(
+                        ownerID: name,
+                        sourceIdentity: $0.sourceIdentity ?? .localUnverified,
+                        commandID: command,
+                        unattendedMode: .background,
+                        capabilityRevision: ExtensionCapabilityRevision(
+                            modeRaw: "no-view", intervalSeconds: nil)
+                    )
+                $0.sourceIdentity = effectiveKey.sourceIdentity
+                $0.backgroundGrantKey = effectiveKey
+                $0.provenanceNeedsReapproval = false
+            } else {
+                $0.backgroundGrantKey = nil
+            }
         }
     }
 
     /// Records that the user has answered, so a decline is not asked again every run.
-    func markBackgroundAsked(extension name: String, command: String) {
-        mutate(name, command) { $0.backgroundAsked = true }
+    func markBackgroundAsked(
+        extension name: String,
+        command: String,
+        sourceIdentity: ExtensionSourceIdentity? = nil
+    ) {
+        mutate(name, command) {
+            $0.backgroundAsked = true
+            if let sourceIdentity { $0.sourceIdentity = sourceIdentity }
+        }
     }
 
     func menuBarCommands() -> [(extension: String, command: String)] {
@@ -51,10 +80,32 @@ final class ExtensionCommandMetadataStore {
     }
 
     /// Switching the item off drops its render too: a stale one would come back at next launch.
-    func setMenuBarEnabled(_ enabled: Bool, extension name: String, command: String) {
+    func setMenuBarEnabled(
+        _ enabled: Bool,
+        extension name: String,
+        command: String,
+        grantKey: ExtensionGrantKey? = nil
+    ) {
         mutate(name, command) {
             $0.menuBarEnabled = enabled
-            if !enabled { $0.menuBarSnapshot = nil }
+            if enabled {
+                let effectiveKey =
+                    grantKey
+                    ?? ExtensionGrantKey(
+                        ownerID: name,
+                        sourceIdentity: $0.sourceIdentity ?? .localUnverified,
+                        commandID: command,
+                        unattendedMode: .menuBar,
+                        capabilityRevision: ExtensionCapabilityRevision(
+                            modeRaw: "menu-bar", intervalSeconds: nil)
+                    )
+                $0.sourceIdentity = effectiveKey.sourceIdentity
+                $0.menuBarGrantKey = effectiveKey
+                $0.provenanceNeedsReapproval = false
+            } else {
+                $0.menuBarSnapshot = nil
+                $0.menuBarGrantKey = nil
+            }
         }
     }
 
@@ -65,10 +116,28 @@ final class ExtensionCommandMetadataStore {
     }
 
     /// A menu-bar run is its own refresh, so the next one is measured from the launch.
-    func recordMenuBarRun(extension name: String, command: String, now: Date) {
+    func recordMenuBarRun(
+        extension name: String,
+        command: String,
+        now: Date,
+        grantKey: ExtensionGrantKey? = nil
+    ) {
         mutate(name, command) {
             $0.menuBarEnabled = true
             $0.lastRun = now
+            let effectiveKey =
+                grantKey
+                ?? ExtensionGrantKey(
+                    ownerID: name,
+                    sourceIdentity: $0.sourceIdentity ?? .localUnverified,
+                    commandID: command,
+                    unattendedMode: .menuBar,
+                    capabilityRevision: ExtensionCapabilityRevision(
+                        modeRaw: "menu-bar", intervalSeconds: nil)
+                )
+            $0.sourceIdentity = effectiveKey.sourceIdentity
+            $0.menuBarGrantKey = effectiveKey
+            $0.provenanceNeedsReapproval = false
         }
     }
 
@@ -81,11 +150,92 @@ final class ExtensionCommandMetadataStore {
     }
 
     /// A manual run counts as a refresh, so the scheduler doesn't re-fire right behind it.
-    func activateBackgroundRefresh(extension name: String, command: String, now: Date) {
+    func activateBackgroundRefresh(
+        extension name: String,
+        command: String,
+        now: Date,
+        grantKey: ExtensionGrantKey? = nil
+    ) {
         mutate(name, command) {
             $0.backgroundEnabled = true
+            $0.backgroundAsked = true
             $0.lastRun = now
+            let effectiveKey =
+                grantKey
+                ?? ExtensionGrantKey(
+                    ownerID: name,
+                    sourceIdentity: $0.sourceIdentity ?? .localUnverified,
+                    commandID: command,
+                    unattendedMode: .background,
+                    capabilityRevision: ExtensionCapabilityRevision(
+                        modeRaw: "no-view", intervalSeconds: nil)
+                )
+            $0.sourceIdentity = effectiveKey.sourceIdentity
+            $0.backgroundGrantKey = effectiveKey
+            $0.provenanceNeedsReapproval = false
         }
+    }
+
+    /// Reconciles stored grants against authoritative incoming provenance and capabilities; mismatches revoke.
+    func reconcileProvenance(
+        extension name: String,
+        sourceIdentity: ExtensionSourceIdentity,
+        commandKeys: [String: (background: ExtensionGrantKey?, menuBar: ExtensionGrantKey?)],
+        resetConsentOnSourceChange: Bool = true
+    ) {
+        guard var commands = records[name] else { return }
+        var changed = false
+        for (commandName, var entry) in commands {
+            let incoming = commandKeys[commandName]
+            let priorSource = entry.sourceIdentity
+            let sourceChanged = priorSource != nil && priorSource != sourceIdentity
+
+            if entry.backgroundEnabled {
+                let valid =
+                    incoming?.background.map {
+                        ExtensionGrantPolicy.canReuseApproval(
+                            stored: entry.backgroundGrantKey, incoming: $0)
+                    } ?? false
+                if !valid {
+                    entry.backgroundEnabled = false
+                    entry.backgroundGrantKey = nil
+                    entry.lastError = nil
+                    entry.consecutiveFailures = 0
+                    entry.provenanceNeedsReapproval = true
+                    if resetConsentOnSourceChange && sourceChanged {
+                        entry.backgroundAsked = false
+                    }
+                    changed = true
+                }
+            } else if sourceChanged && resetConsentOnSourceChange && entry.backgroundAsked {
+                entry.backgroundAsked = false
+                changed = true
+            }
+
+            if entry.menuBarEnabled {
+                let valid =
+                    incoming?.menuBar.map {
+                        ExtensionGrantPolicy.canReuseApproval(
+                            stored: entry.menuBarGrantKey, incoming: $0)
+                    } ?? false
+                if !valid {
+                    entry.menuBarEnabled = false
+                    entry.menuBarGrantKey = nil
+                    entry.menuBarSnapshot = nil
+                    entry.provenanceNeedsReapproval = true
+                    changed = true
+                }
+            }
+
+            if entry.sourceIdentity != sourceIdentity {
+                entry.sourceIdentity = sourceIdentity
+                changed = true
+            }
+            commands[commandName] = entry
+        }
+        guard changed else { return }
+        records[name] = commands
+        flush()
     }
 
     func recordBackgroundResult(

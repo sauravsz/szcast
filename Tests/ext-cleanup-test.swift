@@ -217,6 +217,45 @@ struct ExtensionCleanupTests {
         }
     }
 
+    static func failedStagedUpdatePreservesWorkingInstall() {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ext-staged-rollback-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let sourceV1 = base.appendingPathComponent("source-v1", isDirectory: true)
+        let sourceV2 = base.appendingPathComponent("source-v2", isDirectory: true)
+        let destination = base.appendingPathComponent("installed", isDirectory: true)
+        do {
+            for (dir, body) in [(sourceV1, "module.exports = 'v1';"), (sourceV2, "module.exports = 'v2';")] {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let manifest =
+                    #"{"name":"fixture","title":"Fixture","commands":[{"name":"main","title":"Main","mode":"no-view"}]}"#
+                try Data(manifest.utf8).write(to: dir.appendingPathComponent("package.json"))
+                try Data(body.utf8).write(to: dir.appendingPathComponent("main.js"))
+            }
+            let v1Installed = try ExtensionCatalog.install(from: sourceV1, in: destination)
+            var didThrow = false
+            do {
+                _ = try ExtensionCatalog.install(from: sourceV2, in: destination) { _ in
+                    throw NSError(domain: "ext-cleanup-test", code: 1)
+                }
+            } catch {
+                didThrow = true
+            }
+            expect(didThrow, "failing pre-swap hook aborts install")
+            let bundleText = try String(
+                contentsOf: v1Installed.directory.appendingPathComponent("main.js"), encoding: .utf8)
+            expect(bundleText == "module.exports = 'v1';", "previous working install remains intact")
+            let entries = try FileManager.default.contentsOfDirectory(
+                at: destination, includingPropertiesForKeys: nil)
+                .map(\.lastPathComponent)
+            expect(
+                !entries.contains { $0.hasPrefix(".staging-") || $0.hasPrefix(".backup-") },
+                "failed staged update leaves no staging or backup leftovers")
+        } catch {
+            expect(false, "staged rollback fixture failed: \(error)")
+        }
+    }
+
     static func main() {
         bothRaycastChannelsAreSearched()
         sweepTakesOnlyOurWorkspaces()
@@ -227,6 +266,7 @@ struct ExtensionCleanupTests {
         workspaceIsSweptByItsOwnPrefix()
         executableAssetsAreRestored()
         bundledDependenciesSurviveInstall()
+        failedStagedUpdatePreservesWorkingInstall()
 
         print(failures == 0 ? "Extension cleanup tests passed" : "\(failures) tests failed")
         exit(failures == 0 ? 0 : 1)

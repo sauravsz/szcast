@@ -275,10 +275,12 @@ enum ExtensionCatalog {
         }
     }
 
-    /// Manifest, built commands, `assets/` and any bundled `node_modules` — never `.js.map`s.
+    /// Manifest, built commands, `assets/` and any bundled `node_modules` — staged atomically before swap.
     @discardableResult
     static func install(
-        from source: URL, in directory: URL = ExtensionCatalog.extensionsDirectory()
+        from source: URL,
+        in directory: URL = ExtensionCatalog.extensionsDirectory(),
+        beforeSwap: ((URL) throws -> Void)? = nil
     ) throws -> InstalledExtension {
         guard let manifest = try? ExtensionManifest.load(directory: source) else {
             throw InstallError.notAnExtension(source)
@@ -307,20 +309,25 @@ enum ExtensionCatalog {
         }
         guard !built.isEmpty else { throw InstallError.noBuiltCommands(manifest.title) }
 
+        let staging = directoryRoot.appendingPathComponent(
+            ".staging-\(folderName)-\(UUID().uuidString)", isDirectory: true)
+        let backup = directoryRoot.appendingPathComponent(
+            ".backup-\(folderName)-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: staging) }
+
         do {
-            if fm.fileExists(atPath: destination.path) { try fm.removeItem(at: destination) }
-            try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
             let manifestSrc = sourceRoot.appendingPathComponent("package.json").standardizedFileURL
             guard isResolvedStrictlyInside(manifestSrc, parent: sourceRoot) else {
                 throw InstallError.notAnExtension(source)
             }
-            try fm.copyItem(at: manifestSrc, to: destination.appendingPathComponent("package.json"))
+            try fm.copyItem(at: manifestSrc, to: staging.appendingPathComponent("package.json"))
             for command in built {
                 let file = "\(command.name).js"
                 let srcBundle = sourceRoot.appendingPathComponent(file).standardizedFileURL
-                let dstBundle = destination.appendingPathComponent(file).standardizedFileURL
+                let dstBundle = staging.appendingPathComponent(file).standardizedFileURL
                 guard isResolvedStrictlyInside(srcBundle, parent: sourceRoot),
-                    isStrictlyInside(dstBundle, parent: destination)
+                    isStrictlyInside(dstBundle, parent: staging)
                 else {
                     throw InstallError.notAnExtension(source)
                 }
@@ -331,7 +338,7 @@ enum ExtensionCatalog {
                 guard isResolvedStrictlyInside(assets, parent: sourceRoot) else {
                     throw InstallError.notAnExtension(source)
                 }
-                try fm.copyItem(at: assets, to: destination.appendingPathComponent("assets"))
+                try fm.copyItem(at: assets, to: staging.appendingPathComponent("assets"))
             }
             let nodeModules = sourceRoot.appendingPathComponent("node_modules").standardizedFileURL
             if fm.fileExists(atPath: nodeModules.path) {
@@ -339,9 +346,28 @@ enum ExtensionCatalog {
                     throw InstallError.notAnExtension(source)
                 }
                 try fm.copyItem(
-                    at: nodeModules, to: destination.appendingPathComponent("node_modules"))
+                    at: nodeModules, to: staging.appendingPathComponent("node_modules"))
             }
-            try restoreExecutablePermissions(in: destination)
+            try restoreExecutablePermissions(in: staging)
+            _ = try ExtensionManifest.load(directory: staging)
+            try beforeSwap?(staging)
+
+            var movedExisting = false
+            if fm.fileExists(atPath: destination.path) {
+                try fm.moveItem(at: destination, to: backup)
+                movedExisting = true
+            }
+            do {
+                try fm.moveItem(at: staging, to: destination)
+            } catch {
+                if movedExisting {
+                    try? fm.moveItem(at: backup, to: destination)
+                }
+                throw error
+            }
+            if movedExisting {
+                try? fm.removeItem(at: backup)
+            }
         } catch let error as InstallError {
             throw error
         } catch {

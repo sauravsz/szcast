@@ -10,6 +10,7 @@ struct ExtensionVersionStoreTests {
         reconciling()
         forgetting()
         persisting()
+        provenanceExcludesNonStoreSources()
 
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         print("\(passes) passed, \(failures) failed")
@@ -69,6 +70,49 @@ struct ExtensionVersionStoreTests {
         check(
             "a missing file starts empty",
             ExtensionVersionStore(fileURL: makeFile()).tracked.isEmpty)
+    }
+
+    static func provenanceExcludesNonStoreSources() {
+        print("\n# provenance")
+        let file = makeFile()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = ExtensionVersionStore(fileURL: file)
+        store.record("a1", for: "store-ext", sourceKind: .store, sourceHandle: "alice")
+        store.record(nil, for: "raycast-ext", sourceKind: .raycastImport)
+        store.record(nil, for: "local-ext", sourceKind: .localUnverified)
+        store.record(nil, for: "gh-ext", sourceKind: .github, sourceHandle: "alice/repo")
+
+        check("only store-sourced installs are tracked", store.tracked == ["store-ext"])
+
+        let updates = store.reconcile(with: [
+            listing("store-ext", commit: "b2"),
+            listing("raycast-ext", commit: "r2"),
+            listing("local-ext", commit: "l2"),
+            listing("gh-ext", commit: "g2")
+        ])
+        check("only store-sourced installs reconcile updates", updates.map(\.name) == ["store-ext"])
+        check(
+            "raycast import never adopts a store commit",
+            store.provenance(for: "raycast-ext")?.commitSHA == nil)
+
+        let reopened = ExtensionVersionStore(fileURL: file)
+        check(
+            "provenance persists across reopen",
+            reopened.provenance(for: "raycast-ext")?.sourceKind == .raycastImport
+                && reopened.provenance(for: "gh-ext")?.sourceHandle == "alice/repo")
+
+        let legacyFile = makeFile()
+        defer { try? FileManager.default.removeItem(at: legacyFile) }
+        try? Data(#"{"legacy-import":{"commitSHA":null},"legacy-bare":{}}"#.utf8).write(to: legacyFile)
+        let legacyStore = ExtensionVersionStore(fileURL: legacyFile)
+        check(
+            "legacy entries without sourceKind fail closed out of tracked set",
+            legacyStore.tracked.isEmpty
+                && legacyStore.provenance(for: "legacy-import")?.sourceKind == .legacyUnverified)
+        check(
+            "legacy entries never adopt store commits",
+            legacyStore.reconcile(with: [listing("legacy-import", commit: "c9")]).isEmpty
+                && legacyStore.provenance(for: "legacy-import")?.commitSHA == nil)
     }
 
     // MARK: - Helpers
