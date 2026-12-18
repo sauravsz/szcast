@@ -1272,6 +1272,74 @@ run ext-widget-test        Szcast/Platform/Appearance.swift \
                            Szcast/Features/Widgets/Model/RootWidgetModels.swift \
                            Szcast/Features/Widgets/Model/ExtensionWidgetModels.swift
 run now-playing-test       Szcast/Features/Widgets/Service/NowPlayingService.swift
+run resource-demand-test   $L/SearchRelevance.swift $L/ScriptRomanization.swift \
+                           $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
+                           $L/LauncherSuggestions.swift $L/SearchScopes.swift \
+                           $L/LauncherRankingStore.swift \
+                           $FS/Model/*.swift $FS/Service/FileSearchSession.swift $FILE_INDEX \
+                           Szcast/Features/Launcher/Service/AppIndex.swift \
+                           Szcast/Features/Launcher/Service/AppLauncher.swift \
+                           Szcast/Features/Launcher/Service/RunningAppsMonitor.swift \
+                           Szcast/Features/Launcher/Service/FavoritesStore.swift \
+                           Szcast/Features/Launcher/Service/AliasStore.swift \
+                           Szcast/Features/Launcher/Service/VisibilityStore.swift \
+                           Szcast/Features/Launcher/Service/BundleNameCache.swift \
+                           Szcast/Platform/AppDisplayName.swift Szcast/Platform/BundleLocalization.swift \
+                           Szcast/Platform/SystemLanguages.swift \
+                           Szcast/Platform/Images/FileIconStamp.swift Szcast/Platform/Memo.swift \
+                           Szcast/Platform/Signposts.swift Szcast/Platform/NotificationToken.swift \
+                           Szcast/Platform/LocalizedResource.swift \
+                           Szcast/Platform/Appearance.swift \
+                           Szcast/Platform/Images/SystemIconTheme.swift \
+                           Szcast/Platform/Images/RaycastIconTheme.swift \
+                           Szcast/Platform/Images/IconCache.swift \
+                           Szcast/Platform/ProcessExit.swift \
+                           Szcast/Features/Extensions/Model/ExtensionManifest.swift \
+                           Szcast/Features/Extensions/Model/ExtensionRefreshPolicy.swift \
+                           Szcast/Features/Extensions/Model/ExtensionRefreshState.swift \
+                           Szcast/Features/Dictation/Model/DictationModel.swift \
+                           Szcast/Features/Dictation/Model/DictationSupportModel.swift \
+                           Szcast/Features/Dictation/Model/DictationIdleRelease.swift \
+                           Szcast/Features/Dictation/Model/DictationAudioChunks.swift \
+                           Szcast/Features/Dictation/Model/TimedTranscript.swift \
+                           Szcast/Features/Dictation/Service/DictationWire.swift \
+                           Szcast/Features/Dictation/Service/DictationWorker.swift \
+                           Szcast/Features/Dictation/Service/DictationModelStore.swift \
+                           Szcast/Features/Dictation/Service/DictationModelDownloader.swift \
+                           Szcast/Features/AI/Model/AIRequest.swift \
+                           Szcast/Features/AI/Model/AIConnection.swift \
+                           Szcast/Features/AI/Model/AIConversationOpenPolicy.swift \
+                           Szcast/Features/AI/Model/AppleIntelligence.swift \
+                           Szcast/Features/AI/Model/AIAttachmentPolicy.swift \
+                           Szcast/Features/AI/Model/AIRetention.swift \
+                           Szcast/Features/AI/Model/AITool.swift \
+                           Szcast/Features/AI/Model/JSONValue.swift \
+                           Szcast/Features/AI/Model/ChatMessage.swift \
+                           Szcast/Features/AI/Model/ChatSession.swift \
+                           Szcast/Features/AI/Model/ChatPreset.swift \
+                           Szcast/Features/AI/Model/ChatPresetStore.swift \
+                           Szcast/Features/AI/Model/ChatPrompt.swift \
+                           Szcast/Features/AI/Model/ChatPromptStore.swift \
+                           Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
+                           Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
+                           Szcast/Features/AI/Service/AgentWorkspaceToolService.swift \
+                           Szcast/Features/AI/Model/ChatChoices.swift \
+                           Szcast/Features/AI/Model/ChatReferences.swift \
+                           Szcast/Features/AI/Model/ChatTitle.swift \
+                           Szcast/Features/AI/Model/ChatFind.swift \
+                           Szcast/Features/AI/Model/ChatCitations.swift \
+                           Szcast/Features/AI/Model/ChatToolScope.swift \
+                           Szcast/Features/AI/Model/MarkdownBlock.swift \
+                           Szcast/Features/AI/Model/MarkdownMath.swift \
+                           Szcast/Features/AI/Model/MathFormula.swift \
+                           Szcast/Features/AI/Model/MathNode.swift \
+                           Szcast/Features/AI/Model/MathSymbolCatalog.swift \
+                           Szcast/Features/AI/Service/AIProvider.swift \
+                           Szcast/Features/AI/Service/ChatHistoryStore.swift \
+                           Szcast/Features/AI/Service/AIToolLoopProvider.swift \
+                           Szcast/Features/AI/UI/AIChatState.swift \
+                           Szcast/Features/AI/UI/AIChatSurfacesState.swift \
+                           Szcast/Features/AI/UI/ChatFindState.swift
 
 
 if [ "$emit_db" -eq 1 ]; then
