@@ -45,7 +45,16 @@ final class StatsMenuBarManager: NSObject {
             &networkItem, enabled: settings.statsNetworkEnabled && settings.statsNetworkMenuBar,
             autosave: "StatsNetwork", action: #selector(networkClicked))
 
-        updateStatusItems(with: StatsMonitor.shared.snapshot)
+        var activeModules: Set<StatsModule> = []
+        if cpuItem != nil { activeModules.insert(.cpu) }
+        if ramItem != nil { activeModules.insert(.ram) }
+        if diskItem != nil { activeModules.insert(.disk) }
+        if batteryItem != nil { activeModules.insert(.battery) }
+        if networkItem != nil { activeModules.insert(.network) }
+        let didPublish = StatsMonitor.shared.setMenuBarModules(activeModules)
+        if !didPublish {
+            updateStatusItems(with: StatsMonitor.shared.snapshot)
+        }
     }
 
     func update(with snapshot: StatsSnapshot) {
@@ -55,6 +64,7 @@ final class StatsMenuBarManager: NSObject {
 
     func removeAll() {
         popoverController.dismiss()
+        StatsMonitor.shared.setMenuBarModules([])
         if let item = cpuItem { NSStatusBar.system.removeStatusItem(item); cpuItem = nil }
         if let item = ramItem { NSStatusBar.system.removeStatusItem(item); ramItem = nil }
         if let item = diskItem { NSStatusBar.system.removeStatusItem(item); diskItem = nil }

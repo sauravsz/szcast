@@ -266,6 +266,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         core.calendarCoordinator.paletteDidHide()
         core.roomCoordinator.paletteDidHide()
         core.onLauncherHiddenForWidgets()
+        StatsMonitor.shared.isDashboardActive = false
         core.palette.noteVisible(false)
         core.clipboardStore.setTextSearchActive(false)
         // Forms are transient, and stale composition would swallow later Escape keys.

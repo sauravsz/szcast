@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 enum StatsModule: String, CaseIterable, Identifiable, Sendable {
@@ -10,21 +11,90 @@ enum StatsModule: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
 }
 
+enum StatsPollSource: String, CaseIterable, Hashable, Sendable {
+    case cpu
+    case ram
+    case disk
+    case battery
+    case network
+    case topProcesses
+    case nettop
+    case ping
+    case publicIP
+}
+
+struct StatsPollState: Sendable, Equatable {
+    var epoch: UInt64 = 0
+    var running = false
+    var dirty = false
+    var lastSuccess: Date?
+}
+
 @MainActor
 @Observable
 final class StatsMonitor {
+    struct Telemetry: Sendable {
+        var readCPU: @MainActor @Sendable () -> CPUStats
+        var readRAM: @MainActor @Sendable () -> RAMStats
+        var readBattery: @MainActor @Sendable () -> BatteryStats
+        var readNetwork: @MainActor @Sendable (Bool, Double?, Double?, String?, String?, [Bool]) -> NetworkStats
+        var sampleDisk: @Sendable () async -> SystemTelemetryReader.RawDiskSample
+        var assembleDisk: @MainActor @Sendable (SystemTelemetryReader.RawDiskSample) -> DiskStats
+        var readTopProcesses: @Sendable (Int) async -> (byCPU: [SystemProcessInfo], byRAM: [SystemProcessInfo])
+        var sampleNetProcesses: @Sendable () async -> [Int32: NetworkTelemetryService.ProcessNetCounter]
+        var executablePath: @Sendable (Int32) -> String?
+        var pingHost: @Sendable (String) async -> Double?
+        var fetchPublicIP: @Sendable () async -> NetworkTelemetryService.PublicIPInfo?
+
+        @MainActor
+        static var live: Telemetry {
+            Telemetry(
+                readCPU: { SystemTelemetryReader.shared.readCPU() },
+                readRAM: { SystemTelemetryReader.shared.readRAM() },
+                readBattery: { SystemTelemetryReader.shared.readBattery() },
+                readNetwork: { isUp, latency, jitter, ipv4, country, history in
+                    SystemTelemetryReader.shared.readNetwork(
+                        isInternetUp: isUp,
+                        latencyMs: latency,
+                        jitterMs: jitter,
+                        publicIPv4: ipv4,
+                        publicCountryCode: country,
+                        connectivityHistory: history
+                    )
+                },
+                sampleDisk: { await SystemTelemetryReader.sampleDiskAsync() },
+                assembleDisk: { raw in SystemTelemetryReader.shared.assembleDiskStats(from: raw) },
+                readTopProcesses: { limit in await SystemTelemetryReader.readTopProcessesAsync(limit: limit) },
+                sampleNetProcesses: { await NetworkTelemetryService.sampleNetworkProcessCounters() },
+                executablePath: { pid in NetworkTelemetryService.executablePath(for: pid) },
+                pingHost: { host in await NetworkTelemetryService.pingHost(host) },
+                fetchPublicIP: { await NetworkTelemetryService.fetchPublicIP() }
+            )
+        }
+    }
+
     static let shared = StatsMonitor()
 
     private(set) var snapshot: StatsSnapshot = .empty
-    private(set) var isRunning: Bool = false
-    var isDashboardActive: Bool = false
-    var activePopover: StatsModule? = nil {
+    private(set) var isRunning = false
+    var isDashboardActive = false {
         didSet {
-            if activePopover != oldValue, activePopover != nil {
+            guard isDashboardActive != oldValue else { return }
+            let previousHadDemand = oldValue || activePopover != nil || !menuBarModules.isEmpty
+            _ = reconcileDemand(previousHadDemand: previousHadDemand)
+        }
+    }
+    var activePopover: StatsModule? {
+        didSet {
+            guard activePopover != oldValue else { return }
+            let previousHadDemand = isDashboardActive || oldValue != nil || !menuBarModules.isEmpty
+            let didRunImmediate = reconcileDemand(previousHadDemand: previousHadDemand)
+            if activePopover != nil, !didRunImmediate {
                 refreshOnPopoverOpen()
             }
         }
     }
+    private(set) var menuBarModules: Set<StatsModule> = []
 
     var onUpdate: (@MainActor (StatsSnapshot) -> Void)?
 
@@ -35,14 +105,22 @@ final class StatsMonitor {
     private(set) var networkDownloadHistory: [Double] = []
     private(set) var networkUploadHistory: [Double] = []
 
-    @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private let reader = SystemTelemetryReader.shared
+    @ObservationIgnored private let telemetry: Telemetry
+    @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let usesTimer: Bool
+    @ObservationIgnored nonisolated(unsafe) private var timer: Timer?
     @ObservationIgnored private var lastInterval: Double = 1.0
     @ObservationIgnored private var processTask: Task<Void, Never>?
     @ObservationIgnored private var diskTask: Task<Void, Never>?
     @ObservationIgnored private var netProcessTask: Task<Void, Never>?
     @ObservationIgnored private var pingTask: Task<Void, Never>?
     @ObservationIgnored private var publicIPTask: Task<Void, Never>?
+    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: (any NSObjectProtocol)?
+
+    @ObservationIgnored private var pollStates: [StatsPollSource: StatsPollState] = [:]
+    @ObservationIgnored private(set) var pollCounts: [StatsPollSource: Int] = [:]
+    @ObservationIgnored private(set) var snapshotPublishCount = 0
+    @ObservationIgnored private(set) var timerCreationCount = 0
 
     @ObservationIgnored private var cachedDisk: DiskStats = .empty
     @ObservationIgnored private var cachedProcesses: (byCPU: [SystemProcessInfo], byRAM: [SystemProcessInfo]) = ([], [])
@@ -64,127 +142,311 @@ final class StatsMonitor {
     @ObservationIgnored private var lastSeenLocalIP: String?
     @ObservationIgnored private var lastSeenInterface: String?
 
-    init() {}
+    init(
+        telemetry: Telemetry? = nil,
+        now: @escaping @MainActor () -> Date = Date.init,
+        usesTimer: Bool = true,
+        observeSystemWake: Bool = true
+    ) {
+        self.telemetry = telemetry ?? .live
+        self.now = now
+        self.usesTimer = usesTimer
+        if observeSystemWake {
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.handleWake()
+                }
+            }
+        }
+    }
+
+    deinit {
+        timer?.invalidate()
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        }
+    }
+
+    var hasAnyDemand: Bool {
+        isDashboardActive || activePopover != nil || !menuBarModules.isEmpty
+    }
+
+    var hasActiveScheduler: Bool {
+        timer != nil
+    }
+
+    func hasDemand(for source: StatsPollSource) -> Bool {
+        switch source {
+        case .cpu:
+            return isDashboardActive || activePopover == .cpu || menuBarModules.contains(.cpu)
+        case .ram:
+            return isDashboardActive || activePopover == .ram || menuBarModules.contains(.ram)
+        case .battery:
+            return isDashboardActive || activePopover == .battery || menuBarModules.contains(.battery)
+        case .network:
+            return isDashboardActive || activePopover == .network || menuBarModules.contains(.network)
+        case .disk:
+            return isDashboardActive || activePopover == .disk || menuBarModules.contains(.disk)
+        case .topProcesses:
+            return isDashboardActive || activePopover == .cpu || activePopover == .ram || activePopover == .battery
+        case .nettop:
+            return activePopover == .network
+        case .ping, .publicIP:
+            return activePopover == .network || isDashboardActive
+        }
+    }
+
+    func pollState(for source: StatsPollSource) -> StatsPollState {
+        pollStates[source] ?? StatsPollState()
+    }
+
+    @discardableResult
+    func setMenuBarModules(_ modules: Set<StatsModule>) -> Bool {
+        guard modules != menuBarModules else { return false }
+        let previousModules = menuBarModules
+        let previousHadDemand = hasAnyDemand
+        menuBarModules = modules
+        let didRunImmediate = reconcileDemand(previousHadDemand: previousHadDemand)
+        if !didRunImmediate, isRunning, !modules.subtracting(previousModules).isEmpty {
+            update()
+            return true
+        }
+        return didRunImmediate
+    }
 
     func start(interval: Double = 1.0) {
+        let clampedInterval = max(0.25, interval)
         guard !isRunning else {
-            if interval != lastInterval {
-                stop()
-                start(interval: interval)
+            if clampedInterval != lastInterval {
+                lastInterval = clampedInterval
+                if usesTimer, hasAnyDemand {
+                    armTimer(interval: clampedInterval)
+                }
             }
             return
         }
 
-        lastInterval = interval
+        lastInterval = clampedInterval
         isRunning = true
 
-        update()
-
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                self?.update()
+        if hasAnyDemand {
+            update()
+            if usesTimer {
+                armTimer(interval: clampedInterval)
             }
         }
-        self.timer = timer
-        RunLoop.main.add(timer, forMode: .common)
     }
 
     func stop() {
-        timer?.invalidate()
-        timer = nil
-        processTask?.cancel()
-        diskTask?.cancel()
-        netProcessTask?.cancel()
-        pingTask?.cancel()
-        publicIPTask?.cancel()
-        processTask = nil
-        diskTask = nil
-        netProcessTask = nil
-        pingTask = nil
-        publicIPTask = nil
+        invalidateTimer()
+        for source in StatsPollSource.allCases {
+            invalidatePollState(for: source)
+        }
         isRunning = false
     }
 
     func refresh() {
+        guard hasAnyDemand else { return }
         update()
     }
 
+    func simulateTick() {
+        guard isRunning, hasAnyDemand else { return }
+        update()
+    }
+
+    func handleWake() {
+        guard isRunning, hasAnyDemand else { return }
+        for source in StatsPollSource.allCases {
+            pollStates[source]?.dirty = false
+        }
+        update()
+        if usesTimer {
+            armTimer(interval: lastInterval)
+        }
+    }
+
     func refreshNetworkAddress() {
+        guard hasDemand(for: .publicIP) else { return }
         lastPublicIPFetchAt = .distantPast
-        fetchPublicIPIfNeeded(force: true)
+        fetchPublicIPIfNeeded(force: true, currentTime: now())
     }
 
     func refreshNetworkInterface() {
-        triggerPing()
+        guard hasDemand(for: .network) else { return }
+        if hasDemand(for: .ping) {
+            triggerPing(currentTime: now())
+        }
         update()
     }
 
     private func refreshOnPopoverOpen() {
-        if isRunning {
-            scheduleTopProcessesIfNeeded()
-            if activePopover == .network {
-                scheduleNettopIfNeeded()
-                triggerPing()
-                fetchPublicIPIfNeeded(force: false)
-            }
+        guard isRunning, hasAnyDemand else { return }
+        update()
+    }
+
+    @discardableResult
+    private func reconcileDemand(previousHadDemand: Bool) -> Bool {
+        for source in StatsPollSource.allCases where !hasDemand(for: source) {
+            invalidatePollState(for: source)
+        }
+
+        guard isRunning, hasAnyDemand else {
+            invalidateTimer()
+            return false
+        }
+
+        if usesTimer, timer == nil {
+            armTimer(interval: lastInterval)
+        }
+
+        if !previousHadDemand {
             update()
+            return true
+        }
+        return false
+    }
+
+    private func armTimer(interval: Double) {
+        invalidateTimer()
+        timerCreationCount += 1
+        let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.isRunning else { return }
+                self.update()
+            }
+        }
+        timer = newTimer
+        RunLoop.main.add(newTimer, forMode: .common)
+    }
+
+    private func invalidateTimer() {
+        timer?.invalidate()
+        timer = nil
+    }
+
+    private func invalidatePollState(for source: StatsPollSource) {
+        var state = pollStates[source] ?? StatsPollState()
+        state.epoch &+= 1
+        state.running = false
+        state.dirty = false
+        pollStates[source] = state
+
+        switch source {
+        case .disk:
+            diskTask?.cancel()
+            diskTask = nil
+        case .topProcesses:
+            processTask?.cancel()
+            processTask = nil
+        case .nettop:
+            netProcessTask?.cancel()
+            netProcessTask = nil
+        case .ping:
+            pingTask?.cancel()
+            pingTask = nil
+        case .publicIP:
+            publicIPTask?.cancel()
+            publicIPTask = nil
+        case .cpu, .ram, .battery, .network:
+            break
         }
     }
 
     private func update() {
-        let cpu = reader.readCPU()
-        let ram = reader.readRAM()
+        guard hasAnyDemand else { return }
+        let currentTime = now()
+        let maxPoints = 60
+
+        var cpu = snapshot.cpu
+        if hasDemand(for: .cpu) {
+            pollCounts[.cpu, default: 0] += 1
+            cpu = telemetry.readCPU()
+            appendHistory(&cpuHistory, value: cpu.totalUsage, limit: maxPoints)
+        }
+
+        var ram = snapshot.ram
+        if hasDemand(for: .ram) {
+            pollCounts[.ram, default: 0] += 1
+            ram = telemetry.readRAM()
+            appendHistory(&ramHistory, value: ram.usagePercentage, limit: maxPoints)
+        }
+
         let disk = cachedDisk
-        let battery = reader.readBattery()
-        scheduleDiskIfNeeded()
-        let network = reader.readNetwork(
-            isInternetUp: isInternetUp,
-            latencyMs: latencyMs,
-            jitterMs: jitterMs,
-            publicIPv4: publicIPv4,
-            publicCountryCode: publicCountryCode,
-            connectivityHistory: connectivityHistory
-        )
-
-        if lastSeenLocalIP != network.localIP || lastSeenInterface != network.interfaceName {
-            lastSeenLocalIP = network.localIP
-            lastSeenInterface = network.interfaceName
-            fetchPublicIPIfNeeded(force: true)
-        } else {
-            fetchPublicIPIfNeeded(force: false)
+        if hasDemand(for: .disk) {
+            scheduleDiskIfNeeded()
         }
 
-        let pingCadence: TimeInterval = activePopover == .network ? 2.0 : 10.0
-        if Date().timeIntervalSince(lastPingAt) >= pingCadence {
-            triggerPing()
+        var battery = snapshot.battery
+        if hasDemand(for: .battery) {
+            pollCounts[.battery, default: 0] += 1
+            battery = telemetry.readBattery()
         }
 
-        scheduleTopProcessesIfNeeded()
-        if activePopover == .network {
+        var network = snapshot.network
+        if hasDemand(for: .network) {
+            pollCounts[.network, default: 0] += 1
+            network = telemetry.readNetwork(
+                isInternetUp,
+                latencyMs,
+                jitterMs,
+                publicIPv4,
+                publicCountryCode,
+                connectivityHistory
+            )
+            appendHistory(&networkDownloadHistory, value: network.downloadBytesPerSecond, limit: maxPoints)
+            appendHistory(&networkUploadHistory, value: network.uploadBytesPerSecond, limit: maxPoints)
+
+            if hasDemand(for: .publicIP) {
+                if lastSeenLocalIP != network.localIP || lastSeenInterface != network.interfaceName {
+                    lastSeenLocalIP = network.localIP
+                    lastSeenInterface = network.interfaceName
+                    fetchPublicIPIfNeeded(force: true, currentTime: currentTime)
+                } else {
+                    fetchPublicIPIfNeeded(force: false, currentTime: currentTime)
+                }
+            } else {
+                lastSeenLocalIP = network.localIP
+                lastSeenInterface = network.interfaceName
+            }
+        }
+
+        if hasDemand(for: .ping) {
+            let pingCadence: TimeInterval = activePopover == .network ? 2.0 : 10.0
+            if currentTime.timeIntervalSince(lastPingAt) >= pingCadence {
+                triggerPing(currentTime: currentTime)
+            }
+        }
+
+        if hasDemand(for: .topProcesses) {
+            scheduleTopProcessesIfNeeded()
+        }
+        if hasDemand(for: .nettop) {
             scheduleNettopIfNeeded()
         }
 
+        if hasDemand(for: .disk) {
+            appendHistory(&diskReadHistory, value: disk.readBytesPerSecond, limit: maxPoints)
+            appendHistory(&diskWriteHistory, value: disk.writeBytesPerSecond, limit: maxPoints)
+        }
+
         let snap = StatsSnapshot(
-            timestamp: Date(),
+            timestamp: currentTime,
             cpu: cpu,
             ram: ram,
             disk: disk,
             battery: battery,
             network: network,
-            topProcessesByCPU: cachedProcesses.byCPU,
-            topProcessesByRAM: cachedProcesses.byRAM,
-            topProcessesByNetwork: cachedNetProcesses
+            topProcessesByCPU: hasDemand(for: .topProcesses) ? cachedProcesses.byCPU : [],
+            topProcessesByRAM: hasDemand(for: .topProcesses) ? cachedProcesses.byRAM : [],
+            topProcessesByNetwork: hasDemand(for: .nettop) ? cachedNetProcesses : []
         )
         snapshot = snap
-
-        let maxPoints = 60
-        appendHistory(&cpuHistory, value: snap.cpu.totalUsage, limit: maxPoints)
-        appendHistory(&ramHistory, value: snap.ram.usagePercentage, limit: maxPoints)
-        appendHistory(&diskReadHistory, value: snap.disk.readBytesPerSecond, limit: maxPoints)
-        appendHistory(&diskWriteHistory, value: snap.disk.writeBytesPerSecond, limit: maxPoints)
-        appendHistory(&networkDownloadHistory, value: snap.network.downloadBytesPerSecond, limit: maxPoints)
-        appendHistory(&networkUploadHistory, value: snap.network.uploadBytesPerSecond, limit: maxPoints)
-
+        snapshotPublishCount += 1
         onUpdate?(snap)
     }
 
@@ -195,65 +457,111 @@ final class StatsMonitor {
         }
     }
 
+    private func beginAsyncPoll(for source: StatsPollSource) -> UInt64? {
+        guard hasDemand(for: source) else { return nil }
+        var state = pollStates[source] ?? StatsPollState()
+        if state.running {
+            state.dirty = true
+            pollStates[source] = state
+            return nil
+        }
+        state.running = true
+        state.dirty = false
+        pollStates[source] = state
+        pollCounts[source, default: 0] += 1
+        return state.epoch
+    }
+
+    private func completeAsyncPoll(for source: StatsPollSource, capturedEpoch: UInt64) -> Bool? {
+        guard let state = pollStates[source], state.epoch == capturedEpoch else { return nil }
+        guard hasDemand(for: source) else { return nil }
+        var updated = state
+        updated.running = false
+        let followUp = updated.dirty
+        updated.dirty = false
+        updated.lastSuccess = now()
+        pollStates[source] = updated
+        return followUp
+    }
+
     private func scheduleDiskIfNeeded() {
-        guard diskTask == nil else { return }
+        guard let capturedEpoch = beginAsyncPoll(for: .disk) else { return }
+        let sampleDisk = telemetry.sampleDisk
         diskTask = Task { [weak self] in
-            let raw = await SystemTelemetryReader.sampleDiskAsync()
+            let raw = await sampleDisk()
             guard !Task.isCancelled, let self else { return }
-            self.cachedDisk = self.reader.assembleDiskStats(from: raw)
+            guard let followUp = self.completeAsyncPoll(for: .disk, capturedEpoch: capturedEpoch) else {
+                return
+            }
             self.diskTask = nil
-            self.projectCachedProcesses()
+            self.cachedDisk = self.telemetry.assembleDisk(raw)
+            self.projectAsyncUpdate(notifyMenuBar: self.menuBarModules.contains(.disk))
+            if followUp {
+                self.scheduleDiskIfNeeded()
+            }
         }
     }
 
     private func scheduleTopProcessesIfNeeded() {
-        guard isDashboardActive || activePopover == .cpu || activePopover == .ram || activePopover == .battery else {
-            return
-        }
-        guard processTask == nil else { return }
+        guard let capturedEpoch = beginAsyncPoll(for: .topProcesses) else { return }
+        let readTopProcesses = telemetry.readTopProcesses
         processTask = Task { [weak self] in
-            let result = await SystemTelemetryReader.readTopProcessesAsync(limit: 8)
+            let result = await readTopProcesses(8)
             guard !Task.isCancelled, let self else { return }
-            self.cachedProcesses = result
+            guard let followUp = self.completeAsyncPoll(for: .topProcesses, capturedEpoch: capturedEpoch) else {
+                return
+            }
             self.processTask = nil
-            self.projectCachedProcesses()
+            self.cachedProcesses = result
+            self.projectAsyncUpdate(notifyMenuBar: false)
+            if followUp {
+                self.scheduleTopProcessesIfNeeded()
+            }
         }
     }
 
     private func scheduleNettopIfNeeded() {
-        guard activePopover == .network, netProcessTask == nil else { return }
+        guard let capturedEpoch = beginAsyncPoll(for: .nettop) else { return }
+        let sampleNetProcesses = telemetry.sampleNetProcesses
+        let executablePath = telemetry.executablePath
         netProcessTask = Task { [weak self] in
-            let current = await NetworkTelemetryService.sampleNetworkProcessCounters()
+            let current = await sampleNetProcesses()
             guard !Task.isCancelled, let self else { return }
-            let now = Date()
+            guard let followUp = self.completeAsyncPoll(for: .nettop, capturedEpoch: capturedEpoch) else {
+                return
+            }
+            let sampleTime = self.now()
             if let prev = self.prevNetProcessCounters {
-                let dt = max(0.2, now.timeIntervalSince(prev.time))
+                let dt = max(0.2, sampleTime.timeIntervalSince(prev.time))
                 var items: [NetworkProcessInfo] = []
                 items.reserveCapacity(current.count)
                 for (pid, cur) in current {
                     let prevEntry = prev.counters[pid]
-                    let dIn = prevEntry.map { cur.bytesIn >= $0.bytesIn ? Double(cur.bytesIn - $0.bytesIn) / dt : 0 } ?? 0
-                    let dOut = prevEntry.map { cur.bytesOut >= $0.bytesOut ? Double(cur.bytesOut - $0.bytesOut) / dt : 0 } ?? 0
-                    let path = NetworkTelemetryService.executablePath(for: pid)
+                    let dIn = prevEntry.map {
+                        cur.bytesIn >= $0.bytesIn ? Double(cur.bytesIn - $0.bytesIn) / dt : 0
+                    } ?? 0
+                    let dOut = prevEntry.map {
+                        cur.bytesOut >= $0.bytesOut ? Double(cur.bytesOut - $0.bytesOut) / dt : 0
+                    } ?? 0
                     items.append(NetworkProcessInfo(
                         id: pid,
                         name: cur.name,
-                        executablePath: path,
+                        executablePath: executablePath(pid),
                         downloadBytesPerSecond: dIn,
                         uploadBytesPerSecond: dOut
                     ))
                 }
                 items.sort {
-                    ($0.downloadBytesPerSecond + $0.uploadBytesPerSecond) > ($1.downloadBytesPerSecond + $1.uploadBytesPerSecond)
+                    ($0.downloadBytesPerSecond + $0.uploadBytesPerSecond)
+                        > ($1.downloadBytesPerSecond + $1.uploadBytesPerSecond)
                 }
                 self.cachedNetProcesses = Array(items.prefix(8))
             } else {
-                // First sample primes counters so rows appear immediately with app icons.
                 var initial: [NetworkProcessInfo] = current.values.prefix(8).map { cur in
                     NetworkProcessInfo(
                         id: cur.pid,
                         name: cur.name,
-                        executablePath: NetworkTelemetryService.executablePath(for: cur.pid),
+                        executablePath: executablePath(cur.pid),
                         downloadBytesPerSecond: 0,
                         uploadBytesPerSecond: 0
                     )
@@ -261,18 +569,25 @@ final class StatsMonitor {
                 initial.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
                 self.cachedNetProcesses = initial
             }
-            self.prevNetProcessCounters = (current, now)
+            self.prevNetProcessCounters = (current, sampleTime)
             self.netProcessTask = nil
-            self.projectCachedProcesses()
+            self.projectAsyncUpdate(notifyMenuBar: false)
+            if followUp {
+                self.scheduleNettopIfNeeded()
+            }
         }
     }
 
-    private func triggerPing() {
-        guard pingTask == nil else { return }
-        lastPingAt = Date()
+    private func triggerPing(currentTime: Date) {
+        guard let capturedEpoch = beginAsyncPoll(for: .ping) else { return }
+        lastPingAt = currentTime
+        let pingHost = telemetry.pingHost
         pingTask = Task { [weak self] in
-            let rtt = await NetworkTelemetryService.pingHost("1.1.1.1")
+            let rtt = await pingHost("1.1.1.1")
             guard !Task.isCancelled, let self else { return }
+            guard let followUp = self.completeAsyncPoll(for: .ping, capturedEpoch: capturedEpoch) else {
+                return
+            }
             let up = rtt != nil
             self.isInternetUp = up
             if let rtt {
@@ -288,26 +603,37 @@ final class StatsMonitor {
                 self.connectivityHistory.removeFirst(self.connectivityHistory.count - 75)
             }
             self.pingTask = nil
+            if followUp {
+                self.triggerPing(currentTime: self.now())
+            }
         }
     }
 
-    private func fetchPublicIPIfNeeded(force: Bool) {
-        let elapsed = Date().timeIntervalSince(lastPublicIPFetchAt)
+    private func fetchPublicIPIfNeeded(force: Bool, currentTime: Date) {
+        let elapsed = currentTime.timeIntervalSince(lastPublicIPFetchAt)
         guard force || (publicIPv4 == nil && elapsed >= 15) || elapsed >= 300 else { return }
-        guard publicIPTask == nil else { return }
-        lastPublicIPFetchAt = Date()
+        guard let capturedEpoch = beginAsyncPoll(for: .publicIP) else { return }
+        lastPublicIPFetchAt = currentTime
+        let fetchPublicIP = telemetry.fetchPublicIP
         publicIPTask = Task { [weak self] in
-            let info = await NetworkTelemetryService.fetchPublicIP()
+            let info = await fetchPublicIP()
             guard !Task.isCancelled, let self else { return }
+            guard let followUp = self.completeAsyncPoll(for: .publicIP, capturedEpoch: capturedEpoch) else {
+                return
+            }
             if let info {
                 self.publicIPv4 = info.ip
                 self.publicCountryCode = info.countryCode
             }
             self.publicIPTask = nil
+            if followUp {
+                self.fetchPublicIPIfNeeded(force: true, currentTime: self.now())
+            }
         }
     }
 
-    private func projectCachedProcesses() {
+    private func projectAsyncUpdate(notifyMenuBar: Bool) {
+        guard hasAnyDemand else { return }
         let cur = snapshot
         let net = NetworkStats(
             interfaceName: cur.network.interfaceName,
@@ -328,16 +654,21 @@ final class StatsMonitor {
             totalUploadBytes: cur.network.totalUploadBytes,
             connectivityHistory: connectivityHistory
         )
-        snapshot = StatsSnapshot(
+        let updated = StatsSnapshot(
             timestamp: cur.timestamp,
             cpu: cur.cpu,
             ram: cur.ram,
-            disk: cachedDisk,
+            disk: hasDemand(for: .disk) ? cachedDisk : cur.disk,
             battery: cur.battery,
             network: net,
-            topProcessesByCPU: cachedProcesses.byCPU,
-            topProcessesByRAM: cachedProcesses.byRAM,
-            topProcessesByNetwork: cachedNetProcesses
+            topProcessesByCPU: hasDemand(for: .topProcesses) ? cachedProcesses.byCPU : [],
+            topProcessesByRAM: hasDemand(for: .topProcesses) ? cachedProcesses.byRAM : [],
+            topProcessesByNetwork: hasDemand(for: .nettop) ? cachedNetProcesses : []
         )
+        snapshot = updated
+        snapshotPublishCount += 1
+        if notifyMenuBar {
+            onUpdate?(updated)
+        }
     }
 }

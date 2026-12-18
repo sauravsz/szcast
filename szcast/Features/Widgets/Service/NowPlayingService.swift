@@ -63,6 +63,15 @@ final class NowPlayingService {
         pollTask = nil
     }
 
+    func stopObserving() {
+        activeConsumers = 0
+        isObserving = false
+        pollTask?.cancel()
+        pollTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
     func refreshNow() {
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in

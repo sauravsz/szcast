@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import Synchronization
 
 @main
 @MainActor
@@ -21,6 +23,7 @@ struct ExtensionWidgetTests {
         snapshotStripsFunctionHandlesPreservingData()
         templateKindsCoverAllSevenWidgetTypes()
         await widgetSurfaceCases()
+        await widgetManagerDemandAndLifecycleCases()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -36,7 +39,7 @@ struct ExtensionWidgetTests {
                     "name": "ci",
                     "title": "CI Builds",
                     "description": "Latest runs",
-                    "interval": "15s", // Below 1m floor -> clamped to nil by ExtensionRefreshPolicy
+                    "interval": "15s", // Below 1m floor -> clamped by ExtensionRefreshPolicy
                 ],
                 [
                     "name": "deploy",
@@ -359,4 +362,265 @@ struct ExtensionWidgetTests {
             "Widget unsupported auto-feedback and metadata update reject explicitly")
         expect(unsafeHost.calls.isEmpty, "Unsupported widget operations produce zero host effects")
     }
+
+    @MainActor
+    private final class StubWidgetProvider: ExtensionWidgetHostProvider {
+        let storage: ExtensionStorage
+        var installedByName: [String: InstalledExtension] = [:]
+
+        init(storageDirectory: URL) {
+            self.storage = ExtensionStorage(directory: storageDirectory)
+        }
+
+        func extensionNamed(_ name: String) -> InstalledExtension? {
+            installedByName[name]
+        }
+
+        func present(toast: ExtensionToast) -> Int { 1 }
+        func update(toast id: Int, with toast: ExtensionToast) {}
+        func hide(toast id: Int) {}
+    }
+
+    private final class LoaderGate: @unchecked Sendable {
+        private let lock = Mutex<[CheckedContinuation<String, Error>]>([])
+
+        var waitingCount: Int { lock.withLock { $0.count } }
+
+        func wait() async throws -> String {
+            try await withCheckedThrowingContinuation { continuation in
+                lock.withLock { $0.append(continuation) }
+            }
+        }
+
+        func releaseNext(code: String) {
+            let next: CheckedContinuation<String, Error>? = lock.withLock { list in
+                guard !list.isEmpty else { return nil }
+                return list.removeFirst()
+            }
+            next?.resume(returning: code)
+        }
+
+        func releaseAll(code: String) {
+            let all = lock.withLock { list -> [CheckedContinuation<String, Error>] in
+                let copy = list
+                list.removeAll()
+                return copy
+            }
+            for item in all { item.resume(returning: code) }
+        }
+    }
+
+    static func widgetManagerDemandAndLifecycleCases() async {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-ext-widget-mgr-\(UUID())")
+        let extDir = root.appendingPathComponent("extensions/status-ext", isDirectory: true)
+        let snapDir = root.appendingPathComponent("snapshots", isDirectory: true)
+        let supportDir = root.appendingPathComponent("support", isDirectory: true)
+        try? FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let widgetCode = #"""
+            const React = require("react");
+            const { Widget } = require("@raycast/api");
+            module.exports.default = () => React.createElement(
+              Widget.Status,
+              { isLoading: false, title: "CI", subtitle: "Green" }
+            );
+            """#
+        try? Data(widgetCode.utf8).write(to: extDir.appendingPathComponent("ci.js"))
+
+        let manifestJSON: [String: Any] = [
+            "name": "status-ext",
+            "title": "Status Ext",
+            "widgets": [
+                ["name": "ci", "title": "CI", "interval": "1m"]
+            ],
+        ]
+        guard let manifest = ExtensionManifest(json: manifestJSON) else {
+            expect(false, "widget manager test manifest failed to parse")
+            return
+        }
+        let installed = InstalledExtension(manifest: manifest, directory: extDir)
+        let provider = StubWidgetProvider(storageDirectory: root.appendingPathComponent("storage"))
+        provider.installedByName["status-ext"] = installed
+
+        let slot = WidgetSlot(
+            descriptor: .extensionWidget(extensionName: "status-ext", widgetName: "ci"),
+            span: 12)
+        let widgetID = slot.id
+
+        var fakeNow = Date(timeIntervalSince1970: 1_750_000_000)
+        var extensionsEnabled = true
+        let holdLoad = Mutex(false)
+        let gate = LoaderGate()
+
+        let manager = ExtensionWidgetManager(
+            extensions: provider,
+            isExtensionsEnabled: { extensionsEnabled },
+            makeBridge: { ExtensionHostBridge(clipboardStore: ClipboardStore()) },
+            snapshotDirectory: snapDir,
+            supportDirectory: supportDir,
+            runtimeURL: runtimeURL(),
+            bundleLoader: { url in
+                if holdLoad.withLock({ $0 }) {
+                    return try await gate.wait()
+                }
+                return try String(contentsOf: url, encoding: .utf8)
+            },
+            now: { fakeNow },
+            usesBackgroundTimer: false,
+            observeSystemWake: false)
+        defer { manager.shutdown() }
+
+        // 1. No extension widgets configured -> 0 polls, 0 scheduled refreshes (both timer and manual modes)
+        let realTimerManager = ExtensionWidgetManager(
+            extensions: provider,
+            isExtensionsEnabled: { extensionsEnabled },
+            makeBridge: { ExtensionHostBridge(clipboardStore: ClipboardStore()) },
+            snapshotDirectory: snapDir,
+            supportDirectory: supportDir,
+            runtimeURL: runtimeURL(),
+            now: { fakeNow },
+            usesBackgroundTimer: true,
+            observeSystemWake: false)
+        realTimerManager.reconcile(slots: [])
+        expect(
+            !realTimerManager.hasScheduledRefresh && realTimerManager.scheduleCreationCount == 0,
+            "zero widgets with real timer creates zero schedules")
+        realTimerManager.shutdown()
+
+        manager.reconcile(slots: [])
+        expect(!manager.hasScheduledRefresh, "zero widgets configured produces no refresh schedule")
+        expect((manager.pollCounts[widgetID] ?? 0) == 0, "zero widgets configured runs 0 polls")
+
+        // 2. Repeated reconcile / onLauncherShown keeps 1 scheduler & avoids duplicate active starts
+        holdLoad.withLock { $0 = true }
+        manager.onLauncherShown(slots: [slot])
+        manager.onLauncherShown(slots: [slot])
+        manager.reconcile(slots: [slot])
+        await settle { gate.waitingCount == 1 }
+        expect((manager.pollCounts[widgetID] ?? 0) == 1, "repeated show/reconcile starts widget once")
+        expect(manager.nextDueDates(at: fakeNow).isEmpty, "in-flight initial run (lastRun == nil) does not spin dueDates")
+        expect(manager.scheduleCreationCount == 0, "no redundant background schedule while initial run pending")
+
+        // 3. 20 busy background ticks coalesce into a single dirty flag without killing active session
+        for _ in 0..<20 {
+            fakeNow = fakeNow.addingTimeInterval(60)
+            manager.runDueBackgroundTick(at: fakeNow)
+        }
+        // Still only 1 active poll because lastRun is nil and poll is in-flight; explicit due check with non-nil lastRun next
+        expect((manager.pollCounts[widgetID] ?? 0) == 1, "busy ticks do not restart or multiply active widget session")
+
+        // Resolve initial load -> ready tree
+        holdLoad.withLock { $0 = false }
+        gate.releaseAll(code: widgetCode)
+        await settle { manager.updatedAt(for: widgetID) != nil }
+        expect(manager.renderTree(for: widgetID)?.activeRoot?.string("subtitle") == "Green", "widget delivers first ready tree")
+
+        // 4. Busy ticks against a ready widget with slow refresh -> 1 dirty follow-up (never kills active session)
+        holdLoad.withLock { $0 = true }
+        fakeNow = fakeNow.addingTimeInterval(120)
+        let schedBeforeNonInitial = manager.scheduleCreationCount
+        manager.runDueBackgroundTick(at: fakeNow)
+        await settle { gate.waitingCount == 1 }
+        expect(
+            manager.nextDueDates(at: fakeNow).isEmpty
+                && manager.scheduleCreationCount == schedBeforeNonInitial,
+            "in-flight non-initial refresh (lastRun != nil) suppresses dueDates and 1s reschedule loop")
+        let countAfterFirstScheduled = manager.pollCounts[widgetID] ?? 0
+        for _ in 0..<20 {
+            fakeNow = fakeNow.addingTimeInterval(90)
+            manager.runDueBackgroundTick(at: fakeNow)
+        }
+        expect((manager.pollCounts[widgetID] ?? 0) == countAfterFirstScheduled, "20 busy ticks do not kill running session")
+        expect(manager.pollState(for: widgetID).dirty, "20 busy ticks set dirty flag once")
+        holdLoad.withLock { $0 = false }
+        gate.releaseNext(code: widgetCode)
+        await settle { (manager.pollCounts[widgetID] ?? 0) == countAfterFirstScheduled + 1 }
+        await settle { !manager.pollState(for: widgetID).running }
+        expect(!manager.pollState(for: widgetID).dirty, "single dirty follow-up completes cleanly")
+
+        // 5. Purge/disable while pending -> stale load resolution publishes 0 updates
+        holdLoad.withLock { $0 = true }
+        manager.refresh(widgetID: widgetID, forceRestart: true)
+        await settle { gate.waitingCount == 1 }
+        let epochBeforePurge = manager.pollState(for: widgetID).epoch
+        manager.purgeRemovedExtension(name: "status-ext")
+        let clearedAfterPurge = manager.pollState(for: widgetID).epoch != epochBeforePurge
+            && manager.renderTree(for: widgetID) == nil
+        expect(clearedAfterPurge, "purge clears removed widget")
+        holdLoad.withLock { $0 = false }
+        gate.releaseAll(code: widgetCode)
+        try? await Task.sleep(for: .milliseconds(30))
+        expect(manager.renderTree(for: widgetID) == nil, "stale widget load after purge produces zero renders")
+
+        // 5b. Shutdown + reopen while pending -> epoch rejects delayed stale load and fresh session wins
+        holdLoad.withLock { $0 = true }
+        manager.refresh(widgetID: widgetID, forceRestart: true)
+        await settle { gate.waitingCount == 1 }
+        let epochBeforeShutdown = manager.pollState(for: widgetID).epoch
+        manager.shutdown()
+        manager.reconcile(slots: [slot])
+        manager.onLauncherShown(slots: [slot])
+        await settle { gate.waitingCount == 2 }
+        let epochAfterReopen = manager.pollState(for: widgetID).epoch
+        expect(epochAfterReopen != epochBeforeShutdown, "shutdown+reopen rotates widget epoch")
+        holdLoad.withLock { $0 = false }
+        let staleCode = #"""
+            const React = require("react");
+            const { Widget } = require("@raycast/api");
+            module.exports.default = () => React.createElement(
+              Widget.Status,
+              { isLoading: false, title: "CI", subtitle: "Stale" }
+            );
+            """#
+        gate.releaseNext(code: staleCode)
+        try? await Task.sleep(for: .milliseconds(25))
+        expect(
+            manager.renderTree(for: widgetID)?.activeRoot?.string("subtitle") != "Stale"
+                && manager.pollState(for: widgetID).epoch == epochAfterReopen,
+            "stale delayed load after shutdown+reopen does not render or overwrite newer epoch")
+        gate.releaseNext(code: widgetCode)
+        await settle {
+            manager.renderTree(for: widgetID)?.activeRoot?.string("subtitle") == "Green"
+                && !manager.pollState(for: widgetID).running
+        }
+        expect(manager.renderTree(for: widgetID)?.activeRoot?.string("subtitle") == "Green", "reopened widget renders fresh tree")
+
+        // 6. Wake after 300s coalesces into at most 1 fresh sample
+        manager.reconcile(slots: [slot])
+        await settle { !manager.pollState(for: widgetID).running && manager.updatedAt(for: widgetID) != nil }
+        fakeNow = fakeNow.addingTimeInterval(600)
+        let pollsBeforeWake = manager.pollCounts[widgetID] ?? 0
+        manager.handleWake()
+        await settle { (manager.pollCounts[widgetID] ?? 0) > pollsBeforeWake && !manager.pollState(for: widgetID).running }
+        expect((manager.pollCounts[widgetID] ?? 0) == pollsBeforeWake + 1, "wake coalesces into at most 1 fresh sample")
+
+        // Disable extensions -> stops sessions and clears schedule
+        extensionsEnabled = false
+        manager.reconcile(slots: [slot])
+        expect(manager.activeSessionCount == 0 && !manager.hasScheduledRefresh, "disabling stops sessions and schedule")
+    }
+}
+
+// MARK: - Minimal Host Bridge Stubs (not compiled into app target)
+
+final class ClipboardStore {}
+
+enum Paster {
+    @MainActor static func copyPlainText(_ text: String) {}
+    @MainActor static func pasteString(_ text: String, previousApp: NSRunningApplication?) {}
+    static func postCommandV(toPid pid: pid_t) {}
+}
+
+enum Permissions {
+    static func ensureAccessibility() -> Bool { false }
+}
+
+enum AccessibilityText {
+    static func selection(in app: NSRunningApplication) -> String? { nil }
+}
+
+enum AppLauncher {
+    static func showInFinder(_ url: URL) {}
 }

@@ -533,6 +533,7 @@ final class AppCore {
     /// Resolved once by AppKit, so it is what this process shows until it relaunches.
     private let launchLocalization = Bundle.main.preferredLocalizations.first
     private var relaunchRequested = false
+    private var isLauncherObservingNowPlaying = false
 
     private init() {
         let launcherRanking = LauncherRankingStore()
@@ -553,7 +554,14 @@ final class AppCore {
         extensions = ExtensionManager(clipboardStore: clipboardStore)
         rootWidgetStore = RootWidgetStore(settings: settings, extensions: extensions)
         extensionWidgetManager = ExtensionWidgetManager(
-            extensions: extensions, clipboardStore: clipboardStore, settings: settings)
+            extensions: extensions,
+            isExtensionsEnabled: { settings.extensionsEnabled },
+            makeBridge: { [clipboardStore = self.clipboardStore] in
+                ExtensionHostBridge(clipboardStore: clipboardStore)
+            },
+            snapshotDirectory: AppPaths.applicationSupport()
+                .appendingPathComponent("ExtensionWidgetSnapshots", isDirectory: true),
+            supportDirectory: ExtensionCatalog.supportRoot())
         snippetsStore = SnippetsStore(repository: Self.snippetsRepository(for: settings))
         textInjector = TextInjector(
             clipboardManager: clipboardManager,
@@ -687,6 +695,7 @@ final class AppCore {
                 self.onLauncherShownForWidgets()
             }
             paletteCoordinator.onScreenOpening = { [weak self] mode in
+                StatsMonitor.shared.isDashboardActive = (mode == .systemStats)
                 switch mode {
                 case .menuSearch: self?.menuSearchCoordinator.load()
                 case .switchWindows: self?.windowSwitchCoordinator.load()
@@ -1124,6 +1133,11 @@ final class AppCore {
         mcpOAuth.stop()
         mcp.stop()
         extensions.prepareForTermination()
+        extensionWidgetManager.shutdown()
+        isLauncherObservingNowPlaying = false
+        nowPlayingService.stopObserving()
+        StatsMonitor.shared.stop()
+        StatsMenuBarManager.shared.removeAll()
         installedAI.stop()
         updateCoordinator.installStagedUpdate()
         if relaunchRequested { RelaunchRunner.relaunchAfterExit(Bundle.main.bundleURL) }
@@ -1384,6 +1398,12 @@ final class AppCore {
             },
             reproject: {
                 $0.rootWidgetStore.syncCommandVisibility()
+                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
+            })
+        track(
+            rootWidgetStore,
+            { _ = $0.focusFilterHiddenOverride },
+            reproject: {
                 $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
             })
         track(
@@ -2438,8 +2458,10 @@ final class AppCore {
         extensionWidgetManager.onApplicationURLs = { [weak self] in
             self?.extensionCoordinator.applicationURLs ?? []
         }
-        extensionWidgetManager.onRunCommand = { [weak self] entry, arguments, fallbackText, launchType, launchContext in
-            self?.extensionCoordinator.runExtensionCommand(
+        extensionWidgetManager.onRunCommand = { [weak self] owner, command, arguments, fallbackText, launchType, launchContext in
+            guard let self else { return }
+            let entry = self.extensions.entry(for: command, in: owner)
+            self.extensionCoordinator.runExtensionCommand(
                 entry, arguments: arguments, fallbackText: fallbackText,
                 launchType: launchType, launchContext: launchContext)
         }
@@ -2449,8 +2471,14 @@ final class AppCore {
     func onLauncherShownForWidgets() {
         let slots = rootWidgetStore.visibleSlots()
         if slots.contains(where: { $0.descriptor == .builtIn(.nowPlaying) }) {
-            nowPlayingService.beginObserving()
-        } else {
+            if isLauncherObservingNowPlaying {
+                nowPlayingService.refreshNow()
+            } else {
+                isLauncherObservingNowPlaying = true
+                nowPlayingService.beginObserving()
+            }
+        } else if isLauncherObservingNowPlaying {
+            isLauncherObservingNowPlaying = false
             nowPlayingService.endObserving()
         }
         if let weatherSlot = slots.first(where: { $0.descriptor == .builtIn(.weather) }) {
@@ -2468,7 +2496,10 @@ final class AppCore {
     }
 
     func onLauncherHiddenForWidgets() {
-        nowPlayingService.endObserving()
+        if isLauncherObservingNowPlaying {
+            isLauncherObservingNowPlaying = false
+            nowPlayingService.endObserving()
+        }
         extensionWidgetManager.onLauncherHidden()
     }
 
@@ -2481,3 +2512,5 @@ final class AppCore {
             isCreating: isCreating, parentPath: parentPath, folder: folder)
     }
 }
+
+extension ExtensionManager: ExtensionWidgetHostProvider {}
