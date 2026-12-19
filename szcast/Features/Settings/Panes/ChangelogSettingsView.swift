@@ -41,10 +41,59 @@ struct ChangelogRelease: Identifiable, Sendable {
 enum ChangelogData {
     static let releases: [ChangelogRelease] = [
         ChangelogRelease(
+            id: "2.0.3",
+            version: "2.0.3",
+            date: "December 19, 2026",
+            isLatest: true,
+            bannerImageName: "Changelog203",
+            summary:
+                "Home screen widgets, built-in Bitwarden and Vaultwarden support, Accurate and Instant "
+                + "voice modes, faster search sorting, and quieter idle battery use.",
+            categories: [
+                ChangelogCategory(
+                    name: "Widgets, Vault & Launcher",
+                    icon: "square.grid.2x2",
+                    items: [
+                        "Added customizable Home Widgets (Now Playing, Notes, Quicklinks, Weather, Flights, "
+                            + "and extension widgets) with a Manage Widgets picker and Compact Bar option.",
+                        "Added macOS Focus Filters and unified everyday currency and crypto conversion "
+                            + "inside the launcher calculator.",
+                        "Added native Bitwarden and Vaultwarden vault support to unlock, browse, edit entries, "
+                            + "and copy passwords or two-factor codes directly inside szcast.",
+                        "Faster search sorting, fresher System Settings pane scans, and steady list selection "
+                            + "while search results update."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Voice Dictation, Notes & Clipboard",
+                    icon: "waveform.and.mic",
+                    items: [
+                        "Added Accurate and Instant dictation modes, private local spelling controls, and fixes "
+                            + "that keep multilingual phrases, repeated numbers, negation words, and self-corrections intact.",
+                        "Fixed the “2.” numbered-list prefix bug and prevented duplicate words when continuing "
+                            + "dictation across pauses.",
+                        "Refined Obsidian-style Live Preview Notes formatting, clipboard pinned-entry copying, "
+                            + "and safer paste recovery."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Battery Life & Extension Reliability",
+                    icon: "battery.100percent",
+                    items: [
+                        "Stopped unnecessary background polling when System Stats, Now Playing, or Home Widgets "
+                            + "are hidden, and released idle voice workers automatically on sleep or memory pressure.",
+                        "Improved Raycast extensions so Forms remember focus when stepping back, search dropdowns "
+                            + "keep your selection across refreshes, background permissions stay verified, "
+                            + "and closed commands shut down cleanly."
+                    ]
+                )
+            ]
+        ),
+        ChangelogRelease(
             id: "2.0.2",
             version: "2.0.2",
             date: "December 10, 2026",
-            isLatest: true,
+            isLatest: false,
             bannerImageName: "Changelog202",
             summary:
                 "Word Atlas vocabulary learning, personal Voice Profile insights, faster voice cleanup, "

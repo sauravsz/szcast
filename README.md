@@ -1,6 +1,6 @@
 <h1 align="center">
   <a href="https://szcast.vercel.app"><img src="docs/images/icon.png" alt="szcast app icon" width="128" height="128"></a><br>
-  szcast 2.0.2
+  szcast 2.0.3
 </h1>
 
 <p align="center">
@@ -9,7 +9,7 @@
 
 <p align="center">
   <a href="https://szcast.vercel.app"><strong>Website</strong></a> ·
-  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.2"><strong>Releases</strong></a> ·
+  <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.3"><strong>Releases</strong></a> ·
   <a href="docs/"><strong>Docs</strong></a> ·
   <a href="https://github.com/sauravsz/szcast/issues"><strong>Issues</strong></a>
 </p>
@@ -36,9 +36,9 @@ Built directly for macOS so every window opens fast, matches your Mac's look, an
 | **AI Assistant & Unified Models** | Open AI Chat (`⌘/` or `⌥Space`), rewrite or explain selected text in any app, search the live web with clickable source links, find emojis by meaning (`Tab`), and manage voice engines, **S1-mini 1.0**, and OpenAI, Gemini, Groq, or Ollama keys in one **Model Library**. |
 | **Themes & Look** | Customize everything with 6 color themes that adapt to Light and Dark mode, adjust text sizes across Settings, and use the bundled **Plus Jakarta Sans** look (or switch to your Mac's font). |
 | **Display & Mac Stats** | Adjust screen warmth, deep shadows, and brightness per display beyond macOS limits, and watch CPU, memory, disk, battery, and internet upload/download speeds in your menu bar. |
-| **KeeSZ Password Vault** | Built-in encrypted password manager compatible with KeePass vault files (`.kdbx` / `.kdb`). Unlock fast with Touch ID, organize into folders, generate strong passwords, and auto-clear copied secrets. |
+| **KeeSZ & Bitwarden Vaults** | Built-in encrypted password managers for KeePass files (`.kdbx` / `.kdb`) and Bitwarden / Vaultwarden servers. Unlock fast with Touch ID, search and edit items, generate strong passwords, and copy two-factor codes cleanly. |
 | **TOTP 2FA & Everyday Tools** | Offline two-factor codes (`Hyper+T`) with countdown rings, QR scanning (from screen, file, or clipboard) & easy backup import — plus **Systems Reader** link & YouTube transcript saving, private `@duck.com` email aliases, Clean Keyboard mode, screen text/QR grab (`⌥⇧2`), Focus Timer, Weather, Travel, and Flights. |
-| **Launcher, Notes & Extensions** | Private adaptive search (`⌘Space`) across apps, files (with Space Quick Look & Open With), clipboard history, reusable snippets, **Obsidian-style Live Preview notes** (callouts, tables, math, page links), window snapping, and Raycast Store extensions. |
+| **Launcher, Widgets & Notes** | Private adaptive search (`⌘Space`) across apps, files (with Space Quick Look & Open With), customizable Home Widgets & Focus Filters, unified calculator currency rates, clipboard history, reusable snippets, **Obsidian-style Live Preview notes** (callouts, tables, math, page links), window snapping, and Raycast Store extensions. |
 
 <p align="center">
   <img src="docs/images/appearance.png" alt="Appearance themes and Settings" width="415">
@@ -47,7 +47,7 @@ Built directly for macOS so every window opens fast, matches your Mac's look, an
 
 ## Quick Install
 
-1. Download **`szcast-2.0.2.dmg`** from the [v2.0.2 Release](https://github.com/sauravsz/szcast/releases/tag/v2.0.2).
+1. Download **`szcast-2.0.3.dmg`** from the [v2.0.3 Release](https://github.com/sauravsz/szcast/releases/tag/v2.0.3).
 2. Open the download and drag **szcast.app** into your **Applications** folder.
 3. Because szcast is free and self-signed (without a paid Apple developer fee), macOS will block it the first time. Run this one command in **Terminal** once, then open szcast normally:
 
