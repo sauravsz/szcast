@@ -156,4 +156,65 @@ final class AIChatSurfacesState {
     var live: [AIChatState] {
         [quickAI, window] + answeringElsewhere.values.filter(\.isStreaming)
     }
+
+    func model(
+        for chat: AIChatState, defaultModel: AIModelSelection?,
+        isReachable: (AIModelSelection) -> Bool
+    ) -> AIModelSelection? {
+        if let own = chat.routeModel, isReachable(own) { return own }
+        return defaultModel
+    }
+
+    func everyChatRunsItsOwnTools(
+        defaultModel: AIModelSelection?, isReachable: (AIModelSelection) -> Bool
+    ) -> Bool {
+        live.allSatisfy {
+            model(for: $0, defaultModel: defaultModel, isReachable: isReachable)?.runsItsOwnTools == true
+        }
+    }
+}
+
+/// Observes chat routing inputs and separates registration count from changed-route applications.
+@MainActor
+final class ChatRouteObservation {
+    private(set) var registrations = 0
+    private(set) var evaluations = 0
+    private(set) var applications = 0
+    private var lastValue: Bool?
+    private var stopped = false
+    private let evaluate: @MainActor () -> Bool
+    private let onChangeApply: @MainActor (Bool) -> Void
+
+    init(
+        evaluate: @escaping @MainActor () -> Bool,
+        onChangeApply: @escaping @MainActor (Bool) -> Void
+    ) {
+        self.evaluate = evaluate
+        self.onChangeApply = onChangeApply
+    }
+
+    func start() {
+        stopped = false
+        track()
+    }
+
+    func stop() {
+        stopped = true
+    }
+
+    private func track() {
+        guard !stopped else { return }
+        registrations += 1
+        let value = withObservationTracking {
+            evaluations += 1
+            return evaluate()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.track() }
+        }
+        let previous = lastValue
+        lastValue = value
+        guard let previous, previous != value else { return }
+        applications += 1
+        onChangeApply(value)
+    }
 }

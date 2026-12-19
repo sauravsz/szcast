@@ -47,8 +47,8 @@ final class AppCore {
     /// The file's launcher items, kept to apply a waiting record once its app is installed.
     @ObservationIgnored private var launcherSettingsFile: LauncherSettingsFile?
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
-    /// The last verdict `trackChatRoute` acted on; nil until it has read one.
-    @ObservationIgnored private var chatsRunTheirOwnTools: Bool?
+    /// Observes chat routing inputs so `mcpCoordinator` updates only when the verdict changes.
+    @ObservationIgnored private var chatRouteObservation: ChatRouteObservation?
     @ObservationIgnored private let iconStyle = IconStyleMonitor()
     let favorites = FavoritesStore()
     let visibility = VisibilityStore()
@@ -1128,6 +1128,7 @@ final class AppCore {
         snippetsStore.stop()
         CleanKeyboardService.shared.stopCleaning()
         DisplayTweaksService.shared.restoreGamma()
+        chatRouteObservation?.stop()
         aiChats.reset()
         chatGPTSubscription.stop()
         mcpOAuth.stop()
@@ -1531,15 +1532,17 @@ final class AppCore {
 
     /// A chat route that runs its own MCP client decides which servers szcast runs itself.
     private func trackChatRoute() {
-        let runsOwnTools = withObservationTracking {
-            aiChatCoordinator.everyChatRunsItsOwnTools
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.trackChatRoute() }
-        }
-        // Re-read on every streaming flush, so only a changed verdict reaches the servers.
-        defer { chatsRunTheirOwnTools = runsOwnTools }
-        guard let previous = chatsRunTheirOwnTools, previous != runsOwnTools else { return }
-        mcpCoordinator.applyEnabled()
+        chatRouteObservation?.stop()
+        let observer = ChatRouteObservation(
+            evaluate: { [weak self] in
+                self?.aiChatCoordinator.everyChatRunsItsOwnTools ?? false
+            },
+            onChangeApply: { [weak self] _ in
+                self?.mcpCoordinator.applyEnabled()
+            }
+        )
+        chatRouteObservation = observer
+        observer.start()
     }
 
     /// Without a Hyper key the chord means nothing, so a literal ⌃⌥⌘ combo is left as recorded.

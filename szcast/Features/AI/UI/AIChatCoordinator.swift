@@ -1451,8 +1451,7 @@ final class AIChatCoordinator {
 
     /// The chat's own model while it is still reachable; otherwise the default a new chat takes.
     func model(for chat: AIChatState) -> AIModelSelection? {
-        if let own = chat.session.model, isReachable(own) { return own }
-        return core.aiSettings.defaultModel
+        chats.model(for: chat, defaultModel: core.aiSettings.defaultModel, isReachable: isReachable)
     }
 
     /// A route removed in Settings falls back to the default rather than failing the chat.
@@ -1487,7 +1486,8 @@ final class AIChatCoordinator {
 
     /// szcast runs a local server itself only while some live chat's route cannot.
     var everyChatRunsItsOwnTools: Bool {
-        chats.live.allSatisfy { model(for: $0)?.runsItsOwnTools == true }
+        chats.everyChatRunsItsOwnTools(
+            defaultModel: core.aiSettings.defaultModel, isReachable: isReachable)
     }
 
     func selectedModelTitle(for chat: AIChatState) -> String {

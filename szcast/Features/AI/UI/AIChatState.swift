@@ -4,7 +4,15 @@ import Observation
 @MainActor
 @Observable
 final class AIChatState {
-    private(set) var session = ChatSession()
+    private(set) var session = ChatSession() {
+        didSet {
+            if routeModel != session.model {
+                routeModel = session.model
+            }
+        }
+    }
+    /// Mirrored separately so route observers do not re-register on every streaming text flush.
+    private(set) var routeModel: AIModelSelection?
     private(set) var isStreaming = false
     private(set) var isThinking = false
     private(set) var notice: String?
@@ -456,6 +464,7 @@ final class AIChatState {
     private func scheduleFlush() {
         guard flushTask == nil else { return }
         if ContinuousClock().now - lastFlush >= Self.flushInterval { flushPendingText() }
+        guard !pendingText.isEmpty || !pendingReasoning.isEmpty else { return }
         flushTask = Task { [weak self] in
             try? await Task.sleep(for: Self.flushInterval)
             guard let self, !Task.isCancelled else { return }

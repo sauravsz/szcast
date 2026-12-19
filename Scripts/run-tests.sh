@@ -1163,6 +1163,40 @@ run ai-chat-test           Szcast/Features/AI/Model/AIRequest.swift \
                            Szcast/Features/AI/UI/AIChatState.swift \
                            Szcast/Features/AI/UI/AIChatSurfacesState.swift \
                            Szcast/Features/AI/UI/ChatFindState.swift
+run chat-route-observation-test \
+                           Szcast/Features/AI/Model/AIRequest.swift \
+                           Szcast/Features/AI/Model/AIConnection.swift \
+                           Szcast/Features/AI/Model/AIConversationOpenPolicy.swift \
+                           Szcast/Features/AI/Model/AppleIntelligence.swift \
+                           Szcast/Features/AI/Model/AIAttachmentPolicy.swift \
+                           Szcast/Features/AI/Model/AIRetention.swift \
+                           Szcast/Features/AI/Model/AITool.swift \
+                           Szcast/Features/AI/Model/JSONValue.swift \
+                           Szcast/Features/AI/Model/ChatMessage.swift \
+                           Szcast/Features/AI/Model/ChatSession.swift \
+                           Szcast/Features/AI/Model/ChatPreset.swift \
+                           Szcast/Features/AI/Model/ChatPresetStore.swift \
+                           Szcast/Features/AI/Model/ChatPrompt.swift \
+                           Szcast/Features/AI/Model/ChatPromptStore.swift \
+                           Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
+                           Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
+                           Szcast/Features/AI/Service/AgentWorkspaceToolService.swift \
+                           Szcast/Features/AI/Model/ChatChoices.swift \
+                           Szcast/Features/AI/Model/ChatReferences.swift \
+                           Szcast/Features/AI/Model/ChatTitle.swift \
+                           Szcast/Features/AI/Model/ChatFind.swift \
+                           Szcast/Features/AI/Model/ChatCitations.swift \
+                           Szcast/Features/AI/Model/ChatToolScope.swift \
+                           Szcast/Features/AI/Model/MarkdownBlock.swift \
+                           Szcast/Features/AI/Model/MarkdownMath.swift \
+                           Szcast/Features/AI/Model/MathFormula.swift \
+                           Szcast/Features/AI/Model/MathNode.swift \
+                           Szcast/Features/AI/Model/MathSymbolCatalog.swift \
+                           Szcast/Features/AI/Service/AIProvider.swift \
+                           Szcast/Features/AI/Service/ChatHistoryStore.swift \
+                           Szcast/Features/AI/Service/AIToolLoopProvider.swift \
+                           Szcast/Features/AI/UI/AIChatState.swift \
+                           Szcast/Features/AI/UI/AIChatSurfacesState.swift
 run ai-responses-test      Szcast/Features/AI/Model/AIConnection.swift \
                            Szcast/Features/AI/Model/AppleIntelligence.swift \
                            Szcast/Features/AI/Model/AIModelDiscovery.swift \
