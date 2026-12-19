@@ -1,6 +1,6 @@
 # szcast
 
-szcast is a free launcher for macOS 26 or later. Press **⌘ Space** to open it.
+szcast is a free Mac launcher. Press **⌘ Space** to open apps, find files, or look up something you copied earlier, all from one search bar.
 
 [Download](https://github.com/sauravsz/szcast/releases/latest) · [Website](https://szcast.vercel.app) · [Docs](docs/README.md)
 
@@ -8,11 +8,13 @@ szcast is a free launcher for macOS 26 or later. Press **⌘ Space** to open it.
 
 ## What You Get
 
-- Open apps, find files, and reuse text you copied earlier.
-- Dictate offline and turn meetings into notes.
+- Speak instead of typing, even when you’re offline.
+- Turn meetings into notes automatically.
 - Ask AI questions or rewrite selected text.
 
 ## Quick Install
+
+Requires macOS 26 or later.
 
 1. Download the `.dmg` file, open it, and drag **szcast** to **Applications**.
 2. Open **szcast**. If macOS blocks it, [check Apple’s safety guidance](https://support.apple.com/en-us/102445).
