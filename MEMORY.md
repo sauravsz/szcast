@@ -29,11 +29,15 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 
 ## Active State & Next Steps
 - **Public docs:** README and https://szcast.vercel.app/ reflect 2.0.3 (`c215ba07`). Check Vercel CLI connectivity before the next manual deploy.
+- **Local build state:** Build output and runtime dependencies were cleared. Restore dependencies from `Scripts/raycast-runtime/pnpm-lock.yaml` before working on the JavaScript runtime. The generated runtime remains tracked.
 - **Clean Release Live (`v2.0.3`):** Signed Release (`Szcast Self-Signed`, `2.0.3`) installed at `/Applications/szcast.app` (`PID 99911`). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`, 57 new upstream commits fetched on `EnviousWispr` `origin/main` `4404c59b` unreviewed) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
 - **Source checkpoint:** Wave 8 (Batches 5.4 and 6.5, plus Phase 5 and Phase 6 exits) verified (`w08-v01`), reviewed (`ACCEPT` on both), and committed on `main` (`79d55f34` for 5.4, `eee2047b` for 6.5), plus `release: v2.0.3` (`Changelog203` banner, in-app changelog, `README.md`, `site/index.html`, `build/szcast-2.0.3.{dmg,zip}`), keeping `docs/development-plan/02-PROGRESS.md` at `19/32` closed (`13` remaining across Waves 9–18). Production `contextEnvironment` in `AppCore.swift` stays `nil` (off) pending separate rollout/live approval. Next: **Wave 9** (`7.1` Clipboard ownership and search + `7.3` Note persistence and recovery) when authorized.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-19 — Session 6 (12:38) · Local cleanup
+- Removed the unused 2.0.2 screenshot. Moved local installers, build outputs, test leftovers and temporary handoffs to Trash. Verified the installed 2.0.3 app is running and all 14 development plans remain. Archived 71 stale tracking refs under `refs/archive/szcast-20261219/upstream/` before pruning. No remote branches or tags were deleted.
 
 ### 2026-12-19 — Session 5 (12:07) · szcast sign-off
 - Closed with the 2.0.3 README and website live. No publication work remains. Check Vercel CLI connectivity before the next manual deploy.
