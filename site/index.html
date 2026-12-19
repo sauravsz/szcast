@@ -4,10 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>szcast 2.0.3 — Fast Mac Launcher, Private Voice Dictation &amp; Everyday Tools</title>
-<meta name="description" content="Fast macOS launcher with offline voice dictation, Voice Profile insights, Word Atlas, automatic meeting notes, AI assistant, Obsidian-style live notes, Touch ID password vaults, two-factor codes, and screen tweaks." />
+<meta name="description" content="Fast macOS launcher with Home Widgets, Focus Filters, Accurate and Instant offline voice dictation, Bitwarden and KeeSZ Touch ID password vaults, two-factor codes, live Markdown notes, and lower idle power use." />
 <meta name="theme-color" content="#141416" />
-<meta property="og:title" content="szcast 2.0.3 — Fast Mac Launcher &amp; Offline Voice Dictation" />
-<meta property="og:description" content="Search everything, dictate privately offline, capture meeting notes, write in live Markdown, manage passwords with Touch ID, and customize your Mac." />
+<meta property="og:title" content="szcast 2.0.3 — Fast Mac Launcher, Home Widgets &amp; Offline Voice" />
+<meta property="og:description" content="Home Widgets, Bitwarden &amp; KeeSZ Touch ID vaults, Accurate &amp; Instant voice dictation, automatic meeting notes, live Markdown notes, and lower idle power use on macOS." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://szcast.vercel.app/" />
 <meta property="og:site_name" content="szcast" />
@@ -17,7 +17,7 @@
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="szcast 2.0.3 — Fast Mac Launcher" />
-<meta name="twitter:description" content="Offline voice dictation, automatic meeting notes, live Markdown notes, local AI tools, password vault, and screen utilities." />
+<meta name="twitter:description" content="Home Widgets, Bitwarden &amp; KeeSZ vaults, Accurate &amp; Instant offline dictation, meeting notes, live Markdown notes, and lower idle power use." />
 <meta name="twitter:image" content="https://szcast.vercel.app/assets/og-card.jpg" />
 <link rel="icon" type="image/png" href="favicon.png" />
 <link rel="shortcut icon" href="favicon.ico" />
@@ -1400,7 +1400,7 @@
     position: relative; background: var(--backdrop); border: 1px solid var(--hairline-soft);
     border-radius: 14px; padding: 14px; min-height: 244px; display: grid; gap: 9px; align-content: start; overflow: hidden; flex: 1;
   }
-  .vault-body { display: grid; gap: 9px; transition: filter 0.45s var(--ios-sheet), opacity 0.4s, transform 0.45s var(--ios-spring); }
+  .vault-body { min-width: 0; grid-template-columns: minmax(0, 1fr); display: grid; gap: 9px; transition: filter 0.45s var(--ios-sheet), opacity 0.4s, transform 0.45s var(--ios-spring); }
   .vault-win.is-locked .vault-body { filter: blur(6px); opacity: 0.4; transform: scale(0.985); user-select: none; pointer-events: none; }
   .vault-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .vault-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
@@ -1408,6 +1408,9 @@
   .vault-chip { border: 1px solid var(--hairline-soft); background: var(--card); color: var(--muted); border-radius: 9999px; padding: 3px 9px; font-size: 11px; font-weight: 600; cursor: pointer; transition: background-color 0.25s, color 0.25s, border-color 0.25s, transform 0.3s var(--ios-spring); }
   .vault-chip.is-active { background: var(--accent-soft); border-color: var(--accent); color: var(--ink); }
   .vault-rows { display: grid; gap: 7px; }
+  .v-row, .v-actions, .vault-foot { flex-wrap: wrap; }
+  .v-row, .v-row > div { min-width: 0; overflow-wrap: anywhere; }
+  .v-actions { max-width: 100%; }
   .v-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 9px; background: var(--card); border: 1px solid var(--hairline-soft); font-size: 12px; transition: transform 0.35s var(--ios-spring), border-color 0.25s; }
   .v-row:hover { border-color: var(--hairline); transform: translateY(-1px); }
   .v-row.is-hidden { display: none; }
@@ -1494,6 +1497,7 @@
   .stack-item[data-pos="1"] { transform: translate3d(0, 10px, -40px) scale(0.95); z-index: 3; opacity: 0.72; }
   .stack-item[data-pos="2"] { transform: translate3d(0, 18px, -80px) scale(0.9); z-index: 2; opacity: 0.42; }
   .stack-item[data-pos="3"] { transform: translate3d(0, 26px, -120px) scale(0.85); z-index: 1; opacity: 0.16; pointer-events: none; }
+  .stack-item[data-pos="4"] { transform: translate3d(0, 32px, -160px) scale(0.8); z-index: 0; opacity: 0; pointer-events: none; }
   .stack-tag { font-size: 10.5px; font-weight: 700; color: var(--accent); text-transform: uppercase; letter-spacing: 0.06em; }
   .stack-item h4 { margin: 5px 0 8px; font-size: 15px; color: var(--ink); }
   .stack-pts { list-style: none; padding: 0; margin: 0; display: grid; gap: 5px; }
@@ -2033,9 +2037,38 @@
   }
   .reveal.is-in { opacity: 1; transform: translateY(0) scale(1); }
 
+  /* ── v2.0.3 Highlights Showcase & Controls ───────────────── */
+  .wn-wrap { margin-bottom: 52px; display: grid; gap: 22px; }
+  .wn-banner img { width: 100%; height: auto; }
+  .wn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+  @media (max-width: 860px) { .wn-grid { grid-template-columns: 1fr; } }
+  .wn-card {
+    background: var(--card);
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
+    padding: 20px 22px;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    transition: border-color 0.3s, transform 0.45s var(--ios-spring);
+  }
+  .wn-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .wn-tag {
+    justify-self: start;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 9999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .wn-card h3 { margin: 0; font-size: 16px; font-weight: 700; color: var(--ink); }
+  .wn-card p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--body); }
+  .dict-top-controls, .vault-top-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
   @media (max-width: 640px) {
     .hero-deck { display: inline-grid; margin-top: 12px; margin-left: 0; }
-    #theme-bar, #gal-bar, #qa-src-bar, #qa-act-bar, #disp-bar {
+    #theme-bar, #gal-bar, #qa-src-bar, #qa-act-bar, #disp-bar, #dict-bar, #dict-mode-bar, #vault-kind-bar {
       flex-wrap: wrap;
       justify-content: center;
       border-radius: 18px;
@@ -2043,9 +2076,9 @@
       gap: 4px;
       overflow: visible;
     }
-    #theme-bar .seg-slider, #gal-bar .seg-slider, #qa-src-bar .seg-slider, #qa-act-bar .seg-slider, #disp-bar .seg-slider { display: none; }
-    #theme-bar .seg-btn, #gal-bar .seg-btn, #qa-src-bar .seg-btn, #qa-act-bar .seg-btn, #disp-bar .seg-btn { font-size: 11.5px; padding: 6px 10px; }
-    #theme-bar .seg-btn.is-active, #gal-bar .seg-btn.is-active, #qa-src-bar .seg-btn.is-active, #qa-act-bar .seg-btn.is-active, #disp-bar .seg-btn.is-active {
+    #theme-bar .seg-slider, #gal-bar .seg-slider, #qa-src-bar .seg-slider, #qa-act-bar .seg-slider, #disp-bar .seg-slider, #dict-bar .seg-slider, #dict-mode-bar .seg-slider, #vault-kind-bar .seg-slider { display: none; }
+    #theme-bar .seg-btn, #gal-bar .seg-btn, #qa-src-bar .seg-btn, #qa-act-bar .seg-btn, #disp-bar .seg-btn, #dict-bar .seg-btn, #dict-mode-bar .seg-btn, #vault-kind-bar .seg-btn { font-size: 11.5px; padding: 6px 10px; }
+    #theme-bar .seg-btn.is-active, #gal-bar .seg-btn.is-active, #qa-src-bar .seg-btn.is-active, #qa-act-bar .seg-btn.is-active, #disp-bar .seg-btn.is-active, #dict-bar .seg-btn.is-active, #dict-mode-bar .seg-btn.is-active, #vault-kind-bar .seg-btn.is-active {
       background: var(--strong);
       border: 1px solid rgba(255, 255, 255, 0.12);
     }
@@ -2116,8 +2149,8 @@
     </div>
     <div class="nav-ticker" aria-hidden="true">
       <div class="nav-track mono">
-        <span>Offline voice dictation · 7 built-in voices · S1-mini cleanup · Obsidian-style Notes · Touch ID password vault · 2FA codes · No cloud bots ·&nbsp;</span>
-        <span>Offline voice dictation · 7 built-in voices · S1-mini cleanup · Obsidian-style Notes · Touch ID password vault · 2FA codes · No cloud bots ·&nbsp;</span>
+        <span>Home Widgets · Bitwarden &amp; Vaultwarden · Accurate &amp; Instant voice · Focus Filters · Crypto &amp; Currency · Lower idle power use · Live Preview Notes · Offline 2FA ·&nbsp;</span>
+        <span>Home Widgets · Bitwarden &amp; Vaultwarden · Accurate &amp; Instant voice · Focus Filters · Crypto &amp; Currency · Lower idle power use · Live Preview Notes · Offline 2FA ·&nbsp;</span>
       </div>
     </div>
   </div>
@@ -2127,6 +2160,7 @@
   <a href="#previews">Live Previews</a>
   <a href="#workflow">Workflow</a>
   <a href="#privacy">Privacy</a>
+  <a href="#features">What's New in 2.0.3</a>
   <a href="#captures">Screenshots</a>
   <a href="#install">Install</a>
   <a href="https://github.com/sauravsz/szcast/releases/tag/v2.0.3">Releases ↗</a>
@@ -2147,8 +2181,8 @@
           <span style="--d:150ms">one keystroke for
             <span class="hero-deck" id="hero-deck" aria-live="polite">
               <span class="deck-pill" data-tone="accent" data-depth="0">Voice.</span>
-              <span class="deck-pill" data-tone="sky" data-depth="1">Notes.</span>
-              <span class="deck-pill" data-tone="sun" data-depth="2">Calls.</span>
+              <span class="deck-pill" data-tone="sky" data-depth="1">Widgets.</span>
+              <span class="deck-pill" data-tone="sun" data-depth="2">Notes.</span>
               <span class="deck-pill" data-tone="mint" data-depth="3">Vault.</span>
               <span class="deck-pill" data-tone="lilac" data-depth="3">2FA.</span>
             </span>
@@ -2160,13 +2194,13 @@
       </svg>
     </div>
 
-    <p class="hero-sub hero-top-anim hero-delay-2">Speak rough thoughts into clean text offline, catch up on calls without bots, write in live Markdown notes, and lock passwords with Touch ID.</p>
+    <p class="hero-sub hero-top-anim hero-delay-2">Pin Home Widgets, dictate offline in Accurate or Instant mode, unlock Bitwarden and KeeSZ vaults with Touch ID, write in live Markdown notes, and catch up on calls without bots.</p>
     <div class="hero-ctas hero-top-anim hero-delay-3">
       <a class="cta" href="https://github.com/sauravsz/szcast/releases/tag/v2.0.3">
         <span>Download DMG</span>
         <span class="cta-orb" aria-hidden="true">↓</span>
       </a>
-      <a class="cta-ghost" href="#previews">Explore Live Previews</a>
+      <a class="cta-ghost" href="#features">See What’s New in 2.0.3</a>
     </div>
 
     <div class="hero-controls hero-top-anim hero-delay-4">
@@ -2192,12 +2226,14 @@
           </div>
           <div class="query-pills" id="query-pills">
             <button class="q-pill is-active" data-q="chatgpt">ChatGPT Quicklinks</button>
-            <button class="q-pill" data-q="math">Math &amp; Currency</button>
+            <button class="q-pill" data-q="widgets">Home Widgets</button>
+            <button class="q-pill" data-q="math">Crypto &amp; Currency</button>
             <button class="q-pill" data-q="emoji">AI Emoji Search</button>
             <button class="q-pill" data-q="clipboard">Clipboard Queue</button>
           </div>
           <div class="query-pills is-hidden" id="shot-pills" style="display:none">
-            <button class="q-pill is-active" data-shot="hero">Launcher</button>
+            <button class="q-pill is-active" data-shot="release-203">2.0.3 Highlights</button>
+            <button class="q-pill" data-shot="hero">Launcher</button>
             <button class="q-pill" data-shot="dictation">Voice Profile</button>
             <button class="q-pill" data-shot="word-atlas">Word Atlas</button>
             <button class="q-pill" data-shot="notes">Live Notes</button>
@@ -2229,7 +2265,8 @@
 
         <div class="stage-shots" id="stage-shots">
           <div class="shot-view">
-            <img class="is-active" data-shot-img="hero" src="assets/hero.webp" width="1650" height="1046" alt="szcast launcher" />
+            <img class="is-active" data-shot-img="release-203" src="assets/release-2.0.3.webp" width="1600" height="900" alt="szcast 2.0.3 Release Highlights" />
+            <img data-shot-img="hero" src="assets/hero.webp" width="1650" height="1046" alt="szcast launcher" />
             <img data-shot-img="dictation" src="assets/dictation.webp" width="1920" height="1590" alt="Dictation Insights and Voice Profile card" />
             <img data-shot-img="word-atlas" src="assets/word-atlas.webp" width="1920" height="1720" alt="Word Atlas Mac vocabulary repository" />
             <img data-shot-img="notes" src="assets/notes.webp" width="1360" height="996" alt="Obsidian-style Live Preview Notes" />
@@ -2247,24 +2284,24 @@
   <div class="marquee-wrap">
     <div class="marquee-track">
       <div class="marquee-group">
-        <div class="m-tile" data-c="accent"><span class="m-chip">⌘ Space</span><span class="m-cap">Adaptive app &amp; file search</span></div>
-        <div class="m-tile" data-c="sky"><span class="m-chip">Fn Hold</span><span class="m-cap">Offline voice dictation</span></div>
-        <div class="m-tile" data-c="mint"><span class="m-chip">Hyper+T</span><span class="m-cap">Offline 2FA code rings</span></div>
-        <div class="m-tile" data-c="sun"><span class="m-chip">S1-mini 1.0</span><span class="m-cap">Built-in text cleanup</span></div>
-        <div class="m-tile" data-c="lilac"><span class="m-chip">[[Wikilinks]]</span><span class="m-cap">Live Markdown Notes</span></div>
-        <div class="m-tile" data-c="accent"><span class="m-chip">⌘⇧V Queue</span><span class="m-cap">Paste copied items in order</span></div>
-        <div class="m-tile" data-c="sky"><span class="m-chip">Word Atlas</span><span class="m-cap">Learns your Mac vocabulary</span></div>
-        <div class="m-tile" data-c="mint"><span class="m-chip">Touch ID</span><span class="m-cap">KeeSZ encrypted vaults</span></div>
+        <div class="m-tile" data-c="accent"><span class="m-chip">Home Widgets</span><span class="m-cap">Now Playing · Notes · Weather · Flights</span></div>
+        <div class="m-tile" data-c="sky"><span class="m-chip">Accurate / Instant</span><span class="m-cap">Private offline voice dictation modes</span></div>
+        <div class="m-tile" data-c="mint"><span class="m-chip">Bitwarden + KeeSZ</span><span class="m-cap">Unlock with Touch ID</span></div>
+        <div class="m-tile" data-c="sun"><span class="m-chip">Crypto &amp; Currency</span><span class="m-cap">150+ currencies &amp; BTC in calculator</span></div>
+        <div class="m-tile" data-c="lilac"><span class="m-chip">Focus Filters</span><span class="m-cap">Switch setups by macOS Focus</span></div>
+        <div class="m-tile" data-c="accent"><span class="m-chip">Hyper+T</span><span class="m-cap">Offline 2FA countdown rings</span></div>
+        <div class="m-tile" data-c="sky"><span class="m-chip">[[Wikilinks]]</span><span class="m-cap">Live Preview Markdown Notes</span></div>
+        <div class="m-tile" data-c="mint"><span class="m-chip">Battery</span><span class="m-cap">Hidden widgets pause updates</span></div>
       </div>
       <div class="marquee-group" aria-hidden="true">
-        <div class="m-tile" data-c="accent"><span class="m-chip">⌘ Space</span><span class="m-cap">Adaptive app &amp; file search</span></div>
-        <div class="m-tile" data-c="sky"><span class="m-chip">Fn Hold</span><span class="m-cap">Offline voice dictation</span></div>
-        <div class="m-tile" data-c="mint"><span class="m-chip">Hyper+T</span><span class="m-cap">Offline 2FA code rings</span></div>
-        <div class="m-tile" data-c="sun"><span class="m-chip">S1-mini 1.0</span><span class="m-cap">Built-in text cleanup</span></div>
-        <div class="m-tile" data-c="lilac"><span class="m-chip">[[Wikilinks]]</span><span class="m-cap">Live Markdown Notes</span></div>
-        <div class="m-tile" data-c="accent"><span class="m-chip">⌘⇧V Queue</span><span class="m-cap">Paste copied items in order</span></div>
-        <div class="m-tile" data-c="sky"><span class="m-chip">Word Atlas</span><span class="m-cap">Learns your Mac vocabulary</span></div>
-        <div class="m-tile" data-c="mint"><span class="m-chip">Touch ID</span><span class="m-cap">KeeSZ encrypted vaults</span></div>
+        <div class="m-tile" data-c="accent"><span class="m-chip">Home Widgets</span><span class="m-cap">Now Playing · Notes · Weather · Flights</span></div>
+        <div class="m-tile" data-c="sky"><span class="m-chip">Accurate / Instant</span><span class="m-cap">Private offline voice dictation modes</span></div>
+        <div class="m-tile" data-c="mint"><span class="m-chip">Bitwarden + KeeSZ</span><span class="m-cap">Unlock with Touch ID</span></div>
+        <div class="m-tile" data-c="sun"><span class="m-chip">Crypto &amp; Currency</span><span class="m-cap">150+ currencies &amp; BTC in calculator</span></div>
+        <div class="m-tile" data-c="lilac"><span class="m-chip">Focus Filters</span><span class="m-cap">Switch setups by macOS Focus</span></div>
+        <div class="m-tile" data-c="accent"><span class="m-chip">Hyper+T</span><span class="m-cap">Offline 2FA countdown rings</span></div>
+        <div class="m-tile" data-c="sky"><span class="m-chip">[[Wikilinks]]</span><span class="m-cap">Live Preview Markdown Notes</span></div>
+        <div class="m-tile" data-c="mint"><span class="m-chip">Battery</span><span class="m-cap">Hidden widgets pause updates</span></div>
       </div>
     </div>
   </div>
@@ -2330,7 +2367,7 @@
               <span class="k-line"><span style="--d:90ms">has dozens of</span></span>
               <span class="k-line"><span style="--d:180ms">tiny detours.</span></span>
             </h2>
-            <p class="tax-sub">Switching apps to type a quick reply, digging for copied text, hunting for a 2FA code, or reading back a missed meeting. Here is one ordinary day handled inside szcast.</p>
+            <p class="tax-sub">Switching apps to type a quick reply, digging for copied text, hunting for a 2FA code, or reading back a missed meeting. Here’s an example day with estimated time savings.</p>
             <div class="tax-count">
               <span class="tax-num" id="tax-num">0</span>
               <div class="tax-meta mono">
@@ -2349,15 +2386,15 @@
 
                 <p class="tax-group" data-group><span>08:30</span><span>Morning</span></p>
                 <ul class="tax-rows">
-                  <li class="tax-row" data-row data-n="4" data-time="08:30"><span>Dictate Slack update with Fn hold</span><span class="tax-dots"></span><span>4m</span></li>
-                  <li class="tax-row" data-row data-n="3" data-time="09:40"><span>Open folder via adaptive search</span><span class="tax-dots"></span><span>3m</span></li>
+                  <li class="tax-row" data-row data-n="4" data-time="08:30"><span>Dictate Slack update (Accurate mode)</span><span class="tax-dots"></span><span>4m</span></li>
+                  <li class="tax-row" data-row data-n="3" data-time="09:40"><span>Check Home Widgets &amp; 100 USD to BTC</span><span class="tax-dots"></span><span>3m</span></li>
                 </ul>
 
                 <p class="tax-group" data-group><span>11:15</span><span>Midday</span></p>
                 <ul class="tax-rows">
                   <li class="tax-row" data-row data-n="9" data-time="11:15"><span>Flow recap: “What did I miss?”</span><span class="tax-dots"></span><span>9m</span></li>
                   <li class="tax-row" data-row data-n="2" data-time="12:30"><span>Paste two-factor code (Hyper+T)</span><span class="tax-dots"></span><span>2m</span></li>
-                  <li class="tax-row" data-row data-n="3" data-time="14:05"><span>Unlock KeeSZ vault via Touch ID</span><span class="tax-dots"></span><span>3m</span></li>
+                  <li class="tax-row" data-row data-n="4" data-time="14:05"><span>Unlock Bitwarden &amp; KeeSZ via Touch ID</span><span class="tax-dots"></span><span>4m</span></li>
                 </ul>
 
                 <p class="tax-group" data-group><span>16:20</span><span>Afternoon</span></p>
@@ -2372,7 +2409,7 @@
                   <li class="tax-row" data-row data-n="11" data-time="21:30"><span>Transcribe saved video &amp; notes</span><span class="tax-dots"></span><span>11m</span></li>
                 </ul>
 
-                <div class="tax-total"><span>Total minutes back</span><span class="tax-dots"></span><span>47m</span></div>
+                <div class="tax-total"><span>Total minutes back</span><span class="tax-dots"></span><span>48m</span></div>
                 <div class="tax-zero"><span>Extra cloud bots or tabs</span><span class="tax-dots"></span><span>0</span></div>
               </div>
             </div>
@@ -2411,24 +2448,31 @@
               <div class="lab-top">
                 <div class="lab-title">
                   <h3>Offline Voice Dictation &amp; Voice Profile</h3>
-                  <p>Keeps your opening words intact across pauses, learns terms from Word Atlas, and builds a private Voice Profile on your Mac.</p>
+                  <p>Switch between Accurate and Instant modes, keep multilingual phrases and numbers intact, and build a private Voice Profile.</p>
                 </div>
-                <div class="seg-bar" id="dict-bar">
-                  <div class="seg-slider" aria-hidden="true"></div>
-                  <button class="seg-btn is-active" data-dict="listening">1. Listening</button>
-                  <button class="seg-btn" data-dict="repair">2. Fixing Edit</button>
-                  <button class="seg-btn" data-dict="done">3. Polished</button>
+                <div class="dict-top-controls">
+                  <div class="seg-bar" id="dict-mode-bar" role="group" aria-label="Dictation speed mode">
+                    <div class="seg-slider" aria-hidden="true"></div>
+                    <button class="seg-btn is-active" data-dmode="accurate" aria-pressed="true">Accurate</button>
+                    <button class="seg-btn" data-dmode="instant" aria-pressed="false">Instant</button>
+                  </div>
+                  <div class="seg-bar" id="dict-bar">
+                    <div class="seg-slider" aria-hidden="true"></div>
+                    <button class="seg-btn is-active" data-dict="listening">1. Listening</button>
+                    <button class="seg-btn" data-dict="repair">2. Fixing Edit</button>
+                    <button class="seg-btn" data-dict="done">3. Polished</button>
+                  </div>
                 </div>
               </div>
 
               <div class="dict-stage">
                 <div class="dict-doc" id="dict-doc">
-                  Speak naturally — pauses stay intact and spoken mistakes clean themselves up before pasting.
+                  Speak naturally — pauses stay intact, multilingual phrases and numbers stay accurate, and spoken edits clean themselves up before pasting.
                 </div>
                 <div class="dict-capsule-row">
                   <div class="liquid-pill" id="liquid-pill">
                     <div class="wave-bars" id="wave-bars"><i></i><i></i><i></i><i></i><i></i></div>
-                    <span class="pill-caption" id="pill-caption">Listening · Offline on Mac</span>
+                    <span class="pill-caption" id="pill-caption">Accurate · Local spelling check</span>
                   </div>
                   <button type="button" class="vp-chip" id="vp-cycle">
                     <span class="vp-dot">VP</span>
@@ -2438,8 +2482,8 @@
                 <div class="heatmap-strip">
                   <div class="kpi-inline">
                     <span><b>7</b> built-in voices</span>
-                    <span><b>S1-mini 1.0</b> offline polish</span>
-                    <span><b>Word Atlas</b> custom terms</span>
+                    <span><b>Accurate / Instant</b> modes</span>
+                    <span><b>S1-mini 1.0</b> + Word Atlas</span>
                   </div>
                   <div class="heat-cells" aria-label="14-day dictation activity heatmap">
                     <span data-l="1"></span><span data-l="2"></span><span data-l="1"></span><span data-l="3"></span>
@@ -2554,21 +2598,28 @@
           </div>
         </div>
 
-        <!-- Tile 5 (6-col): Dedicated KeeSZ Password Vault Window (100% Fictional Demo Data) -->
+        <!-- Tile 5 (6-col): Dedicated Password Vault Window (KeeSZ + Bitwarden / Vaultwarden, 100% Fictional Demo Data) -->
         <div class="bento-card b-span-6" style="--delay:80ms">
           <div class="bezel">
             <div class="bezel-core lab-inner">
               <div class="lab-top">
                 <div class="lab-title">
-                  <h3>KeeSZ Password Vault</h3>
-                  <p>Standalone KeePass vaults with Touch ID unlock and password generator.</p>
+                  <h3>KeeSZ &amp; Bitwarden Vaults</h3>
+                  <p>Open KeePass files or connect to Bitwarden or Vaultwarden. This demo uses fictional data.</p>
                 </div>
-                <button type="button" class="cta-ghost nav-sm" id="vault-toggle">Unlock Demo</button>
+                <div class="vault-top-controls">
+                  <div class="seg-bar" id="vault-kind-bar" role="group" aria-label="Vault format">
+                    <div class="seg-slider" aria-hidden="true"></div>
+                    <button class="seg-btn is-active" data-vkind="keesz" aria-pressed="true">KeeSZ</button>
+                    <button class="seg-btn" data-vkind="bitwarden" aria-pressed="false">Bitwarden</button>
+                  </div>
+                  <button type="button" class="cta-ghost nav-sm" id="vault-toggle">Unlock Demo</button>
+                </div>
               </div>
               <div class="vault-win is-locked" id="vault-stage">
                 <div class="vault-body">
                   <div class="vault-bar">
-                    <div class="vault-lbl">KeeSZ · demo-vault</div>
+                    <div class="vault-lbl" id="vault-lbl">KeeSZ · Demo</div>
                     <div class="vault-chips" id="vault-folders" role="tablist">
                       <button type="button" class="vault-chip is-active" data-folder="all" role="tab">All</button>
                       <button type="button" class="vault-chip" data-folder="eng" role="tab">Engineering</button>
@@ -2576,24 +2627,24 @@
                     </div>
                   </div>
                   <div class="vault-rows" id="vault-rows">
-                    <div class="v-row" data-folder="eng">
-                      <div><b>Acme Dev Portal</b><small>dev.example.org · Engineering</small></div>
+                    <div class="v-row" data-folder="eng" data-keesz-title="Acme Dev Portal" data-keesz-sub="dev.example.org · Engineering" data-bw-title="Northstar Cloud" data-bw-sub="cloud@northstar.example · Custom Vaultwarden">
+                      <div><b class="v-row-title">Acme Dev Portal</b><small class="v-row-sub">dev.example.org · Engineering</small></div>
                       <div class="v-actions">
                         <span class="v-secret" data-mask="••••••••••" data-plain="timber-cloud-94">••••••••••</span>
                         <button type="button" class="v-btn" data-vault-reveal>Show</button>
                         <button type="button" class="v-btn" data-vault-copy="timber-cloud-94">Copy</button>
                       </div>
                     </div>
-                    <div class="v-row" data-folder="work">
-                      <div><b>Sandbox Hub</b><small>sandbox.example.net · Work</small></div>
+                    <div class="v-row" data-folder="work" data-keesz-title="Sandbox Hub" data-keesz-sub="sandbox.example.net · Work" data-bw-title="Demo Workspace" data-bw-sub="alex@demo.example · Bitwarden Server">
+                      <div><b class="v-row-title">Sandbox Hub</b><small class="v-row-sub">sandbox.example.net · Work</small></div>
                       <div class="v-actions">
                         <span class="v-secret" data-mask="••••••••••" data-plain="slate-lantern-27">••••••••••</span>
                         <button type="button" class="v-btn" data-vault-reveal>Show</button>
                         <button type="button" class="v-btn" data-vault-copy="slate-lantern-27">Copy</button>
                       </div>
                     </div>
-                    <div class="v-row" data-folder="eng">
-                      <div><b>Local Docs Sync</b><small>docs.example.org · Engineering</small></div>
+                    <div class="v-row" data-folder="eng" data-keesz-title="Local Docs Sync" data-keesz-sub="docs.example.org · Engineering" data-bw-title="Vault Identity Card" data-bw-sub="ops@vault.example · Protected Identity">
+                      <div><b class="v-row-title">Local Docs Sync</b><small class="v-row-sub">docs.example.org · Engineering</small></div>
                       <div class="v-actions">
                         <span class="v-secret" data-mask="••••••••••" data-plain="amber-brook-51">••••••••••</span>
                         <button type="button" class="v-btn" data-vault-reveal>Show</button>
@@ -2610,7 +2661,7 @@
                   <button type="button" class="touch-btn" id="touch-unlock" aria-label="Touch ID unlock sample vault">
                     <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .13-5.22-1.8-8"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></svg>
                   </button>
-                  <span class="touch-cap">Tap Touch ID to unlock KeeSZ Demo</span>
+                  <span class="touch-cap">Tap Touch ID to unlock Vault Demo</span>
                 </div>
               </div>
             </div>
@@ -2761,6 +2812,15 @@
               </div>
               <div class="card-stack" id="card-stack" role="button" tabindex="0" aria-label="Cycle capability card">
                 <div class="stack-item" data-pos="0">
+                  <div class="stack-tag">Home Widgets · New in 2.0.3</div>
+                  <h4>Widgets &amp; Focus Filters</h4>
+                  <ul class="stack-pts">
+                    <li>Pin Now Playing, Notes, Weather &amp; Flights</li>
+                    <li>Compact Bar layout &amp; Manage Widgets picker</li>
+                    <li>Switch views automatically with Focus Filters</li>
+                  </ul>
+                </div>
+                <div class="stack-item" data-pos="1">
                   <div class="stack-tag">Word Atlas</div>
                   <h4>Learns Your Vocabulary</h4>
                   <ul class="stack-pts">
@@ -2769,7 +2829,7 @@
                     <li>Focuses priority folders first</li>
                   </ul>
                 </div>
-                <div class="stack-item" data-pos="1">
+                <div class="stack-item" data-pos="2">
                   <div class="stack-tag">Model Library</div>
                   <h4>Voice &amp; S1-mini In One Place</h4>
                   <ul class="stack-pts">
@@ -2778,20 +2838,20 @@
                     <li>Separate model routing per feature</li>
                   </ul>
                 </div>
-                <div class="stack-item" data-pos="2">
-                  <div class="stack-tag">Display &amp; Stats</div>
-                  <h4>Screen Tweaks &amp; Menu Stats</h4>
+                <div class="stack-item" data-pos="3">
+                  <div class="stack-tag">Battery &amp; Stats</div>
+                  <h4>Less work in the background</h4>
                   <ul class="stack-pts">
-                    <li>Deep shadows &amp; warmth per display</li>
-                    <li>Live upload/download speeds in menu bar</li>
-                    <li>CPU, memory, disk &amp; battery at a glance</li>
+                    <li>Pauses Stats &amp; Widgets when hidden</li>
+                    <li>Auto-releases voice workers on sleep</li>
+                    <li>CPU, memory, disk &amp; net speeds in menu bar</li>
                   </ul>
                 </div>
-                <div class="stack-item" data-pos="3">
+                <div class="stack-item" data-pos="4">
                   <div class="stack-tag">Systems Reader &amp; Email</div>
                   <h4>Read Later &amp; Private Aliases</h4>
                   <ul class="stack-pts">
-                    <li>Save active browser tabs or articles fast</li>
+                    <li>Save active tabs &amp; YouTube transcripts fast</li>
                     <li>Generate @duck.com forwarding aliases</li>
                     <li>Runs Raycast Store extensions cleanly</li>
                   </ul>
@@ -2866,11 +2926,11 @@
         <article class="stack-story" style="--k:0;--tone:var(--accent);--dir:-1">
           <div>
             <div class="story-num mono">Step 01</div>
-            <h3>Speak naturally and let S1-mini polish it</h3>
-            <p>Hold Fn anywhere to dictate across 65+ languages. Pauses stay intact, Word Atlas supplies exact project names, and S1-mini cleans up spoken edits before pasting.</p>
+            <h3>Speak in Accurate or Instant mode</h3>
+            <p>Hold Fn anywhere to dictate across 65+ languages. Choose Accurate mode for local spelling checks or Instant mode for a faster paste — keeping multilingual phrases, numbers, and negation words intact.</p>
           </div>
           <div class="story-visual">
-            <div class="story-mini-row"><b>Voice Engine</b><span class="story-badge">Parakeet · Offline</span></div>
+            <div class="story-mini-row"><b>Voice Engine</b><span class="story-badge">Accurate · Instant</span></div>
             <div class="story-mini-row"><b>Word Atlas Hint</b><span style="color:var(--muted)">SwiftUI · PostgreSQL · S1-mini</span></div>
             <div class="story-mini-row"><b>Voice Profile</b><span style="color:var(--sec-mint);font-weight:700">154 WPM · Speed Demon</span></div>
           </div>
@@ -2894,13 +2954,13 @@
         <article class="stack-story" style="--k:2;--tone:var(--sec-sun);--dir:-1">
           <div>
             <div class="story-num mono">Step 03</div>
-            <h3>Command apps, vaults &amp; screens in a keystroke</h3>
-            <p>Adaptive search learns what you open most without sending telemetry anywhere. Unlock KeeSZ vaults with Touch ID, copy offline 2FA codes, and tune monitor warmth per display.</p>
+            <h3>Command widgets, vaults &amp; screens in a keystroke</h3>
+            <p>Pin Home Widgets and Focus Filters to your launcher, unlock Bitwarden or KeeSZ vaults with Touch ID, copy offline 2FA codes, and save battery with less background activity.</p>
           </div>
           <div class="story-visual">
-            <div class="story-mini-row"><b>Adaptive Launcher</b><span class="story-badge">Local SQLite</span></div>
-            <div class="story-mini-row"><b>KeeSZ &amp; TOTP</b><span style="color:var(--muted)">Touch ID · Auto-clear clipboard</span></div>
-            <div class="story-mini-row"><b>Verification</b><span style="color:var(--sec-mint);font-weight:700">143 Test Harnesses Passing</span></div>
+            <div class="story-mini-row"><b>Home &amp; Focus</b><span class="story-badge">Widgets · Crypto · Search</span></div>
+            <div class="story-mini-row"><b>Bitwarden &amp; KeeSZ</b><span style="color:var(--muted)">Touch ID · Auto-clear</span></div>
+            <div class="story-mini-row"><b>When hidden</b><span style="color:var(--sec-mint);font-weight:700">Widget updates pause</span></div>
           </div>
         </article>
       </div>
@@ -2956,8 +3016,8 @@
                   <dd class="speed-what mono">Hotword &amp; text cleanup pass</dd>
                 </div>
                 <div class="speed-row" style="border-bottom:none;padding-bottom:0">
-                  <dt class="speed-n">143</dt>
-                  <dd class="speed-what mono">Automated test suites verified</dd>
+                  <dt class="speed-n">2</dt>
+                  <dd class="speed-what mono">Offline dictation modes</dd>
                 </div>
               </dl>
             </div>
@@ -2967,7 +3027,7 @@
         <div class="ruled-col">
           <article class="rc-card">
             <h3 class="rc-bar mono">Zero hidden telemetry</h3>
-            <p class="rc-body">No tracking pixels, no forced accounts, and no meeting bots. KeeSZ vaults and TOTP codes stay isolated from background scanners and AI context readers.</p>
+            <p class="rc-body">No tracking pixels, no forced accounts, and no meeting bots. Bitwarden, KeeSZ vaults, and TOTP codes stay isolated from background scanners and AI context readers.</p>
             <div class="rc-art" id="planes-art">
               <svg class="svg-scrub" viewBox="0 0 360 236" width="100%" style="max-width:340px" aria-hidden="true">
                 <polygon points="180,14 330,48 180,82 30,48" fill="var(--card)" stroke="var(--hairline)" stroke-width="1.5" />
@@ -3006,27 +3066,53 @@
   </section>
 </div>
 
-<!-- Covered Band 6: What szcast Does + Fresh App Screenshots -->
+<!-- Covered Band 6: What's New in 2.0.3 + Feature Matrix + Fresh App Screenshots -->
 <div class="cover-band cover-band--alt">
   <section id="features">
     <div class="wrap">
       <div class="sec-head reveal">
-        <p class="sec-kicker">What szcast Does</p>
+        <p class="sec-kicker">What’s New in 2.0.3</p>
         <h2 class="k-reveal">
-          <span class="k-line"><span style="--d:0ms">Everything built cleanly for Mac</span></span>
+          <span class="k-line"><span style="--d:0ms">Widgets, vaults and voice</span></span>
         </h2>
-        <p>Fast native tools for daily workflows — updated across voice, notes, models, and security.</p>
+        <p>Choose what appears when you open the launcher, how dictation checks your words, and where you keep your passwords.</p>
+      </div>
+
+      <div class="wn-wrap reveal">
+        <div class="bezel wn-banner">
+          <div class="bezel-core">
+            <img src="assets/release-2.0.3.webp" width="1600" height="900" loading="lazy" alt="szcast 2.0.3 Release Highlights — Home Widgets, Bitwarden, Accurate &amp; Instant Voice, and Lower Idle Power Use" />
+          </div>
+        </div>
+
+        <div class="wn-grid">
+          <article class="wn-card">
+            <span class="wn-tag mono">Widgets, Vault &amp; Launcher</span>
+            <h3>Home Widgets, Focus &amp; Bitwarden</h3>
+            <p>Pin music, notes, links, weather or flights. Choose Compact Bar for a smaller layout and use macOS Focus to change what appears. You can also open Bitwarden or Vaultwarden alongside KeeSZ.</p>
+          </article>
+          <article class="wn-card">
+            <span class="wn-tag mono">Voice, Notes &amp; Clipboard</span>
+            <h3>Accurate &amp; Instant Voice Modes</h3>
+            <p>Accurate checks spelling on your Mac. Instant pastes sooner. Dictation handles mixed languages, repeated numbers and spoken corrections better, and no longer adds an unwanted “2.” to lists.</p>
+          </article>
+          <article class="wn-card">
+            <span class="wn-tag mono">Battery &amp; Reliability</span>
+            <h3>Less background activity</h3>
+            <p>System Stats, Now Playing, and Home Widgets stop background polling when hidden, and idle voice helpers release on sleep or memory pressure. Search sorting stays fast without jumping selection, while extension forms remember focus and clean up reliably.</p>
+          </article>
+        </div>
       </div>
 
       <div class="matrix-grid">
         <div class="feat-group reveal">
-          <h3>Launcher &amp; Everyday Tools <span>Core</span></h3>
+          <h3>Launcher, Widgets &amp; Notes <span>Core</span></h3>
           <ul class="feat-list">
-            <li><b>Adaptive Command Search</b> — Open apps, actions, and Mac settings fast (<kbd class="kbd">⌘ Space</kbd>) with private local ranking</li>
-            <li><b>Obsidian-Style Notes</b> — Always-on live Markdown preview with callouts, tables, highlights, math, and <code>[[wikilinks]]</code></li>
-            <li><b>Quicklinks</b> — Jump straight to searches on sites like ChatGPT and Brave</li>
-            <li><b>Clipboard History</b> — Search anything you copied and paste items in order (<kbd class="kbd">⌘⇧V</kbd>)</li>
-            <li><b>Calculator &amp; Currency</b> — Quick math, 150+ currencies, dates, and world timezones</li>
+            <li><b>Home Widgets &amp; Focus Filters</b> — Pin Now Playing, Notes, Quicklinks, Weather, Flights &amp; extension cards, with Compact Bar and macOS Focus Filters</li>
+            <li><b>Adaptive Command Search</b> — Open apps, actions, and fresh System Settings scans (<kbd class="kbd">⌘ Space</kbd>) with steady selection as results update</li>
+            <li><b>Obsidian-Style Notes</b> — Refined live Markdown preview with callouts, tables, highlights, math, <code>[[wikilinks]]</code>, and safer draft saving</li>
+            <li><b>Quicklinks &amp; Clipboard</b> — Jump to saved sites, search anything copied, copy pinned items cleanly, and paste in order (<kbd class="kbd">⌘⇧V</kbd>)</li>
+            <li><b>Calculator &amp; Crypto</b> — Quick math, 150+ everyday currencies, live crypto rates, dates, and world timezones</li>
             <li><b>File &amp; Emoji Search</b> — Preview files with Space, pick apps to open with, or find emojis with AI (<kbd class="kbd">⇥</kbd>)</li>
             <li><b>Snippets &amp; Windows</b> — Reusable text templates in folders, plus quick window snapping and rooms</li>
           </ul>
@@ -3035,13 +3121,13 @@
         <div class="feat-group reveal" style="--delay:60ms">
           <h3>Voice, Word Atlas &amp; Meetings <span>Offline + Cloud</span></h3>
           <ul class="feat-list">
-            <li><b>Offline Voice Models</b> — 7 built-in models covering English, Hindi, Hinglish, Bengali, and 65+ languages</li>
+            <li><b>Accurate &amp; Instant Modes</b> — Pick Accurate for local spelling checks or Instant for a faster paste across 65+ languages</li>
+            <li><b>Offline Voice Models</b> — 7 built-in models covering English, Hindi, Hinglish, Bengali, and multilingual speech</li>
             <li><b>Voice Profile Insights</b> — Unlocks speaking archetypes, peak hours, and shareable cards privately on your Mac</li>
-            <li><b>Word Atlas</b> — Learns custom terms from edits, screen context, priority folders, and Markdown vaults</li>
-            <li><b>Pause-Safe &amp; Self-Repairing</b> — Keeps opening words across pauses and fixes spoken corrections cleanly</li>
+            <li><b>Word Atlas</b> — Precomputes terms during recording from edits, screen context, priority folders, and Markdown vaults</li>
+            <li><b>Multilingual &amp; Pause Safe</b> — Keeps opening words, repeated numbers, negation words, and “2.” lists intact across pauses</li>
             <li><b>Meeting Notetaker</b> — Records mic + call audio, labels speakers, catches you up live, and saves action items</li>
-            <li><b>Audio &amp; Video Files</b> — Transcribe recordings, podcasts, or links and ask questions across past notes</li>
-            <li><b>Optional Cloud Voices</b> — Plug in your own Groq or Deepgram key anytime</li>
+            <li><b>Audio &amp; Video Files</b> — Transcribe recordings, podcasts, or links, or plug in your own Groq or Deepgram key anytime</li>
           </ul>
         </div>
 
@@ -3049,7 +3135,7 @@
           <h3>AI Assistant &amp; Unified Models <span>Local + Yours</span></h3>
           <ul class="feat-list">
             <li><b>AI Chat &amp; Quick Actions</b> — Chat anytime (<kbd class="kbd">⌥Space</kbd>) or highlight text in any app to rewrite or explain it</li>
-            <li><b>2-Tab Model Library</b> — Voice engines and <b>S1-mini 1.0</b> offline cleanup unified under Models alongside BYOK &amp; Routing</li>
+            <li><b>Model Library</b> — Choose a voice engine, set up <b>S1-mini 1.0</b> for offline cleanup, or connect your own provider</li>
             <li><b>Custom Routing</b> — Choose separate models for AI Chat, Quick Actions, and Dictation cleanup</li>
             <li><b>Works With Any Provider</b> — Apple Intelligence, OpenAI, Gemini, Groq, Ollama, or custom servers</li>
             <li><b>Live Web Search</b> — Search the web with source citations using DuckDuckGo or your own key</li>
@@ -3059,15 +3145,15 @@
         </div>
 
         <div class="feat-group reveal" style="--delay:180ms">
-          <h3>Vaults, Display &amp; Themes <span>Built-In</span></h3>
+          <h3>Vaults, Battery &amp; Extensions <span>Built-In</span></h3>
           <ul class="feat-list">
-            <li><b>KeeSZ Password Vault</b> — Standalone password manager with KeePass files, Touch ID unlock, folders &amp; generator</li>
+            <li><b>Bitwarden &amp; Vaultwarden</b> — Sign in to Bitwarden or a custom Vaultwarden server, edit entries, reveal identity fields, and copy 2FA codes</li>
+            <li><b>KeeSZ Password Vault</b> — Standalone KeePass manager (<code>.kdbx</code> / <code>.kdb</code>) with 1-day Touch ID unlock, folders &amp; generator</li>
             <li><b>TOTP 2FA Authenticator</b> — Offline two-factor codes (<kbd class="kbd">Hyper+T</kbd>), countdown rings, QR scan &amp; backup imports</li>
-            <li><b>Private Email Aliases</b> — Create disposable <code>@duck.com</code> forwarding addresses from your keyboard</li>
-            <li><b>Display Tweaks</b> — Adjust screen brightness, deep shadows, and warmth past normal Mac sliders</li>
-            <li><b>System Stats</b> — See internet upload/download speeds, CPU, memory, and battery in your menu bar</li>
-            <li><b>Screen Grab &amp; Keyboard Lock</b> — Copy text or QR codes off screen, or lock keys briefly while cleaning</li>
-            <li><b>Community Extensions</b> — Install and run popular productivity extensions without background bloat</li>
+            <li><b>Lower idle power use</b> — Pauses hidden Stats, Now Playing, and Widget polling and releases idle voice helpers on sleep</li>
+            <li><b>Display Tweaks &amp; Stats</b> — Screen brightness, deep shadows, and warmth per monitor plus live net speed, CPU &amp; battery</li>
+            <li><b>Private Email &amp; Screen Grab</b> — Disposable <code>@duck.com</code> aliases, screen text/QR grab (<kbd class="kbd">⌥⇧2</kbd>), and Clean Keyboard lock</li>
+            <li><b>Reliable Extensions</b> — Run Raycast Store extensions with preserved form focus, steady dropdowns, and clean shutdowns</li>
             <li><b>Themes &amp; Typography</b> — 6 adaptive themes with <b>Plus Jakarta Sans</b> default and clean settings backup</li>
           </ul>
         </div>
@@ -3148,7 +3234,7 @@
         <div class="bezel gal-card" data-group="tools">
           <div class="bezel-core">
             <img src="assets/extended-features.webp" width="2200" height="1750" loading="lazy" alt="Extended Features Hub" />
-            <div class="gal-cap"><b>Extended Features</b><span>TOTP 2FA · KeeSZ · Systems Reader</span></div>
+            <div class="gal-cap"><b>Extended Features</b><span>TOTP 2FA · Bitwarden · KeeSZ · Reader</span></div>
           </div>
         </div>
         <div class="bezel gal-card" data-group="tools">
@@ -3178,8 +3264,8 @@
         </div>
         <div class="bezel gal-card" data-group="power">
           <div class="bezel-core">
-            <img src="assets/model-routing.webp" width="1920" height="1640" loading="lazy" alt="BYOK & Routing" />
-            <div class="gal-cap"><b>BYOK &amp; Routing</b><span>Per-Feature AI Keys</span></div>
+            <img src="assets/model-routing.webp" width="1920" height="1640" loading="lazy" alt="Settings for AI providers and models" />
+            <div class="gal-cap"><b>AI Providers</b><span>Choose a model for each feature</span></div>
           </div>
         </div>
         <div class="bezel gal-card" data-group="power">
@@ -3348,10 +3434,10 @@
         <div class="bezel reveal" style="--delay:90ms">
           <div class="bezel-core">
             <div class="term-head">
-              <span>For developers · Build from source (143 test suites)</span>
+              <span>For developers · Build from source</span>
               <button class="copy-btn" id="copy-cmd">Copy</button>
             </div>
-            <pre id="code-block"><span class="c"># Download source, verify all 143 test suites, and package DMG</span>
+            <pre id="code-block"><span class="c"># Download source, run tests, and package the DMG</span>
 git clone https://github.com/sauravsz/szcast.git
 cd szcast
 ./Scripts/run-tests.sh
@@ -3431,7 +3517,7 @@ cd szcast
   <div class="wrap foot-cols">
     <div>
       <p class="foot-k mono">szcast 2.0.3</p>
-      <p class="foot-blurb">Fast native launcher, offline voice dictation, automatic meeting notes, live Markdown notes, and private vaults built for macOS.</p>
+      <p class="foot-blurb">Fast native launcher with Home Widgets, Accurate and Instant offline voice dictation, automatic meeting notes, live Markdown notes, and Bitwarden &amp; KeeSZ vaults built for macOS.</p>
     </div>
     <nav class="foot-col" aria-label="Page sections">
       <p class="foot-k mono">Explore</p>
@@ -3667,7 +3753,7 @@ cd szcast
       }
     });
   } else if (taxNumEl) {
-    taxNumEl.textContent = '47';
+    taxNumEl.textContent = String(taxRowsData.length ? taxRowsData[taxRowsData.length - 1].total : 0);
     if (taxClockEl) taxClockEl.textContent = 'by 21:30';
   }
 
@@ -4133,10 +4219,15 @@ cd szcast
       document.fonts.ready.then(function () { moveSlider(bar.querySelector('.seg-btn.is-active')); });
     }
     window.addEventListener('resize', function () { moveSlider(bar.querySelector('.seg-btn.is-active')); });
+    function markSelected(btn, selected) {
+      btn.classList.toggle('is-active', selected);
+      if (btn.getAttribute('role') === 'tab') btn.setAttribute('aria-selected', String(selected));
+      else if (btn.hasAttribute('aria-pressed')) btn.setAttribute('aria-pressed', String(selected));
+    }
     btns.forEach(function (btn) {
+      markSelected(btn, btn.classList.contains('is-active'));
       btn.addEventListener('click', function () {
-        btns.forEach(function (b) { b.classList.remove('is-active'); });
-        btn.classList.add('is-active');
+        btns.forEach(function (b) { markSelected(b, b === btn); });
         moveSlider(btn);
         if (onSelect) onSelect(btn);
       });
@@ -4196,6 +4287,7 @@ cd szcast
   var calcIcon = '<div style="width:24px;height:24px;border-radius:6px;background:#10b981;display:grid;place-items:center;font-size:13px;font-weight:800;color:#fff">=</div>';
   var emojiIcon = function (ch, bg) { return '<div style="width:24px;height:24px;border-radius:6px;background:' + bg + ';display:grid;place-items:center;font-size:14px">' + ch + '</div>'; };
 
+  var widgetIcon = '<div style="width:24px;height:24px;border-radius:6px;background:var(--accent-soft);display:grid;place-items:center;color:var(--accent)" aria-hidden="true"><svg width="70%" height="70%" viewBox="0 0 16 16" fill="currentColor"><rect width="7" height="7" rx="2"/><rect x="9" width="7" height="7" rx="2"/><rect y="9" width="16" height="7" rx="2"/></svg></div>';
   var scenarios = {
     chatgpt: {
       query: 'chatgpt',
@@ -4206,11 +4298,21 @@ cd szcast
         { icon: braveIcon, title: 'Brave Search', sub: 'search.brave.com/search', type: 'Search', big: 'Brave Search', meta: [['Website', 'search.brave.com'], ['Shortcut', '⌘ 1']] }
       ]
     },
-    math: {
-      query: '145 usd to inr',
-      section: 'Calculator · Currency · Units',
+    widgets: {
+      query: 'manage widgets',
+      section: 'Home Widgets',
       rows: [
-        { icon: calcIcon, title: '₹12,690.40 INR', sub: '145 US Dollars · Live exchange rate', type: 'Currency', big: '₹12,690.40', meta: [['Query', '145 USD to INR'], ['Updated', 'Live rates']] },
+        { icon: widgetIcon, title: 'Now Playing', sub: 'Control music from the launcher', type: 'Music', big: 'Morning Mix', meta: [['Track', 'First Light'], ['Playback', '1:12 of 3:30']] },
+        { icon: widgetIcon, title: 'Notes', sub: 'Open a recent note', type: 'Notes', big: 'Trip plan', meta: [['Next step', 'Book the train'], ['Updated', 'Today']] },
+        { icon: widgetIcon, title: 'Weather', sub: 'Check the forecast', type: 'Weather', big: '22 °C', meta: [['City', 'Kolkata'], ['Forecast', 'Partly cloudy']] }
+      ]
+    },
+    math: {
+      query: '100 usd to btc',
+      section: 'Calculator · Sample rates',
+      rows: [
+        { icon: calcIcon, title: '0.001 BTC', sub: '100 US dollars · Example rate', type: 'Crypto', big: '0.001 BTC', meta: [['Query', '100 USD to BTC'], ['Example', '1 BTC = $100,000']] },
+        { icon: calcIcon, title: '₹8,750 INR', sub: '100 US dollars · Example rate', type: 'Currency', big: '₹8,750', meta: [['Query', '100 USD to INR'], ['Example', '$1 = ₹87.50']] },
         { icon: calcIcon, title: '72 fahrenheit to celsius', sub: 'Instant unit conversion', type: 'Units', big: '22.22 °C', meta: [['Formula', '(72 − 32) × 5/9'], ['Copy', '⌘↵']] },
         { icon: calcIcon, title: '2:15 PM Tokyo · 10:45 AM IST', sub: 'World timezone comparison', type: 'Time', big: '+3h 30m', meta: [['Cities', 'Tokyo ↔ Bengaluru'], ['Mode', 'Offline']] }
       ]
@@ -4294,9 +4396,11 @@ cd szcast
   var liquidPill = document.getElementById('liquid-pill');
   var dictTimer = null;
   var dictStates = {
-    listening: { caption: 'Listening · Offline on Mac', paused: false, animate: function () { dictDoc.innerHTML = '<span style="color:var(--muted)">Listening smoothly — keeping your opening words and clearing room noise…</span>'; } },
+    listening: { paused: false, animate: function () {
+      dictDoc.textContent = 'Good news on timing. Let’s ship szcast 2.0.3 at three… actually, make that four thirty.';
+    } },
     repair: {
-      caption: 'Fixing spoken edit · Keeping opening sentence', paused: false,
+      paused: false,
       animate: function () {
         clearInterval(dictTimer);
         var frames = [
@@ -4309,17 +4413,31 @@ cd szcast
         dictTimer = setInterval(function () { step++; if (step < frames.length) dictDoc.innerHTML = frames[step]; else clearInterval(dictTimer); }, 720);
       }
     },
-    done: { caption: '✓ Ready and pasted into your app', paused: true, animate: function () { clearInterval(dictTimer); dictDoc.innerHTML = '<strong>Done (offline):</strong> “Good news on timing. Let’s ship szcast 2.0.3 at 4:30 PM.” — 154 WPM.'; } }
+    done: { paused: true, animate: function () { clearInterval(dictTimer); dictDoc.innerHTML = '<strong>Done (offline):</strong> “Good news on timing. Let’s ship szcast 2.0.3 at 4:30 PM.” — 154 WPM.'; } }
   };
-  initSegBar('dict-bar', function (btn) {
-    var s = dictStates[btn.getAttribute('data-dict')];
-    if (!s) return;
+  function renderDictation() {
+    clearInterval(dictTimer);
+    var instant = document.querySelector('#dict-mode-bar .is-active').dataset.dmode === 'instant';
+    var step = document.querySelector('#dict-bar .is-active').dataset.dict;
+    var state = dictStates[step];
+    var mode = instant ? 'Instant' : 'Accurate';
     liquidPill.classList.add('morphing');
     setTimeout(function () { liquidPill.classList.remove('morphing'); }, 260);
-    pillCap.textContent = s.caption;
-    waveBars.classList.toggle('is-paused', s.paused);
-    s.animate();
-  });
+    waveBars.classList.toggle('is-paused', state.paused);
+    if (step === 'listening') {
+      pillCap.textContent = instant ? 'Instant · Paste right away' : 'Accurate · Local spelling check';
+    } else {
+      pillCap.textContent = mode + (step === 'done' ? ' · Pasted' : ' · Correcting the time');
+    }
+    if (instant && step === 'repair') {
+      dictDoc.textContent = 'Good news on timing. Let’s ship szcast 2.0.3 at 4:30 PM.';
+    } else {
+      state.animate();
+    }
+  }
+  initSegBar('dict-mode-bar', renderDictation);
+  initSegBar('dict-bar', renderDictation);
+  renderDictation();
 
   var vpProfiles = [
     ['Speed Demon', '154 WPM · Peak in Notes'],
@@ -4391,11 +4509,30 @@ cd szcast
   function setVaultLocked(locked) {
     if (!vaultStage || !vaultToggle) return;
     vaultStage.classList.toggle('is-locked', locked);
+    vaultStage.querySelector('.vault-body').inert = locked;
+    vaultStage.querySelector('.touch-veil').inert = !locked;
+    if (locked) {
+      vaultRows.forEach(function (row) {
+        var mask = row.querySelector('.v-secret');
+        mask.textContent = mask.dataset.mask;
+        row.querySelector('[data-vault-reveal]').textContent = 'Show';
+      });
+    }
     vaultToggle.textContent = locked ? 'Unlock Demo' : 'Lock Demo';
   }
   if (touchUnlock) touchUnlock.addEventListener('click', function () { setVaultLocked(false); });
   if (vaultToggle) vaultToggle.addEventListener('click', function () { setVaultLocked(!vaultStage.classList.contains('is-locked')); });
   setVaultLocked(true);
+  initSegBar('vault-kind-bar', function (btn) {
+    var bitwarden = btn.dataset.vkind === 'bitwarden';
+    document.getElementById('vault-lbl').textContent = bitwarden ? 'Bitwarden · Demo' : 'KeeSZ · Demo';
+    vaultRows.forEach(function (row) {
+      row.querySelector('.v-row-title').textContent = bitwarden ? row.dataset.bwTitle : row.dataset.keeszTitle;
+      row.querySelector('.v-row-sub').textContent = bitwarden ? row.dataset.bwSub : row.dataset.keeszSub;
+    });
+    vaultFolders[0].click();
+    setVaultLocked(true);
+  });
   vaultFolders.forEach(function (chip) {
     chip.addEventListener('click', function () {
       var folder = chip.getAttribute('data-folder');
