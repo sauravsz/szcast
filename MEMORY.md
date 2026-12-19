@@ -28,11 +28,15 @@ Standalone root repository (`sauravsz/szcast`). Clone: `AIOS — 2. Areas/Github
 - `./Scripts/benchmark-dictation.sh --ci` — synthetic 30s DSP + Mel + NLP/hotword RTF & latency check.
 
 ## Active State & Next Steps
+- **Public docs:** README and https://szcast.vercel.app/ reflect 2.0.3 (`c215ba07`). Check Vercel CLI connectivity before the next manual deploy.
 - **Clean Release Live (`v2.0.3`):** Signed Release (`Szcast Self-Signed`, `2.0.3`) installed at `/Applications/szcast.app` (`PID 99911`). Upstream radar baselines at `.enviouswispr-synced` (`64031fc9`, 57 new upstream commits fetched on `EnviousWispr` `origin/main` `4404c59b` unreviewed) and `.macparakeet-synced` (`0c63fca5`), with Tinycast kept excluded per `7b389d31`.
 
 - **Source checkpoint:** Wave 8 (Batches 5.4 and 6.5, plus Phase 5 and Phase 6 exits) verified (`w08-v01`), reviewed (`ACCEPT` on both), and committed on `main` (`79d55f34` for 5.4, `eee2047b` for 6.5), plus `release: v2.0.3` (`Changelog203` banner, in-app changelog, `README.md`, `site/index.html`, `build/szcast-2.0.3.{dmg,zip}`), keeping `docs/development-plan/02-PROGRESS.md` at `19/32` closed (`13` remaining across Waves 9–18). Production `contextEnvironment` in `AppCore.swift` stays `nil` (off) pending separate rollout/live approval. Next: **Wave 9** (`7.1` Clipboard ownership and search + `7.3` Note persistence and recovery) when authorized.
 
 ## Session History (Day-Wise / Session-Wise)
+
+### 2026-12-19 — Session 4 (12:06) · szcast 2.0.3 README and website
+- Pushed `c215ba07` to `main` with release highlights and functional widget, currency, dictation and fictional vault previews. Vercel CLI reported a fetch failure; the Git integration deployed successfully. Verified the GitHub README blob, live HTML hash, banner and interactions at 1440px and 390px.
 
 ### 2026-12-19 — Session 3 (11:40) · `szcast 2.0.3` (`v2.0.3`) Signed Release, Website & GitHub Release
 - Restored `Code Signing` trust on `"Szcast Self-Signed"` (`A084080A1F651DBCECE40AF6CDA6D01A2E300A3A`) in `login.keychain-db`.
