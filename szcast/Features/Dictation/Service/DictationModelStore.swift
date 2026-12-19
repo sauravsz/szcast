@@ -35,16 +35,30 @@ final class DictationModelStore {
     private(set) var installedSupportModels: Set<DictationSupportModel> = []
     private(set) var isPrewarming = false
     private(set) var customDirectories: [DictationModel: URL] = [:]
+    struct ReleaseSchedule: Equatable {
+        let epoch: UInt64
+        let workerID: UUID
+        let preference: DictationIdleRelease
+        let deadline: ContinuousClock.Instant
+    }
+
     @ObservationIgnored private var worker: DictationWorker?
     @ObservationIgnored private var releaseTask: Task<Void, Never>?
+    @ObservationIgnored private var releaseEpoch: UInt64 = 0
+    @ObservationIgnored private var activeReleaseSchedule: ReleaseSchedule?
+    @ObservationIgnored private var releasingTask: Task<Void, Never>?
+    @ObservationIgnored private var releasingID = UUID()
     @ObservationIgnored private var prewarmTask: Task<Void, Never>?
     @ObservationIgnored private var prewarmID = UUID()
+    @ObservationIgnored private var ensureDownloadTask: Task<Void, Never>?
+    @ObservationIgnored private var isTerminated = false
     @ObservationIgnored private var idleRelease: DictationIdleRelease
     @ObservationIgnored private var downloadTask: Task<Void, Error>?
     @ObservationIgnored private var downloadID: UUID?
     @ObservationIgnored private var supportDownloadTask: Task<Void, Error>?
     @ObservationIgnored private var supportDownloadID: UUID?
     @ObservationIgnored private let tokenProvider: (@Sendable () -> String?)?
+    @ObservationIgnored private let releaseDelayOverride: Duration?
     @ObservationIgnored private var memoryMonitor: MemoryPressureMonitor?
     private let root: URL
     private let makeWorker: () throws -> DictationWorker
@@ -52,6 +66,11 @@ final class DictationModelStore {
     var isWorkerRunning: Bool {
         worker?.isRunning == true
     }
+
+    var releaseEpochForTesting: UInt64 { releaseEpoch }
+    var hasPendingReleaseTimerForTesting: Bool { releaseTask != nil }
+    var activeWorkerIdentityForTesting: UUID? { worker?.id }
+    var activeReleaseScheduleForTesting: ReleaseSchedule? { activeReleaseSchedule }
 
     private func getOrMakeWorker() throws -> DictationWorker {
         if let worker = self.worker, worker.isRunning {
@@ -65,11 +84,13 @@ final class DictationModelStore {
     init(
         idleRelease: DictationIdleRelease,
         root: URL = AppPaths.caches().appending(path: "Dictation"),
+        releaseDelayOverride: Duration? = nil,
         makeWorker: @escaping () throws -> DictationWorker = { try DictationWorker() },
         tokenProvider: (@Sendable () -> String?)? = nil
     ) {
         self.idleRelease = idleRelease
         self.root = root
+        self.releaseDelayOverride = releaseDelayOverride
         self.makeWorker = makeWorker
         self.tokenProvider = tokenProvider
         if let saved = UserDefaults.standard.dictionary(forKey: Self.customFoldersDefaultsKey) as? [String: String] {
@@ -84,11 +105,73 @@ final class DictationModelStore {
         refreshInstalledModels()
         self.memoryMonitor = MemoryPressureMonitor { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self, !self.transcribing, !self.isPrewarming, self.worker != nil else { return }
-                Self.logger.notice("Releasing idle dictation worker under macOS memory pressure")
-                await self.release()
+                await self?.handleMemoryPressure()
             }
         }
+    }
+
+    func handleMemoryPressure() async {
+        guard !isTerminated,
+            !transcribing,
+            !isPrewarming,
+            downloading == nil,
+            downloadingSupport == nil,
+            removing == nil,
+            removingSupport == nil,
+            worker != nil
+        else { return }
+        Self.logger.notice("Releasing idle dictation worker under macOS memory pressure")
+        await release()
+    }
+
+    func handleWillSleep() {
+        invalidateReleaseSchedule()
+        guard !isTerminated,
+            !transcribing,
+            !isPrewarming,
+            downloading == nil,
+            downloadingSupport == nil,
+            worker != nil
+        else { return }
+        Task { @MainActor [weak self] in
+            guard let self,
+                !self.isTerminated,
+                !self.transcribing,
+                !self.isPrewarming,
+                self.downloading == nil,
+                self.downloadingSupport == nil
+            else { return }
+            await self.release()
+        }
+    }
+
+    func handleDidWake() {
+        guard !isTerminated else { return }
+        guard let worker = self.worker, worker.isRunning else {
+            invalidateReleaseSchedule()
+            return
+        }
+        guard idleRelease != .never,
+            !transcribing,
+            !isPrewarming,
+            downloading == nil,
+            downloadingSupport == nil
+        else {
+            invalidateReleaseSchedule()
+            return
+        }
+        if let schedule = activeReleaseSchedule,
+            schedule.epoch == releaseEpoch,
+            schedule.workerID == worker.id,
+            schedule.preference == idleRelease,
+            schedule.deadline <= ContinuousClock.now
+        {
+            Task { @MainActor [weak self] in
+                await self?.release(ifMatching: worker, expectedEpoch: schedule.epoch)
+            }
+            return
+        }
+        scheduleRelease()
     }
 
     func setCustomDirectory(_ directory: URL?, for model: DictationModel) {
@@ -108,12 +191,16 @@ final class DictationModelStore {
 
     func setIdleRelease(_ option: DictationIdleRelease) {
         idleRelease = option
-        if worker != nil, !transcribing {
-            scheduleRelease()
-        } else {
-            releaseTask?.cancel()
-            releaseTask = nil
-        }
+        invalidateReleaseSchedule()
+        guard !isTerminated,
+            worker != nil,
+            !transcribing,
+            !isPrewarming,
+            downloading == nil,
+            downloadingSupport == nil,
+            option != .never
+        else { return }
+        scheduleRelease()
     }
 
     func isInstalled(_ model: DictationModel) -> Bool {
@@ -226,23 +313,29 @@ final class DictationModelStore {
         diarizeSpeakers: Int? = nil
     ) async throws -> TimedTranscript {
         try Task.checkCancellation()
+        guard !isTerminated else { throw CancellationError() }
         guard !samples.isEmpty else { return TimedTranscript(text: "") }
         guard !transcribing, removing != model else { throw Failure.busy }
         guard isInstalled(model) else { throw Failure.notInstalled }
-        releaseTask?.cancel()
-        releaseTask = nil
+        invalidateReleaseSchedule()
         transcribing = true
-        defer { transcribing = false; scheduleRelease() }
+        defer {
+            transcribing = false
+            if !isTerminated { scheduleRelease() }
+        }
 
         if let task = prewarmTask {
             await task.value
         }
+        invalidateReleaseSchedule()
+        guard !isTerminated else { throw CancellationError() }
 
         do {
             if loadedModel != model || worker?.isRunning != true {
                 await release()
             }
             try Task.checkCancellation()
+            guard !isTerminated else { throw CancellationError() }
             var worker = try getOrMakeWorker()
             let vadDir = useVAD ? supportDirectoryIfInstalled(.sileroVAD) : nil
             let diarDir = diarizeSpeakers != nil ? supportDirectoryIfInstalled(.speakerDiarization) : nil
@@ -416,13 +509,17 @@ final class DictationModelStore {
     }
 
     func ensurePrewarmed(_ model: DictationModel) {
+        guard !isTerminated else { return }
         refreshInstalledModels()
         if isInstalled(model) {
             prewarm(model)
         } else {
-            Task { [weak self] in
-                guard let self else { return }
+            guard downloading == nil, ensureDownloadTask == nil else { return }
+            ensureDownloadTask = Task { [weak self] in
+                defer { self?.ensureDownloadTask = nil }
+                guard let self, !self.isTerminated, !Task.isCancelled else { return }
                 try? await self.download(model)
+                guard !self.isTerminated, !Task.isCancelled else { return }
                 self.refreshInstalledModels()
                 if self.isInstalled(model) {
                     self.prewarm(model)
@@ -432,9 +529,8 @@ final class DictationModelStore {
     }
 
     func prewarm(_ model: DictationModel) {
-        guard isInstalled(model), !transcribing else { return }
-        releaseTask?.cancel()
-        releaseTask = nil
+        invalidateReleaseSchedule()
+        guard !isTerminated, isInstalled(model), !transcribing else { return }
         if loadedModel == model, let worker = self.worker, worker.isRunning {
             isPrewarming = false
             scheduleRelease()
@@ -444,19 +540,24 @@ final class DictationModelStore {
         prewarmID = id
         let previousTask = prewarmTask
         previousTask?.cancel()
-        if loadedModel != model {
-            let oldWorker = self.worker
+        let switchingWorker = loadedModel != model ? self.worker : nil
+        if switchingWorker != nil {
             self.worker = nil
             self.loadedModel = nil
-            oldWorker?.terminate()
-            if let oldWorker {
-                Task.detached(priority: .utility) { await oldWorker.stop() }
-            }
+            switchingWorker?.terminate()
         }
         isPrewarming = true
         prewarmTask = Task { [weak self] in
             _ = await previousTask?.value
-            guard let self, self.prewarmID == id, !self.transcribing, !Task.isCancelled else {
+            if let switchingWorker {
+                await Task.detached(priority: .utility) { await switchingWorker.stop() }.value
+            }
+            guard let self,
+                self.prewarmID == id,
+                !self.isTerminated,
+                !self.transcribing,
+                !Task.isCancelled
+            else {
                 if let self, self.prewarmID == id {
                     self.isPrewarming = false
                     self.prewarmTask = nil
@@ -470,6 +571,12 @@ final class DictationModelStore {
                 }
             }
             do {
+                if let activeStop = self.releasingTask {
+                    await activeStop.value
+                }
+                guard self.prewarmID == id, !self.isTerminated, !self.transcribing, !Task.isCancelled else {
+                    return
+                }
                 let worker = try self.getOrMakeWorker()
                 if self.loadedModel != model {
                     let request = DictationWire.Request(
@@ -481,14 +588,19 @@ final class DictationModelStore {
                         prewarmOnly: true
                     )
                     _ = try await worker.transcribeTimed([], request: request) { [weak self] in
-                        guard let self, self.prewarmID == id, self.worker === worker else { return }
+                        guard let self,
+                            self.prewarmID == id,
+                            !self.isTerminated,
+                            self.worker === worker
+                        else { return }
                         self.loadedModel = model
                     }
-                    if self.prewarmID == id, self.worker === worker {
+                    if self.prewarmID == id, !self.isTerminated, self.worker === worker {
                         self.loadedModel = model
                     }
                 }
-                if self.prewarmID == id {
+                if self.prewarmID == id, !self.isTerminated, !self.transcribing, self.worker === worker {
+                    self.isPrewarming = false
                     self.scheduleRelease()
                 }
             } catch is CancellationError {
@@ -496,8 +608,10 @@ final class DictationModelStore {
             } catch {
                 if self.prewarmID == id {
                     let staleWorker = self.worker
-                    self.worker = nil
-                    self.loadedModel = nil
+                    if self.worker === staleWorker {
+                        self.worker = nil
+                        self.loadedModel = nil
+                    }
                     staleWorker?.terminate()
                     if let staleWorker {
                         Task.detached(priority: .utility) { await staleWorker.stop() }
@@ -508,23 +622,66 @@ final class DictationModelStore {
     }
 
     func release() async {
-        releaseTask?.cancel()
-        releaseTask = nil
+        invalidateReleaseSchedule()
         prewarmID = UUID()
         prewarmTask?.cancel()
         prewarmTask = nil
         isPrewarming = false
-        let worker = self.worker
-        self.worker = nil
-        loadedModel = nil
-        if let worker {
-            await Task.detached(priority: .utility) {
-                await worker.stop()
-            }.value
+        await stopWorker(matching: nil)
+    }
+
+    private func release(ifMatching expectedWorker: DictationWorker, expectedEpoch: UInt64) async {
+        guard !isTerminated,
+            releaseEpoch == expectedEpoch,
+            idleRelease != .never,
+            !transcribing,
+            !isPrewarming,
+            downloading == nil,
+            downloadingSupport == nil,
+            removing == nil,
+            removingSupport == nil,
+            self.worker === expectedWorker
+        else { return }
+        invalidateReleaseSchedule()
+        await stopWorker(matching: expectedWorker)
+    }
+
+    private func stopWorker(matching expectedWorker: DictationWorker?) async {
+        let target: DictationWorker?
+        if let expectedWorker {
+            guard self.worker === expectedWorker else { return }
+            target = expectedWorker
+        } else {
+            target = self.worker
         }
+        let priorStop = releasingTask
+        if let target, self.worker === target {
+            self.worker = nil
+            self.loadedModel = nil
+        }
+        guard target != nil || priorStop != nil else { return }
+        let stopID = UUID()
+        releasingID = stopID
+        let stopTask = Task { [weak self] in
+            await priorStop?.value
+            if let target {
+                await Task.detached(priority: .utility) {
+                    await target.stop()
+                }.value
+            }
+            if let self, self.releasingID == stopID {
+                self.releasingTask = nil
+            }
+        }
+        releasingTask = stopTask
+        await stopTask.value
     }
 
     func stop() async {
+        isTerminated = true
+        invalidateReleaseSchedule()
+        ensureDownloadTask?.cancel()
+        ensureDownloadTask = nil
         downloadTask?.cancel()
         supportDownloadTask?.cancel()
         try? await downloadTask?.value
@@ -533,21 +690,72 @@ final class DictationModelStore {
     }
 
     func prepareForTermination() {
+        isTerminated = true
+        invalidateReleaseSchedule()
+        prewarmID = UUID()
+        ensureDownloadTask?.cancel()
+        ensureDownloadTask = nil
         downloadTask?.cancel()
         supportDownloadTask?.cancel()
         prewarmTask?.cancel()
-        worker?.terminate()
+        prewarmTask = nil
+        isPrewarming = false
+        memoryMonitor = nil
+        let activeWorker = worker
+        worker = nil
+        loadedModel = nil
+        activeWorker?.terminate()
+    }
+
+    private func invalidateReleaseSchedule() {
+        releaseEpoch &+= 1
+        releaseTask?.cancel()
+        releaseTask = nil
+        activeReleaseSchedule = nil
     }
 
     private func scheduleRelease() {
-        releaseTask?.cancel()
-        guard worker != nil, idleRelease != .never else { releaseTask = nil; return }
-        let interval = Duration.seconds(idleRelease.rawValue * 60)
+        invalidateReleaseSchedule()
+        guard !isTerminated,
+            let worker = self.worker,
+            worker.isRunning,
+            idleRelease != .never,
+            !transcribing,
+            !isPrewarming,
+            downloading == nil,
+            downloadingSupport == nil,
+            removing == nil,
+            removingSupport == nil
+        else { return }
+        let interval = releaseDelayOverride ?? Duration.seconds(idleRelease.rawValue * 60)
+        let schedule = ReleaseSchedule(
+            epoch: releaseEpoch,
+            workerID: worker.id,
+            preference: idleRelease,
+            deadline: ContinuousClock.now + interval)
+        activeReleaseSchedule = schedule
+        let tolerance: Duration = releaseDelayOverride == nil ? .seconds(1) : .milliseconds(5)
         releaseTask = Task { [weak self] in
-            try? await Task.sleep(for: interval, tolerance: .seconds(1))
-            guard !Task.isCancelled else { return }
-            guard let self, !self.transcribing else { return }
-            await self.release()
+            if interval > .zero {
+                try? await Task.sleep(for: interval, tolerance: tolerance)
+            }
+            guard !Task.isCancelled,
+                let self,
+                !self.isTerminated,
+                self.activeReleaseSchedule == schedule,
+                self.releaseEpoch == schedule.epoch,
+                self.idleRelease == schedule.preference,
+                self.idleRelease != .never,
+                !self.transcribing,
+                !self.isPrewarming,
+                self.downloading == nil,
+                self.downloadingSupport == nil,
+                self.removing == nil,
+                self.removingSupport == nil,
+                let currentWorker = self.worker,
+                currentWorker.id == schedule.workerID
+            else { return }
+            await self.release(ifMatching: currentWorker, expectedEpoch: schedule.epoch)
         }
     }
 

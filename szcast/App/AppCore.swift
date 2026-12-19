@@ -30,11 +30,15 @@ final class AppCore {
     let textInjector: TextInjector
     let hotKeys = HotKeyManager()
     let dictationAudioDucker = DictationAudioDucker()
-    @ObservationIgnored private(set) lazy var dictationModels =
-        DictationModelStore(
+    @ObservationIgnored private var didCreateDictationModels = false
+    @ObservationIgnored private(set) lazy var dictationModels: DictationModelStore = {
+        didCreateDictationModels = true
+        return DictationModelStore(
             idleRelease: settings.dictationIdleRelease,
             tokenProvider: { try? KeychainSecretStore.huggingFaceToken.secret(for: "default") }
         )
+    }()
+    @ObservationIgnored private var sleepWakeObservers: [NSObjectProtocol] = []
     @ObservationIgnored private(set) lazy var hyperKey = HyperKeyManager(
         settings: settings, hotKeys: hotKeys)
     @ObservationIgnored private lazy var dictationKey = DictationKeyManager(hotKeys: hotKeys)
@@ -895,6 +899,7 @@ final class AppCore {
             snippetCoordinator.applySnippetsLauncherPresence()
 
             observeFeatureSwitches()
+            observeSleepAndWake()
 
             dictationCoordinator.macVocabularySourceProvider = { [weak self] in
                 guard let self else { return .init() }
@@ -1111,10 +1116,17 @@ final class AppCore {
     }
 
     func prepareForTermination() {
+        for observer in sleepWakeObservers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+        sleepWakeObservers.removeAll()
         if didCreateDictationCoordinator || settings.dictationEnabled {
             dictationCoordinator.prepareForTermination()
+        } else if didCreateDictationModels {
+            dictationModels.prepareForTermination()
         }
         DictationLlamaServerManager.shared.stop()
+        fileIndexer.prepareForTermination()
         settingsFile?.flush()
         clipboardTextIndexer?.stop()
         // HID remaps first: they outlive the process.
@@ -1142,6 +1154,28 @@ final class AppCore {
         installedAI.stop()
         updateCoordinator.installStagedUpdate()
         if relaunchRequested { RelaunchRunner.relaunchAfterExit(Bundle.main.bundleURL) }
+    }
+
+    private func observeSleepAndWake() {
+        guard sleepWakeObservers.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        let sleepObserver = center.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.didCreateDictationModels else { return }
+                self.dictationModels.handleWillSleep()
+            }
+        }
+        let wakeObserver = center.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.didCreateDictationModels else { return }
+                self.dictationModels.handleDidWake()
+            }
+        }
+        sleepWakeObservers = [sleepObserver, wakeObserver]
     }
 
     /// Only the tool whose own path or variables changed is checked again; the rest keep running.

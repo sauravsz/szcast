@@ -2,6 +2,7 @@ import Foundation
 import Synchronization
 
 final class DictationWorker: Sendable {
+    let id = UUID()
     private let process: Process
     private let input: FileHandle
     private let output: FileHandle

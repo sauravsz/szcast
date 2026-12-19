@@ -81,6 +81,13 @@ nonisolated enum ClipboardTextWorker {
 
     /// `terminate()` traps on a process that never launched, so the state has to be asked first.
     private static func terminate(_ process: Process) {
-        if process.isRunning { process.terminate() }
+        guard process.isRunning else { return }
+        let pid = process.processIdentifier
+        process.terminate()
+        queue.asyncAfter(deadline: .now() + 0.3) {
+            if process.isRunning, process.processIdentifier == pid {
+                kill(pid, SIGKILL)
+            }
+        }
     }
 }

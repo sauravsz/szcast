@@ -106,6 +106,7 @@ struct ClipboardTextTests {
         try await searchAndLifetime(in: directory)
         try await scheduling(in: directory)
         try await retryFailures(in: directory)
+        try await workerProcessGuards(in: directory)
         print("\(passes)/\(passes + failures) passed")
         if failures > 0 { exit(1) }
     }
@@ -365,6 +366,45 @@ struct ClipboardTextTests {
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         context.textPosition = origin
         CTLineDraw(line, context)
+    }
+
+    static func workerProcessGuards(in directory: URL) async throws {
+        let okHelper = directory.appendingPathComponent("helper-ok.sh")
+        try Data("#!/bin/sh\nprintf 'WORKER OK 9182'\n".utf8).write(to: okHelper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: okHelper.path)
+        let extracted = try await ClipboardTextWorker.extract(
+            at: URL(fileURLWithPath: "/tmp/doc.png"), isPDF: false, executable: okHelper,
+            timeout: .seconds(5))
+        expect(extracted == "WORKER OK 9182", "ClipboardTextWorker reads bounded helper output")
+
+        let bigHelper = directory.appendingPathComponent("helper-big.sh")
+        try Data("#!/bin/sh\nhead -c 36000 /dev/zero | tr '\\0' 'A'\n".utf8).write(to: bigHelper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bigHelper.path)
+        do {
+            _ = try await ClipboardTextWorker.extract(
+                at: URL(fileURLWithPath: "/tmp/big.png"), isPDF: false, executable: bigHelper,
+                timeout: .seconds(5))
+            expect(false, "ClipboardTextWorker rejects >32000-byte output")
+        } catch ClipboardTextWorker.Failure.outputLimit {
+            expect(true, "ClipboardTextWorker rejects >32000-byte output")
+        }
+
+        let hangHelper = directory.appendingPathComponent("helper-hang.sh")
+        try Data("#!/bin/sh\nsleep 10\n".utf8).write(to: hangHelper)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hangHelper.path)
+        let hung = Task.detached {
+            try await ClipboardTextWorker.extract(
+                at: URL(fileURLWithPath: "/tmp/hang.png"), isPDF: false, executable: hangHelper,
+                timeout: .seconds(5))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        hung.cancel()
+        do {
+            _ = try await hung.value
+            expect(false, "ClipboardTextWorker cancellation terminates hung helper")
+        } catch is CancellationError {
+            expect(true, "ClipboardTextWorker cancellation terminates hung helper")
+        }
     }
 
     static func expect(_ condition: Bool, _ message: String) {

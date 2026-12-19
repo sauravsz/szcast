@@ -109,8 +109,124 @@ struct DictationWorkerTest {
             fatalError("Model removal retained files or a loaded helper")
         }
         await store.stop()
+        try await testReleaseLifecycleAndGuards(
+            executable: executable, root: root, testRoot: root.appending(path: "release-lifecycle"))
         try await testDownload(root: root.appending(path: "downloads"))
         print("Dictation worker reuse, switching, removal, cancellation and broken pipes passed")
+    }
+
+    @MainActor
+    private static func testReleaseLifecycleAndGuards(
+        executable: URL, root _: URL, testRoot: URL
+    ) async throws {
+        for model in DictationModel.allCases {
+            let directory = testRoot.appending(path: model.folderName)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for name in model.requiredFiles {
+                let target = directory.appending(path: name)
+                try FileManager.default.createDirectory(
+                    at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data([0]).write(to: target)
+            }
+        }
+        // 1. Expired timer for worker A after worker B starts keeps worker B alive.
+        var spawned = 0
+        let epochStore = DictationModelStore(
+            idleRelease: .oneMinute,
+            root: testRoot,
+            releaseDelayOverride: .milliseconds(80)
+        ) {
+            spawned += 1
+            return try DictationWorker(executable: executable, arguments: ["--fixture"])
+        }
+        _ = try await epochStore.transcribeTimed([0], model: .redux)
+        let epochAfterA = epochStore.releaseEpochForTesting
+        let workerAID = epochStore.activeWorkerIdentityForTesting
+        guard workerAID != nil, epochStore.hasPendingReleaseTimerForTesting else {
+            fatalError("Expected armed release timer after transcribeTimed")
+        }
+        // Wait partway through timer A, then switch models to spawn worker B before timer A expires.
+        try await Task.sleep(for: .milliseconds(35))
+        _ = try await epochStore.transcribeTimed([0], model: .ultra)
+        let epochAfterB = epochStore.releaseEpochForTesting
+        let workerBID = epochStore.activeWorkerIdentityForTesting
+        guard epochAfterB > epochAfterA, workerBID != nil, workerBID != workerAID else {
+            fatalError("Model switch did not advance release epoch and spawn worker B")
+        }
+        // Wait past timer A's original deadline while B has a fresh 80 ms timer -> wait 55 ms only.
+        try await Task.sleep(for: .milliseconds(55))
+        guard epochStore.activeWorkerIdentityForTesting == workerBID, epochStore.isWorkerRunning else {
+            fatalError("Stale timer A released worker B")
+        }
+        // 2. Switching idleRelease to .never invalidates timer B and causes zero idle releases.
+        let epochBeforeNever = epochStore.releaseEpochForTesting
+        epochStore.setIdleRelease(.never)
+        guard epochStore.releaseEpochForTesting > epochBeforeNever,
+            !epochStore.hasPendingReleaseTimerForTesting
+        else {
+            fatalError("setIdleRelease(.never) did not invalidate pending timer")
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        guard epochStore.isWorkerRunning, epochStore.activeWorkerIdentityForTesting == workerBID else {
+            fatalError(".never preference released worker while idle")
+        }
+        // 3. Repeated wake does not multiply helpers or release under .never.
+        epochStore.handleDidWake()
+        epochStore.handleDidWake()
+        guard spawned == 2, epochStore.isWorkerRunning, !epochStore.hasPendingReleaseTimerForTesting else {
+            fatalError("Repeated wake under .never multiplied helpers or armed timer")
+        }
+        // 4. Arming 1-minute release and waiting lets idle timer release cleanly.
+        epochStore.setIdleRelease(.oneMinute)
+        guard epochStore.hasPendingReleaseTimerForTesting else {
+            fatalError("Re-enabling idle release did not arm timer")
+        }
+        try await Task.sleep(for: .milliseconds(160))
+        guard !epochStore.isWorkerRunning, epochStore.activeWorkerIdentityForTesting == nil else {
+            fatalError("Idle release timer did not release idle worker")
+        }
+        // 5. Repeated prewarm start/cancel/restart and sleep/memory pressure leave at most 1 helper.
+        var cycleWorkers = 0
+        let cycleStore = DictationModelStore(
+            idleRelease: .oneMinute,
+            root: testRoot,
+            releaseDelayOverride: .milliseconds(120)
+        ) {
+            cycleWorkers += 1
+            return try DictationWorker(executable: executable, arguments: ["--fixture"])
+        }
+        cycleStore.prewarm(.redux)
+        cycleStore.prewarm(.ultra)
+        cycleStore.prewarm(.redux)
+        for _ in 0..<40 where cycleStore.isPrewarming {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard cycleStore.loadedModel == .redux, cycleStore.isWorkerRunning else {
+            fatalError("Rapid prewarm start/cancel/restart left broken worker state")
+        }
+        let prewarmedWorker = cycleStore.activeWorkerIdentityForTesting
+        cycleStore.handleDidWake()
+        guard cycleStore.activeWorkerIdentityForTesting == prewarmedWorker else {
+            fatalError("Wake respawned a duplicate worker")
+        }
+        await cycleStore.handleMemoryPressure()
+        guard !cycleStore.isWorkerRunning, cycleStore.activeWorkerIdentityForTesting == nil else {
+            fatalError("Memory pressure did not release idle worker")
+        }
+        // 6. prepareForTermination clears worker and pending release timer.
+        _ = try await cycleStore.transcribeTimed([0], model: .ultra)
+        guard cycleStore.isWorkerRunning, cycleStore.hasPendingReleaseTimerForTesting else {
+            fatalError("Expected active worker and timer before termination")
+        }
+        cycleStore.prepareForTermination()
+        guard !cycleStore.isWorkerRunning,
+            !cycleStore.hasPendingReleaseTimerForTesting,
+            cycleStore.activeWorkerIdentityForTesting == nil
+        else {
+            fatalError("prepareForTermination left active worker or release timer")
+        }
+        await epochStore.stop()
+        _ = testRoot
     }
 
     private static func testDownload(root: URL) async throws {

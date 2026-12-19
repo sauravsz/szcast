@@ -71,6 +71,16 @@ final class FileIndexer {
         build(after: .zero)
     }
 
+    func prepareForTermination() {
+        buildTask?.cancel()
+        buildTask = nil
+        liveRefresh?.cancel()
+        liveRefresh = nil
+        isRecentStale = false
+        watcher = nil
+        FileIndexBuild.terminateActiveProcess()
+    }
+
     private func activate() {
         guard isEnabled, let policy else { return }
         guard Permissions.hasFullDiskAccess() else {
@@ -346,13 +356,18 @@ private enum FileIndexBuild {
         }
     }
 
+    static func terminateActiveProcess() {
+        guard let active = activeProcess.current() else { return }
+        terminate(active)
+    }
+
     /// `terminate()` traps on a process that never launched, so the state has to be asked first.
     private static func terminate(_ process: Process) {
         guard process.isRunning else { return }
-        process.terminate()
         let pid = process.processIdentifier
+        process.terminate()
         queue.asyncAfter(deadline: .now() + 0.3) {
-            if process.isRunning {
+            if process.isRunning, process.processIdentifier == pid {
                 kill(pid, SIGKILL)
             }
         }
