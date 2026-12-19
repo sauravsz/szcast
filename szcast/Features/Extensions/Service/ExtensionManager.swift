@@ -122,6 +122,8 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     @ObservationIgnored private var backgroundGeneration = 0
     @ObservationIgnored private var backgroundTask: Task<Void, Never>?
     @ObservationIgnored private var refreshNowTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private(set) var lastRefreshRefusalForTesting: String?
+    var pendingRefreshNowCount: Int { refreshNowTasks.count }
     @ObservationIgnored private var runGeneration = 0
     @ObservationIgnored private var stoppingToken: UInt64 = 0
     @ObservationIgnored private var stoppingSession: Task<Void, Never>?
@@ -247,6 +249,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 storage: storage,
                 commandMetadata: commandMetadata,
                 supportDirectory: supportDirectory,
+                now: now,
                 makeExecution: { [weak self, weak coordinator] owner, command, type in
                     guard let self, let coordinator else { return nil }
                     let host = ExtensionMenuBarHost(
@@ -1019,15 +1022,17 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         else { return }
         let reference = ExtensionCommandRef(
             extensionName: owner.manifest.name, commandName: command.name)
+        let activeRefreshingCommand = backgroundRef?.entryID ?? refreshNowTasks.keys.first
         if let refusal = ExtensionRefreshPolicy.refreshNowRefusal(
-            foregroundRunning: running != nil,
-            refreshingCommand: backgroundRef?.entryID,
+            foregroundRunning: running != nil || stoppingSession != nil,
+            refreshingCommand: activeRefreshingCommand,
             command: reference.entryID)
         {
+            lastRefreshRefusalForTesting = refusal
             coordinator?.showHUD(refusal)
             return
         }
-        refreshNowTasks[reference.entryID]?.cancel()
+        lastRefreshRefusalForTesting = nil
         refreshNowTasks[reference.entryID] = Task { [weak self] in
             defer { self?.refreshNowTasks.removeValue(forKey: reference.entryID) }
             guard let self, self.isEnabled, self.extensionNamed(owner.manifest.name) != nil else {
@@ -1085,9 +1090,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     /// Due commands within one window fire as a batch, so close ticks share a single wakeup.
-    private func runDueBackgroundCommands() async {
-        guard running == nil, backgroundSessionID == nil else { return }
-        let now = Date()
+    func runDueBackgroundCommands() async {
+        guard running == nil, backgroundSessionID == nil, refreshNowTasks.isEmpty else { return }
+        let currentTime = now()
         let due = schedulableCommands().filter { owner, command in
             let reference = ExtensionCommandRef(
                 extensionName: owner.manifest.name, commandName: command.name)
@@ -1095,9 +1100,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 extension: owner.manifest.name, command: command.name)
             guard metadata.backgroundEnabled, let interval = command.interval else { return false }
             return ExtensionRefreshPolicy.nextDue(
-                lastRun: metadata.lastRun, now: now, interval: interval,
+                lastRun: metadata.lastRun, now: currentTime, interval: interval,
                 consecutiveFailures: metadata.consecutiveFailures, entryID: reference.entryID)
-                <= now.addingTimeInterval(ExtensionRefreshPolicy.coalescingWindow)
+                <= currentTime.addingTimeInterval(ExtensionRefreshPolicy.coalescingWindow)
         }
         guard !due.isEmpty else { return }
         for (owner, command) in due {
@@ -1107,9 +1112,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     }
 
     /// Capped, so an install or a toggle surfaces without anyone restarting the loop.
-    private func nextBackgroundDelay() -> TimeInterval {
+    func nextBackgroundDelay() -> TimeInterval {
         guard running == nil else { return ExtensionRefreshPolicy.coalescingWindow }
-        let now = Date()
+        let currentTime = now()
         var delay = ExtensionRefreshPolicy.idleHeartbeat
         for (owner, command) in schedulableCommands() {
             let reference = ExtensionCommandRef(
@@ -1118,9 +1123,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 extension: owner.manifest.name, command: command.name)
             guard metadata.backgroundEnabled, let interval = command.interval else { continue }
             let due = ExtensionRefreshPolicy.nextDue(
-                lastRun: metadata.lastRun, now: now, interval: interval,
+                lastRun: metadata.lastRun, now: currentTime, interval: interval,
                 consecutiveFailures: metadata.consecutiveFailures, entryID: reference.entryID)
-            delay = min(delay, max(due.timeIntervalSince(now), 5))
+            delay = min(delay, max(due.timeIntervalSince(currentTime), 5))
         }
         return delay
     }

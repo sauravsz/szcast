@@ -99,11 +99,129 @@ enum ExtensionFetchTests {
             let released = await waitForState(stateFile) { $0.opened >= 20 && $0.closed == $0.opened }
             expect(released, "discarding transient fetchers closes all HTTP connections")
             try await sharedRequests(url, stateFile: stateFile)
+            try await byteBudgetChecks(httpURL: url)
+            try pipeOversizeRejectionCheck()
             let sharedReleased = await waitForState(stateFile) { $0.closed == $0.opened }
             expect(sharedReleased, "shared transport closes its connections when its owner releases it")
             try await socketChecks(in: directory)
         } catch {
             expect(false, "HTTP fixture: \(error)")
+        }
+    }
+
+    private static func pipeOversizeRejectionCheck() throws {
+        let limit = 16 * 1024 * 1024
+        for (size, shouldAccept) in [(limit - 1, true), (limit, true), (limit + 1, false)] {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/head")
+            task.arguments = ["-c", "\(size)", "/dev/zero"]
+            let stdout = Pipe()
+            let stderr = Pipe()
+            task.standardInput = FileHandle.nullDevice
+            task.standardOutput = stdout
+            task.standardError = stderr
+            let exit = try task.runObservingExit()
+            let pid = task.processIdentifier
+            let child = ExtensionAsyncProcess.Child(
+                task: task, exit: exit, stdout: stdout, stderr: stderr)
+            if shouldAccept {
+                let result = try ExtensionAsyncProcess.run(
+                    child, owner: UUID(), timeout: 5_000, isShutDown: { false })
+                let decoded = Data(base64Encoded: result["stdout"] as? String ?? "") ?? Data()
+                expect(
+                    (result["status"] as? Int) == 0
+                        && decoded.count == size
+                        && !ExtensionAsyncProcess.isTracked(pid),
+                    "PipeAccumulator accepts size=\(size) child stdout and clears tracked pid")
+            } else {
+                do {
+                    _ = try ExtensionAsyncProcess.run(
+                        child, owner: UUID(), timeout: 5_000, isShutDown: { false })
+                    expect(
+                        false,
+                        "PipeAccumulator rejects size=\(size) (>16 MiB) child stdout instead of truncating")
+                } catch {
+                    let rejected: Bool =
+                        if case .outputLimitExceeded(let reportedLimit) =
+                            error as? ExtensionAsyncProcess.ProcessError
+                        {
+                            reportedLimit == limit
+                        } else {
+                            false
+                        }
+                    expect(
+                        rejected && !ExtensionAsyncProcess.isTracked(pid),
+                        "PipeAccumulator rejects size=\(size) child stdout with outputLimitExceeded and clears tracked pid")
+                }
+            }
+        }
+    }
+
+    private static func byteBudgetChecks(httpURL: String) async throws {
+        expect(
+            ExtensionFetcher.maxResponseBytes == 16 * 1024 * 1024,
+            "default fetch response cap matches 16 MiB transport limit")
+        let limit = 1_024
+        let fetcher = ExtensionFetcher(maxResponseBytes: limit)
+        for route in ["/bytes", "/bytes-chunked"] {
+            for (size, shouldAccept) in [(limit - 1, true), (limit, true), (limit + 1, false)] {
+                let spec = RenderValue.object(["url": .string("\(httpURL)\(route)?size=\(size)")])
+                if shouldAccept {
+                    let result = try await fetcher.request(spec)
+                    let body = Data(base64Encoded: result["bodyBase64"] as? String ?? "") ?? Data()
+                    expect(
+                        body.count == size && fetcher.activeRequestCount == 0,
+                        "HTTP \(route) size=\(size) accepted and released (active=\(fetcher.activeRequestCount))")
+                } else {
+                    do {
+                        _ = try await fetcher.request(spec)
+                        expect(false, "HTTP \(route) size=\(size) refuses oversize response")
+                    } catch {
+                        let isTooLarge: Bool =
+                            if case .responseTooLarge(let reported) = error as? ExtensionFetcher.FetchError {
+                                reported == limit
+                            } else {
+                                false
+                            }
+                        expect(
+                            isTooLarge && fetcher.activeRequestCount == 0,
+                            "HTTP \(route) size=\(size) refuses with explicit error and releases count")
+                    }
+                }
+            }
+        }
+    }
+
+    private static func socketByteBudgetChecks(socketPath: String) async throws {
+        let limit = 1_024
+        let fetcher = ExtensionFetcher(maxResponseBytes: limit)
+        for (size, shouldAccept) in [(limit - 1, true), (limit, true), (limit + 1, false)] {
+            let spec = RenderValue.object([
+                "url": .string("http://localhost/bytes?size=\(size)"),
+                "socketPath": .string(socketPath)
+            ])
+            if shouldAccept {
+                let result = try await fetcher.request(spec)
+                let body = Data(base64Encoded: result["bodyBase64"] as? String ?? "") ?? Data()
+                expect(
+                    body.count == size && fetcher.activeRequestCount == 0,
+                    "Unix socket size=\(size) accepted and released")
+            } else {
+                do {
+                    _ = try await fetcher.request(spec)
+                    expect(false, "Unix socket size=\(size) refuses oversize response")
+                } catch {
+                    let isTooLarge: Bool =
+                        if case .responseTooLarge(let reported) = error as? ExtensionFetcher.FetchError {
+                            reported == limit
+                        } else {
+                            false
+                        }
+                    expect(
+                        isTooLarge && fetcher.activeRequestCount == 0,
+                        "Unix socket size=\(size) refuses with explicit error and releases count")
+                }
+            }
         }
     }
 
@@ -180,6 +298,7 @@ enum ExtensionFetchTests {
         }
         let survivor = try await fetch("/images/json")
         expect(survivor["status"] as? Int == 201, "Unix transport remains usable after cancellation")
+        try await socketByteBudgetChecks(socketPath: socketPath)
         try await socketRuntimeCheck(directory: directory, socketPath: socketPath)
         expect(
             await waitForState(stateFile) { $0.opened == $0.closed },

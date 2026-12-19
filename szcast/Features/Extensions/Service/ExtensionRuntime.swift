@@ -58,23 +58,58 @@ final class ExtensionExecutionQueue: @unchecked Sendable {
 
 /// The one `JSContext` a command runs in; every touch is on `queue`, only values cross.
 final class ExtensionRuntime: @unchecked Sendable {
+    struct Limits: Equatable, Sendable {
+        let maxTimers: Int
+        let maxHostCalls: Int
+        let maxRenderBytes: Int
+        let maxQueuedRenders: Int
+
+        init(
+            maxTimers: Int = 64,
+            maxHostCalls: Int = 64,
+            maxRenderBytes: Int = 16 * 1024 * 1024,
+            maxQueuedRenders: Int = 32
+        ) {
+            self.maxTimers = max(1, maxTimers)
+            self.maxHostCalls = max(1, maxHostCalls)
+            self.maxRenderBytes = max(1, maxRenderBytes)
+            self.maxQueuedRenders = max(1, maxQueuedRenders)
+        }
+    }
+
+    struct BudgetTelemetry: Equatable, Sendable {
+        var queuedRenders = 0
+        var peakTimers = 0
+        var peakHostCalls = 0
+        var peakRenderBytes = 0
+        var peakQueuedRenders = 0
+        var rejectedTimers = 0
+        var rejectedHostCalls = 0
+        var rejectedRenders = 0
+        var rejectedQueuedRenders = 0
+    }
+
     private struct IdleWaiter {
         let id: UUID
         let continuation: CheckedContinuation<Void, Never>
     }
 
     private let queue: ExtensionExecutionQueue
+    private let limits: Limits
     private var context: JSContext?
     private var activeSessions: Set<String> = []
     private var timers: [String: DispatchSourceTimer] = [:]
     private var hostTasks: [String: Task<Void, Never>] = [:]
     private var hostGeneration = UUID()
     private var timerGeneration = UUID()
+    private var renderGeneration = UUID()
+    private var queuedRenders = 0
     private var idleWaiters: [IdleWaiter] = []
     private let nodeShims = ExtensionNodeShims()
 
     private let countsLock = NSLock()
     private var cachedCounts = (timers: 0, hostCalls: 0, idleWaiters: 0)
+    private var cachedBudget = BudgetTelemetry()
 
     private nonisolated(unsafe) static var cachedRuntimeSource: (url: URL, source: String)?
     private static let cacheLock = NSLock()
@@ -96,10 +131,16 @@ final class ExtensionRuntime: @unchecked Sendable {
     private let runtimeOverride: URL?
 
     /// `runtimeURL` overrides the bundled runtime; only the harness passes it.
-    init(hostAPI: ExtensionHostAPI, runtimeURL: URL? = nil, priority: DispatchQoS = .userInitiated) {
+    init(
+        hostAPI: ExtensionHostAPI,
+        runtimeURL: URL? = nil,
+        limits: Limits = Limits(),
+        priority: DispatchQoS = .userInitiated
+    ) {
         queue = ExtensionExecutionQueue(label: "com.sauravsz.szcast.extensions.js")
         self.hostAPI = hostAPI
         self.runtimeOverride = runtimeURL
+        self.limits = limits
     }
 
     @MainActor
@@ -113,10 +154,29 @@ final class ExtensionRuntime: @unchecked Sendable {
         return cachedCounts
     }
 
+    var budgetTelemetry: BudgetTelemetry {
+        countsLock.lock()
+        defer { countsLock.unlock() }
+        return cachedBudget
+    }
+
     private func publishCountsOnQueue() {
         let snapshot = (timers: timers.count, hostCalls: hostTasks.count, idleWaiters: idleWaiters.count)
         countsLock.lock()
         cachedCounts = snapshot
+        cachedBudget.queuedRenders = queuedRenders
+        cachedBudget.peakTimers = max(cachedBudget.peakTimers, snapshot.timers)
+        cachedBudget.peakHostCalls = max(cachedBudget.peakHostCalls, snapshot.hostCalls)
+        cachedBudget.peakQueuedRenders = max(cachedBudget.peakQueuedRenders, queuedRenders)
+        countsLock.unlock()
+    }
+
+    private func recordRejection(_ keyPath: WritableKeyPath<BudgetTelemetry, Int>, renderBytes: Int = 0) {
+        countsLock.lock()
+        cachedBudget[keyPath: keyPath] += 1
+        if renderBytes > 0 {
+            cachedBudget.peakRenderBytes = max(cachedBudget.peakRenderBytes, renderBytes)
+        }
         countsLock.unlock()
     }
 
@@ -324,12 +384,24 @@ final class ExtensionRuntime: @unchecked Sendable {
     // MARK: - Host call plumbing
 
     private func invokeAsync(callId: String, api: String, method: String, argsJSON: String) {
+        if hostTasks[callId] == nil, hostTasks.count >= limits.maxHostCalls {
+            recordRejection(\.rejectedHostCalls)
+            let message = "Concurrent host-call limit (\(limits.maxHostCalls)) exceeded."
+            report(level: "warning", message: message)
+            _ = context?.objectForKeyedSubscript("__szcast")?
+                .invokeMethod("settle", withArguments: [callId, false, message])
+            return
+        }
+        hostTasks[callId]?.cancel()
         // Decode to `RenderValue` here so only `Sendable` values reach the main actor.
         let arguments = RenderValue.arguments(from: argsJSON)
         let hostAPI = self.hostAPI
         let generation = self.hostGeneration
         hostTasks[callId] = Task { @MainActor [weak self] in
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else {
+                await self?.releaseHostCallOnCancellation(callId: callId, generation: generation)
+                return
+            }
             do {
                 let json = try await hostAPI.perform(
                     api: api, method: method, arguments: arguments)
@@ -341,6 +413,18 @@ final class ExtensionRuntime: @unchecked Sendable {
             }
         }
         publishCountsOnQueue()
+    }
+
+    private func releaseHostCallOnCancellation(callId: String, generation: UUID) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            queue.async {
+                defer { continuation.resume() }
+                guard generation == self.hostGeneration else { return }
+                self.hostTasks[callId] = nil
+                if self.hostTasks.isEmpty { self.resumeIdleWaiters() }
+                self.publishCountsOnQueue()
+            }
+        }
     }
 
     private func settle(callId: String, generation: UUID, ok: Bool, payload: String) async {
@@ -399,12 +483,47 @@ final class ExtensionRuntime: @unchecked Sendable {
 
     private func deliverRender(session: String, json: String) {
         guard let delegate else { return }
+        let byteCount = json.utf8.count
+        guard byteCount <= limits.maxRenderBytes else {
+            recordRejection(\.rejectedRenders, renderBytes: byteCount)
+            let message = "Render payload exceeded the \(limits.maxRenderBytes) byte limit."
+            report(level: "error", message: message)
+            Task { @MainActor in delegate.runtime(self, session: session, didFail: message) }
+            return
+        }
+        guard queuedRenders < limits.maxQueuedRenders else {
+            recordRejection(\.rejectedQueuedRenders)
+            let message = "Queued render limit (\(limits.maxQueuedRenders)) exceeded."
+            report(level: "warning", message: message)
+            Task { @MainActor in delegate.runtime(self, session: session, didFail: message) }
+            return
+        }
+        queuedRenders += 1
+        countsLock.lock()
+        cachedBudget.peakRenderBytes = max(cachedBudget.peakRenderBytes, byteCount)
+        countsLock.unlock()
+        publishCountsOnQueue()
+        let generation = renderGeneration
         // Parsing a large list is the expensive part, and it belongs off the main actor.
         guard let tree = RenderTree(json: json) else {
+            queuedRenders = max(0, queuedRenders - 1)
+            publishCountsOnQueue()
             report(level: "error", message: "Could not decode the render tree for \(session).")
             return
         }
-        Task { @MainActor in delegate.runtime(self, session: session, didRender: tree) }
+        Task { @MainActor [weak self] in
+            defer { self?.releaseQueuedRender(generation: generation) }
+            guard let self, !Task.isCancelled else { return }
+            delegate.runtime(self, session: session, didRender: tree)
+        }
+    }
+
+    private func releaseQueuedRender(generation: UUID) {
+        queue.async {
+            guard self.renderGeneration == generation else { return }
+            self.queuedRenders = max(0, self.queuedRenders - 1)
+            self.publishCountsOnQueue()
+        }
     }
 
     private func report(level: String, message: String) {
@@ -415,6 +534,16 @@ final class ExtensionRuntime: @unchecked Sendable {
     // MARK: - Timers
 
     private func startTimer(id: String, milliseconds: Double, repeats: Bool) {
+        guard milliseconds.isFinite, milliseconds >= 0 else {
+            recordRejection(\.rejectedTimers)
+            report(level: "error", message: "Rejected non-finite or negative timer delay.")
+            return
+        }
+        if timers[id] == nil, timers.count >= limits.maxTimers {
+            recordRejection(\.rejectedTimers)
+            report(level: "error", message: "Active timer limit (\(limits.maxTimers)) exceeded.")
+            return
+        }
         let timerGeneration = self.timerGeneration
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
         let interval = max(milliseconds, 0) / 1000
@@ -458,8 +587,10 @@ final class ExtensionRuntime: @unchecked Sendable {
         timers.removeAll()
         for task in hostTasks.values { task.cancel() }
         hostTasks.removeAll()
+        queuedRenders = 0
         hostGeneration = UUID()
         timerGeneration = UUID()
+        renderGeneration = UUID()
         resumeIdleWaiters()
         publishCountsOnQueue()
     }

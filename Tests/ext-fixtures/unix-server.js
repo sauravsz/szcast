@@ -30,6 +30,14 @@ const server = http.createServer(async (request, response) => {
     response.end();
     return;
   }
+  if (request.url && request.url.startsWith("/bytes")) {
+    const query = new URL(request.url, "http://127.0.0.1");
+    const size = Math.max(0, Number(query.searchParams.get("size") ?? "0") || 0);
+    const body = Buffer.alloc(size, 0x61);
+    response.writeHead(200, { "Content-Type": "application/octet-stream" });
+    response.end(body);
+    return;
+  }
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
   response.writeHead(request.url === "/missing" ? 404 : 201, {

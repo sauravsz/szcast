@@ -8,6 +8,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
     private let supportDirectory: URL
     private let executionTimeout: Duration
     private let showsStatusItems: Bool
+    private let now: @MainActor () -> Date
     private let makeExecution: (InstalledExtension, ExtensionCommand, ExtensionLaunchType) -> Execution?
     private let onError: (String, InstalledExtension, Bool) -> Void
     private var installed: [InstalledExtension] = []
@@ -64,6 +65,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
     init(
         storage: ExtensionStorage, commandMetadata: ExtensionCommandMetadataStore, supportDirectory: URL,
         executionTimeout: Duration = .seconds(60), showsStatusItems: Bool = true,
+        now: @escaping @MainActor () -> Date = Date.init,
         makeExecution: @escaping (InstalledExtension, ExtensionCommand, ExtensionLaunchType) -> Execution?,
         onError: @escaping (String, InstalledExtension, Bool) -> Void
     ) {
@@ -72,6 +74,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
         self.supportDirectory = supportDirectory
         self.executionTimeout = executionTimeout
         self.showsStatusItems = showsStatusItems
+        self.now = now
         self.makeExecution = makeExecution
         self.onError = onError
     }
@@ -228,7 +231,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
             commandMetadata.recordMenuBarRun(
                 extension: request.reference.extensionName,
                 command: request.reference.commandName,
-                now: Date(),
+                now: now(),
                 grantKey: grantKey)
             scheduleRefresh()
         }
@@ -386,30 +389,38 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
     private func scheduleRefresh() {
         refreshTask?.cancel()
         refreshTask = nil
-        guard let next = dueDates().values.min() else { return }
+        let currentTime = now()
+        guard let next = dueDates(at: currentTime).values.min() else { return }
+        let waitSeconds = max(0, next.timeIntervalSince(currentTime))
         refreshTask = Task { [weak self] in
             do {
-                try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)), tolerance: .seconds(1))
+                try await Task.sleep(for: .seconds(waitSeconds), tolerance: .seconds(1))
             } catch { return }
             guard !Task.isCancelled, let self else { return }
-            let now = Date()
-            for (reference, date) in self.dueDates() where date <= now {
-                guard self.active?.request.reference != reference else { continue }
-                self.enqueue(Request(reference: reference, scheduled: true))
-            }
+            self.enqueueDueScheduledCommands()
             self.scheduleRefresh()
         }
     }
 
+    func enqueueDueScheduledCommands() {
+        let currentTime = now()
+        for (reference, date) in dueDates(at: currentTime) where date <= currentTime {
+            guard active?.request.reference != reference else { continue }
+            enqueue(Request(reference: reference, scheduled: true))
+        }
+    }
+
+    var queuedRequestCount: Int { requests.count }
+
     /// The background loop's cadence: from lastRun, with its backoff and per-command phase.
-    private func dueDates() -> [ExtensionCommandRef: Date] {
+    func dueDates(at currentTime: Date? = nil) -> [ExtensionCommandRef: Date] {
         var dates: [ExtensionCommandRef: Date] = [:]
-        let now = Date()
+        let currentTime = currentTime ?? now()
         for reference in menuBarReferences() {
             guard let (_, command) = resolve(reference), let interval = command.interval else { continue }
             let record = metadata(reference)
             dates[reference] = ExtensionRefreshPolicy.nextDue(
-                lastRun: record.lastRun, now: now, interval: interval,
+                lastRun: record.lastRun, now: currentTime, interval: interval,
                 consecutiveFailures: record.consecutiveFailures, entryID: reference.entryID)
         }
         return dates
@@ -459,7 +470,7 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
         if active.mode == .menuBar {
             commandMetadata.recordBackgroundResult(
                 extension: reference.extensionName, command: reference.commandName, success: false,
-                error: message, now: Date())
+                error: message, now: now())
         }
         controllers[active.request.reference.entryID]?.showError(message)
         if active.isInteractive { onError(message, active.owner, false) }

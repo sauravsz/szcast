@@ -213,6 +213,7 @@ struct ExtensionTests {
         await ExtensionFetchTests.runChecks()
         await surfaceMatrixChecks()
         await sessionOwnershipChecks()
+        await schedulingAndBudgetChecks()
 
         print("\n\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -2902,6 +2903,412 @@ struct ExtensionTests {
                 semanticRenderSummary(menuRoot) == "Unsupported:MenuBarExtra")
         }
         await runtime.stop(session: "sc-unsup")
+    }
+
+    @MainActor
+    static func schedulingAndBudgetChecks() async {
+        // 1. ExtensionManager wake-after-100-intervals + foreground priority + immediate refreshNow refusal
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-ext-budget-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let extDir = dir.appendingPathComponent("extensions/wake-demo", isDirectory: true)
+        try? FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+
+        let bgCode = #"""
+            const { LocalStorage } = require("@raycast/api");
+            module.exports.default = async () => {
+              const count = Number((await LocalStorage.getItem("runs")) || "0") + 1;
+              await LocalStorage.setItem("runs", String(count));
+            };
+            """#
+        let viewCode = #"""
+            const React = require("react");
+            const { Detail } = require("@raycast/api");
+            module.exports.default = () => React.createElement(Detail, { markdown: "FG" });
+            """#
+        try? Data(bgCode.utf8).write(to: extDir.appendingPathComponent("alpha.js"))
+        try? Data(bgCode.utf8).write(to: extDir.appendingPathComponent("beta.js"))
+        try? Data(viewCode.utf8).write(to: extDir.appendingPathComponent("view.js"))
+
+        guard let manifest = ExtensionManifest(json: [
+            "name": "wake-demo",
+            "title": "Wake Demo",
+            "commands": [
+                ["name": "alpha", "title": "Alpha", "mode": "no-view", "interval": "1m"],
+                ["name": "beta", "title": "Beta", "mode": "no-view", "interval": "1m"],
+                ["name": "view", "title": "View", "mode": "view"]
+            ]
+        ]) else {
+            check("budget scheduling manifest parses", false)
+            return
+        }
+        let owner = InstalledExtension(manifest: manifest, directory: extDir)
+        let alphaCmd = owner.manifest.commands[0]
+        let betaCmd = owner.manifest.commands[1]
+        let viewCmd = owner.manifest.commands[2]
+
+        final class BudgetBundleProbe: @unchecked Sendable {
+            private let lock = NSLock()
+            private var bgLoadsCount = 0
+            private var holdAlpha = false
+            private var failAlpha = false
+            private var gate: CheckedContinuation<String, Never>?
+
+            var bgLoads: Int { lock.withLock { bgLoadsCount } }
+            var hasGate: Bool { lock.withLock { gate != nil } }
+
+            func setHoldAlpha(_ hold: Bool) {
+                lock.withLock { holdAlpha = hold }
+            }
+
+            func setForceFailAlpha(_ fail: Bool) {
+                lock.withLock { failAlpha = fail }
+            }
+
+            func releaseGate(code: String) {
+                let continuation = lock.withLock { () -> CheckedContinuation<String, Never>? in
+                    let current = gate
+                    gate = nil
+                    return current
+                }
+                continuation?.resume(returning: code)
+            }
+
+            func load(_ url: URL) async -> String {
+                let (shouldHold, shouldFail) = lock.withLock { () -> (Bool, Bool) in
+                    guard url.lastPathComponent == "alpha.js" || url.lastPathComponent == "beta.js" else {
+                        return (false, false)
+                    }
+                    bgLoadsCount += 1
+                    let isAlpha = url.lastPathComponent == "alpha.js"
+                    return (holdAlpha && isAlpha, failAlpha && isAlpha)
+                }
+                if shouldFail {
+                    return "module.exports.default = async () => { throw new Error('forced-bg-failure'); };"
+                }
+                if shouldHold {
+                    return await withCheckedContinuation { continuation in
+                        lock.withLock { gate = continuation }
+                    }
+                }
+                return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            }
+        }
+
+        var fakeNow = Date(timeIntervalSince1970: 1_760_100_000)
+        let probe = BudgetBundleProbe()
+        let manager = ExtensionManager(
+            clipboardStore: ClipboardStore(),
+            runtimeURL: runtimeURL(),
+            storageDirectory: dir.appendingPathComponent("storage"),
+            commandMetadataFile: dir.appendingPathComponent("commands.json"),
+            storeVersionsFile: dir.appendingPathComponent("versions.json"),
+            supportDirectory: dir.appendingPathComponent("support"),
+            catalogScanner: { [owner] },
+            bundleLoader: { url in await probe.load(url) },
+            now: { fakeNow },
+            backgroundTimeoutOverride: 1.0)
+        let appIndex = AppIndex()
+        let coordinator = ExtensionCoordinator()
+        manager.start(appIndex: appIndex, coordinator: coordinator)
+        manager.onBackgroundConsent = { _, _, _ in true }
+        await manager.setEnabled(true)
+
+        await manager.run(owner, command: alphaCmd)
+        await settle(until: {
+            manager.running == nil && !manager.hasActiveForegroundSession && !manager.isDrainingSession
+        })
+        await manager.run(owner, command: betaCmd)
+        await settle(until: {
+            manager.running == nil && !manager.hasActiveForegroundSession && !manager.isDrainingSession
+        })
+        let baselineLoads = probe.bgLoads
+        check("baseline grants run each command once (\(baselineLoads))", baselineLoads == 2)
+
+        // Wake after 100 intervals (6,000s): at most 1 due run per eligible command, no backlog.
+        fakeNow = fakeNow.addingTimeInterval(6_000)
+        await manager.runDueBackgroundCommands()
+        await settle(until: { !manager.hasActiveBackgroundSession && !manager.isDrainingSession })
+        let loadsAfterWake = probe.bgLoads - baselineLoads
+        check("wake after 100 intervals runs each due command once (\(loadsAfterWake))", loadsAfterWake == 2)
+        let nextDelay = manager.nextBackgroundDelay()
+        check(
+            "post-wake nextBackgroundDelay respects minute floor and heartbeat (\(nextDelay))",
+            nextDelay >= ExtensionRefreshPolicy.minimumInterval
+                && nextDelay <= ExtensionRefreshPolicy.idleHeartbeat)
+
+        // Foreground wins: running foreground blocks due background work and refuses refreshNow immediately.
+        await manager.run(owner, command: viewCmd)
+        await settle(until: {
+            if case .rendered = manager.state { return true }
+            return false
+        })
+        fakeNow = fakeNow.addingTimeInterval(6_000)
+        await manager.runDueBackgroundCommands()
+        check(
+            "foreground active session prevents due background runs",
+            probe.bgLoads - baselineLoads == 2)
+        let alphaEntry = AppEntry(
+            id: ExtensionCommandRef(extensionName: "wake-demo", commandName: "alpha").entryID,
+            name: "Alpha",
+            url: extDir.appendingPathComponent("alpha.js"),
+            bundleID: nil,
+            kind: .extensionCommand,
+            subtitle: nil,
+            backgroundRefresh: nil,
+            keywords: [],
+            iconOverride: nil,
+            ownerName: "Wake Demo",
+            installedAt: nil,
+            acceptsArguments: false)
+        let betaEntry = AppEntry(
+            id: ExtensionCommandRef(extensionName: "wake-demo", commandName: "beta").entryID,
+            name: "Beta",
+            url: extDir.appendingPathComponent("beta.js"),
+            bundleID: nil,
+            kind: .extensionCommand,
+            subtitle: nil,
+            backgroundRefresh: nil,
+            keywords: [],
+            iconOverride: nil,
+            ownerName: "Wake Demo",
+            installedAt: nil,
+            acceptsArguments: false)
+        manager.refreshNow(alphaEntry)
+        check(
+            "busy foreground refuses refreshNow immediately without queueing",
+            manager.lastRefreshRefusalForTesting != nil && manager.pendingRefreshNowCount == 0)
+        await manager.stop()
+        await settle(until: { !manager.isDrainingSession })
+
+        // Busy manual refresh refuses a second concurrent refreshNow immediately without queueing.
+        probe.setHoldAlpha(true)
+        manager.refreshNow(alphaEntry)
+        await settle(until: { probe.hasGate })
+        manager.refreshNow(betaEntry)
+        check(
+            "busy manual refresh refuses concurrent refreshNow without queueing second task",
+            manager.lastRefreshRefusalForTesting != nil && manager.pendingRefreshNowCount == 1)
+        probe.setHoldAlpha(false)
+        probe.releaseGate(code: bgCode)
+        await settle(until: { manager.pendingRefreshNowCount == 0 && !manager.hasActiveBackgroundSession })
+
+        // End-to-end failure backoff and grant revocation under injected `now` clock.
+        manager.setBackgroundEnabled(false, extension: "wake-demo", command: "beta")
+        let beforeFailureBackoff = probe.bgLoads
+        probe.setForceFailAlpha(true)
+        fakeNow = fakeNow.addingTimeInterval(6_000)
+        await manager.runDueBackgroundCommands()
+        await settle(until: { !manager.hasActiveBackgroundSession && !manager.isDrainingSession })
+        check(
+            "failing background command runs once on due wake",
+            probe.bgLoads - beforeFailureBackoff == 1)
+        // Failure 1 -> 120s backoff + jitter: 90s later must NOT be due yet.
+        fakeNow = fakeNow.addingTimeInterval(90)
+        await manager.runDueBackgroundCommands()
+        check(
+            "failed command stays deferred before 2x backoff expires",
+            probe.bgLoads - beforeFailureBackoff == 1)
+        // Past 120s + 6s max jitter: runs a second time (failure 2 -> 240s + jitter).
+        fakeNow = fakeNow.addingTimeInterval(60)
+        await manager.runDueBackgroundCommands()
+        await settle(until: { !manager.hasActiveBackgroundSession && !manager.isDrainingSession })
+        check(
+            "failed command retries once after 2x backoff elapses",
+            probe.bgLoads - beforeFailureBackoff == 2)
+        // Revoking grant blocks any future scheduled runs even after 100 intervals.
+        probe.setForceFailAlpha(false)
+        manager.setBackgroundEnabled(false, extension: "wake-demo", command: "alpha")
+        fakeNow = fakeNow.addingTimeInterval(6_000)
+        await manager.runDueBackgroundCommands()
+        check(
+            "revoked background grants prevent scheduled runs after wake",
+            probe.bgLoads - beforeFailureBackoff == 2)
+
+        await manager.setEnabled(false)
+
+        // 2. ExtensionRuntime hard budget limits (L-1 / L / L+1) + release on all terminals
+        let host = StubHost()
+        let recorder = Recorder()
+        let limits = ExtensionRuntime.Limits(
+            maxTimers: 3, maxHostCalls: 3, maxRenderBytes: 600, maxQueuedRenders: 3)
+        let budgetRuntime = ExtensionRuntime(hostAPI: host, runtimeURL: runtimeURL(), limits: limits)
+        budgetRuntime.setDelegate(recorder)
+        do {
+            try await budgetRuntime.boot(config: .current(supportDirectory: dir))
+        } catch {
+            check("budget runtime boots", false, "\(error)")
+            return
+        }
+
+        // Timers L-1 / L / L+1: 3 accepted, 4th rejected with unchanged timer count; completion releases to 0.
+        let timerCode = #"""
+            const React = require("react");
+            const { Detail } = require("@raycast/api");
+            module.exports.default = () => {
+              React.useEffect(() => {
+                setTimeout(() => {}, 150);
+                setTimeout(() => {}, 150);
+                setTimeout(() => {}, 150);
+                setTimeout(() => {}, 150);
+              }, []);
+              return React.createElement(Detail, { markdown: "TIMERS" });
+            };
+            """#
+        await budgetRuntime.start(
+            session: "t-limit", code: timerCode, file: dir.appendingPathComponent("t-limit.js"),
+            mode: .view, context: launchContext())
+        await settle(50)
+        let timerTelemetry = budgetRuntime.budgetTelemetry
+        check(
+            "timer budget enforces L=3 and refuses L+1 without growing count (\(timerTelemetry))",
+            budgetRuntime.diagnosticsCounts.timers == 3
+                && timerTelemetry.peakTimers == 3
+                && timerTelemetry.rejectedTimers == 1)
+        await settle(250)
+        check(
+            "fired timers release outstanding count back to zero",
+            budgetRuntime.diagnosticsCounts.timers == 0)
+        await budgetRuntime.stop(session: "t-limit")
+        await budgetRuntime.shutdownAsync()
+
+        // Host calls L-1 / L / L+1: 3 accepted, 4th rejected explicitly in JS; shutdown releases all.
+        @MainActor
+        final class BlockingHostAPI: ExtensionHostAPI {
+            func perform(api: String, method: String, arguments: [RenderValue]) async throws -> String {
+                try await Task.sleep(for: .seconds(60))
+                return ""
+            }
+
+            func sessionEnded() {}
+        }
+        let heldHost = BlockingHostAPI()
+        let heldRecorder = Recorder()
+        let hostRuntime = ExtensionRuntime(
+            hostAPI: heldHost, runtimeURL: runtimeURL(), limits: limits)
+        hostRuntime.setDelegate(heldRecorder)
+        try? await hostRuntime.boot(config: .current(supportDirectory: dir))
+        let hostCode = #"""
+            const { Clipboard, LocalStorage } = require("@raycast/api");
+            module.exports.default = async () => {
+              const p1 = Clipboard.readText();
+              const p2 = Clipboard.readText();
+              const p3 = Clipboard.readText();
+              let rejected = false;
+              try {
+                await Clipboard.readText();
+              } catch (err) {
+                rejected = String(err.message || err).includes("limit");
+              }
+              await LocalStorage.setItem("rejected", rejected ? "yes" : "no");
+              await Promise.allSettled([p1, p2, p3]);
+            };
+            """#
+        await hostRuntime.start(
+            session: "h-limit", code: hostCode, file: dir.appendingPathComponent("h-limit.js"),
+            mode: .noView, context: launchContext(mode: .noView))
+        await settle(100)
+        let hostTelemetry = hostRuntime.budgetTelemetry
+        check(
+            "host-call budget accepts 3 and rejects 4th with unchanged count (\(hostTelemetry))",
+            hostRuntime.diagnosticsCounts.hostCalls == 3
+                && hostTelemetry.peakHostCalls == 3
+                && hostTelemetry.rejectedHostCalls >= 1)
+        await hostRuntime.shutdownAsync()
+        check(
+            "shutdown releases all host-call and render reservations",
+            hostRuntime.diagnosticsCounts == (0, 0, 0) && hostRuntime.budgetTelemetry.queuedRenders == 0)
+
+        // Render payload byte budget: exact L-1 / L / L+1 boundaries + queued render cap + failed decode release.
+        func screenPayload(_ text: String) -> String {
+            #"{"children":[{"id":1,"type":"__screen","props":{"active":true,"markdown":"\#(text)"},"children":[]}]}"#
+        }
+        let lMinus1Payload = screenPayload("a")
+        let lPayload = screenPayload("ab")
+        let lPlus1Payload = screenPayload("abc")
+        let exactLimit = lPayload.utf8.count
+        let byteLimits = ExtensionRuntime.Limits(
+            maxTimers: 3, maxHostCalls: 3, maxRenderBytes: exactLimit, maxQueuedRenders: 8)
+        let renderRuntime = ExtensionRuntime(
+            hostAPI: StubHost(), runtimeURL: runtimeURL(), limits: byteLimits)
+        let renderRecorder = Recorder()
+        renderRuntime.setDelegate(renderRecorder)
+        try? await renderRuntime.boot(config: .current(supportDirectory: dir))
+
+        let byteBoundaryCode = """
+            const lMinus1 = \(String(reflecting: lMinus1Payload));
+            const lExact = \(String(reflecting: lPayload));
+            const lPlus1 = \(String(reflecting: lPlus1Payload));
+            globalThis.__szcastHost.render("r-bytes", lMinus1);
+            globalThis.__szcastHost.render("r-bytes", lExact);
+            globalThis.__szcastHost.render("r-bytes", lPlus1);
+            module.exports.default = () => {};
+            """
+        await renderRuntime.start(
+            session: "r-bytes", code: byteBoundaryCode,
+            file: dir.appendingPathComponent("r-bytes.js"),
+            mode: .noView, context: launchContext(mode: .noView))
+        await settle(until: {
+            renderRecorder.trees.count == 2
+                && !renderRecorder.failures.isEmpty
+                && renderRuntime.budgetTelemetry.queuedRenders == 0
+        })
+        check(
+            "render payload accepts L-1/L and rejects L+1 without leaking queued count",
+            renderRecorder.trees.count == 2
+                && renderRuntime.budgetTelemetry.rejectedRenders == 1
+                && renderRuntime.budgetTelemetry.queuedRenders == 0
+                && renderRecorder.failures.contains(where: { $0.contains("byte limit") }))
+        await renderRuntime.shutdownAsync()
+
+        // Queued render budget (L=3 accepted, 4th rejected) + failed decode release.
+        let queueLimits = ExtensionRuntime.Limits(
+            maxTimers: 3, maxHostCalls: 3, maxRenderBytes: 4096, maxQueuedRenders: 3)
+        let queueRuntime = ExtensionRuntime(
+            hostAPI: StubHost(), runtimeURL: runtimeURL(), limits: queueLimits)
+        let queueRecorder = Recorder()
+        queueRuntime.setDelegate(queueRecorder)
+        try? await queueRuntime.boot(config: .current(supportDirectory: dir))
+        let queueBurstCode = """
+            const payload = \(String(reflecting: lPayload));
+            globalThis.__szcastHost.render("q-burst", payload);
+            globalThis.__szcastHost.render("q-burst", payload);
+            globalThis.__szcastHost.render("q-burst", payload);
+            globalThis.__szcastHost.render("q-burst", payload);
+            module.exports.default = () => {};
+            """
+        await queueRuntime.start(
+            session: "q-burst", code: queueBurstCode,
+            file: dir.appendingPathComponent("q-burst.js"),
+            mode: .noView, context: launchContext(mode: .noView))
+        await settle(until: {
+            queueRecorder.trees.count == 3
+                && !queueRecorder.failures.isEmpty
+                && queueRuntime.budgetTelemetry.queuedRenders == 0
+        })
+        let badDecodeCode = """
+            globalThis.__szcastHost.render("q-bad", "{invalid-json");
+            module.exports.default = () => {};
+            """
+        await queueRuntime.start(
+            session: "q-bad", code: badDecodeCode,
+            file: dir.appendingPathComponent("q-bad.js"),
+            mode: .noView, context: launchContext(mode: .noView))
+        await settle(until: {
+            queueRecorder.logs.contains(where: { $0.contains("Could not decode the render tree") })
+                && queueRuntime.budgetTelemetry.queuedRenders == 0
+        })
+        let queueTelemetry = queueRuntime.budgetTelemetry
+        check(
+            "queued render limit accepts 3, refuses 4th, and releases on decode failure and completion",
+            queueTelemetry.peakQueuedRenders == 3
+                && queueTelemetry.rejectedQueuedRenders == 1
+                && queueTelemetry.queuedRenders == 0
+                && queueRecorder.failures.contains(where: { $0.contains("Queued render limit") })
+                && queueRecorder.logs.contains(where: { $0.contains("Could not decode the render tree") }))
+        await queueRuntime.shutdownAsync()
     }
 
     // MARK: - Running a real extension

@@ -103,12 +103,29 @@ struct ExtensionRefreshTests {
     }
 
     static func failuresBackOffExponentially() {
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let entryID = "extension:coffee/status"
+        let phase = ExtensionRefreshPolicy.jitter(entryID: entryID, interval: 60)
         expect(
             ExtensionRefreshPolicy.effectiveInterval(60, consecutiveFailures: 0) == 60,
             "no failures means the bare interval")
         expect(
+            ExtensionRefreshPolicy.effectiveInterval(60, consecutiveFailures: 1) == 120,
+            "one failure doubles the wait to 120s")
+        expect(
+            ExtensionRefreshPolicy.effectiveInterval(60, consecutiveFailures: 2) == 240,
+            "two failures quadruple the wait to 240s")
+        expect(
             ExtensionRefreshPolicy.effectiveInterval(60, consecutiveFailures: 3) == 480,
             "three failures octuple the wait")
+        for (failures, expected) in [(0, 60.0), (1, 120.0), (2, 240.0)] {
+            let due = ExtensionRefreshPolicy.nextDue(
+                lastRun: fixedNow, now: fixedNow, interval: 60,
+                consecutiveFailures: failures, entryID: entryID)
+            expect(
+                abs(due.timeIntervalSince(fixedNow) - (expected + phase)) < 0.0001,
+                "nextDue matches \(expected)s + stable phase for \(failures) failure(s)")
+        }
         expect(
             ExtensionRefreshPolicy.effectiveInterval(60, consecutiveFailures: 99)
                 == ExtensionRefreshPolicy.maximumInterval,

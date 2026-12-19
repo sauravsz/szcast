@@ -886,5 +886,60 @@ extension ExtensionTests {
         check(
             "uninstall prunes every menu and schedule",
             metadata.menuBarCommands().isEmpty && !manager.isRunning)
+        await menuBarWakeDeduplicationCheck(in: directory)
+    }
+
+    @MainActor
+    static func menuBarWakeDeduplicationCheck(in directory: URL) async {
+        let storage = ExtensionStorage(directory: directory.appendingPathComponent("wake-storage"))
+        let metadataFile = directory.appendingPathComponent("wake-commands.json")
+        let metadata = ExtensionCommandMetadataStore(fileURL: metadataFile)
+        var currentNow = Date(timeIntervalSince1970: 1_700_000_000)
+        let commandCode = """
+            const React = require("react");
+            const { MenuBarExtra } = require("@raycast/api");
+            module.exports.default = () => React.createElement(MenuBarExtra, { title: "Wake" });
+            """
+        func makeExt(_ name: String) -> InstalledExtension {
+            let path = directory.appendingPathComponent("wake-\(name)")
+            try? FileManager.default.createDirectory(at: path, withIntermediateDirectories: true)
+            try? commandCode.write(
+                to: path.appendingPathComponent("bar.js"), atomically: true, encoding: .utf8)
+            let manifest = ExtensionManifest(json: [
+                "name": name,
+                "commands": [["name": "bar", "title": "Bar", "mode": "menu-bar", "interval": "1m"]]
+            ])!
+            return InstalledExtension(manifest: manifest, directory: path)
+        }
+        let alpha = makeExt("wake-alpha")
+        let beta = makeExt("wake-beta")
+        var boots: [String] = []
+        let manager = ExtensionMenuBarManager(
+            storage: storage, commandMetadata: metadata,
+            supportDirectory: directory.appendingPathComponent("wake-support"),
+            showsStatusItems: false,
+            now: { currentNow },
+            makeExecution: { owner, _, _ in
+                boots.append(owner.manifest.name)
+                let host = MenuHost(name: owner.manifest.name, storage: storage)
+                let runtime = ExtensionRuntime(hostAPI: host, runtimeURL: runtimeURL())
+                return .init(runtime: runtime, stop: {}, enableInteraction: {})
+            },
+            onError: { _, _, _ in })
+        defer { manager.stop() }
+        metadata.recordMenuBarRun(extension: "wake-alpha", command: "bar", now: currentNow)
+        metadata.recordMenuBarRun(extension: "wake-beta", command: "bar", now: currentNow)
+        manager.synchronize([alpha, beta])
+
+        // Jump 100 intervals (100 * 60s = 6000s) and trigger enqueue twice before draining.
+        currentNow = currentNow.addingTimeInterval(6_000)
+        manager.enqueueDueScheduledCommands()
+        manager.enqueueDueScheduledCommands()
+        for _ in 0..<200 where manager.isRunning || manager.queuedRequestCount > 0 {
+            await settle(25)
+        }
+        check(
+            "menu-bar wake after 100 intervals runs each due command at most once (\(boots))",
+            boots.count == 2 && Set(boots) == ["wake-alpha", "wake-beta"])
     }
 }

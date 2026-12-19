@@ -632,7 +632,7 @@ final class ExtensionNodeShims: @unchecked Sendable {
                 throw ShimError.failed("Runtime is shutting down.", "ESHUTDOWN")
             }
             let child = try launch(spec)
-            return ExtensionAsyncProcess.run(child, owner: ownerID, timeout: timeout) {
+            return try ExtensionAsyncProcess.run(child, owner: ownerID, timeout: timeout) {
                 shutDown.withLock { $0 }
             }
         case "start":

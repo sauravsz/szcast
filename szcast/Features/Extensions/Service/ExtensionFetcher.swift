@@ -3,9 +3,107 @@ import Synchronization
 
 /// Bodies cross the bridge base64-encoded, so binary responses survive.
 final class ExtensionFetcher: Sendable {
-    private let session: URLSession
+    static let maxResponseBytes = 16 * 1024 * 1024
 
-    init() {
+    private final class BoundedSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private struct Transfer {
+            let maxBytes: Int
+            let continuation: CheckedContinuation<(Data, URLResponse), Error>
+            var response: URLResponse?
+            var buffer = Data()
+            var failed: Error?
+        }
+
+        private let maxResponseBytes: Int
+        private let lock = NSLock()
+        private var transfers: [Int: Transfer] = [:]
+
+        init(maxResponseBytes: Int) {
+            self.maxResponseBytes = maxResponseBytes
+        }
+
+        func register(
+            task: URLSessionDataTask,
+            continuation: CheckedContinuation<(Data, URLResponse), Error>
+        ) {
+            lock.lock()
+            transfers[task.taskIdentifier] = Transfer(
+                maxBytes: maxResponseBytes, continuation: continuation)
+            lock.unlock()
+            task.resume()
+        }
+
+        func urlSession(
+            _ session: URLSession, dataTask: URLSessionDataTask,
+            didReceive response: URLResponse,
+            completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+        ) {
+            let expected = response.expectedContentLength
+            if expected > Int64(maxResponseBytes) {
+                lock.lock()
+                transfers[dataTask.taskIdentifier]?.failed = FetchError.responseTooLarge(maxResponseBytes)
+                lock.unlock()
+                completionHandler(.cancel)
+                return
+            }
+            lock.lock()
+            transfers[dataTask.taskIdentifier]?.response = response
+            lock.unlock()
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            lock.lock()
+            guard var transfer = transfers[dataTask.taskIdentifier], transfer.failed == nil else {
+                lock.unlock()
+                return
+            }
+            let remaining = transfer.maxBytes - transfer.buffer.count
+            guard data.count <= remaining else {
+                transfer.failed = FetchError.responseTooLarge(transfer.maxBytes)
+                transfers[dataTask.taskIdentifier] = transfer
+                lock.unlock()
+                dataTask.cancel()
+                return
+            }
+            transfer.buffer.append(data)
+            transfers[dataTask.taskIdentifier] = transfer
+            lock.unlock()
+        }
+
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?
+        ) {
+            lock.lock()
+            guard let transfer = transfers.removeValue(forKey: task.taskIdentifier) else {
+                lock.unlock()
+                return
+            }
+            lock.unlock()
+            if let failed = transfer.failed {
+                transfer.continuation.resume(throwing: failed)
+            } else if let error {
+                transfer.continuation.resume(throwing: error)
+            } else if let response = transfer.response {
+                transfer.continuation.resume(returning: (transfer.buffer, response))
+            } else {
+                transfer.continuation.resume(throwing: URLError(.badServerResponse))
+            }
+        }
+    }
+
+    private let maxResponseBytes: Int
+    private let session: URLSession
+    private let activeRequests = Mutex(0)
+
+    var activeRequestCount: Int {
+        activeRequests.withLock { $0 }
+    }
+
+    init(maxResponseBytes: Int = ExtensionFetcher.maxResponseBytes) {
+        let clampedLimit = max(1, maxResponseBytes)
+        self.maxResponseBytes = clampedLimit
+        let delegate = BoundedSessionDelegate(maxResponseBytes: clampedLimit)
         let configuration = URLSessionConfiguration.ephemeral
         if configuration.responds(to: NSSelectorFromString("set_preventsAppSSO:")) {
             configuration.setValue(true, forKey: "_preventsAppSSO")
@@ -15,7 +113,7 @@ final class ExtensionFetcher: Sendable {
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
     }
 
     deinit { session.invalidateAndCancel() }
@@ -23,6 +121,7 @@ final class ExtensionFetcher: Sendable {
     enum FetchError: LocalizedError {
         case badURL(String)
         case socketUnavailable(String)
+        case responseTooLarge(Int)
 
         var errorDescription: String? {
             switch self {
@@ -30,6 +129,8 @@ final class ExtensionFetcher: Sendable {
             case .socketUnavailable(let path):
                 return
                     "Could not connect to the local service. Start its app or check the socket path: \(path)"
+            case .responseTooLarge(let limit):
+                return "Response exceeded the \(limit) byte limit."
             }
         }
     }
@@ -43,6 +144,8 @@ final class ExtensionFetcher: Sendable {
         else {
             throw FetchError.badURL(urlString)
         }
+        activeRequests.withLock { $0 += 1 }
+        defer { activeRequests.withLock { $0 -= 1 } }
 
         var request = URLRequest(url: url)
         request.httpMethod = fields["method"]?.stringValue ?? "GET"
@@ -57,9 +160,10 @@ final class ExtensionFetcher: Sendable {
         let data: Data
         let response: URLResponse
         if let socketPath = fields["socketPath"]?.stringValue, !socketPath.isEmpty {
-            (data, response) = try await Self.socketResponse(for: request, socketPath: socketPath)
+            (data, response) = try await Self.socketResponse(
+                for: request, socketPath: socketPath, maxResponseBytes: maxResponseBytes)
         } else {
-            (data, response) = try await session.data(for: request)
+            (data, response) = try await fetchData(for: request)
         }
         let http = response as? HTTPURLResponse
         var headers: [String: String] = [:]
@@ -77,9 +181,25 @@ final class ExtensionFetcher: Sendable {
         ]
     }
 
+    private func fetchData(for request: URLRequest) async throws -> (Data, URLResponse) {
+        try Task.checkCancellation()
+        guard let delegate = session.delegate as? BoundedSessionDelegate else {
+            throw URLError(.unknown)
+        }
+        let task = session.dataTask(with: request)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                delegate.register(task: task, continuation: continuation)
+                if Task.isCancelled { task.cancel() }
+            }
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
     @concurrent
     private static func socketResponse(
-        for request: URLRequest, socketPath: String
+        for request: URLRequest, socketPath: String, maxResponseBytes: Int
     ) async throws -> (Data, HTTPURLResponse) {
         try Task.checkCancellation()
         guard let url = request.url, ["http", "https"].contains(url.scheme) else {
@@ -128,14 +248,19 @@ final class ExtensionFetcher: Sendable {
                                 if process.isRunning { process.terminate() }
                                 exit.wait()
                             }
-                            let maxSocketBytes = 16 * 1024 * 1024
+                            let maxSocketMetadataBytes = 64 * 1024
+                            let maxStreamBytes =
+                                maxResponseBytes <= Int.max - maxSocketMetadataBytes
+                                ? maxResponseBytes + maxSocketMetadataBytes
+                                : Int.max
                             var bytes = Data()
                             while let chunk = try output.fileHandleForReading.read(upToCount: 65_536),
                                 !chunk.isEmpty
                             {
-                                if bytes.count + chunk.count > maxSocketBytes {
+                                let remaining = maxStreamBytes - bytes.count
+                                if chunk.count > remaining {
                                     if process.isRunning { process.terminate() }
-                                    throw URLError(.dataLengthExceedsMaximum)
+                                    throw FetchError.responseTooLarge(maxResponseBytes)
                                 }
                                 bytes.append(chunk)
                             }
@@ -164,7 +289,11 @@ final class ExtensionFetcher: Sendable {
             let response = HTTPURLResponse(
                 url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)
         else { throw URLError(.badServerResponse) }
-        return (request.httpMethod == "HEAD" ? Data() : bytes.prefix(upTo: boundary.lowerBound), response)
+        let body = request.httpMethod == "HEAD" ? Data() : bytes.prefix(upTo: boundary.lowerBound)
+        guard body.count <= maxResponseBytes else {
+            throw FetchError.responseTooLarge(maxResponseBytes)
+        }
+        return (body, response)
     }
 }
 
@@ -172,8 +301,15 @@ final class ExtensionFetcher: Sendable {
 enum ExtensionAsyncProcess {
     enum ProcessError: LocalizedError {
         case notStarted
+        case outputLimitExceeded(Int)
 
-        var errorDescription: String? { "No running child process with that pid." }
+        var errorDescription: String? {
+            switch self {
+            case .notStarted: return "No running child process with that pid."
+            case .outputLimitExceeded(let limit):
+                return "Child process output exceeded the \(limit) byte limit."
+            }
+        }
     }
 
     struct Child: Sendable {
@@ -186,10 +322,17 @@ enum ExtensionAsyncProcess {
 
         /// Drains `stdout` and `stderr` concurrently with a size cap before waiting on exit,
         /// so filling >64 KB stderr never deadlocks.
-        func collect(timeout: Double?) -> [String: Any] {
+        func collect(timeout: Double?) throws -> [String: Any] {
             let group = DispatchGroup()
-            let outDrain = PipeAccumulator(limit: Self.maxPipeBytes, group: group)
-            let errDrain = PipeAccumulator(limit: Self.maxPipeBytes, group: group)
+            let pid = task.processIdentifier
+            let task = self.task
+            let terminateOnExceed: @Sendable () -> Void = {
+                ExtensionAsyncProcess.terminateProcess(task, expectedPID: pid)
+            }
+            let outDrain = PipeAccumulator(
+                limit: Self.maxPipeBytes, group: group, onExceed: terminateOnExceed)
+            let errDrain = PipeAccumulator(
+                limit: Self.maxPipeBytes, group: group, onExceed: terminateOnExceed)
             outDrain.attach(stdout)
             errDrain.attach(stderr)
 
@@ -201,6 +344,9 @@ enum ExtensionAsyncProcess {
             _ = group.wait(timeout: .now() + .seconds(2))
             outDrain.detach(stdout)
             errDrain.detach(stderr)
+            if outDrain.didExceedLimit || errDrain.didExceedLimit {
+                throw ProcessError.outputLimitExceeded(Self.maxPipeBytes)
+            }
 
             let signalName: Any
             if task.terminationReason == .uncaughtSignal {
@@ -265,7 +411,7 @@ enum ExtensionAsyncProcess {
 
     static func run(
         _ child: Child, owner: UUID, timeout: Double?, isShutDown: () -> Bool
-    ) -> [String: Any] {
+    ) throws -> [String: Any] {
         let pid = child.task.processIdentifier
         tracked.withLock {
             $0[pid] = TrackedChild(child: child, owner: owner, watchdog: nil, isCollected: true)
@@ -274,7 +420,7 @@ enum ExtensionAsyncProcess {
         if isShutDown() {
             terminateProcess(child.task, expectedPID: pid)
         }
-        return child.collect(timeout: timeout)
+        return try child.collect(timeout: timeout)
     }
 
     static func enqueue(_ child: Child, owner: UUID = UUID(), timeout: Double?) {
@@ -319,10 +465,10 @@ enum ExtensionAsyncProcess {
             entry?.watchdog?.cancel()
         }
 
-        return await withCheckedContinuation { continuation in
+        return try await withCheckedThrowingContinuation { continuation in
             // The drain blocks until the child closes its output, which can be minutes away.
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: child.collect(timeout: nil))
+                continuation.resume(with: Result { try child.collect(timeout: nil) })
             }
         }
     }
@@ -375,12 +521,21 @@ private final class PipeAccumulator: @unchecked Sendable {
     private var buffer = Data()
     private var entered = false
     private var finished = false
+    private var exceededLimit = false
     private let limit: Int
     private let group: DispatchGroup
+    private let onExceed: (@Sendable () -> Void)?
 
-    init(limit: Int, group: DispatchGroup) {
+    init(limit: Int, group: DispatchGroup, onExceed: (@Sendable () -> Void)? = nil) {
         self.limit = limit
         self.group = group
+        self.onExceed = onExceed
+    }
+
+    var didExceedLimit: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return exceededLimit
     }
 
     func attach(_ pipe: Pipe?) {
@@ -413,10 +568,19 @@ private final class PipeAccumulator: @unchecked Sendable {
 
     private func append(_ chunk: Data) {
         lock.lock()
-        let remaining = limit - buffer.count
-        if remaining > 0 {
-            buffer.append(chunk.prefix(remaining))
+        if exceededLimit {
+            lock.unlock()
+            return
         }
+        let remaining = limit - buffer.count
+        if chunk.count > remaining {
+            exceededLimit = true
+            let handler = onExceed
+            lock.unlock()
+            handler?()
+            return
+        }
+        buffer.append(chunk)
         lock.unlock()
     }
 
