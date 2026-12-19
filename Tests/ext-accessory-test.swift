@@ -273,6 +273,35 @@ struct ExtensionSearchAccessoryTests {
         check(
             "accessory change leaves localStorage untouched",
             storage.allLocalStorage(extension: "sample").isEmpty)
+
+        let remountedJSON = """
+            {"id":20,"type":"List","props":{
+                "searchBarAccessory":{"id":77,"type":"List.Dropdown","props":{
+                    "tooltip":"Filter project types","defaultValue":"All Types","storeValue":true,
+                    "onChange":{"$fn":"77:onChange"}},"children":[
+                    {"id":78,"type":"List.Dropdown.Item","props":{
+                        "title":"All Types","value":"All Types"},"children":[]},
+                    {"id":79,"type":"List.Dropdown.Item","props":{
+                        "title":"Workspaces","value":"Workspaces"},"children":[]}]}},
+                "children":[]}
+            """
+        let remounted = parse(remountedJSON)
+        check(
+            "remounted dropdown with changed nodeID keeps same semantic selectionKey",
+            remounted?.nodeID == 77
+                && remounted?.selectionKey == accessory.selectionKey
+                && remounted?.selectionKey == "searchBarAccessory")
+
+        let customIDJSON = """
+            {"id":30,"type":"List","props":{
+                "searchBarAccessory":{"id":88,"type":"List.Dropdown","props":{"id":"env"},"children":[
+                    {"id":89,"type":"List.Dropdown.Item","props":{"title":"Prod","value":"prod"},"children":[]}]}},
+                "children":[]}
+            """
+        let customAccessory = parse(customIDJSON)
+        check(
+            "dropdown with explicit id prop uses that semantic selectionKey",
+            customAccessory?.selectionKey == "env" && customAccessory?.storageKey == nil)
     }
 
     static func check(_ label: String, _ condition: Bool, _ detail: String = "") {

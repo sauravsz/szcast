@@ -373,6 +373,19 @@ struct ExtensionFormTests {
         check(
             "dropdown key sequence retains focus and zero submit effects",
             openKey == .openList && dismiss == .dismiss && query.isEmpty && dropdownCase.effectCount == 0)
+
+        check(
+            "fresh form lands on autoFocusedField when no pop selection exists",
+            ExtensionFormField.initialFocusIndex(
+                initialFocus: nil, autoFocusedField: 2, itemCount: 4) == 2)
+        check(
+            "popped form restores prior field selection instead of resetting to autoFocus",
+            ExtensionFormField.initialFocusIndex(
+                initialFocus: 3, autoFocusedField: 0, itemCount: 4) == 3)
+        check(
+            "out-of-bounds initialFocus falls back to autoFocusedField",
+            ExtensionFormField.initialFocusIndex(
+                initialFocus: 9, autoFocusedField: 1, itemCount: 4) == 1)
     }
 
     // MARK: - Helpers

@@ -1098,6 +1098,7 @@ run slow ext-test          -parse-as-library \
                            $E/UI/ExtensionAnimatedImage.swift \
                            $E/UI/ExtensionImage.swift \
                            $E/UI/ExtensionScreen.swift \
+                           Szcast/Features/PaletteRowIndex.swift \
                            $L/SearchRelevance.swift \
                            Szcast/Platform/Compression/Zlib.swift \
                            Szcast/Features/Clipboard/Model/ColorValue.swift \

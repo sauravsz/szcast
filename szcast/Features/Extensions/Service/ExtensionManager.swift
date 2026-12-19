@@ -77,8 +77,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     private(set) var toasts: [ExtensionToast] = []
     /// Depth of the extension's own navigation stack; >1 means Escape should pop rather than close.
     private(set) var navigationDepth = 1
-    /// Each search-bar dropdown's choice, keyed by node so a pushed screen keeps its own.
-    private(set) var accessoryValues: [Int: String] = [:]
+    /// Each search-bar dropdown's choice, keyed by navigation depth + semantic key so re-renders
+    /// preserve selection while pushed screens keep their own.
+    private(set) var accessoryValues: [String: String] = [:]
 
     /// Off means nothing scanned, published or held: the feature costs an unused stored property.
     private(set) var isEnabled = false
@@ -1342,16 +1343,24 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         searchState.landingSelection(for: query, rowCount: rowCount)
     }
 
+    func restoredLandingSelection(for query: String, rowCount: Int) -> Int? {
+        searchState.restoredLandingSelection(for: query, rowCount: rowCount)
+    }
+
     // MARK: - Search-bar dropdowns
+
+    private func accessoryKey(for accessory: ExtensionSearchAccessory) -> String {
+        "\(navigationDepth):\(accessory.selectionKey)"
+    }
 
     /// What the dropdown shows: the extension's own `value` when it controls one, else the pick.
     func accessorySelection(_ accessory: ExtensionSearchAccessory) -> String? {
-        accessory.controlledValue ?? accessoryValues[accessory.nodeID]
+        accessory.controlledValue ?? accessoryValues[accessoryKey(for: accessory)]
     }
 
     /// A pick persists where the dropdown asked it to, then tells the extension.
     func chooseAccessorySelection(_ accessory: ExtensionSearchAccessory, value: String) {
-        accessoryValues[accessory.nodeID] = value
+        accessoryValues[accessoryKey(for: accessory)] = value
         if let key = accessory.storageKey, let name = running?.extensionName {
             storage.setAccessoryValue(extension: name, key: key, value: value)
         }
@@ -1365,10 +1374,11 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         guard
             let accessory = ExtensionSearchAccessory(
                 node: tree.activeRoot?.node("searchBarAccessory")),
-            accessory.controlledValue == nil, accessoryValues[accessory.nodeID] == nil,
+            accessory.controlledValue == nil,
+            accessoryValues[accessoryKey(for: accessory)] == nil,
             let value = accessory.initialValue(stored: storedAccessoryValue(accessory))
         else { return }
-        accessoryValues[accessory.nodeID] = value
+        accessoryValues[accessoryKey(for: accessory)] = value
         guard let handler = accessory.onChange else { return }
         dispatch(handler: handler, arguments: [value])
     }

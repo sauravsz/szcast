@@ -214,6 +214,7 @@ struct ExtensionTests {
         await surfaceMatrixChecks()
         await sessionOwnershipChecks()
         await schedulingAndBudgetChecks()
+        await compatibilityFixesAndDistributionChecks()
 
         print("\n\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
@@ -3309,6 +3310,223 @@ struct ExtensionTests {
                 && queueRecorder.failures.contains(where: { $0.contains("Queued render limit") })
                 && queueRecorder.logs.contains(where: { $0.contains("Could not decode the render tree") }))
         await queueRuntime.shutdownAsync()
+    }
+
+    @MainActor
+    static func compatibilityFixesAndDistributionChecks() async {
+        // 1. Stable row keys across refresh preserve PaletteSnapshot selection even when node.ids shift.
+        func listTree(alphaNodeID: Int, betaNodeID: Int, reversed: Bool) -> RenderTree {
+            let alpha = RenderNode(
+                id: alphaNodeID, type: "List.Item",
+                props: ["id": .string("alpha"), "title": .string("Alpha")])
+            let beta = RenderNode(
+                id: betaNodeID, type: "List.Item",
+                props: ["id": .string("beta"), "title": .string("Beta")])
+            let list = RenderNode(
+                id: 2, type: "List", props: [:],
+                children: reversed ? [beta, alpha] : [alpha, beta])
+            let screen = RenderNode(
+                id: 1, type: "__screen", props: ["active": .bool(true)], children: [list])
+            return RenderTree(screens: [screen])
+        }
+        let firstScreen = ExtensionScreen(tree: listTree(alphaNodeID: 10, betaNodeID: 11, reversed: false), query: "")
+        let refreshedScreen = ExtensionScreen(
+            tree: listTree(alphaNodeID: 40, betaNodeID: 41, reversed: true), query: "")
+        check(
+            "stable semantic ids survive refresh and reorder with new node.ids",
+            firstScreen.items.map(\.id) == ["id:alpha", "id:beta"]
+                && refreshedScreen.items.map(\.id) == ["id:beta", "id:alpha"])
+        var tracker = PaletteSnapshotTracker()
+        _ = tracker.reconcile(
+            mode: "extension", query: "", filter: "",
+            rowIDs: firstScreen.rows.map(\.id), currentSelection: 0, landingSelection: 0,
+            forceLanding: true)
+        tracker.noteSelection(index: 1)
+        let afterReorder = tracker.reconcile(
+            mode: "extension", query: "", filter: "",
+            rowIDs: refreshedScreen.rows.map(\.id), currentSelection: 1, landingSelection: 0,
+            forceLanding: false)
+        check(
+            "PaletteSnapshotTracker keeps selected row across reordered refresh",
+            afterReorder.selectedRowID == "id:beta" && afterReorder.selectedIndex == 0)
+
+        // Duplicate semantic ids must fall back to unique item:<node.id> keys.
+        let dupA = RenderNode(id: 50, type: "List.Item", props: ["id": .string("dup"), "title": .string("A")])
+        let dupB = RenderNode(id: 51, type: "List.Item", props: ["id": .string("dup"), "title": .string("B")])
+        let dupTree = RenderTree(screens: [
+            RenderNode(
+                id: 1, type: "__screen", props: ["active": .bool(true)],
+                children: [RenderNode(id: 2, type: "List", props: [:], children: [dupA, dupB])])
+        ])
+        let dupScreen = ExtensionScreen(tree: dupTree, query: "")
+        check(
+            "duplicate semantic ids fall back to unique node ids",
+            dupScreen.items.map(\.id) == ["item:50", "item:51"])
+
+        // 2. Form focus preservation across push/pop.
+        var formSearch = ExtensionSearchState()
+        let formBeforePush = ExtensionSearchState.Screen(query: "", selection: 2)
+        let pushedDetail = formSearch.navigate(to: 2, current: formBeforePush)
+        _ = formSearch.navigate(to: 1, current: pushedDetail ?? .init())
+        let restoredField = formSearch.restoredLandingSelection(for: "", rowCount: 4)
+        let focusedOnPop = ExtensionFormField.initialFocusIndex(
+            initialFocus: restoredField, autoFocusedField: 0, itemCount: 4)
+        let freshFocus = ExtensionFormField.initialFocusIndex(
+            initialFocus: nil, autoFocusedField: 1, itemCount: 4)
+        check(
+            "form pop restores focused field instead of resetting to autoFocus",
+            restoredField == 2 && focusedOnPop == 2 && freshFocus == 1)
+
+        // 3. ExtensionManager accessory selection survives re-rendered nodeID changes at same depth.
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-ext-compat-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let extDir = dir.appendingPathComponent("extensions/compat-demo", isDirectory: true)
+        try? FileManager.default.createDirectory(at: extDir, withIntermediateDirectories: true)
+        let dropdownCode = #"""
+            const React = require("react");
+            const { List } = require("@raycast/api");
+            const h = React.createElement;
+            module.exports.default = () => {
+              const [filter, setFilter] = React.useState("all");
+              const [bump, setBump] = React.useState(0);
+              return h(List, {
+                searchBarAccessory: h(List.Dropdown, {
+                  key: String(bump),
+                  tooltip: "Filter",
+                  defaultValue: "all",
+                  onChange: (value) => { setFilter(value); setBump((n) => n + 1); }
+                },
+                  h(List.Dropdown.Item, { title: "All", value: "all" }),
+                  h(List.Dropdown.Item, { title: "Open", value: "open" })
+                )
+              }, h(List.Item, { id: filter, title: "Active:" + filter }));
+            };
+            """#
+        try? Data(dropdownCode.utf8).write(to: extDir.appendingPathComponent("view.js"))
+        guard let manifest = ExtensionManifest(json: [
+            "name": "compat-demo", "title": "Compat Demo",
+            "commands": [["name": "view", "title": "View", "mode": "view"]]
+        ]) else {
+            check("compat manifest parses", false)
+            return
+        }
+        let owner = InstalledExtension(manifest: manifest, directory: extDir)
+        let manager = ExtensionManager(
+            clipboardStore: ClipboardStore(),
+            runtimeURL: runtimeURL(),
+            storageDirectory: dir.appendingPathComponent("storage"),
+            commandMetadataFile: dir.appendingPathComponent("commands.json"),
+            storeVersionsFile: dir.appendingPathComponent("versions.json"),
+            supportDirectory: dir.appendingPathComponent("support"),
+            catalogScanner: { [owner] })
+        manager.start(appIndex: AppIndex(), coordinator: ExtensionCoordinator())
+        await manager.setEnabled(true)
+        await manager.run(owner, command: owner.manifest.commands[0])
+        await settle(until: {
+            if case .rendered(let tree) = manager.state {
+                return tree.activeRoot?.firstDescendant(ofType: "List.Item")?.string("title") == "Active:all"
+            }
+            return false
+        })
+        if case .rendered(let initialTree) = manager.state,
+            let acc = ExtensionSearchAccessory(node: initialTree.activeRoot?.node("searchBarAccessory"))
+        {
+            let firstNodeID = acc.nodeID
+            manager.chooseAccessorySelection(acc, value: "open")
+            await settle(until: {
+                if case .rendered(let tree) = manager.state {
+                    return tree.activeRoot?.firstDescendant(ofType: "List.Item")?.string("title")
+                        == "Active:open"
+                }
+                return false
+            })
+            if case .rendered(let updatedTree) = manager.state,
+                let updatedAcc = ExtensionSearchAccessory(
+                    node: updatedTree.activeRoot?.node("searchBarAccessory"))
+            {
+                check(
+                    "accessory selection survives remounted dropdown nodeID change",
+                    updatedAcc.nodeID != firstNodeID
+                        && manager.accessorySelection(updatedAcc) == "open")
+            } else {
+                check("accessory remounted tree renders", false)
+            }
+        } else {
+            check("accessory compat command renders", false)
+        }
+        await manager.stop()
+        await manager.setEnabled(false)
+
+        // 4. Cold vs warm first-render distribution and zero leaked runtime resources.
+        let clock = ContinuousClock()
+        let renderCode = #"""
+            const React = require("react");
+            const { Detail } = require("@raycast/api");
+            module.exports.default = () => React.createElement(Detail, { markdown: "READY" });
+            """#
+        let renderFile = dir.appendingPathComponent("render-bench.js")
+        var coldMs: [Double] = []
+        for idx in 0..<15 {
+            let (coldRuntime, _, coldRecorder) = makeRuntime()
+            let t0 = clock.now
+            try? await coldRuntime.boot(config: .current(supportDirectory: dir))
+            await coldRuntime.start(
+                session: "cold-\(idx)", code: renderCode, file: renderFile, mode: .view,
+                context: launchContext())
+            await settle(until: { !coldRecorder.trees.isEmpty })
+            let elapsed = t0.duration(to: clock.now)
+            let ms = Double(elapsed.components.seconds) * 1000.0
+                + Double(elapsed.components.attoseconds) / 1e15
+            coldMs.append(ms)
+            await coldRuntime.stop(session: "cold-\(idx)")
+            await coldRuntime.shutdownAsync()
+            if coldRuntime.diagnosticsCounts != (0, 0, 0)
+                || coldRuntime.budgetTelemetry.queuedRenders != 0
+            {
+                check("cold render cycle \(idx) leaks zero runtime resources", false)
+            }
+        }
+
+        let (warmRuntime, _, warmRecorder) = makeRuntime()
+        try? await warmRuntime.boot(config: .current(supportDirectory: dir))
+        // Prime one warm start outside the sample.
+        await warmRuntime.start(
+            session: "warm-prime", code: renderCode, file: renderFile, mode: .view,
+            context: launchContext())
+        await settle(until: { !warmRecorder.trees.isEmpty })
+        await warmRuntime.stop(session: "warm-prime")
+        var warmMs: [Double] = []
+        for idx in 0..<15 {
+            let before = warmRecorder.trees.count
+            let t0 = clock.now
+            await warmRuntime.start(
+                session: "warm-\(idx)", code: renderCode, file: renderFile, mode: .view,
+                context: launchContext())
+            await settle(until: { warmRecorder.trees.count > before })
+            let elapsed = t0.duration(to: clock.now)
+            let ms = Double(elapsed.components.seconds) * 1000.0
+                + Double(elapsed.components.attoseconds) / 1e15
+            warmMs.append(ms)
+            await warmRuntime.stop(session: "warm-\(idx)")
+        }
+        await warmRuntime.shutdownAsync()
+        let sortedCold = coldMs.sorted()
+        let sortedWarm = warmMs.sorted()
+        let coldMed = sortedCold[sortedCold.count / 2]
+        let coldP95 = sortedCold[min(sortedCold.count - 1, Int(Double(sortedCold.count - 1) * 0.95))]
+        let warmMed = sortedWarm[sortedWarm.count / 2]
+        let warmP95 = sortedWarm[min(sortedWarm.count - 1, Int(Double(sortedWarm.count - 1) * 0.95))]
+        print(
+            String(
+                format: "first-render cold med=%.2fms p95=%.2fms | warm med=%.2fms p95=%.2fms (n=15)",
+                coldMed, coldP95, warmMed, warmP95))
+        check(
+            "cold and warm first-render samples complete with zero warm leaks",
+            coldMs.count == 15 && warmMs.count == 15
+                && warmRuntime.diagnosticsCounts == (0, 0, 0)
+                && warmRuntime.budgetTelemetry.queuedRenders == 0)
     }
 
     // MARK: - Running a real extension

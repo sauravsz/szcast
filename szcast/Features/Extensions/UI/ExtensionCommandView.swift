@@ -4,6 +4,7 @@ struct ExtensionCommandView: View {
     let screen: ExtensionScreen
     let state: ExtensionSessionState
     let selection: Int
+    var initialFocus: Int?
     let assetsPath: String?
     let scroll: ScrollIntent
     let onSelect: (Int) -> Void
@@ -39,7 +40,8 @@ struct ExtensionCommandView: View {
                     isLoading: screen.isLoading, assetsPath: assetsPath)
             case .form:
                 ExtensionFormView(
-                    screen: screen, assetsPath: assetsPath, selection: selection, scroll: scroll,
+                    screen: screen, assetsPath: assetsPath, selection: selection,
+                    initialFocus: initialFocus, scroll: scroll,
                     onSelect: onSelect, onChange: onFieldChange,
                     onSubmit: { onActivate(selection) })
             case .unsupported(let type):

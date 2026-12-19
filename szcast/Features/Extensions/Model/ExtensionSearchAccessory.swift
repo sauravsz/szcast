@@ -2,8 +2,10 @@ import Foundation
 
 /// The runtime keeps this dropdown hook-free, so Swift holds the selection and reports changes.
 struct ExtensionSearchAccessory: Equatable {
-    /// The render node's id, which is what the session keys the held selection by.
+    /// The render node's id.
     let nodeID: Int
+    /// Semantic dropdown key (`id` prop or default `"searchBarAccessory"`), stable across re-renders.
+    let selectionKey: String
     let items: [ExtensionPickerItem]
     let onChange: String?
     /// A `value` prop: while the extension supplies one it owns the selection, not the user.
@@ -19,13 +21,14 @@ struct ExtensionSearchAccessory: Equatable {
             return nil
         }
         nodeID = node.id
+        let key = node.string("id") ?? "searchBarAccessory"
+        selectionKey = key
         items = ExtensionPickerItem.items(in: node)
         onChange = node.handler("onChange")
         controlledValue = node.string("value")
         defaultValue = node.string("defaultValue")
         // Raycast keys the stored pick by the dropdown's own id; one per command needs no id.
-        storageKey =
-            node.bool("storeValue") == true ? (node.string("id") ?? "searchBarAccessory") : nil
+        storageKey = node.bool("storeValue") == true ? key : nil
         placeholder = node.string("placeholder")
         tooltip = node.string("tooltip")
     }

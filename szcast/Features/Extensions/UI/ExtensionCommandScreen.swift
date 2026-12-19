@@ -22,7 +22,10 @@ struct ExtensionCommandScreen: PaletteScreen {
     var hidesSearchField: Bool { isForm }
 
     var landingSelection: Int {
-        extensions.landingSelection(for: vm.query, rowCount: rows.count)
+        if let restored = extensions.restoredLandingSelection(for: vm.query, rowCount: rows.count) {
+            return restored
+        }
+        return isForm ? screen.autoFocusedField : 0
     }
 
     /// A form or rowless Detail's primary action stands even with no row to land on.
@@ -204,6 +207,7 @@ struct ExtensionCommandScreen: PaletteScreen {
                 screen: screen,
                 state: extensions.state,
                 selection: selection,
+                initialFocus: landingSelection,
                 assetsPath: assetsPath,
                 scroll: scroll,
                 onSelect: { vm.selection = $0 },

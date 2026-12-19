@@ -8,6 +8,7 @@ struct ExtensionFormView: View {
     let assetsPath: String?
     /// The focused field, as the flat index the palette navigates with.
     let selection: Int
+    var initialFocus: Int?
     let scroll: ScrollIntent
     let onSelect: (Int) -> Void
     let onChange: (RenderNode, Any) -> Void
@@ -45,8 +46,16 @@ struct ExtensionFormView: View {
             .scrollFollowsSelection(
                 scroll, row: focusedRowID, atOrigin: selection == 0, proxy: proxy)
         }
-        // A form arrives with whatever row the screen before it left behind, so it states its own.
-        .onAppear { focus(screen.autoFocusedField) }
+        // A form arrives with restored pop focus when returning, or its own autoFocus field when fresh.
+        .onAppear {
+            if let target = ExtensionFormField.initialFocusIndex(
+                initialFocus: initialFocus,
+                autoFocusedField: screen.autoFocusedField,
+                itemCount: screen.items.count)
+            {
+                focus(target)
+            }
+        }
         .onDisappear { palette.noteEditingField(false) }
         // The palette moves the selection with ↑/↓ and ⇥; focus follows it, and a click leads it.
         .onChange(of: selection) { focus(selection) }

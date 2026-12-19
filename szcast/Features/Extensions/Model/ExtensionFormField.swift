@@ -27,4 +27,15 @@ enum ExtensionFormField: Equatable {
 
     /// A text area edits with ↑/↓, so the form leaves them to it and Tab is the way out.
     var ownsVerticalKeys: Bool { self == .textArea }
+
+    static func initialFocusIndex(
+        initialFocus: Int?, autoFocusedField: Int, itemCount: Int
+    ) -> Int? {
+        guard itemCount > 0 else { return nil }
+        let candidate = initialFocus ?? autoFocusedField
+        guard (0..<itemCount).contains(candidate) else {
+            return (0..<itemCount).contains(autoFocusedField) ? autoFocusedField : 0
+        }
+        return candidate
+    }
 }

@@ -30,7 +30,11 @@ struct ExtensionSearchState: Sendable {
     }
 
     func landingSelection(for query: String, rowCount: Int) -> Int {
-        guard let restored, restored.query == query else { return 0 }
+        restoredLandingSelection(for: query, rowCount: rowCount) ?? 0
+    }
+
+    func restoredLandingSelection(for query: String, rowCount: Int) -> Int? {
+        guard let restored, restored.query == query else { return nil }
         return min(max(restored.selection, 0), max(rowCount - 1, 0))
     }
 }

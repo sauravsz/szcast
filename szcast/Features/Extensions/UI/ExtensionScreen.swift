@@ -21,8 +21,13 @@ struct ExtensionScreen: Equatable {
     struct Item: Equatable, Identifiable {
         let node: RenderNode
         let index: Int
+        let id: String
 
-        var id: String { "item:\(node.id)" }
+        init(node: RenderNode, index: Int, id: String? = nil) {
+            self.node = node
+            self.index = index
+            self.id = id ?? "item:\(node.id)"
+        }
     }
 
     enum Row: Equatable, Identifiable {
@@ -123,9 +128,24 @@ struct ExtensionScreen: Equatable {
                 filtersLocally ? query.trimmingCharacters(in: .whitespaces) : "")
             var rows: [Row] = []
             var items: [Item] = []
+            var semanticCounts: [String: Int] = [:]
+            for child in root.children {
+                if child.type == sectionType {
+                    for item in child.children where item.type == itemType && ExtensionScreen.matches(item, needle) {
+                        if let semantic = item.string("id"), !semantic.isEmpty {
+                            semanticCounts[semantic, default: 0] += 1
+                        }
+                    }
+                } else if child.type == itemType, ExtensionScreen.matches(child, needle) {
+                    if let semantic = child.string("id"), !semantic.isEmpty {
+                        semanticCounts[semantic, default: 0] += 1
+                    }
+                }
+            }
             // Numbering as rows are built keeps `selection` and the drawn order in step.
             func append(_ node: RenderNode) {
-                let item = Item(node: node, index: items.count)
+                let semantic = node.string("id").flatMap { !$0.isEmpty && semanticCounts[$0] == 1 ? $0 : nil }
+                let item = Item(node: node, index: items.count, id: semantic.map { "id:\($0)" })
                 items.append(item)
                 rows.append(.item(item))
             }
@@ -152,9 +172,17 @@ struct ExtensionScreen: Equatable {
             fields = root.children.filter { $0.type.hasPrefix("Form.") }
             rows = []
             // A form's focusable fields are its selectable rows, so ↑/↓ and ⇥ walk one order.
+            let focusableFields = fields.filter { ExtensionFormField(type: $0.type).isFocusable }
+            var fieldIDCounts: [String: Int] = [:]
+            for field in focusableFields {
+                if let semantic = field.string("id"), !semantic.isEmpty {
+                    fieldIDCounts[semantic, default: 0] += 1
+                }
+            }
             var fieldItems: [Item] = []
-            for field in fields where ExtensionFormField(type: field.type).isFocusable {
-                fieldItems.append(Item(node: field, index: fieldItems.count))
+            for field in focusableFields {
+                let semantic = field.string("id").flatMap { !$0.isEmpty && fieldIDCounts[$0] == 1 ? $0 : nil }
+                fieldItems.append(Item(node: field, index: fieldItems.count, id: semantic.map { "id:\($0)" }))
             }
             items = fieldItems
             emptyView = nil
