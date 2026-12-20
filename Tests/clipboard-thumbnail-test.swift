@@ -1,6 +1,7 @@
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
+import Synchronization
 
 @main
 @MainActor
@@ -15,6 +16,7 @@ struct ClipboardThumbnailTests {
         await timeoutReleasesTheQueue()
         await cancellationReleasesTheQueue()
         await fallbackReadsTheOriginalUnlessCancelled()
+        await warmSelectionsUseDecodedCache()
         await unreadableCopyFallsBackAndIsDropped()
 
         print("\(passes)/\(passes + failures) passed")
@@ -113,6 +115,34 @@ struct ClipboardThumbnailTests {
         let after = await ImageThumbnail.makeCopy(
             ImageDerivative.covering(next, maxPixel: 64)!, of: next, helper: script(in: dir, sleeping: 0))
         expect(after, "the queue makes the next copy after a cancel")
+    }
+
+    private final class ReadCounter: Sendable {
+        let paths = Mutex<[URL]>([])
+    }
+
+    private static func warmSelectionsUseDecodedCache() async {
+        let dir = scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let original = image("warm.png", color: .systemBlue, in: dir)
+        let reads = ReadCounter()
+        let observe: @Sendable (URL) -> Void = { path in reads.paths.withLock { $0.append(path) } }
+        guard let cold = await ImageThumbnail.loadAsync(original, maxPixel: 64, onDecodeRead: observe),
+            let bitmap = cold.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        else { fail("cold thumbnail did not decode"); return }
+        let coldReads = reads.paths.withLock { paths in
+            defer { paths.removeAll() }
+            return paths
+        }
+        expect(coldReads == [original], "cold selection read the original once")
+        var hits = 0
+        for _ in 0..<100 {
+            let warm = await ImageThumbnail.loadAsync(original, maxPixel: 64, onDecodeRead: observe)
+            if warm === cold { hits += 1 }
+        }
+        let warmReads = reads.paths.withLock { $0.count }
+        expect(hits == 100 && warmReads == 0, "100 warm selections reuse cached pixels without decoding files")
+        print("thumbnail decoded_bytes=\(bitmap.bytesPerRow * bitmap.height) warm_decode_reads=\(warmReads)")
     }
 
     static func fallbackReadsTheOriginalUnlessCancelled() async {

@@ -1692,12 +1692,6 @@ final class DictationCoordinator {
                                 Self.logStage("paste callback", since: pasteStart)
                                 switch outcome {
                                 case .pasted:
-                                    if app?.isActive == true,
-                                       !RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: app?.bundleIdentifier),
-                                       let cursorOffset, cursorOffset > 0
-                                    {
-                                        Self.postLeftArrows(count: cursorOffset, toPid: app?.processIdentifier)
-                                    }
                                     // Paster already made the persistent copy before posting the keystroke.
                                     panel.showSuccessAndClose()
                                     if let baselineFieldText {
@@ -1963,26 +1957,6 @@ final class DictationCoordinator {
         if phase == .listening, settings.dictationLivePreviewEnabled {
             livePreviewCoordinator.stop()
             livePreviewCoordinator.start(locale: DictationLanguage.previewLocale(for: language))
-        }
-    }
-
-    private static func postLeftArrows(count: Int, toPid pid: pid_t?) {
-        guard count > 0, let src = CGEventSource(stateID: .combinedSessionState) else { return }
-        for _ in 0..<min(count, 40) {
-            guard let down = CGEvent(keyboardEventSource: src, virtualKey: 0x7B, keyDown: true),
-                  let up = CGEvent(keyboardEventSource: src, virtualKey: 0x7B, keyDown: false)
-            else { break }
-            down.flags = []
-            up.flags = []
-            down.setIntegerValueField(.eventSourceUserData, value: Paster.szcastEventTag)
-            up.setIntegerValueField(.eventSourceUserData, value: Paster.szcastEventTag)
-            if let pid {
-                down.postToPid(pid)
-                up.postToPid(pid)
-            } else {
-                down.post(tap: .cgAnnotatedSessionEventTap)
-                up.post(tap: .cgAnnotatedSessionEventTap)
-            }
         }
     }
 

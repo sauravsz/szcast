@@ -10,6 +10,7 @@ struct ClipboardCoordinatorTests {
     static func main() async throws {
         await followsEditedEntry()
         try await writeFailureKeepsHistoryAndClipboard()
+        try await lockedClearPreservesHistoryUntilRetry()
         await closedStoreIsNotDeletion()
         await deletedEntryBecomesANewCopy()
         await tooLongEditIsRefused()
@@ -61,6 +62,47 @@ struct ClipboardCoordinatorTests {
                 expect(fixture.core.messages.isEmpty, "a saved edit reports no error")
             }
         }
+    }
+
+    static func lockedClearPreservesHistoryUntilRetry() async throws {
+        let fixture = Fixture(text: "invoice")
+        defer { fixture.cleanUp() }
+        let store = fixture.store
+        let original = store.items
+        let pins = original.filter(\.isPinned).map(\.id)
+        let ticket = store.reserveCapture()
+        var writer: OpaquePointer?
+        guard sqlite3_open(fixture.store.dbURL.path, &writer) == SQLITE_OK else {
+            sqlite3_close(writer)
+            throw CocoaError(.fileReadUnknown)
+        }
+        defer { sqlite3_close(writer) }
+        guard sqlite3_exec(writer, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        fixture.coordinator.clearHistory()
+        guard sqlite3_exec(writer, "ROLLBACK", nil, nil, nil) == SQLITE_OK else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        expect(fixture.core.messages.count == 1, "a rejected clear reports the failure")
+        expect(store.items == original, "a rejected clear leaves the visible history intact")
+        let delayed = store.addImage(Data([1]), sourceBundleID: nil, ticket: ticket)
+        await delayed?.value
+        expect(delayed == nil && store.items == original, "clear retires pending captures even on failure")
+        expect(store.search("invoice", filter: .all).map(\.id) == [fixture.item.id], "search retains the row")
+        store.close()
+        store.open()
+        store.load()
+        expect(store.items.map(\.id) == original.map(\.id), "reopening agrees with the failed clear")
+
+        fixture.coordinator.clearHistory()
+        expect(fixture.core.messages.count == 1, "retry succeeds without another warning")
+        expect(store.items.map(\.id) == pins && pins.count == 1, "retry keeps only the pin")
+        store.close()
+        store.open()
+        store.load()
+        expect(store.search("invoice", filter: .all).isEmpty, "removed rows stay out of search")
+        expect(store.items.map(\.id) == pins, "successful retry survives reopening")
     }
 
     static func writeFailureKeepsHistoryAndClipboard() async throws {

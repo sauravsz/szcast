@@ -10,7 +10,7 @@ struct PasteboardTests {
     static var passes = 0
     static let cap = ClipboardManager.maxCapturedFiles
 
-    static func main() {
+    static func main() async {
         finderCopyReadsAsAFileNotItsName()
         everyFileFlavourIsRead()
         multipleFilesReadNewestLast()
@@ -26,6 +26,10 @@ struct PasteboardTests {
         aVanishedFileWritesNothing()
         imageEntriesWriteBackWithTheirFile()
         pasterHardeningAndLayoutLookup()
+        deliveryOwnershipAndRestoreGuards()
+        await mutationDuringDeliveryAndCapture()
+        overlappingTransientPastes()
+        await restorationDuringPreparation()
 
         print("\(passes)/\(passes + failures) passed")
         if failures > 0 { exit(1) }
@@ -123,18 +127,28 @@ struct PasteboardTests {
 
     /// An app that stages a temp file beside better inline content must keep the inline content.
     static func volatileAndMissingFilesFallThrough() {
-        let temp = URL(fileURLWithPath: "/private/tmp/szcast-volatile-\(UUID().uuidString).png")
-        try? Data("x".utf8).write(to: temp)
-        defer { try? FileManager.default.removeItem(at: temp) }
-        let pb = board()
-        pb.writeObjects([temp as NSURL])
-        expect(
-            ClipboardManager.fileURLs(on: pb) == nil,
-            "a file under /private/tmp is not durable, against the shipped roots")
+        expect(ClipboardManager.volatileRoots.contains("/tmp/"), "shipped roots exclude temporary files")
+        withScratch { dir in
+            let temp = dir.appendingPathComponent("volatile.png")
+            guard FileManager.default.createFile(atPath: temp.path, contents: Data("x".utf8)) else {
+                expect(false, "volatile fixture created")
+                return
+            }
+            var root = dir.resolvingSymlinksInPath().path
+            if root.hasPrefix("/private/") { root.removeFirst("/private".count) }
+            let pb = board()
+            defer { pb.releaseGlobally() }
+            pb.writeObjects([temp as NSURL])
+            expect(ClipboardManager.fileURLs(on: pb, volatileRoots: []) == [temp.path], "fixture is readable")
+            expect(
+                ClipboardManager.fileURLs(on: pb, volatileRoots: [root + "/"]) == nil,
+                "an existing file under a volatile root is not durable")
 
-        let gone = board()
-        gone.writeObjects([URL(fileURLWithPath: "/nowhere/\(UUID().uuidString).txt") as NSURL])
-        expect(ClipboardManager.fileURLs(on: gone) == nil, "and neither is one that is not there")
+            let gone = board()
+            defer { gone.releaseGlobally() }
+            gone.writeObjects([dir.appendingPathComponent("missing.txt") as NSURL])
+            expect(ClipboardManager.fileURLs(on: gone, volatileRoots: []) == nil, "missing files are rejected")
+        }
     }
 
     static func aContainerCopyBesidePixelsFallsThrough() {
@@ -437,6 +451,266 @@ struct PasteboardTests {
         let vKey = Paster.commandVirtualKeyCode(for: "v", fallback: 9)
         let cKey = Paster.commandVirtualKeyCode(for: "c", fallback: 8)
         expect(vKey < 54 && cKey < 54, "Keyboard layout command key lookup resolves valid ANSI keycodes")
+    }
+
+    static func restorationDuringPreparation() async {
+        let pb = board()
+        defer { pb.releaseGlobally() }
+
+        @MainActor func copy(_ text: String) {
+            pb.declareTypes([.string], owner: nil)
+            expect(pb.setString(text, forType: .string), "fixture copy succeeds")
+        }
+        copy("original")
+
+        @MainActor func startPaste(_ text: String) -> Paster.DeliveryStamp? {
+            Paster.writeForPaste(
+                text, requestID: Paster.beginDelivery(), targetPID: 1234, restoring: true,
+                plainTextOnly: true, replacing: pb.changeCount, to: pb)
+        }
+
+        for externalCopy in [false, true] {
+            guard let a = startPaste("A") else { expect(false, "A started"); return }
+            let b = Paster.beginDelivery()
+            let initial = pb.changeCount
+            Paster.beginPastePreparation(b, replacing: initial, on: pb)
+            await Task { @MainActor in
+                expect(!Paster.restorePendingPaste(a, to: pb), "A waits while B prepares")
+                expect(pb.changeCount == initial, "a due restore cannot invalidate B")
+                if externalCopy { copy("external") }
+            }.value
+            let stamp = Paster.writeForPaste(
+                "B", requestID: b, targetPID: 1234, restoring: true,
+                plainTextOnly: true, replacing: initial, to: pb)
+            Paster.endPastePreparation(b, on: pb)
+            if externalCopy {
+                expect(
+                    stamp == nil && pb.string(forType: .string) == "external",
+                    "external copy beats both requests")
+            } else if let stamp {
+                expect(pb.string(forType: .string) == "B", "B publishes after preparation")
+                expect(Paster.restorePendingPaste(stamp, to: pb), "B restores once")
+                expect(pb.string(forType: .string) == "original", "B inherits the original snapshot")
+            } else {
+                expect(false, "B must not be suppressed by A's restore")
+            }
+        }
+
+        guard let a = startPaste("temporary") else { expect(false, "temporary paste started"); return }
+        let b = Paster.beginDelivery()
+        Paster.beginPastePreparation(b, replacing: pb.changeCount, on: pb)
+        expect(!Paster.restorePendingPaste(a, to: pb), "defer restore until preparation ends")
+        let c = Paster.beginDelivery()
+        Paster.beginPastePreparation(c, replacing: pb.changeCount, on: pb)
+        Paster.endPastePreparation(b, on: pb)
+        expect(pb.string(forType: .string) == "temporary", "superseded B cannot release C's reservation")
+        Paster.endPastePreparation(c, on: pb)
+        expect(pb.string(forType: .string) == "external", "cancelled preparation releases the due restore")
+    }
+
+    static func overlappingTransientPastes() {
+        let pb = board()
+        defer { pb.releaseGlobally() }
+
+        @MainActor func copy(_ text: String) {
+            pb.declareTypes([.string], owner: nil)
+            expect(pb.setString(text, forType: .string), "fixture copy succeeds")
+        }
+
+        @MainActor func paste(_ text: String, restoring: Bool = true) -> Paster.DeliveryStamp? {
+            Paster.writeForPaste(
+                text, requestID: Paster.beginDelivery(), targetPID: 1234, restoring: restoring,
+                plainTextOnly: true, replacing: pb.changeCount, to: pb)
+        }
+
+        copy("original")
+        guard let a = paste("A"), let b = paste("B") else {
+            expect(false, "overlapping pastes started")
+            return
+        }
+        expect(!Paster.restorePendingPaste(a, to: pb), "A cannot consume B's pending restoration")
+        expect(pb.string(forType: .string) == "B", "B remains available to the target")
+        expect(Paster.restorePendingPaste(b, to: pb), "B restores the original")
+        expect(pb.string(forType: .string) == "original", "the temporary A value was not restored")
+        expect(!Paster.restorePendingPaste(b, to: pb), "restoration is consumed once")
+
+        guard let c = paste("C") else { expect(false, "C started"); return }
+        copy("external")
+        guard let d = paste("D") else { expect(false, "D started"); return }
+        expect(Paster.restorePendingPaste(d, to: pb), "D has its own snapshot")
+        expect(!Paster.restorePendingPaste(c, to: pb), "C cannot restore after D")
+        expect(pb.string(forType: .string) == "external", "an intervening copy starts a new chain")
+
+        guard let e = paste("E") else { expect(false, "E started"); return }
+        copy("newer")
+        expect(!Paster.restorePendingPaste(e, to: pb), "a later copy wins over a scheduled restore")
+        expect(pb.string(forType: .string) == "newer", "the later copy is preserved")
+
+        guard let f = paste("F") else { expect(false, "F started"); return }
+        let failed = Paster.writeForPaste(
+            "rejected", requestID: Paster.beginDelivery(), targetPID: 1234, restoring: true,
+            plainTextOnly: true, replacing: f.expectedChangeCount - 1, to: pb)
+        expect(failed == nil && Paster.restorePendingPaste(f, to: pb), "failed handoff retains the old restore")
+        expect(pb.string(forType: .string) == "newer", "failed publication cannot strand temporary text")
+
+        guard let g = paste("G"), let h = paste("permanent", restoring: false) else {
+            expect(false, "permanent handoff started")
+            return
+        }
+        expect(!Paster.restorePendingPaste(g, to: pb), "a permanent paste retires its predecessor")
+        expect(!Paster.restorePendingPaste(h, to: pb), "a permanent paste has no restore")
+        expect(pb.string(forType: .string) == "permanent", "the permanent write survives")
+    }
+
+    static func mutationDuringDeliveryAndCapture() async {
+        let pb = board()
+        defer { pb.releaseGlobally() }
+        let write = Paster.publish([(.string, Data("pending".utf8))], to: pb, replacing: pb.changeCount) {
+            pb.declareTypes([.string], owner: nil)
+            pb.setString("replacement", forType: .string)
+        }
+        expect(write == nil && pb.string(forType: .string) == "replacement", "a replacement never becomes our write")
+        let change = pb.changeCount
+        let capture = ClipboardManager.readCapture(from: pb, change: change, source: nil) {
+            pb.declareTypes([.string, .init("org.nspasteboard.TransientType")], owner: nil)
+            pb.setString("excluded fixture", forType: .string)
+        }
+        expect(capture == nil, "a replacement during inspection cannot enter history")
+        expect(
+            ClipboardManager.readCapture(from: pb, change: pb.changeCount, source: nil) == nil,
+            "a marked replacement stays excluded on the next poll")
+        pb.declareTypes([.string], owner: nil)
+        pb.setString("prior", forType: .string)
+        guard let stamp = Paster.writeForPaste(
+            "temporary", requestID: Paster.beginDelivery(), targetPID: 1234, restoring: true,
+            plainTextOnly: true, replacing: pb.changeCount, to: pb)
+        else { expect(false, "fixture declaration failed"); return }
+        let cancelled = Task { @MainActor in
+            await Paster.finishPostedPaste(stamp: stamp, delay: 0, to: pb) {
+                withUnsafeCurrentTask { $0?.cancel() }
+                guard !Task.isCancelled else { return }
+                expect(false, "cancelled delivery reached completion")
+            }
+        }
+        await cancelled.value
+        expect(pb.string(forType: .string) == "prior", "restoration survives cancelled delivery")
+    }
+
+    static func deliveryOwnershipAndRestoreGuards() {
+        let pb = board()
+        defer { pb.releaseGlobally() }
+
+        pb.clearContents()
+        pb.declareTypes([.string], owner: nil)
+        pb.setString("original user copy", forType: .string)
+        let snapshot = Paster.snapshotPasteboard(from: pb)
+
+        let reqA = Paster.beginDelivery()
+        pb.clearContents()
+        pb.declareTypes([.string, ClipboardManager.internalType], owner: nil)
+        pb.setString("dictated text A", forType: .string)
+        pb.setData(Data(), forType: ClipboardManager.internalType)
+        let countA = pb.changeCount
+        let stampA = Paster.DeliveryStamp(requestID: reqA, targetPID: 1234, expectedChangeCount: countA)
+
+        expect(
+            Paster.isStampCurrent(
+                stampA, currentChangeCount: countA, targetPID: 1234,
+                targetIsTerminated: false, targetIsActive: true),
+            "matching delivery stamp stays valid")
+        expect(
+            !Paster.isStampCurrent(
+                stampA, currentChangeCount: countA, targetPID: 1234,
+                targetIsTerminated: false, targetIsActive: false),
+            "inactive target rejects delayed key")
+        expect(
+            !Paster.isStampCurrent(
+                stampA, currentChangeCount: countA, targetPID: 1234,
+                targetIsTerminated: true, targetIsActive: true),
+            "terminated target rejects delayed key")
+        expect(
+            !Paster.isStampCurrent(
+                stampA, currentChangeCount: countA, targetPID: 5678,
+                targetIsTerminated: false, targetIsActive: true),
+            "changed target pid rejects delayed key")
+        expect(
+            !Paster.isStampCurrent(
+                stampA, currentChangeCount: countA, targetPID: nil,
+                targetIsTerminated: false, targetIsActive: true),
+            "a missing target cannot authorize a delayed paste or Return")
+        expect(
+            !Paster.isStampCurrent(
+                stampA, currentChangeCount: countA, targetPID: 1234,
+                targetIsTerminated: false, targetIsActive: true, isValid: { false }),
+            "a cancelled dictation cannot move the cursor")
+
+        pb.clearContents()
+        pb.declareTypes([.string], owner: nil)
+        pb.setString("external user copy", forType: .string)
+        let externalCount = pb.changeCount
+        expect(externalCount > countA, "external write bumps changeCount")
+        expect(
+            !Paster.isStampCurrent(
+                stampA, currentChangeCount: externalCount, targetPID: 1234,
+                targetIsTerminated: false, targetIsActive: true),
+            "external write blocks delayed key")
+        expect(
+            !Paster.canRestorePasteboard(
+                requestID: reqA, expectedChangeCount: countA, currentChangeCount: externalCount),
+            "external write blocks restore guard")
+        expect(
+            !Paster.restorePasteboardIfUnchanged(
+                snapshot, expectedChangeCount: countA, requestID: reqA, to: pb),
+            "external write prevents pasteboard overwrite on restore")
+        expect(pb.string(forType: .string) == "external user copy", "external copy preserved")
+
+        var syntheticCount = countA
+        var arrows = 0
+        Paster.postCursorSteps(3, whileCurrent: {
+            Paster.isStampCurrent(
+                stampA, currentChangeCount: syntheticCount, targetPID: 1234,
+                targetIsTerminated: false, targetIsActive: true)
+        }) {
+            arrows += 1
+            syntheticCount = externalCount
+        }
+        expect(arrows == 1, "a copy between cursor steps stops all remaining keys")
+
+        let reqB = Paster.beginDelivery()
+        expect(reqB != reqA, "new request gets a distinct id")
+        expect(!Paster.isDeliveryCurrent(reqA), "request B invalidates request A")
+        var outcomes: [DictationPasteOutcome] = []
+        let stale = Paster.canContinueDictation(reqA, isValid: { true }) { outcomes.append($0) }
+        expect(
+            !stale && outcomes == [.fallback(.suppressedByNewerWrite)],
+            "superseded delivery notifies the still-live coordinator exactly once")
+        let cancelled = Paster.canContinueDictation(reqA, isValid: { false }) { outcomes.append($0) }
+        let current = Paster.canContinueDictation(reqB, isValid: { true }) { outcomes.append($0) }
+        expect(
+            !cancelled && current && outcomes.count == 1,
+            "a retired coordinator stays silent and the new request can proceed")
+        expect(
+            !Paster.isStampCurrent(
+                stampA, currentChangeCount: countA, targetPID: 1234,
+                targetIsTerminated: false, targetIsActive: true),
+            "request B rejects request A stamp even at same changeCount")
+        expect(
+            !Paster.restorePasteboardIfUnchanged(
+                snapshot, expectedChangeCount: externalCount, requestID: reqA, to: pb),
+            "request B blocks request A restore even if changeCount matches")
+        expect(pb.string(forType: .string) == "external user copy", "pasteboard untouched by stale request A")
+
+        expect(
+            Paster.restorePasteboardIfUnchanged(
+                snapshot, expectedChangeCount: externalCount, requestID: reqB, to: pb),
+            "owning request B restores unchanged pasteboard")
+        expect(pb.string(forType: .string) == "original user copy", "original user copy restored")
+        expect(
+            pb.types?.contains(ClipboardManager.internalType) == true,
+            "restored copy carries internal marker")
+        expect(
+            Paster.pasteboardRestoreDelay(for: "com.apple.ScreenSharing") >= 0.35,
+            "remote Screen Sharing delay preserved")
     }
 
     // MARK: - Harness

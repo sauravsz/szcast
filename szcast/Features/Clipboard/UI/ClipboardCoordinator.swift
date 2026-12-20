@@ -179,8 +179,13 @@ final class ClipboardCoordinator {
     /// Reachable with the feature off, so what was kept before can still be erased afterwards.
     func clearHistory() {
         clipboardStore.open()
-        clipboardStore.clearAll()
-        if !settings.clipboardEnabled { clipboardStore.close() }
+        defer {
+            if !settings.clipboardEnabled { clipboardStore.close() }
+        }
+        guard clipboardStore.clearAll() else {
+            core.showMessage(String(localized: "Couldn’t clear clipboard history. Try again."), tone: .danger)
+            return
+        }
         core.learningStore.reset(scope: .clipboard)
     }
 

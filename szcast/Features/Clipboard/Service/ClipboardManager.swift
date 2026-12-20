@@ -147,60 +147,76 @@ final class ClipboardManager {
         return !roots.contains { path.hasPrefix($0) }
     }
 
-    private func poll() {
-        let pb = NSPasteboard.general
-        guard !isCapturePaused, pb.changeCount != lastChangeCount else { return }
-        lastChangeCount = pb.changeCount
+    enum Capture {
+        case files([String])
+        case text(String)
+        case image(Data, isPNG: Bool)
+    }
 
-        if pb.types?.contains(Self.internalType) == true { return }
-
-        // Never record secrets: skip copies tagged sensitive by any of the marker owners.
-        if let types = pb.types, !Set(types).isDisjoint(with: Self.sensitiveTypes) { return }
-
-        // The pasteboard carries no source, so attribute it to the frontmost app.
-        let sourceBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        if let sourceBundleID, settings.clipboardDisabledApps.contains(sourceBundleID) { return }
-
-        // Ahead of the text branch: Finder puts the file's *name* on `.string` beside its URL.
-        let roots = Self.volatileRoots(on: pb, copiedFrom: sourceBundleID)
-        if let paths = Self.fileURLs(on: pb, volatileRoots: roots) {
-            store.addFiles(paths, sourceBundleID: sourceBundleID)
-            return
-        }
-
-        if let text = pb.string(forType: .string),
+    static func readCapture(
+        from pb: NSPasteboard, change: Int, source: String?,
+        afterInspection: () -> Void = {}
+    ) -> Capture? {
+        guard pb.changeCount == change, let types = pb.types,
+            !types.contains(internalType), Set(types).isDisjoint(with: sensitiveTypes)
+        else { return nil }
+        afterInspection()
+        guard pb.changeCount == change else { return nil }
+        let roots = volatileRoots(on: pb, copiedFrom: source)
+        let payload: Capture
+        if let paths = fileURLs(on: pb, volatileRoots: roots) {
+            payload = .files(paths)
+        } else if let text = pb.string(forType: .string),
             !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         {
-            guard text.count <= ClipboardStore.maxTextLength else { return }
+            guard text.count <= ClipboardStore.maxTextLength else { return nil }
+            payload = .text(text)
+        } else if let type = pb.availableType(from: [.png, .tiff]), let data = pb.data(forType: type) {
+            payload = .image(data, isPNG: type == .png)
+        } else if let text = plainText(fromRichTextOn: pb),
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            text.count <= ClipboardStore.maxTextLength
+        {
+            payload = .text(text)
+        } else {
+            return nil
+        }
+        return pb.changeCount == change ? payload : nil
+    }
+
+    private func poll() {
+        let pb = NSPasteboard.general
+        let change = pb.changeCount
+        guard !isCapturePaused, change != lastChangeCount else { return }
+        lastChangeCount = change
+        let sourceBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let sourceBundleID, settings.clipboardDisabledApps.contains(sourceBundleID) { return }
+        guard let capture = Self.readCapture(from: pb, change: change, source: sourceBundleID),
+            !isCapturePaused, lastChangeCount == change
+        else { return }
+        switch capture {
+        case .files(let paths):
+            store.addFiles(paths, sourceBundleID: sourceBundleID)
+        case .text(let text):
             store.addText(text, sourceBundleID: sourceBundleID)
             if settings.clipboardFetchLinkPreviews,
                let url = ClipboardItem(text: text, sourceBundleID: sourceBundleID).websiteURL {
                 onWebLinkCaptured?(url)
             }
-            return
-        }
-
-        if let type = pb.availableType(from: [.png, .tiff]), let data = pb.data(forType: type) {
-            let isPNG = type == .png
+        case .image(let data, let isPNG):
             let store = store
-            let capture = store.captureGeneration
-            // A big TIFF→PNG re-encode can take 100ms+, so keep the poll off that path.
+            let ticket = store.reserveCapture()
+            // A big TIFF→PNG re-encode can take 100ms+, so keep the poll off that path while
+            // preserving capture order via the ticket reserved synchronously above.
             Task.detached(priority: .utility) {
                 let png =
                     isPNG
                     ? data
                     : NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
                 guard let png else { return }
-                await store.addImage(png, sourceBundleID: sourceBundleID, capture: capture)
+                await store.addImage(png, sourceBundleID: sourceBundleID, ticket: ticket)
             }
-            return
         }
-
-        guard let text = Self.plainText(fromRichTextOn: pb),
-            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-            text.count <= ClipboardStore.maxTextLength
-        else { return }
-        store.addText(text, sourceBundleID: sourceBundleID)
     }
 
     private static let maxImportedHTMLBytes = 64 * 1024

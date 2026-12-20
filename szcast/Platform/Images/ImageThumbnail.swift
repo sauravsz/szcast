@@ -21,7 +21,8 @@ enum ImageThumbnail {
 
     /// Returns the decode directly, so an eviction mid-decode can't strand a placeholder.
     static func loadAsync(
-        _ url: URL, maxPixel: CGFloat, copyingWith helper: URL? = nil
+        _ url: URL, maxPixel: CGFloat, copyingWith helper: URL? = nil,
+        onDecodeRead: (@Sendable (URL) -> Void)? = nil
     ) async -> NSImage? {
         if let cached = cached(url, maxPixel: maxPixel) { return cached }
         var decodable = url
@@ -33,13 +34,13 @@ enum ImageThumbnail {
         // A tile scrolled away mid-copy must not fall back to the full-size decode it was avoiding.
         guard !Task.isCancelled else { return nil }
         return await Task.detached(priority: .userInitiated) { [decodable] in
-            if let image = decode(decodable, cachingAs: url, maxPixel: maxPixel) {
+            if let image = decode(decodable, cachingAs: url, maxPixel: maxPixel, onRead: onDecodeRead) {
                 return Decoded(image: image)
             }
             guard decodable != url else { return Decoded(image: nil) }
             // An unreadable copy is dropped so the next draw remakes it; the original shows now.
             ImageDerivative.queue.async { try? FileManager.default.removeItem(at: decodable) }
-            return Decoded(image: decode(url, cachingAs: url, maxPixel: maxPixel))
+            return Decoded(image: decode(url, cachingAs: url, maxPixel: maxPixel, onRead: onDecodeRead))
         }.value.image
     }
 
@@ -48,7 +49,10 @@ enum ImageThumbnail {
         return decode(url, cachingAs: url, maxPixel: maxPixel)
     }
 
-    private static func decode(_ file: URL, cachingAs url: URL, maxPixel: CGFloat) -> NSImage? {
+    private static func decode(
+        _ file: URL, cachingAs url: URL, maxPixel: CGFloat, onRead: (@Sendable (URL) -> Void)? = nil
+    ) -> NSImage? {
+        onRead?(file)
         guard let cgImage = downsample(file, maxPixel: maxPixel) else { return nil }
         let image = NSImage(
             cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
