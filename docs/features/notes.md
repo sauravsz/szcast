@@ -24,9 +24,13 @@ commands and global shortcuts can show, search, or extend the collection.
   and a button is lit exactly when its toggle would remove that formatting.
 - **Only the active note can be dirty.** Switching, creating, renaming, and deleting first flush it, so
   collection navigation cannot abandon an in-memory draft.
-- **szcast is the only writer while editing.** There is no watcher or disk revision check: a save
-  replaces the file with what is in the editor. Every show re-lists the folder and reloads the clean
-  active note; an unsaved draft is retained, including after a failed save.
+- **Saves check disk revisions before replacing.** Coordinated writes compare the loaded SHA-256
+  content digest inside `NSFileCoordinator`'s write block (catching same-size, same-mtime edits and
+  external deletions while dirty). On conflict, both the external file and the unsaved local draft
+  are preserved, a persistent conflict banner offers explicit **Keep My Draft** or **Load Disk
+  Version** (**Discard Draft** if deleted) choices, and switching, renaming, trashing, creating,
+  relocating, and quitting are blocked until resolved. Every show re-lists the folder and reloads
+  the clean active note; an unsaved draft is retained, including after a failed save or conflict.
 - **Search is on demand and unindexed.** An empty switcher query reads metadata plus the head of every
   unnamed note; a nonempty query reads bodies sequentially off-main and retains no collection-sized
   source cache.
@@ -340,14 +344,20 @@ flush before loading another source. Quit retries saving before stopping dictati
 afterward in case the draft changed during shutdown. If either save fails, szcast cancels the quit
 and brings the editor forward with the unsaved draft intact.
 
-**A save overwrites whatever is on disk.** There is no watcher, no revision comparison and no conflict
-state: editing the *active* note in another app while szcast has it open loses that edit the next time
-the debounce fires. Open Notes Folder (⌘O) invites exactly that, and this is the accepted trade for a
-feature whose whole job is one local editor. Showing the window re-lists the folder and reloads the
+**A save verifies the loaded content revision before writing.** Inside `NSFileCoordinator`'s
+`.forReplacing` block, `NotesRepository` compares the current file's SHA-256 digest (and absence)
+against the baseline loaded or last saved by `NotesStore`. If the file changed or disappeared on
+disk while locally dirty, the save refuses to overwrite or recreate it, keeps the local draft dirty
+and preserves disk bytes, and surfaces a persistent conflict banner with explicit **Keep My Draft**
+(which still checks against the inspected conflict snapshot so an unseen third external edit cannot
+be clobbered) and **Load Disk Version** (**Discard Draft** if deleted) actions. Switching, renaming,
+trashing, creating, relocating, and quitting remain blocked until the conflict is resolved; no
+auto-merge or duplicate file is created. Showing the window re-lists the folder and reloads the
 active note if it is clean, waiting for an in-flight save first. An unsaved draft, including one whose
-save failed, stays in the editor. Edits or selection changes during the read retire its result.
-Unchanged contents retain editor history; a changed source or note identity resets it. If the active
-file was removed, loading chooses a remaining note, or the empty state when none remain.
+save failed or conflicted, stays in the editor. Edits or selection changes during the read retire its
+result. Unchanged contents retain editor history; a changed source or note identity resets it. If the
+active file was removed while clean, loading chooses a remaining note, or the empty state when none
+remain.
 
 ## Verification
 

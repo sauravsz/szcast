@@ -25,6 +25,26 @@ struct NoteDocument: Sendable, Equatable {
     let source: String
 }
 
+/// Content digest of a note file on disk (SHA-256), distinguishing edits even when size and mtime match.
+struct NoteRevision: Hashable, Sendable {
+    let sha256: Data
+
+    init(sha256: Data) {
+        self.sha256 = sha256
+    }
+}
+
+/// Unresolved mismatch between the active local draft and the file on disk.
+struct NoteSaveConflict: Sendable, Equatable {
+    let id: NoteID
+    /// `nil` when the file was removed on disk while the local draft was dirty.
+    let externalRevision: NoteRevision?
+    /// Decoded UTF-8 contents of the external version, when present and valid UTF-8.
+    let externalSource: String?
+
+    var isExternallyDeleted: Bool { externalRevision == nil }
+}
+
 struct NoteEditorInput: Sendable, Equatable {
     let id: NoteID
     let source: String

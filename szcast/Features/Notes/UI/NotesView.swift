@@ -57,6 +57,14 @@ struct NotesView: View {
 
     private var editorSurface: some View {
         VStack(spacing: 0) {
+            if let conflict = notes.saveConflict {
+                NoteConflictBanner(
+                    isExternallyDeleted: conflict.isExternallyDeleted,
+                    onReload: { notes.reloadExternalVersion(conflict) },
+                    onKeepDraft: { notes.keepLocalDraft(conflict) }
+                )
+                .disabled(notes.isResolvingConflict)
+            }
             NoteEditorView(
                 input: notes.editorInput,
                 rendersMarkdown: notes.rendersMarkdown,
@@ -165,6 +173,77 @@ private final class NoteTitlebarDragView: NSView {
         else { return false }
         onDoubleClick?()
         return true
+    }
+}
+
+/// Persistent conflict recovery banner shown above the editor until the user picks a version.
+private struct NoteConflictBanner: View {
+    let isExternallyDeleted: Bool
+    let onReload: () -> Void
+    let onKeepDraft: () -> Void
+
+    var body: some View {
+        HStack(spacing: Theme.Spacing.sm) {
+            SymbolImage(name: "exclamationmark.triangle.fill", size: Theme.Size.noteGlyph)
+                .foregroundStyle(Theme.Colors.warning)
+                .accessibilityHidden(true)
+            Text(
+                isExternallyDeleted
+                    ? String(localized: "Removed on disk — draft not saved.")
+                    : String(localized: "Changed on disk — draft not saved.")
+            )
+            .font(Theme.Typography.metaLabel)
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: Theme.Spacing.xs) {
+                Button(
+                    isExternallyDeleted
+                        ? String(localized: "Discard Draft")
+                        : String(localized: "Load Disk Version"),
+                    action: onReload
+                )
+                .buttonStyle(.plain)
+                .font(Theme.Typography.metaLabel.weight(.medium))
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .padding(.horizontal, Theme.Spacing.sm)
+                .padding(.vertical, Theme.Spacing.xs)
+                .background(Theme.Colors.controlSurface, in: Capsule())
+                .accessibilityLabel(
+                    isExternallyDeleted
+                        ? String(localized: "Discard your unsaved draft")
+                        : String(localized: "Discard your draft and load the version from disk")
+                )
+                .help(
+                    isExternallyDeleted
+                        ? String(localized: "Discard your unsaved draft")
+                        : String(localized: "Discard your draft and load the version from disk")
+                )
+                Button(String(localized: "Keep My Draft"), action: onKeepDraft)
+                    .buttonStyle(.plain)
+                    .font(Theme.Typography.metaLabel.weight(.medium))
+                    .foregroundStyle(Theme.Colors.warning)
+                    .padding(.horizontal, Theme.Spacing.sm)
+                    .padding(.vertical, Theme.Spacing.xs)
+                    .background(Theme.Colors.warning.opacity(0.14), in: Capsule())
+                    .accessibilityLabel(
+                        String(localized: "Replace the file on disk with your draft")
+                    )
+                    .help(
+                        String(localized: "Replace the file on disk with your draft")
+                    )
+            }
+            .fixedSize()
+        }
+        .padding(.horizontal, Theme.Size.noteEditorInset)
+        .padding(.vertical, Theme.Spacing.sm)
+        .background(Theme.Colors.warning.opacity(0.10))
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Theme.Colors.warning.opacity(0.28))
+                .frame(height: 1)
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 

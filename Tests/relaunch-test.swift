@@ -7,7 +7,7 @@ struct RelaunchTests {
 
     static func main() {
         if Bundle.main.infoDictionary?["RelaunchFixtureRoot"] != nil {
-            let app = NSApplication.shared
+            let app = ReplyCountingApplication.shared
             let delegate = AppDelegate()
             app.delegate = delegate
             app.setActivationPolicy(.prohibited)
@@ -54,7 +54,7 @@ struct RelaunchTests {
         let info: [String: Any] = [
             "CFBundleIdentifier": bundleID, "CFBundleExecutable": "Fixture",
             "CFBundleName": "Relaunch Fixture", "CFBundlePackageType": "APPL",
-            "LSUIElement": true, "NSPrincipalClass": "NSApplication",
+            "LSUIElement": true, "NSPrincipalClass": NSStringFromClass(ReplyCountingApplication.self),
             "RelaunchFixtureRoot": root.path, "RelaunchFixtureEnabled": relaunch,
             "RelaunchFixtureFailOnFlush": failOnFlush
         ]
@@ -83,9 +83,9 @@ struct RelaunchTests {
         var expected = ["first.start", "first.request-returned"]
         if failOnFlush != 0 {
             if failOnFlush == 2 { expected += flush + cleanup }
-            expected += ["first.flush-start", "first.flush-failed", "first.retry"]
+            expected += ["first.flush-start", "first.flush-failed", "first.reply-no", "first.retry"]
         }
-        expected += flush + cleanup + flush + ["first.teardown"]
+        expected += flush + cleanup + flush + ["first.reply-yes", "first.teardown"]
         check("quit respects both saves, defers duplicates and allows retry (failure \(failOnFlush)): \(first)",
               first == expected)
         guard relaunch else { return }
@@ -99,6 +99,7 @@ struct RelaunchTests {
         let completed = await waitUntil { events().contains("second.teardown") }
         check("the new process handles reopen and terminates normally", completed)
         let second = events().filter { $0.hasPrefix("second.") }
+        check("relaunch replies once", second.filter { $0.hasPrefix("second.reply-") } == ["second.reply-yes"])
         check("the helper launches one new process", second.filter { $0 == "second.start" }.count == 1)
         check("the relaunch counts as a user launch", second.contains("second.user-launch"))
         check("the new process handles an AppKit reopen event", second.contains("second.reopen"))
@@ -124,6 +125,14 @@ struct RelaunchTests {
             process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
             do { try process.run() } catch { continuation.resume(throwing: error) }
         }
+    }
+}
+
+@MainActor
+final class ReplyCountingApplication: NSApplication {
+    override func reply(toApplicationShouldTerminate shouldTerminate: Bool) {
+        AppCore.shared.record(shouldTerminate ? "reply-yes" : "reply-no")
+        super.reply(toApplicationShouldTerminate: shouldTerminate)
     }
 }
 
@@ -215,7 +224,7 @@ final class AppCore {
 
     func handleOpenURL(_ url: URL) {}
 
-    private func record(_ event: String) {
+    fileprivate func record(_ event: String) {
         let file = root.appendingPathComponent("events")
         if !FileManager.default.fileExists(atPath: file.path) {
             _ = FileManager.default.createFile(atPath: file.path, contents: nil)

@@ -15,6 +15,14 @@ final class NotesStore {
     private(set) var editorEpoch = 0
     private(set) var isDirty = false
     private(set) var isLoaded = false
+    private(set) var saveConflict: NoteSaveConflict?
+    private(set) var isResolvingConflict = false
+    @ObservationIgnored var onWriteSnapshot: (@MainActor () -> Void)?
+    @ObservationIgnored var beforeRenamePublication: (@MainActor () async -> Void)?
+    @ObservationIgnored var beforeSelectionPublication: (@MainActor () async -> Void)?
+    @ObservationIgnored var onSaveWait: (@MainActor () -> Void)?
+    @ObservationIgnored var beforeSearchPublication: (@MainActor () async -> Void)?
+    var hasConflict: Bool { saveConflict != nil }
     private(set) var searchQuery = ""
     private(set) var searchResults: [NoteSearchResult] = []
     private(set) var isSearching = false
@@ -42,14 +50,32 @@ final class NotesStore {
     /// A folder change that waits on a draft the old folder could not take yet.
     @ObservationIgnored private var pendingRelocation: NotesRepository?
     private var searchGeneration = 0
+    @ObservationIgnored private var repositoryGeneration = 0
+    @ObservationIgnored private var renamingID: NoteID?
+    @ObservationIgnored private var renameGeneration = 0
     @ObservationIgnored private var sourceRevision = 0
+    @ObservationIgnored private var loadedRevision: NoteRevision?
+    private let refreshAfterSave: @Sendable (NotesRepository) -> [NoteSummary]?
+
+    fileprivate struct EditorStamp: Equatable {
+        let repository: Int
+        let id: NoteID?
+        let epoch: Int
+        let revision: Int
+    }
+
+    private var editorStamp: EditorStamp {
+        EditorStamp(repository: repositoryGeneration, id: activeID, epoch: editorEpoch, revision: sourceRevision)
+    }
 
     init(
         repository: NotesRepository,
+        refreshAfterSave: @escaping @Sendable (NotesRepository) -> [NoteSummary]? = { try? $0.list() },
         loadSelection: @escaping @Sendable () -> NoteID? = { nil },
         saveSelection: @escaping @Sendable (NoteID?) -> Void = { _ in }
     ) {
         self.repository = repository
+        self.refreshAfterSave = refreshAfterSave
         self.loadSelection = loadSelection
         self.saveSelection = saveSelection
         notesDirectory = repository.notesDirectory
@@ -75,11 +101,12 @@ final class NotesStore {
             return
         }
         cancelSearch()
+        repositoryGeneration &+= 1
         self.repository = repository
         notesDirectory = repository.notesDirectory
         guard isLoaded else { return }
         // Cleared first, so a folder that fails to load leaves no old note to save into it.
-        apply(nil, summaries: [])
+        apply(nil, revision: nil, summaries: [])
         _ = await reload(preferredID: nil)
     }
 
@@ -88,34 +115,128 @@ final class NotesStore {
     }
 
     func updateSource(_ updated: String) {
-        guard activeID != nil, updated != source else { return }
+        guard activeID != nil, !updated.utf8.elementsEqual(source.utf8) else { return }
         source = updated
         sourceRevision &+= 1
         isDirty = true
+        // Keep an unresolved conflict latched so continued typing never auto-overwrites disk.
+        guard saveConflict == nil else { return }
         saveFailed = false
         scheduleSave()
     }
 
+    func shouldPresentConflict(_ failure: NotesRepository.Failure, notesEnabled: Bool) -> Bool {
+        guard notesEnabled, isDirty, let conflict = saveConflict, conflict.id == activeID,
+            case .externalConflict(let url, let revision, _) = failure
+        else { return false }
+        return activeFileURL?.standardizedFileURL == url.standardizedFileURL
+            && conflict.externalRevision == revision
+    }
+
     @discardableResult
     func retrySave() async -> Bool {
+        guard !hasConflict else { return false }
         saveFailed = false
         return await flush()
+    }
+
+    /// Explicitly replaces the conflicting external snapshot with the current local draft.
+    /// Re-checks against the observed conflict snapshot so a third external edit is not overwritten silently.
+    @discardableResult
+    func keepLocalDraft(confirming confirmed: NoteSaveConflict? = nil) async -> Bool {
+        guard !Task.isCancelled, !isResolvingConflict, saveTask == nil,
+            let conflict = saveConflict, conflict.id == activeID,
+            confirmed == nil || confirmed == conflict
+        else { return false }
+        isResolvingConflict = true
+        defer { isResolvingConflict = false }
+        // No suspension before flush reserves the writer for this confirmed revision.
+        saveDebounce?.cancel()
+        saveDebounce = nil
+        let expectation: NotesRepository.WriteExpectation =
+            conflict.externalRevision.map(NotesRepository.WriteExpectation.matching) ?? .absent
+        saveFailed = false
+        return await flush(expectation: expectation)
+    }
+
+    struct ReloadRequest {
+        let conflict: NoteSaveConflict
+        fileprivate let editor: EditorStamp
+    }
+
+    /// Capture the draft at the click, before the coordinator queues its operation.
+    var reloadRequest: ReloadRequest? {
+        guard let conflict = saveConflict, conflict.id == activeID else { return nil }
+        return ReloadRequest(conflict: conflict, editor: editorStamp)
+    }
+
+    @discardableResult
+    func reloadExternalVersion(
+        _ request: ReloadRequest,
+        permitsApply: @MainActor () -> Bool = { true }
+    ) async -> Bool {
+        let original = request.editor
+        let conflict = request.conflict
+        guard !Task.isCancelled, !isResolvingConflict, saveTask == nil,
+            original == editorStamp, saveConflict == conflict, let activeID
+        else { return false }
+        isResolvingConflict = true
+        defer { isResolvingConflict = false }
+        saveDebounce?.cancel()
+        saveDebounce = nil
+        let repository = repository
+        let result = await detached {
+            let list = try repository.list()
+            let current = try repository.loadConflictVersion(activeID, matching: conflict.externalRevision)
+            if let current { return (list, Optional(current)) }
+            if let first = list.first {
+                return (list, Optional(try repository.loadWithRevision(first.id)))
+            }
+            return (list, nil)
+        } recover: {
+            repository.fileURL(for: activeID)
+        }
+        guard permitsApply(), !Task.isCancelled, original == editorStamp,
+            saveConflict == conflict, saveTask == nil
+        else { return false }
+        switch result {
+        case .success(let (summaries, loaded)):
+            apply(loaded?.document, revision: loaded?.revision, summaries: summaries)
+            if let pending = pendingRelocation {
+                Task { [weak self] in await self?.relocate(to: pending) }
+            }
+            return true
+        case .failure(.externalConflict(_, let revision, let external)):
+            saveConflict = NoteSaveConflict(id: activeID, externalRevision: revision, externalSource: external)
+            return false
+        case .failure(let failure):
+            publish(.load(failure))
+            return false
+        }
     }
 
     /// The one place a write starts, so a debounced save and a flush can never overlap on one file.
     @discardableResult
     func flush() async -> Bool {
+        await flush(expectation: nil)
+    }
+
+    private func flush(expectation initialExpectation: NotesRepository.WriteExpectation?) async -> Bool {
         saveDebounce?.cancel()
         saveDebounce = nil
+        var nextExpectation = initialExpectation
         // Bounded multi-round flush: drains any edits that landed while a write was already in flight.
         for _ in 0..<16 {
             if let saveTask {
+                onSaveWait?()
                 await saveTask.value
                 continue
             }
             guard isDirty, !saveFailed else { break }
+            let expectation = nextExpectation
+            nextExpectation = nil
             let task = Task { [weak self] in
-                await self?.write()
+                await self?.write(expectation: expectation)
                 self?.saveTask = nil
             }
             saveTask = task
@@ -126,18 +247,24 @@ final class NotesStore {
 
     @discardableResult
     func create(source: String = "") async -> Bool {
-        guard await flush() else { return false }
+        guard await flush(), saveConflict == nil else { return false }
         cancelSearch()
+        let original = editorStamp
         let repository = repository
         let result = await detached {
-            let document = try repository.create(source: source)
-            return (document, try repository.list())
+            let loaded = try repository.createWithRevision(source: source)
+            return (loaded, try repository.list())
         } recover: {
             repository.notesDirectory
         }
+        guard !Task.isCancelled, original.repository == repositoryGeneration else { return false }
         switch result {
         case .success(let payload):
-            apply(payload.0, summaries: payload.1)
+            guard original == editorStamp else {
+                summaries = payload.1
+                return false
+            }
+            apply(payload.0.document, revision: payload.0.revision, summaries: payload.1)
             return true
         case .failure(let failure):
             publish(.operation(failure))
@@ -163,24 +290,30 @@ final class NotesStore {
         }) {
             return await select(existing.id)
         }
-        guard await flush() else { return false }
+        guard await flush(), saveConflict == nil else { return false }
         cancelSearch()
+        let original = editorStamp
         let repository = repository
         let result = await detached {
             let list = try repository.list()
             if let existing = list.first(where: {
                 $0.title.caseInsensitiveCompare(title) == .orderedSame
             }) {
-                return (try repository.load(existing.id), list)
+                return (try repository.loadWithRevision(existing.id), list)
             }
-            let created = try repository.create(title: title, source: "# \(title)\n\n")
+            let created = try repository.createWithRevision(title: title, source: "# \(title)\n\n")
             return (created, try repository.list())
         } recover: {
             repository.notesDirectory
         }
+        guard !Task.isCancelled, original.repository == repositoryGeneration else { return false }
         switch result {
         case .success(let payload):
-            apply(payload.0, summaries: payload.1)
+            guard original == editorStamp else {
+                summaries = payload.1
+                return false
+            }
+            apply(payload.0.document, revision: payload.0.revision, summaries: payload.1)
             return true
         case .failure(let failure):
             publish(.operation(failure))
@@ -191,12 +324,14 @@ final class NotesStore {
     /// Writes imported notes as new files and re-lists, leaving the open draft where it was.
     func importNotes(_ notes: [NotesRepository.Incoming]) async -> Int {
         guard !notes.isEmpty else { return 0 }
+        let capturedRepositoryGeneration = repositoryGeneration
         let repository = repository
         let result = await detached {
             (try repository.importNotes(notes), try repository.list())
         } recover: {
             repository.notesDirectory
         }
+        guard !Task.isCancelled, repositoryGeneration == capturedRepositoryGeneration else { return 0 }
         switch result {
         case .success(let payload):
             summaries = payload.1
@@ -213,19 +348,23 @@ final class NotesStore {
         permitsApply: @MainActor () -> Bool = { true }
     ) async -> Bool {
         guard id != activeID else { return true }
-        guard await flush() else { return false }
-        guard permitsApply() else { return false }
+        let generation = renameGeneration
+        guard id != renamingID, await flush(), saveConflict == nil else { return false }
+        guard permitsApply(), generation == renameGeneration else { return false }
         cancelSearch()
+        let original = editorStamp
         let repository = repository
         let result = await detached {
-            try repository.load(id)
+            try repository.loadWithRevision(id)
         } recover: {
             repository.fileURL(for: id)
         }
-        guard permitsApply(), !Task.isCancelled else { return false }
+        await beforeSelectionPublication?()
+        guard permitsApply(), !Task.isCancelled, original == editorStamp, generation == renameGeneration
+        else { return false }
         switch result {
-        case .success(let document):
-            apply(document, summaries: summaries)
+        case .success(let loaded):
+            apply(loaded.document, revision: loaded.revision, summaries: summaries)
             return true
         case .failure(let failure):
             publish(.load(failure))
@@ -235,18 +374,46 @@ final class NotesStore {
 
     @discardableResult
     func rename(_ id: NoteID, to title: String) async -> NoteID? {
-        guard await flush() else { return nil }
+        let original = editorStamp
+        guard !Task.isCancelled, await flush(), !Task.isCancelled, original == editorStamp,
+            saveConflict == nil, !isDirty
+        else { return nil }
         cancelSearch()
+        // A background note can become selected while a move is suspended. Invalidate reads
+        // already in flight and reserve the writer through publication for every rename.
+        renameGeneration &+= 1
+        renamingID = id
+        var renamedID: NoteID?
+        let task = Task { @MainActor in
+            defer {
+                renamingID = nil
+                saveTask = nil
+            }
+            guard !Task.isCancelled else { return }
+            renamedID = await performRename(id, to: title, generation: original.repository)
+        }
+        saveTask = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        return renamedID
+    }
+
+    private func performRename(_ id: NoteID, to title: String, generation: Int) async -> NoteID? {
         let repository = repository
         let result = await detached {
             let renamed = try repository.rename(id: id, title: title)
-            return (renamed, try repository.list())
+            return (renamed, try? repository.list())
         } recover: {
             repository.fileURL(for: id)
         }
+        if case .success = result { await beforeRenamePublication?() }
+        guard generation == repositoryGeneration else { return nil }
         switch result {
         case .success(let payload):
-            summaries = payload.1
+            if let refreshed = payload.1 { summaries = refreshed }
             if id == activeID {
                 activeID = payload.0
                 saveSelection(payload.0)
@@ -258,25 +425,45 @@ final class NotesStore {
         }
     }
 
+    struct TrashTarget {
+        let id: NoteID
+        fileprivate let repository: Int
+    }
+
+    func trashTarget(for id: NoteID) -> TrashTarget {
+        TrashTarget(id: id, repository: repositoryGeneration)
+    }
+
     @discardableResult
-    func trash(_ id: NoteID) async -> Bool {
-        guard await flush() else { return false }
+    func trash(_ target: TrashTarget) async -> Bool {
+        let id = target.id
+        let original = editorStamp
+        guard target.repository == original.repository, !Task.isCancelled,
+            await flush(), !Task.isCancelled, original == editorStamp,
+            saveConflict == nil, !isDirty
+        else { return false }
         let repository = repository
         let replacesActive = id == activeID
+        let remaining = summaries.filter { $0.id != id }
         let result = await detached {
             try repository.trash(id: id)
-            let summaries = try repository.list()
+            let summaries = (try? repository.list()) ?? remaining
             let successor = replacesActive ? summaries.first : nil
-            return (try successor.map { try repository.load($0.id) }, summaries)
+            return (try? successor.map { try repository.loadWithRevision($0.id) }, summaries)
         } recover: {
             repository.fileURL(for: id)
         }
+        guard original.repository == repositoryGeneration else { return false }
         switch result {
         case .success(let payload):
             cancelSearch()
             // An empty collection is a legal resting state; only creating brings a note back.
             if replacesActive {
-                apply(payload.0, summaries: payload.1)
+                guard original == editorStamp else {
+                    summaries = payload.1
+                    return false
+                }
+                apply(payload.0?.document, revision: payload.0?.revision, summaries: payload.1)
             } else {
                 summaries = payload.1
             }
@@ -293,6 +480,7 @@ final class NotesStore {
         searchWorker?.cancel()
         searchGeneration &+= 1
         let generation = searchGeneration
+        let capturedRepositoryGeneration = repositoryGeneration
         let query = NoteSearch.Query(updated)
         guard !query.isEmpty else {
             searchResults = []
@@ -312,7 +500,9 @@ final class NotesStore {
             } catch {
                 return
             }
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, generation == self.searchGeneration,
+                capturedRepositoryGeneration == self.repositoryGeneration
+            else { return }
             let worker = Task.detached(priority: .userInitiated) {
                 Signposts.interval("Notes.search") {
                     repository.search(query, summaries: summaries)
@@ -320,7 +510,10 @@ final class NotesStore {
             }
             self.searchWorker = worker
             let results = await worker.value
-            guard !Task.isCancelled, generation == self.searchGeneration else { return }
+            if let beforePublish = self.beforeSearchPublication { await beforePublish() }
+            guard !Task.isCancelled, generation == self.searchGeneration,
+                capturedRepositoryGeneration == self.repositoryGeneration
+            else { return }
             self.searchResults = results
             self.isSearching = false
             self.searchWorker = nil
@@ -347,28 +540,29 @@ final class NotesStore {
     }
 
     private func reload(preferredID: NoteID?) async -> Bool {
+        guard renamingID == nil else { return isLoaded }
+        let original = editorStamp
         let repository = repository
-        let selectedID = activeID
-        let epoch = editorEpoch
-        let revision = sourceRevision
+        let generation = renameGeneration
         let reloadSource = !isDirty
         let result = await detached {
-            if reloadSource { return try repository.load(preferredID: preferredID) }
+            if reloadSource { return try repository.loadWithRevision(preferredID: preferredID) }
             return (try repository.list(), nil)
         } recover: {
             repository.notesDirectory
         }
         guard !Task.isCancelled else { return false }
-        guard repository.notesDirectory == notesDirectory, selectedID == activeID,
-            epoch == editorEpoch, revision == sourceRevision
-        else { return true }
+        guard original == editorStamp, generation == renameGeneration else { return true }
         switch result {
-        case .success(let (summaries, document)):
+        case .success(let (summaries, loaded)):
             if reloadSource, !isDirty, saveTask == nil,
-                !isLoaded || document?.id != activeID || (document?.source ?? "") != source
+                !isLoaded || loaded?.document.id != activeID || !(loaded?.document.source ?? "").utf8.elementsEqual(source.utf8)
             {
-                apply(document, summaries: summaries)
+                apply(loaded?.document, revision: loaded?.revision, summaries: summaries)
             } else {
+                if reloadSource, !isDirty, saveTask == nil, let loaded {
+                    loadedRevision = loaded.revision
+                }
                 self.summaries = summaries
             }
             return true
@@ -388,36 +582,64 @@ final class NotesStore {
         }
     }
 
-    private func write() async {
+    private func write(expectation overrideExpectation: NotesRepository.WriteExpectation? = nil) async {
         guard isDirty, let activeID else { return }
+        let capturedRepositoryGeneration = repositoryGeneration
+        let capturedEpoch = editorEpoch
+        let capturedRevision = sourceRevision
         let savedSource = source
         let repository = repository
+        let expectation =
+            overrideExpectation
+            ?? loadedRevision.map(NotesRepository.WriteExpectation.matching)
+            ?? .absent
+        let refreshAfterSave = self.refreshAfterSave
+        onWriteSnapshot?()
         let result = await detached {
-            try repository.save(id: activeID, source: savedSource)
-            return try repository.list()
+            let nextRevision = try repository.save(
+                id: activeID, source: savedSource, expectation: expectation)
+            // A failed sidebar refresh cannot undo a committed write or invalidate its new baseline.
+            return (refreshAfterSave(repository), nextRevision)
         } recover: {
             repository.fileURL(for: activeID)
         }
+        guard repositoryGeneration == capturedRepositoryGeneration,
+            self.activeID == activeID, self.editorEpoch == capturedEpoch
+        else { return }
         switch result {
-        case .success(let summaries):
-            self.summaries = summaries
-            isDirty = savedSource != source
+        case .success(let (summaries, nextRevision)):
+            if let summaries { self.summaries = summaries }
+            loadedRevision = nextRevision
+            saveConflict = nil
+            isDirty = sourceRevision != capturedRevision
             if !isDirty, let pending = pendingRelocation {
                 Task { [weak self] in await self?.relocate(to: pending) }
             }
         case .failure(let failure):
             saveFailed = true
+            if case .externalConflict(_, let currentRevision, let currentSource) = failure {
+                saveConflict = NoteSaveConflict(
+                    id: activeID,
+                    externalRevision: currentRevision,
+                    externalSource: currentSource)
+            }
             publish(.save(failure))
         }
     }
 
-    private func apply(_ document: NoteDocument?, summaries: [NoteSummary]) {
+    private func apply(
+        _ document: NoteDocument?,
+        revision: NoteRevision?,
+        summaries: [NoteSummary]
+    ) {
         self.summaries = summaries
         activeID = document?.id
         source = document?.source ?? ""
+        loadedRevision = document == nil ? nil : revision
         editorEpoch &+= 1
         isDirty = false
         saveFailed = false
+        saveConflict = nil
         isLoaded = true
         saveSelection(document?.id)
     }

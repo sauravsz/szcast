@@ -1,12 +1,28 @@
+import CryptoKit
+import Darwin
 import Foundation
 
 struct NotesRepository: Sendable {
     typealias TrashOperation = @Sendable (URL) throws -> Void
 
+    enum WriteExpectation: Sendable, Equatable {
+        /// Unconditional replacement (for direct callers outside optimistic concurrency).
+        case any
+        /// Replace only when the on-disk bytes still match this exact revision.
+        case matching(NoteRevision)
+        /// Write only when no file currently exists at the destination.
+        case absent
+    }
+
     enum Failure: Error, LocalizedError, Sendable, Equatable {
         case invalidTitle(String)
         case unreadable(URL)
         case invalidLocation(URL)
+        case externalConflict(
+            fileURL: URL,
+            currentRevision: NoteRevision?,
+            currentSource: String?
+        )
         case io(fileURL: URL, message: String)
 
         var errorDescription: String? {
@@ -17,23 +33,41 @@ struct NotesRepository: Sendable {
                 return String(localized: "The note isn't valid UTF-8. (\(fileURL.lastPathComponent))")
             case .invalidLocation(let fileURL):
                 return String(localized: "The note file is outside the notes folder. (\(fileURL.path))")
+            case .externalConflict(let fileURL, let currentRevision, _):
+                if currentRevision == nil {
+                    return String(
+                        localized:
+                            "“\(fileURL.lastPathComponent)” was removed on disk while you had unsaved changes."
+                    )
+                }
+                return String(
+                    localized:
+                        "“\(fileURL.lastPathComponent)” was changed on disk while you had unsaved changes."
+                )
             case .io(let fileURL, let message):
                 return String(localized: "Could not access \(fileURL.path): \(message)")
             }
         }
     }
 
+    static func revision(for data: Data) -> NoteRevision {
+        NoteRevision(sha256: Data(SHA256.hash(data: data)))
+    }
+
     let notesDirectory: URL
     private let trashOperation: TrashOperation
+    private let beforeRecoveryPublication: @Sendable (URL) throws -> Void
 
     init(
         notesDirectory: URL,
+        beforeRecoveryPublication: @escaping @Sendable (URL) throws -> Void = { _ in },
         trashOperation: @escaping TrashOperation = { url in
             try FileManager.default.trashItem(at: url, resultingItemURL: nil)
         }
     ) {
         self.notesDirectory = notesDirectory
         self.trashOperation = trashOperation
+        self.beforeRecoveryPublication = beforeRecoveryPublication
     }
 
     func list() throws(Failure) -> [NoteSummary] {
@@ -69,15 +103,45 @@ struct NotesRepository: Sendable {
 
     /// A `nil` document is an empty collection, not a failure: creating is always the user's move.
     func load(preferredID: NoteID?) throws(Failure) -> ([NoteSummary], NoteDocument?) {
+        let (summaries, loaded) = try loadWithRevision(preferredID: preferredID)
+        return (summaries, loaded?.document)
+    }
+
+    func loadWithRevision(
+        preferredID: NoteID?
+    ) throws(Failure) -> ([NoteSummary], (document: NoteDocument, revision: NoteRevision)?) {
         let summaries = try list()
         if let preferredID, summaries.contains(where: { $0.id == preferredID }) {
-            return (summaries, try load(preferredID))
+            return (summaries, try loadWithRevision(preferredID))
         }
         guard let first = summaries.first else { return (summaries, nil) }
-        return (summaries, try load(first.id))
+        return (summaries, try loadWithRevision(first.id))
     }
 
     func load(_ id: NoteID) throws(Failure) -> NoteDocument {
+        try loadWithRevision(id).document
+    }
+
+    /// A discard decision applies only to the disk version shown when the user chose it.
+    func loadConflictVersion(
+        _ id: NoteID, matching expected: NoteRevision?
+    ) throws(Failure) -> (document: NoteDocument, revision: NoteRevision)? {
+        let candidate = fileURL(for: id)
+        return try mappedError(at: candidate) {
+            let url = try validatedFileURL(candidate)
+            let data = try readExistingData(at: url)
+            let revision = data.map { Self.revision(for: $0) }
+            let source = data.flatMap { String(data: $0, encoding: .utf8) }
+            guard revision == expected else {
+                throw Failure.externalConflict(fileURL: url, currentRevision: revision, currentSource: source)
+            }
+            guard let revision else { return nil }
+            guard let source else { throw Failure.unreadable(url) }
+            return (NoteDocument(id: id, source: source), revision)
+        }
+    }
+
+    func loadWithRevision(_ id: NoteID) throws(Failure) -> (document: NoteDocument, revision: NoteRevision) {
         let candidate = fileURL(for: id)
         return try mappedError(at: candidate) {
             let url = try validatedFileURL(candidate)
@@ -85,16 +149,26 @@ struct NotesRepository: Sendable {
             guard let source = String(data: data, encoding: .utf8) else {
                 throw Failure.unreadable(url)
             }
-            return NoteDocument(id: NoteID(rawValue: url.lastPathComponent), source: source)
+            return (
+                document: NoteDocument(id: NoteID(rawValue: url.lastPathComponent), source: source),
+                revision: Self.revision(for: data)
+            )
         }
     }
 
     func create(title: String = "Untitled", source: String = "") throws(Failure) -> NoteDocument {
+        try createWithRevision(title: title, source: source).document
+    }
+
+    func createWithRevision(
+        title: String = "Untitled",
+        source: String = ""
+    ) throws(Failure) -> (document: NoteDocument, revision: NoteRevision) {
         try mappedError(at: notesDirectory) {
             let url = try claimUniqueURL(base: try validatedTitle(title)) {
                 try writeNewFileAtomically(Data(source.utf8), to: $0)
             }
-            return try load(NoteID(rawValue: url.lastPathComponent))
+            return try loadWithRevision(NoteID(rawValue: url.lastPathComponent))
         }
     }
 
@@ -120,13 +194,46 @@ struct NotesRepository: Sendable {
     }
 
     func save(id: NoteID, source: String) throws(Failure) {
+        _ = try save(id: id, source: source, expectation: .any)
+    }
+
+    @discardableResult
+    func save(
+        id: NoteID,
+        source: String,
+        expectation: WriteExpectation
+    ) throws(Failure) -> NoteRevision {
         let candidate = fileURL(for: id)
-        try mappedError(at: candidate) {
+        return try mappedError(at: candidate) {
             let url = try validatedFileURL(candidate)
             let data = Data(source.utf8)
+            let nextRevision = Self.revision(for: data)
             try coordinatedWrite(at: url, options: .forReplacing) { coordinatedURL in
-                try data.write(to: try validatedFileURL(coordinatedURL), options: .atomic)
+                let targetURL = try validatedFileURL(coordinatedURL)
+                switch expectation {
+                case .any:
+                    break
+                case .matching(let expected):
+                    guard let existingData = try readExistingData(at: targetURL) else {
+                        throw Failure.externalConflict(
+                            fileURL: targetURL,
+                            currentRevision: nil,
+                            currentSource: nil)
+                    }
+                    let actual = Self.revision(for: existingData)
+                    guard actual == expected else {
+                        throw Failure.externalConflict(
+                            fileURL: targetURL,
+                            currentRevision: actual,
+                            currentSource: String(data: existingData, encoding: .utf8))
+                    }
+                case .absent:
+                    try writeNewFileAtomically(data, to: targetURL, publish: publishRecoveredNote)
+                    return
+                }
+                try data.write(to: targetURL, options: .atomic)
             }
+            return nextRevision
         }
     }
 
@@ -292,12 +399,41 @@ struct NotesRepository: Sendable {
         }
     }
 
-    private func writeNewFileAtomically(_ data: Data, to destination: URL) throws {
+    private func readExistingData(at url: URL) throws -> Data? {
+        do {
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return nil
+        } catch let error as NSError
+            where error.domain == NSPOSIXErrorDomain && error.code == ENOENT
+        {
+            return nil
+        }
+    }
+
+    // A non-coordinating editor can recreate a deleted note at any time. Check absence and publish
+    // in one filesystem operation, never falling back to a replacing rename.
+    private func publishRecoveredNote(_ temporary: URL, to destination: URL) throws {
+        try beforeRecoveryPublication(destination)
+        guard renamex_np(temporary.path, destination.path, UInt32(RENAME_EXCL)) != 0 else { return }
+        let code = errno
+        guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO) }
+        let current = try readExistingData(at: validatedFileURL(destination))
+        throw Failure.externalConflict(
+            fileURL: destination,
+            currentRevision: current.map { Self.revision(for: $0) },
+            currentSource: current.flatMap { String(data: $0, encoding: .utf8) })
+    }
+
+    private func writeNewFileAtomically(
+        _ data: Data, to destination: URL,
+        publish: (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
+    ) throws {
         let temporary = destination.deletingLastPathComponent().appendingPathComponent(
             ".\(destination.lastPathComponent).\(UUID().uuidString).tmp")
         do {
             try data.write(to: temporary, options: .atomic)
-            try FileManager.default.moveItem(at: temporary, to: destination)
+            try publish(temporary, destination)
         } catch {
             try? FileManager.default.removeItem(at: temporary)
             throw error

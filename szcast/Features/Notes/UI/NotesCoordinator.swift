@@ -30,7 +30,7 @@ final class NotesCoordinator {
     @ObservationIgnored private var operationTask: Task<Void, Never>?
     @ObservationIgnored private var wordCountTask: Task<Void, Never>?
     @ObservationIgnored private var operationID = 0
-    @ObservationIgnored private var pendingIssue: NotesStore.Issue?
+    @ObservationIgnored private var pendingIssue: (issue: NotesStore.Issue, generation: Int)?
     private var pendingPresentation: Presentation?
     private var enablementGeneration = 0
     private(set) var isSwitcherPresented = false
@@ -71,7 +71,10 @@ final class NotesCoordinator {
         self.fitsWindowToNote = fitsWindowToNote
         self.saveFitsWindowToNote = saveFitsWindowToNote
         NoteImageCache.notesDirectory = store.notesDirectory
-        store.onIssue = { [weak self] issue in self?.present(issue) }
+        store.onIssue = { [weak self] issue in
+            guard let self else { return }
+            present(issue, generation: enablementGeneration)
+        }
     }
 
     var notesDirectory: URL { store.notesDirectory }
@@ -84,6 +87,9 @@ final class NotesCoordinator {
     }
 
     var hasActiveNote: Bool { store.activeID != nil }
+    var saveConflict: NoteSaveConflict? { store.saveConflict }
+    var hasConflict: Bool { store.hasConflict }
+    var isResolvingConflict: Bool { store.isResolvingConflict }
     /// UTF-16 units, straight off the text storage: the only length TextKit hands back in O(1).
     var characterCountLabel: String {
         String(localized: "\(characterCount) characters")
@@ -164,6 +170,30 @@ final class NotesCoordinator {
         let saved = await store.retrySave()
         if !saved { windowController.show(focusEditor: true) }
         return saved
+    }
+
+    func keepLocalDraft(_ confirmed: NoteSaveConflict) {
+        guard !store.isResolvingConflict, store.saveConflict == confirmed else { return }
+        runOperation { [weak self] generation in
+            guard let self, !Task.isCancelled, store.saveConflict == confirmed else { return }
+            let kept = await store.keepLocalDraft(confirming: confirmed)
+            guard kept, settings.notesEnabled, !Task.isCancelled else { return }
+            if permitsCompletion(generation) { windowController.show(focusEditor: true) }
+        }
+    }
+
+    func reloadExternalVersion(_ confirmed: NoteSaveConflict) {
+        guard !store.isResolvingConflict, let request = store.reloadRequest,
+            request.conflict == confirmed
+        else { return }
+        runOperation { [weak self] generation in
+            guard let self, !Task.isCancelled else { return }
+            let reloaded = await store.reloadExternalVersion(request) { [weak self] in
+                self?.permitsCompletion(generation) ?? false
+            }
+            guard reloaded, settings.notesEnabled, !Task.isCancelled else { return }
+            if permitsCompletion(generation) { windowController.show(focusEditor: true) }
+        }
     }
 
     func toggle() {
@@ -377,37 +407,39 @@ final class NotesCoordinator {
 
     func trash(_ id: NoteID) {
         guard let title = store.summaries.first(where: { $0.id == id })?.displayTitle else { return }
+        let target = store.trashTarget(for: id)
         runOperation { [weak self] generation in
-            guard let self else { return }
+            guard let self, !Task.isCancelled else { return }
             let confirmed = await core.confirm(
                 title: String(localized: "Move “\(title)” to Trash?"),
                 message: String(localized: "You can recover it from the Trash in Finder."),
                 symbol: nil,
                 confirmTitle: String(localized: "Move to Trash"))
             guard confirmed, settings.notesEnabled, !Task.isCancelled else { return }
-            await performTrash(id, generation: generation)
+            await performTrash(target, generation: generation)
         }
     }
 
     func deleteActiveNoteImmediately() {
         guard settings.notesEnabled, let id = store.activeID else { return }
+        let target = store.trashTarget(for: id)
         closeActionsMenu()
         closeHeadingMenu()
         runOperation { [weak self] generation in
             guard let self, self.settings.notesEnabled, !Task.isCancelled else { return }
-            await self.performTrash(id, generation: generation)
+            await self.performTrash(target, generation: generation)
         }
     }
 
-    private func performTrash(_ id: NoteID, generation: Int) async {
+    private func performTrash(_ target: NotesStore.TrashTarget, generation: Int) async {
         let switcherOrder = visibleNotes.map(\.id)
-        let removed = await store.trash(id)
+        let removed = await store.trash(target)
         guard removed, settings.notesEnabled, !Task.isCancelled else {
             if !settings.notesEnabled { store.stop() }
             return
         }
         switcherSelection = NoteSwitcherSelection.replacement(
-            afterRemoving: id,
+            afterRemoving: target.id,
             from: switcherOrder,
             fallback: store.activeID ?? store.summaries.first?.id)
         if store.summaries.isEmpty { closeSwitcher(focusEditor: false) }
@@ -945,9 +977,9 @@ final class NotesCoordinator {
         }
     }
 
-    private func present(_ issue: NotesStore.Issue) {
+    private func present(_ issue: NotesStore.Issue, generation: Int) {
         guard issueTask == nil else {
-            pendingIssue = issue
+            pendingIssue = (issue, generation)
             return
         }
         issueTask = Task { [weak self] in
@@ -961,6 +993,15 @@ final class NotesCoordinator {
                     recovery: String(localized: "Retry"))
                 if retry { _ = await store.reload() }
             case .save(let failure):
+                if case .externalConflict = failure {
+                    // Disabling hides the editor before flushing. A late conflict must not reopen it.
+                    if generation == enablementGeneration,
+                        store.shouldPresentConflict(failure, notesEnabled: settings.notesEnabled)
+                    {
+                        windowController.show(focusEditor: true)
+                    }
+                    break
+                }
                 let retry = await core.reportFailure(
                     title: String(localized: "Couldn't Save Note"),
                     message: failure.localizedDescription,
@@ -977,7 +1018,7 @@ final class NotesCoordinator {
             issueTask = nil
             if let pendingIssue {
                 self.pendingIssue = nil
-                present(pendingIssue)
+                present(pendingIssue.issue, generation: pendingIssue.generation)
             }
         }
     }

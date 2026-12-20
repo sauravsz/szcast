@@ -21,11 +21,19 @@ struct NotesTests {
         testWindowPlacement()
         try await testStoreCollectionAndAutosave()
         try await testStoreRefreshesExternalEdits()
+        try await testExternalConflictPreservesDraft()
+        try await testDisabledConflictAndRecoveryRace()
         try await testStoreRefreshPreservesDrafts()
+        try await testSwitchAndPostSaveRefresh()
+        try await testRecoveryOwnership()
+        try await testTrashConfirmationOwnership()
         try await testStoreRefreshRecoversFromFailures()
         try await testCollectionMutationsFlushTheDraft()
         try await testStoreRecoversFromFailures()
         try await testStoreRelocates()
+        try await testFlushDuringActiveRename()
+        try await testSelectionDuringInactiveRename()
+        try await testBatch73Reliability()
         try await testDailyNoteCreationAndReuse()
         try testImageAttachments()
         testObsidianSyntaxAndExport()
@@ -412,7 +420,7 @@ struct NotesTests {
         _ = await store.select(firstID)
 
         let projectID = try require(renamedID)
-        let trashed = await store.trash(projectID)
+        let trashed = await store.trash(store.trashTarget(for: projectID))
         check("a non-active note moves to Trash", trashed)
         check(
             "trashing another note moves it through the injected Trash operation",
@@ -421,7 +429,7 @@ struct NotesTests {
         check("trashing another note keeps the active note", store.activeID == firstID)
 
         for summary in store.summaries {
-            _ = await store.trash(summary.id)
+            _ = await store.trash(store.trashTarget(for: summary.id))
         }
         check(
             "deleting the last note leaves the collection empty",
@@ -497,6 +505,296 @@ struct NotesTests {
         let emptyEpoch = store.editorEpoch
         _ = await store.start()
         check("reopening an empty collection leaves the editor alone", store.editorEpoch == emptyEpoch)
+    }
+
+    private static func testDisabledConflictAndRecoveryRace() async throws {
+        let root = temporaryRoot("disabled-recovery")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let external = Data("Recreated externally".utf8)
+        let repo = try repository(
+            in: root,
+            beforeRecoveryPublication: { destination in
+                // A writer outside NSFileCoordinator wins after our temporary file is ready.
+                try external.write(to: destination, options: .withoutOverwriting)
+            })
+        let id = try repo.create(title: "Draft", source: "Initial").id
+        let url = repo.fileURL(for: id)
+        let store = NotesStore(repository: repo, loadSelection: { id })
+        defer { store.stop() }
+        guard await store.start(), store.activeID == id else {
+            check("disabled recovery fixture opens", false)
+            return
+        }
+        var lastFailure: NotesRepository.Failure?
+        store.onIssue = { issue in
+            if case .save(let failure) = issue { lastFailure = failure }
+        }
+        store.updateSource("Local draft")
+        try FileManager.default.removeItem(at: url)
+        let flushed = await store.flush()
+        store.stop()
+        let deleted = try require(store.saveConflict)
+        let deletionIssue = try require(lastFailure)
+        let retry = await store.retrySave()
+        check("disable flush preserves the draft and quit veto", !flushed && !retry && store.isDirty)
+        check("disable flush reports deletion", deleted.isExternallyDeleted && store.source == "Local draft")
+        check(
+            "disabled editor stays hidden", !store.shouldPresentConflict(deletionIssue, notesEnabled: false))
+        check(
+            "enabled conflict can be presented",
+            store.shouldPresentConflict(deletionIssue, notesEnabled: true))
+
+        lastFailure = nil
+        let kept = await store.keepLocalDraft(confirming: deleted)
+        let collision = try require(store.saveConflict)
+        let collisionIssue = try require(lastFailure)
+        check("recreation wins publication", try Data(contentsOf: url) == external)
+        check("failed recovery retains draft", !kept && store.isDirty && store.source == "Local draft")
+        check(
+            "collision refreshes the conflict",
+            collision.externalRevision == NotesRepository.revision(for: external)
+                && collision.externalSource == "Recreated externally")
+        check(
+            "superseded deletion is not presented",
+            !store.shouldPresentConflict(deletionIssue, notesEnabled: true))
+        check(
+            "disabled collision stays hidden",
+            !store.shouldPresentConflict(collisionIssue, notesEnabled: false))
+        check(
+            "new conflict can be presented", store.shouldPresentConflict(collisionIssue, notesEnabled: true))
+        let stale = await store.keepLocalDraft(confirming: deleted)
+        check("old consent is invalid", !stale && store.isDirty)
+        check("stale consent preserves external bytes", try Data(contentsOf: url) == external)
+        let confirmed = await store.keepLocalDraft(confirming: collision)
+        check("fresh consent resolves the conflict", confirmed && !store.isDirty && !store.hasConflict)
+        check("fresh consent persists the local draft", try Data(contentsOf: url) == Data("Local draft".utf8))
+        check(
+            "resolved conflict stays hidden", !store.shouldPresentConflict(collisionIssue, notesEnabled: true)
+        )
+    }
+
+    private static func testExternalConflictPreservesDraft() async throws {
+        let root = temporaryRoot("external-conflict")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repository = try repository(in: root)
+        let primaryID = try repository.create(title: "Primary").id
+        let otherID = try repository.create(title: "Other").id
+        let url = repository.fileURL(for: primaryID)
+        let store = NotesStore(repository: repository, loadSelection: { primaryID })
+        defer { store.stop() }
+
+        let started = await store.start()
+        guard started, store.activeID == primaryID else {
+            check("conflict fixture opens the selected note", false)
+            return
+        }
+        let saved = "Body: saved\n"
+        store.updateSource(saved)
+        let baseline = await store.flush()
+        let original = try Data(contentsOf: url)
+        guard baseline, !store.isDirty, original == Data(saved.utf8) else {
+            check("conflict fixture saves the initial draft", false)
+            return
+        }
+
+        // Neither file size nor modification time distinguishes this external edit.
+        let attributes = try url.resourceValues(forKeys: [.contentModificationDateKey])
+        let modified = try require(attributes.contentModificationDate)
+        let draft = "Body: local draft\n"
+        store.updateSource(draft)
+        let external = Data("Body: other\n".utf8)
+        try external.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
+
+        let flushed = await store.flush()
+        let afterFlush = try Data(contentsOf: url)
+        check("conflicting save refuses to replace external bytes", !flushed && afterFlush == external)
+        check(
+            "conflicting save keeps the local draft dirty",
+            store.activeID == primaryID && store.isDirty && store.source == draft)
+        check(
+            "conflicting save records conflict metadata",
+            store.saveConflict?.id == primaryID
+                && store.saveConflict?.externalSource == "Body: other\n"
+                && store.saveConflict?.isExternallyDeleted == false)
+
+        let switched = await store.select(otherID)
+        let afterSwitch = try Data(contentsOf: url)
+        check(
+            "switching notes cannot discard either version of an unresolved conflict",
+            !switched && store.activeID == primaryID && store.isDirty && store.source == draft
+                && afterSwitch == external)
+        let renamedWhileConflict = await store.rename(primaryID, to: "Renamed")
+        check("renaming is blocked while conflict is unresolved", renamedWhileConflict == nil)
+        let trashedWhileConflict = await store.trash(store.trashTarget(for: otherID))
+        check("trashing is blocked while conflict is unresolved", !trashedWhileConflict)
+        let createdWhileConflict = await store.create(source: "new")
+        check("creating is blocked while conflict is unresolved", !createdWhileConflict)
+
+        let secondRoot = temporaryRoot("external-conflict-relocate")
+        defer { try? FileManager.default.removeItem(at: secondRoot) }
+        let secondRepo = try Self.repository(in: secondRoot)
+        await store.relocate(to: secondRepo)
+        check("relocating is blocked while conflict is unresolved", store.notesDirectory == repository.notesDirectory)
+
+        // Continued typing while conflicted must not auto-overwrite the external file.
+        let editedDraft = "Body: typed later\n"
+        store.updateSource(editedDraft)
+        try await Task.sleep(for: .milliseconds(380))
+        let afterTyping = try Data(contentsOf: url)
+        check(
+            "typing during an unresolved conflict never auto-overwrites disk",
+            store.isDirty && store.hasConflict && afterTyping == external)
+
+        // A third external change before explicit Keep My Draft must re-surface instead of overwriting silently.
+        let thirdExternal = Data("Body: third\n".utf8)
+        try thirdExternal.write(to: url, options: .atomic)
+        let staleKeep = await store.keepLocalDraft()
+        let afterStaleKeep = try Data(contentsOf: url)
+        check(
+            "Keep My Draft refuses to overwrite an unseen third external edit",
+            !staleKeep && afterStaleKeep == thirdExternal
+                && store.saveConflict?.externalSource == "Body: third\n" && store.isDirty)
+
+        // Once the user confirms against the latest conflict snapshot, Keep My Draft persists and updates baseline.
+        let kept = await store.keepLocalDraft()
+        let afterKeep = try Data(contentsOf: url)
+        for _ in 0..<100 where store.notesDirectory != secondRepo.notesDirectory {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        check(
+            "Keep My Draft resolves conflict, persists draft, and relocates pending folder",
+            kept && !store.hasConflict && !store.isDirty
+                && afterKeep == Data(editedDraft.utf8)
+                && store.notesDirectory == secondRepo.notesDirectory)
+
+        // Reload Disk Version path.
+        let reloadStore = NotesStore(repository: repository, loadSelection: { primaryID })
+        defer { reloadStore.stop() }
+        _ = await reloadStore.start()
+        let beforeReloadEpoch = reloadStore.editorEpoch
+        reloadStore.updateSource("Body: discard me\n")
+        try Data("Body: disk wins\n".utf8).write(to: url, options: .atomic)
+        let reloadConflictFlush = await reloadStore.flush()
+        check("conflict triggers before reload recovery", !reloadConflictFlush && reloadStore.hasConflict)
+        let clicked = try require(reloadStore.reloadRequest)
+        let queued = Task { await reloadStore.reloadExternalVersion(clicked) }
+        reloadStore.updateSource("Typed before the queued task starts")
+        let applied = await queued.value
+        check(
+            "an edit between the click and scheduled reload invalidates consent",
+            !applied && reloadStore.isDirty && reloadStore.hasConflict
+                && reloadStore.source == "Typed before the queued task starts"
+                && reloadStore.editorEpoch == beforeReloadEpoch)
+        let next = try require(reloadStore.reloadRequest)
+        let staleReload = await reloadStore.reloadExternalVersion(next) {
+            // Simulate a keystroke after the disk read, just before applying the result.
+            reloadStore.updateSource("Newer draft during reload")
+            return true
+        }
+        check(
+            "discarding a draft cannot also discard edits made while the disk version loads",
+            !staleReload && reloadStore.hasConflict && reloadStore.isDirty
+                && reloadStore.source == "Newer draft during reload"
+                && reloadStore.editorEpoch == beforeReloadEpoch)
+        let reloaded = await reloadStore.reloadExternalVersion(try require(reloadStore.reloadRequest))
+        check(
+            "Reload Disk Version resolves conflict, loads external bytes, and resets dirty state",
+            reloaded && !reloadStore.hasConflict && !reloadStore.isDirty
+                && reloadStore.source == "Body: disk wins\n"
+                && reloadStore.editorEpoch == beforeReloadEpoch + 1)
+    }
+
+    private static func testRecoveryOwnership() async throws {
+        let root = temporaryRoot("recovery-ownership")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let a = try repo.create(title: "First", source: "caf\u{e9}").id
+        let b = try repo.create(title: "Second", source: "unchanged").id
+        let url = repo.fileURL(for: a)
+        let store = NotesStore(repository: repo, loadSelection: { a })
+        defer { store.stop() }
+        _ = await store.start()
+        let decomposed = "cafe\u{301}"
+        store.updateSource(decomposed)
+        check("canonical equivalence does not suppress a different source encoding", store.isDirty)
+        _ = await store.flush()
+        check("source bytes survive save", try Data(contentsOf: url) == Data(decomposed.utf8))
+        try Data("caf\u{e9}".utf8).write(to: url, options: .atomic)
+        _ = await store.reload()
+        check("clean reload installs the exact bytes", store.source.utf8.elementsEqual("caf\u{e9}".utf8))
+
+        store.updateSource("uncommitted")
+        try Data("X".utf8).write(to: url, options: .atomic)
+        _ = await store.flush()
+        guard let confirmed = store.saveConflict else {
+            check("external X produced a conflict", false)
+            return
+        }
+        try Data("Y".utf8).write(to: url, options: .atomic)
+        let first = Task { await store.keepLocalDraft(confirming: confirmed) }
+        let second = Task { await store.keepLocalDraft(confirming: confirmed) }
+        let results = await (first.value, second.value)
+        let external = try repo.load(a).source
+        check("a double confirmation of X cannot overwrite Y", !results.0 && !results.1 && external == "Y")
+        try FileManager.default.removeItem(at: url)
+        let loaded = await store.reloadExternalVersion(try require(store.reloadRequest))
+        check(
+            "Load Disk Version is not consent to discard after a deletion",
+            !loaded && store.activeID == a && store.isDirty && store.source == "uncommitted"
+                && store.saveConflict?.isExternallyDeleted == true)
+        _ = await store.keepLocalDraft()
+
+        store.updateSource("save before rename")
+        let rename = Task { await store.rename(b, to: "Cancelled") }
+        store.onWriteSnapshot = { rename.cancel() }
+        let renamed = await rename.value
+        store.onWriteSnapshot = nil
+        check("cancelled rename stops after flush", renamed == nil && FileManager.default.fileExists(
+            atPath: repo.fileURL(for: b).path))
+        store.updateSource("save before trash")
+        let target = store.trashTarget(for: b)
+        let trash = Task { await store.trash(target) }
+        store.onWriteSnapshot = { trash.cancel() }
+        let removed = await trash.value
+        store.onWriteSnapshot = nil
+        check("cancelled trash stops after flush", !removed && FileManager.default.fileExists(
+            atPath: repo.fileURL(for: b).path))
+    }
+
+    private static func testSwitchAndPostSaveRefresh() async throws {
+        let root = temporaryRoot("switch-during-load")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let a = try repo.create(title: "First", source: "Original").id
+        let b = try repo.create(title: "Second", source: "Untouched").id
+        let store = NotesStore(repository: repo, refreshAfterSave: { _ in nil }, loadSelection: { a })
+        defer { store.stop() }
+        _ = await store.start()
+        let epoch = store.editorEpoch
+        var checks = 0
+        let switched = await store.select(b) {
+            checks += 1
+            // The second check is after the read and before the editor is replaced.
+            if checks == 2 { store.updateSource("Typed during switch") }
+            return true
+        }
+        check(
+            "a late selection cannot replace newer typing",
+            !switched && store.activeID == a && store.editorEpoch == epoch
+                && store.isDirty && store.source == "Typed during switch")
+        let saved = await store.flush()
+        let firstSave = try repo.load(a).source
+        check(
+            "a failed folder refresh after a committed write does not veto saving",
+            saved && !store.isDirty && !store.hasConflict && firstSave == "Typed during switch")
+        store.updateSource("Next revision")
+        let retried = await store.select(b)
+        let secondSave = try repo.load(a).source
+        check(
+            "a second write uses the committed revision even without a folder refresh",
+            retried && !store.hasConflict && secondSave == "Next revision"
+                && store.activeID == b && store.source == "Untouched")
     }
 
     private static func testStoreRefreshPreservesDrafts() async throws {
@@ -592,10 +890,15 @@ struct NotesTests {
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o755], ofItemAtPath: repository.notesDirectory.path)
         let retried = await store.retrySave()
+        let diskAfterRetry = try repository.load(activeID).source
+        check(
+            "retrySave after storage recovery refuses to overwrite the un-reloaded external edit",
+            !retried && store.hasConflict && diskAfterRetry == "Cancelled external edit")
+        let kept = await store.keepLocalDraft()
         let retriedSource = try repository.load(activeID).source
         check(
-            "the retained draft can still be saved after reopening",
-            retried && retriedSource == "Draft after a failed save")
+            "the retained draft can still be saved explicitly after reopening",
+            kept && retriedSource == "Draft after a failed save")
     }
 
     private static func testCollectionMutationsFlushTheDraft() async throws {
@@ -620,7 +923,7 @@ struct NotesTests {
             try String(contentsOf: activeURL, encoding: .utf8) == "draft before rename")
 
         store.updateSource("draft before trash")
-        let trashed = await store.trash(trashTarget)
+        let trashed = await store.trash(store.trashTarget(for: trashTarget))
         check("trashing another note succeeds", trashed)
         check(
             "trashing another note writes the active draft first",
@@ -683,6 +986,31 @@ struct NotesTests {
         store.stop()
     }
 
+    private static func testTrashConfirmationOwnership() async throws {
+        let root = temporaryRoot("trash-confirmation")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = try repository(in: root.appendingPathComponent("A"))
+        let second = try repository(in: root.appendingPathComponent("B"))
+        let a = try first.create(title: "Plan", source: "first folder").id
+        let b = try second.create(title: "Plan", source: "second folder").id
+        let store = NotesStore(repository: first)
+        defer { store.stop() }
+        _ = await store.start()
+        let pending = store.trashTarget(for: a)
+        await store.relocate(to: second)
+        check("the other folder contains the same filename", a == b && store.activeID == b)
+        let crossed = await store.trash(pending)
+        check("confirmation cannot cross folders", !crossed)
+        check("the first note survives", try first.load(a).source == "first folder")
+        check("the second note survives", try second.load(b).source == "second folder")
+        await store.relocate(to: first)
+        let reused = await store.trash(pending)
+        check("returning to the original folder cannot revive an old confirmation", !reused)
+        let confirmed = await store.trash(store.trashTarget(for: a))
+        check("a fresh confirmation removes only the intended note", confirmed)
+        check("the other folder is untouched", try second.load(b).source == "second folder")
+    }
+
     private static func testStoreRelocates() async throws {
         let root = temporaryRoot("relocation")
         defer { try? FileManager.default.removeItem(at: root) }
@@ -716,6 +1044,358 @@ struct NotesTests {
                 && store.notesDirectory == second.notesDirectory)
         check("a folder that fails to load leaves no old note open", store.activeID == nil)
         store.stop()
+    }
+
+    private static func testFlushDuringActiveRename() async throws {
+        let root = temporaryRoot("active-rename")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let oldID = try repo.create(title: "Before", source: "Initial").id
+        let newID = NoteID(rawValue: "After.md")
+        let selection = SelectionBox()
+        let store = NotesStore(
+            repository: repo, loadSelection: { oldID }, saveSelection: { selection.id = $0 })
+        defer { store.stop() }
+        guard await store.start(), store.activeID == oldID else {
+            check("rename fixture opens the original note", false)
+            return
+        }
+        let epoch = store.editorEpoch
+        var moved = false
+        var release = false
+        var waiting = false
+        var writes: [NoteID] = []
+        store.beforeRenamePublication = {
+            moved = true
+            let released = await waitUntil(timeout: .seconds(10)) { release }
+            check("rename fixture releases the moved note", released)
+        }
+        store.onSaveWait = { waiting = true }
+        store.onWriteSnapshot = { [weak store] in
+            if let id = store?.activeID { writes.append(id) }
+        }
+        let rename = Task { await store.rename(oldID, to: "After") }
+        guard await waitUntil({ moved }) else {
+            release = true
+            _ = await rename.value
+            check("rename reaches the publication barrier", false)
+            return
+        }
+        let oldURL = repo.fileURL(for: oldID)
+        let newURL = repo.fileURL(for: newID)
+        check("rename moved the original file", !FileManager.default.fileExists(atPath: oldURL.path))
+        check("destination starts with the old bytes", try Data(contentsOf: newURL) == Data("Initial".utf8))
+        store.updateSource("Edited after the move")
+        let flush = Task { await store.flush() }
+        let blocked = await waitUntil { waiting || !writes.isEmpty }
+        check("flush waits for publication", blocked && waiting && writes.isEmpty && store.isDirty)
+        let latest = "Latest draft · café"
+        store.updateSource(latest)
+        rename.cancel()
+        release = true
+        let renamed = await rename.value
+        let saved = await flush.value
+        check("committed rename survives cancellation", renamed == newID && store.activeID == newID)
+        check(
+            "selection follows the move without replacing the editor",
+            selection.id == newID && store.editorEpoch == epoch)
+        check("only the final identity was written", saved && writes == [newID])
+        check("old path stays absent", !FileManager.default.fileExists(atPath: oldURL.path))
+        check("renamed file contains the latest draft", try Data(contentsOf: newURL) == Data(latest.utf8))
+        check(
+            "draft is clean with no stranded conflict",
+            !store.hasConflict && !store.isDirty && store.source == latest)
+        let canQuit = await store.retrySave()
+        check("quit retry is no longer vetoed", canQuit)
+    }
+
+    private static func testSelectionDuringInactiveRename() async throws {
+        let root = temporaryRoot("inactive-rename")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let a = try repo.create(title: "A", source: "Active").id
+        let b = try repo.create(title: "B", source: "Original B").id
+        let c = NoteID(rawValue: "C.md")
+        let store = NotesStore(repository: repo, loadSelection: { a })
+        defer { store.stop() }
+        guard await store.start(), store.activeID == a else {
+            check("inactive rename fixture opens A", false)
+            return
+        }
+
+        // Hold a successful B read until after B has been renamed. The editor stamp for A
+        // will not change, so the read must be rejected by the rename itself.
+        var read = false
+        var releaseRead = false
+        store.beforeSelectionPublication = {
+            read = true
+            let released = await waitUntil(timeout: .seconds(10)) { releaseRead }
+            check("release B read", released)
+        }
+        let selection = Task { await store.select(b) }
+        guard await waitUntil({ read }) else {
+            releaseRead = true
+            _ = await selection.value
+            check("B read reaches the barrier", false)
+            return
+        }
+        store.beforeSelectionPublication = nil
+        var moved = false
+        var releaseMove = false
+        store.beforeRenamePublication = {
+            moved = true
+            let released = await waitUntil(timeout: .seconds(10)) { releaseMove }
+            check("release B move", released)
+        }
+        let rename = Task { await store.rename(b, to: "C") }
+        let atMove = await waitUntil { moved }
+        check("inactive rename reaches publication", atMove)
+        let duringMove = await store.select(b)
+        check("cannot select B while it moves", !duringMove && store.activeID == a)
+        var waiting = false
+        store.onSaveWait = { waiting = true }
+        let flush = Task { await store.flush() }
+        let writerHeld = await waitUntil { waiting }
+        check("inactive rename holds the writer through publication", writerHeld)
+        releaseMove = true
+        let renamed = await rename.value
+        let drained = await flush.value
+        check("flush resumes after publication", drained)
+        releaseRead = true
+        let stale = await selection.value
+        check("late B read cannot replace A", renamed == c && !stale && store.activeID == a)
+        check("A stays unchanged", store.source == "Active" && !store.hasConflict)
+        let movedBytes = try Data(contentsOf: repo.fileURL(for: c))
+        check("move preserves B's bytes", movedBytes == Data("Original B".utf8))
+
+        let selected = await store.select(c)
+        guard selected, store.activeID == c else {
+            check("new identity is selectable", false)
+            return
+        }
+        store.updateSource("Latest C · café")
+        let saved = await store.flush()
+        let canQuit = await store.retrySave()
+        check("save and quit succeed", saved && canQuit && !store.hasConflict && !store.isDirty)
+        let bytes = try Data(contentsOf: repo.fileURL(for: c))
+        check("draft persists at C", bytes == Data("Latest C · café".utf8))
+        check("B stays absent", !FileManager.default.fileExists(atPath: repo.fileURL(for: b).path))
+    }
+
+    private static func testBatch73Reliability() async throws {
+        // 1. Coordinated in-flight pause: type B while A is paused in write -> B is persisted.
+        let root = temporaryRoot("batch73")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let noteID = try repo.create(title: "Race", source: "base").id
+        let otherID = try repo.create(title: "Other", source: "other").id
+        let noteURL = repo.fileURL(for: noteID)
+        let attachment = try repo.saveImageAttachment(data: Data([0x01, 0x02, 0x03]), originalName: "keep.png")
+
+        let store = NotesStore(repository: repo, loadSelection: { noteID })
+        defer { store.stop() }
+        _ = await store.start()
+
+        let release = DispatchSemaphore(value: 0)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let coordinator = NSFileCoordinator(filePresenter: nil)
+                var coordError: NSError?
+                coordinator.coordinate(writingItemAt: noteURL, options: .forReplacing, error: &coordError) { _ in
+                    continuation.resume()
+                    release.wait()
+                }
+            }
+        }
+        store.updateSource("edit A")
+        var capturedA = false
+        store.onWriteSnapshot = { capturedA = true }
+        let flushTask = Task { await store.flush() }
+        let inFlight = await waitUntil { capturedA }
+        store.onWriteSnapshot = nil
+        check("A snapshot captured before editing B", inFlight)
+        store.updateSource("edit B")
+        let dirtyWhileSaving = store.isDirty
+        release.signal()
+        let flushResult = await flushTask.value
+        let afterEditB = try repo.load(noteID).source
+        check(
+            "typing B while A is blocked in save keeps B dirty and persists B",
+            dirtyWhileSaving && flushResult && !store.isDirty && store.source == "edit B"
+                && afterEditB == "edit B")
+
+        // 2. Coordinated external change while A is blocked in write refuses overwrite and keeps B.
+        let release2 = DispatchSemaphore(value: 0)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let coordinator = NSFileCoordinator(filePresenter: nil)
+                var coordError: NSError?
+                coordinator.coordinate(writingItemAt: noteURL, options: .forReplacing, error: &coordError) { url in
+                    continuation.resume()
+                    release2.wait()
+                    try? Data("external during save".utf8).write(to: url, options: .atomic)
+                }
+            }
+        }
+        store.updateSource("local A2")
+        var capturedA2 = false
+        store.onWriteSnapshot = { capturedA2 = true }
+        let conflictFlush = Task { await store.flush() }
+        let conflictInFlight = await waitUntil { capturedA2 }
+        store.onWriteSnapshot = nil
+        check("A2 snapshot captured before editing B2", conflictInFlight)
+        store.updateSource("local B2")
+        release2.signal()
+        let conflictResult = await conflictFlush.value
+        let diskAfterInFlightConflict = try repo.load(noteID).source
+        check(
+            "external modification during in-flight write preserves both disk and latest draft B2",
+            !conflictResult && store.hasConflict && store.isDirty && store.source == "local B2"
+                && diskAfterInFlightConflict == "external during save")
+        let keptB2 = await store.keepLocalDraft()
+        let diskAfterKeepB2 = try repo.load(noteID).source
+        check(
+            "explicit Keep My Draft writes latest draft B2 after in-flight conflict",
+            keptB2 && diskAfterKeepB2 == "local B2")
+
+        // 3. External deletion while locally dirty is treated as a conflict.
+        store.updateSource("draft after delete")
+        try FileManager.default.removeItem(at: noteURL)
+        let deletedFlush = await store.flush()
+        check(
+            "external deletion while dirty refuses silent recreation",
+            !deletedFlush && !FileManager.default.fileExists(atPath: noteURL.path)
+                && store.saveConflict?.isExternallyDeleted == true && store.isDirty)
+        let recreatedDeleted = await store.keepLocalDraft()
+        let diskAfterRecreate = try repo.load(noteID).source
+        check(
+            "Keep My Draft recreates an externally deleted note",
+            recreatedDeleted && diskAfterRecreate == "draft after delete" && !store.hasConflict)
+
+        // 4. Unreadable external bytes while dirty preserve raw bytes; reload reports unreadable without dropping draft.
+        var loadIssues = 0
+        store.onIssue = { issue in if case .load(.unreadable) = issue { loadIssues += 1 } }
+        store.updateSource("draft over corrupt")
+        let corrupt = Data([0xFF, 0xFE])
+        try corrupt.write(to: noteURL, options: .atomic)
+        let corruptFlush = await store.flush()
+        let diskAfterCorruptFlush = try Data(contentsOf: noteURL)
+        check(
+            "non-UTF-8 external edit triggers conflict without replacing raw bytes",
+            !corruptFlush && diskAfterCorruptFlush == corrupt
+                && store.hasConflict && store.saveConflict?.externalSource == nil)
+        let corruptReload = await store.reloadExternalVersion(try require(store.reloadRequest))
+        check(
+            "reloadExternalVersion refuses unreadable external file and preserves draft and conflict",
+            !corruptReload && loadIssues == 1
+                && store.source == "draft over corrupt" && store.hasConflict && store.isDirty)
+        let corruptKeep = await store.keepLocalDraft()
+        let diskAfterCorruptKeep = try repo.load(noteID).source
+        check(
+            "Keep My Draft resolves conflict over unreadable external bytes",
+            corruptKeep && diskAfterCorruptKeep == "draft over corrupt")
+
+        // 5. Write failure vetoes switch/rename/trash/relocate/create; retry succeeds.
+        store.updateSource("failed draft")
+        let fm = FileManager.default
+        let secondRoot = temporaryRoot("batch73-reloc")
+        defer { try? fm.removeItem(at: secondRoot) }
+        let secondRepo = try repository(in: secondRoot)
+        let needle = try secondRepo.create(title: "SecondNeedle", source: "needle in second folder")
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: repo.notesDirectory.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repo.notesDirectory.path) }
+        let failedFlush = await store.flush()
+        let failedSelect = await store.select(otherID)
+        let failedRename = await store.rename(noteID, to: "Blocked")
+        let failedTrash = await store.trash(store.trashTarget(for: otherID))
+        let failedCreate = await store.create(source: "blocked")
+        check("write failure blocks flush", !failedFlush)
+        check("write failure blocks select", !failedSelect)
+        check("write failure blocks rename", failedRename == nil)
+        check("write failure blocks trash", !failedTrash)
+        check("write failure blocks create", !failedCreate)
+        await store.relocate(to: secondRepo)
+        check("write failure blocks relocate", store.notesDirectory == repo.notesDirectory)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: repo.notesDirectory.path)
+        _ = await store.retrySave()
+        let ready = await waitUntil {
+            store.notesDirectory == secondRepo.notesDirectory && store.summaries.contains { $0.id == needle.id }
+        }
+        check(
+            "retry after storage recovery persists draft and completes pending relocation",
+            (try repo.load(noteID).source) == "failed draft" && ready)
+
+        // 6. Search generation & repository change isolation.
+        var relocatedDuringSearch = false
+        store.beforeSearchPublication = { [weak store] in
+            guard let store else { return }
+            store.beforeSearchPublication = nil
+            // Relocation cancels the search task, not the independent caller changing folders.
+            await Task { @MainActor in await store.relocate(to: repo) }.value
+            relocatedDuringSearch = true
+        }
+        store.updateSearchQuery("needle")
+        let switchedDuringSearch = await waitUntil { relocatedDuringSearch }
+        check("old folder worker finished before relocation", switchedDuringSearch)
+        check(
+            "relocation loaded both search candidates",
+            store.notesDirectory == repo.notesDirectory
+                && store.summaries.contains { $0.id == noteID }
+                && store.summaries.contains { $0.id == otherID })
+        check(
+            "search superseded by relocate publishes nothing from the old folder",
+            store.searchResults.isEmpty && !store.isSearching)
+
+        var replacedDuringSearch = false
+        store.beforeSearchPublication = { [weak store] in
+            store?.beforeSearchPublication = nil
+            replacedDuringSearch = true
+            store?.updateSearchQuery("other")
+        }
+        store.updateSearchQuery("draft")
+        let completed = await waitUntil { replacedDuringSearch && !store.isSearching }
+        check("A returned from its worker before B replaced it", completed)
+        check(
+            "superseded search A cannot overwrite search B results",
+            store.searchResults.contains { $0.id == otherID }
+                && !store.searchResults.contains { $0.id == noteID })
+        store.cancelSearch()
+
+        // 7. 100 edit/switch/reopen transitions preserve exact reopened contents and attachments.
+        var expected: [NoteID: String] = [
+            noteID: "failed draft",
+            otherID: "other"
+        ]
+        let thirdID = try repo.create(title: "Third", source: "third").id
+        expected[thirdID] = "third"
+        let ids = [noteID, otherID, thirdID]
+        _ = await store.start()
+        var allExact = true
+        for step in 0..<100 {
+            let target = ids[step % ids.count]
+            let content = "Step \(step) · café · \(target.rawValue)\n"
+            if !(await store.select(target)) { allExact = false; break }
+            store.updateSource(content)
+            expected[target] = content
+            let flushedStep = await store.flush()
+            let reopened = try repo.load(target)
+            let disk = try Data(contentsOf: repo.fileURL(for: target))
+            if !flushedStep || !reopened.source.utf8.elementsEqual(content.utf8) || disk != Data(content.utf8) {
+                allExact = false
+                break
+            }
+        }
+        if !(await store.flush()) { allExact = false }
+        for (id, text) in expected where (try repo.load(id).source) != text {
+            allExact = false
+            break
+        }
+        check(
+            "100 edit/switch/reopen transitions preserve exact reopened contents",
+            allExact)
+        check(
+            "attachments remain intact across 100 transitions",
+            (try Data(contentsOf: attachment.url)) == Data([0x01, 0x02, 0x03]))
     }
 
     private static func testDailyNoteCreationAndReuse() async throws {
@@ -1402,11 +2082,15 @@ struct NotesTests {
     }
 
     /// Deleting trashes for real, so every harness repository redirects that inside the root.
-    private static func repository(in root: URL, support: URL? = nil) throws -> NotesRepository {
+    private static func repository(
+        in root: URL, support: URL? = nil,
+        beforeRecoveryPublication: @escaping @Sendable (URL) throws -> Void = { _ in }
+    ) throws -> NotesRepository {
         let trash = trashDirectory(in: root)
         try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
         return NotesRepository(
             notesDirectory: (support ?? root).appendingPathComponent("Notes", isDirectory: true),
+            beforeRecoveryPublication: beforeRecoveryPublication,
             trashOperation: { url in
                 try FileManager.default.moveItem(
                     at: url, to: trash.appendingPathComponent(url.lastPathComponent))
