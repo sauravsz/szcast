@@ -24,6 +24,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     private let dropGuides = PaletteDropGuideController()
     /// ⌘V: `Edit ▸ Paste` claims it before `sendEvent` whenever the board also carries text.
     private var pasteMonitor: Any?
+    private var screenParametersToken: NotificationToken?
     /// ⌘esc: the window server claims it, so no keystroke is left for the responder chain to see.
     private lazy var commandEscapeTap = CommandEscapeTap { [weak self] in
         guard let self, self.panel?.isKeyWindow == true else { return }
@@ -50,6 +51,20 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             selector: #selector(handleApplicationDidResignActive),
             name: NSApplication.didResignActiveNotification,
             object: nil)
+        let screenObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.handleScreenParametersDidChange() }
+        }
+        screenParametersToken = NotificationToken(screenObserver, center: .default)
+    }
+
+    private func handleScreenParametersDidChange() {
+        anchor = nil
+        guard isVisible, let panel else { return }
+        positionPanel(panel, collapsed: core.paletteCoordinator.paletteIsCollapsed)
     }
 
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
@@ -137,6 +152,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     // Isolated so teardown may touch the main-actor monitor; the block is already weak.
     isolated deinit {
         if let pasteMonitor { NSEvent.removeMonitor(pasteMonitor) }
+        screenParametersToken = nil
     }
 
     /// The character a bare-⌘ chord names, through the ASCII layout so an IME cannot move it.
@@ -713,12 +729,23 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// Size to height and place against the session anchor, so the list grows downward.
     private func positionPanel(_ panel: NSPanel, collapsed: Bool) {
-        guard let anchor = resolveAnchor() else { return }
+        let wasFresh = anchor == nil
+        guard let sessionAnchor = resolveAnchor() else { return }
         let size = metrics.size
         let height = collapsed ? size.compactHeight : size.panelHeight
+        let placementAnchor: CGPoint
+        if !collapsed,
+            let screen = (!wasFresh && panel.isVisible ? panel.screen : nil) ?? targetScreen()
+        {
+            placementAnchor = PalettePlacement.clampedExpandedAnchor(
+                sessionAnchor, panelHeight: height, in: screen.visibleFrame)
+        } else {
+            placementAnchor = sessionAnchor
+        }
         renderingOutset = collapsed ? Theme.Size.paletteGlassOutset : 0
         let frame = PalettePlacement.frame(
-            at: anchor, size: CGSize(width: size.panelWidth, height: height), outset: renderingOutset)
+            at: placementAnchor, size: CGSize(width: size.panelWidth, height: height),
+            outset: renderingOutset)
         panel.setFrame(frame, display: true)
     }
 

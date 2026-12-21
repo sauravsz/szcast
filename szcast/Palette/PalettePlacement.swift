@@ -38,6 +38,15 @@ enum PalettePlacement {
         visibleFrame.midY + expandedHeight / 2
     }
 
+    /// Shifts an expanded top anchor upward on short displays so the bottom bar stays visible,
+    /// without letting the top edge leave `visibleFrame`.
+    static func clampedExpandedAnchor(
+        _ anchor: CGPoint, panelHeight: CGFloat, in visibleFrame: CGRect
+    ) -> CGPoint {
+        let minTop = visibleFrame.minY + panelHeight
+        return CGPoint(x: anchor.x, y: min(max(anchor.y, minTop), visibleFrame.maxY))
+    }
+
     /// Nil once the display shows too little of the compact bar to grab it back.
     static func restored(
         _ stored: CGPoint, graspable: CGSize, visibleFrame: CGRect, minimumVisible: CGFloat

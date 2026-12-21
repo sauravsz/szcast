@@ -29,6 +29,7 @@ struct RootPaletteView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(\.metrics) private var metrics
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searchFocused: Bool
     /// Kept apart from the search field's own focus. See docs/features/palette.md.
     @FocusState private var argumentFocused: String?
@@ -624,9 +625,11 @@ struct RootPaletteView: View {
                         .allowsHitTesting(false)
                 }
                 .animation(
-                    .easeOut(
-                        duration: core.isDimmingPaletteForDialog
-                            ? Theme.Duration.dialogEnter : Theme.Duration.dialogExit),
+                    reduceMotion
+                        ? nil
+                        : .easeOut(
+                            duration: core.isDimmingPaletteForDialog
+                                ? Theme.Duration.dialogEnter : Theme.Duration.dialogExit),
                     value: core.isDimmingPaletteForDialog
                 )
                 // Also the window's shape: without it, macOS shadows the default window outline.
@@ -634,7 +637,7 @@ struct RootPaletteView: View {
                     if !isCollapsed, settings.appThemePreset.isFunUs {
                         RoundedRectangle(cornerRadius: metrics.radius.panel, style: .continuous)
                             .inset(by: -renderingOutset)
-                            .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                            .strokeBorder(Theme.Colors.border, lineWidth: 1)
                             .allowsHitTesting(false)
                     }
                 }
@@ -1285,7 +1288,10 @@ struct RootPaletteView: View {
             headerGutter(width: metrics.spacing.md * 2)
             // Every sub-screen leaves the same way, so the slot reads the same on all of them.
             if vm.mode != .launcher {
-                HeaderBackButton(help: backHelp, action: goBack)
+                HeaderBackButton(
+                    label: hasBackStep ? String(localized: "Back") : String(localized: "Close"),
+                    help: backHelp,
+                    action: goBack)
             } else if settings.appThemePreset.isFunUs {
                 ZStack {
                     Circle()
@@ -1431,7 +1437,7 @@ struct RootPaletteView: View {
                     .accessibilityHidden(true)
             }
         }
-        .help("Press Tab to ask Quick AI")
+        .tooltip(String(localized: "Press Tab to ask Quick AI"), edge: .bottom)
     }
 
     /// Resolved through `PaletteTabAction`, so the hint cannot promise the wrong destination.
@@ -1521,7 +1527,7 @@ struct RootPaletteView: View {
                 }
             }
             // The prompt used to carry this; without it the field would be unlabelled.
-            .accessibilityLabel(Text(searchPrompt))
+            .accessibilityLabel(Text(searchPrompt.isEmpty ? vm.mode.placeholder : searchPrompt))
             // Never branches on query — that tore down the field editor mid-keystroke once.
             .overlay {
                 if settings.paletteDraggable {
@@ -1593,8 +1599,10 @@ struct RootPaletteView: View {
                             KeyCapChip(text: "⌘", style: .outline)
                             KeyCapChip(text: "↵", style: .outline)
                         }
+                        .accessibilityHidden(true)
                     } else {
                         KeyCapChip(text: "↵", style: .outline)
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -1609,6 +1617,7 @@ struct RootPaletteView: View {
                             KeyCapChip(text: "⌘", style: .outline)
                             KeyCapChip(text: "K", style: .outline)
                         }
+                        .accessibilityHidden(true)
                     }
                 }
             }
@@ -1806,8 +1815,20 @@ struct RootPaletteView: View {
     }
 
     private func closeMenus() {
+        let wasArgumentOptions = openMenu == .argumentOptions
+        let returningArgument = wasArgumentOptions ? argumentOptionsField : nil
         menuPanel.hide()
-        if menuOpen { searchFocused = !screen.hidesSearchField }
+        if menuOpen {
+            if let field = returningArgument,
+               !screen.hidesSearchField,
+               headerAccessory?.fieldNames.contains(field) == true
+            {
+                argumentFocused = field
+                searchFocused = false
+            } else {
+                searchFocused = !screen.hidesSearchField
+            }
+        }
         openMenu = nil
         modelMenu = nil
         openWithReturnsToActions = false
@@ -2134,9 +2155,10 @@ struct RootPaletteView: View {
             return
         }
         // Close first: an action opening a window must find the palette key, or nothing hides it.
+        let closedArgumentMenu = openMenu == .argumentOptions
         closeMenus()
         // A mouse click on a row takes the caret with it; menus close back into the field.
-        if argumentFocused == nil, !screen.hidesSearchField { searchFocused = true }
+        if !closedArgumentMenu, argumentFocused == nil, !screen.hidesSearchField { searchFocused = true }
         action()
     }
 
@@ -2545,7 +2567,8 @@ private struct CompactNextMeetingPill: View {
         }
         .buttonStyle(.plain)
         .padding(.trailing, metrics.spacing.xs)
-        .help(meeting.title)
+        .accessibilityLabel(meeting.title)
+        .tooltip(meeting.title, alignment: .trailing, edge: .bottom)
     }
 }
 
@@ -2607,16 +2630,19 @@ private struct MenuCircleButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
+        .accessibilityLabel(String(localized: "Menu"))
         .frosted(in: Circle())
     }
 }
 
 /// Hover state lives here, so lighting the chevron never re-renders the header around it.
 private struct HeaderBackButton: View {
+    let label: String
     let help: String
     let action: () -> Void
     @State private var hovered = false
     @Environment(\.metrics) private var metrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
@@ -2629,8 +2655,10 @@ private struct HeaderBackButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .animation(.easeOut(duration: Theme.Duration.hover), value: hovered)
-        .help(help)
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.Duration.hover), value: hovered)
+        .accessibilityLabel(label)
+        .accessibilityHint(help)
+        .tooltip(help, alignment: .leading, edge: .bottom)
     }
 }
 
@@ -2649,6 +2677,7 @@ private struct SnippetFolderBreadcrumbButton: View {
             HStack(spacing: metrics.spacing.xs) {
                 Image(systemName: "folder.fill")
                     .font(metrics.typography.bar)
+                    .accessibilityHidden(true)
                 Text(displayPath)
                     .font(metrics.typography.bar)
                     .lineLimit(1)
@@ -2656,6 +2685,7 @@ private struct SnippetFolderBreadcrumbButton: View {
                 Image(systemName: "xmark")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Theme.Colors.textTertiary)
+                    .accessibilityHidden(true)
             }
             .foregroundStyle(hovered ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
             .padding(.horizontal, metrics.spacing.sm)
@@ -2667,7 +2697,9 @@ private struct SnippetFolderBreadcrumbButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .help(String(localized: "Return to all snippets"))
+        .accessibilityLabel(displayPath)
+        .accessibilityHint(String(localized: "Return to all snippets"))
+        .tooltip(String(localized: "Return to all snippets"), edge: .bottom)
     }
 }
 
@@ -2696,7 +2728,7 @@ private struct EmojiAISearchButton: View {
                     .accessibilityHidden(true)
             }
         }
-        .help(helpText)
+        .tooltip(helpText, alignment: .trailing, edge: .bottom)
     }
 
     private var helpText: String {

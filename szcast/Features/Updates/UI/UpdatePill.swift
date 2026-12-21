@@ -25,6 +25,7 @@ struct UpdatePill: View {
 
     @Environment(UpdateCoordinator.self) private var updates
     @Environment(\.metrics) private var metrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let content = content
@@ -34,7 +35,7 @@ struct UpdatePill: View {
                     .transition(.scale(scale: 0.5, anchor: .leading).combined(with: .opacity))
             }
         }
-        .animation(.spring(duration: 0.3, bounce: 0.2), value: content?.title)
+        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.2), value: content?.title)
     }
 
     private var content: Content? {
@@ -71,6 +72,7 @@ struct UpdatePill: View {
     private func pill(_ content: Content) -> some View {
         HStack(spacing: metrics.spacing.md) {
             glyph(content.glyph)
+                .accessibilityHidden(true)
             Text(content.title)
             if let detail = content.detail {
                 Text(detail).monospacedDigit()

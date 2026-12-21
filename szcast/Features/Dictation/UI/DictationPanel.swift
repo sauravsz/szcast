@@ -35,11 +35,12 @@ private struct DictationProcessingWave: View {
     @State private var startedAt = Date()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduceMotion)) { timeline in
+        let isPaused = reduceMotion || !Motion.isEnabled
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: isPaused)) { timeline in
             let progress =
                 timeline.date.timeIntervalSince(startedAt)
                 .truncatingRemainder(dividingBy: 1.2) / 1.2
-            let center = (reduceMotion ? 0.5 : progress) * 10 - 2
+            let center = (isPaused ? 0.5 : progress) * 10 - 2
             HStack(alignment: .center, spacing: 2.5) {
                 ForEach(0..<6, id: \.self) { index in
                     let level = Float(max(0, 1 - abs(Double(index) - center) / 2.0))
@@ -54,6 +55,7 @@ private struct DictationProcessingWave: View {
 }
 
 private struct DictationPanelView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let state: DictationDisplayState
     @State private var isHovering = false
 
@@ -72,13 +74,13 @@ private struct DictationPanelView: View {
         case .idle:
             return Theme.Colors.textSecondary
         case .listening:
-            return state.isSpeechActive ? Color.accentColor : Color.red
+            return state.isSpeechActive ? Color.accentColor : Theme.Colors.destructive
         case .transcribing:
             return Color.accentColor
         case .completed:
-            return Color.green
+            return Theme.Colors.success
         case .fallback:
-            return Color.orange
+            return Theme.Colors.warning
         }
     }
 
@@ -122,7 +124,7 @@ private struct DictationPanelView: View {
     private var fallbackCardBody: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(Color.orange)
+                .fill(Theme.Colors.warning)
                 .frame(width: 8, height: 8)
                 .accessibilityHidden(true)
 
@@ -130,7 +132,8 @@ private struct DictationPanelView: View {
                 Text(state.fallbackSubtitle ?? String(localized: "Copied — Focus field and paste"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.Colors.textPrimary)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let text = state.fallbackText, !text.isEmpty {
                     Text(
                         state.isFallbackRedacted
@@ -152,8 +155,8 @@ private struct DictationPanelView: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                     .buttonStyle(.plain)
-                    .help("Copy text")
-                    .accessibilityLabel("Copy dictated text")
+                    .tooltip(String(localized: "Copy text"))
+                    .accessibilityLabel(String(localized: "Copy dictated text"))
                 }
                 if let retryPaste = state.onRetryPasteFallback {
                     Button(action: retryPaste) {
@@ -164,8 +167,8 @@ private struct DictationPanelView: View {
                             .background(Capsule().fill(Color.accentColor.opacity(0.22)))
                     }
                     .buttonStyle(.plain)
-                    .help("Paste into active app")
-                    .accessibilityLabel("Paste into focused field")
+                    .tooltip(String(localized: "Paste into active app"))
+                    .accessibilityLabel(String(localized: "Paste into focused field"))
                 }
                 if let dismiss = state.onCancel {
                     Button(action: dismiss) {
@@ -174,14 +177,15 @@ private struct DictationPanelView: View {
                             .foregroundStyle(Theme.Colors.textSecondary)
                     }
                     .buttonStyle(.plain)
-                    .help("Dismiss")
-                    .accessibilityLabel("Dismiss notification")
+                    .tooltip(String(localized: "Dismiss"), alignment: .trailing)
+                    .accessibilityLabel(String(localized: "Dismiss notification"))
                 }
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(width: 360, height: 52)
+        .frame(width: 360)
+        .frame(minHeight: 52)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -200,7 +204,7 @@ private struct DictationPanelView: View {
             if state.phase == .completed {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.green)
+                    .foregroundStyle(Theme.Colors.success)
             } else if state.phase == .listening {
                 HStack(alignment: .center, spacing: 2) {
                     ForEach(0..<6, id: \.self) { i in
@@ -211,17 +215,17 @@ private struct DictationPanelView: View {
                     }
                 }
                 .frame(width: 26, height: 14)
-                .animation(.easeOut(duration: 0.08), value: state.levels)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: state.levels)
 
                 if state.isLockedHandsFree || isHovering {
                     if let accept = state.onAccept {
                         Button(action: accept) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 12))
-                                .foregroundStyle(Color.green)
+                                .foregroundStyle(Theme.Colors.success)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Finish dictation")
+                        .accessibilityLabel(String(localized: "Finish dictation"))
                     }
                     if let cancel = state.onCancel {
                         Button(action: cancel) {
@@ -230,7 +234,7 @@ private struct DictationPanelView: View {
                                 .foregroundStyle(Theme.Colors.textSecondary)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Cancel dictation")
+                        .accessibilityLabel(String(localized: "Cancel dictation"))
                     }
                 }
             } else {
@@ -240,7 +244,7 @@ private struct DictationPanelView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .frame(minWidth: 74, maxWidth: (state.isLockedHandsFree || isHovering) ? 120 : 88, minHeight: 34, maxHeight: 34)
+        .frame(minWidth: 74, maxWidth: (state.isLockedHandsFree || isHovering) ? 120 : 88, minHeight: 34)
         .glassEffect(.regular, in: .capsule)
         .overlay(
             Capsule()
@@ -260,11 +264,11 @@ private struct DictationPanelView: View {
             if state.phase == .completed {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.green)
+                    .foregroundStyle(Theme.Colors.success)
                     .accessibilityHidden(true)
                 Text("Done")
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Color.green)
+                    .foregroundStyle(Theme.Colors.success)
                     .lineLimit(1)
             } else if state.phase == .listening {
                 // Compact Level Meter Bars (6 bars)
@@ -277,26 +281,26 @@ private struct DictationPanelView: View {
                     }
                 }
                 .frame(width: 26, height: 14)
-                .animation(.easeOut(duration: 0.08), value: state.levels)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: state.levels)
                 .accessibilityHidden(true)
 
                 if state.isMicSilent {
                     HStack(spacing: 3) {
                         Image(systemName: "mic.slash.fill")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(Theme.Colors.warning)
                         Text("No sound detected")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.orange)
+                            .foregroundStyle(Theme.Colors.warning)
                     }
                 } else if state.isClamshellMuffled {
                     HStack(spacing: 3) {
                         Image(systemName: "laptopcomputer.slash")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color.yellow)
+                            .foregroundStyle(Theme.Colors.warning)
                         Text("Lid closed (mic muffled)")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Color.yellow)
+                            .foregroundStyle(Theme.Colors.warning)
                     }
                 } else if let cmd = state.commandModeText, !cmd.isEmpty {
                     Image(systemName: "pencil.line")
@@ -315,7 +319,7 @@ private struct DictationPanelView: View {
                         .lineLimit(1)
                         .truncationMode(.head)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .accessibilityLabel("Live dictation preview")
+                        .accessibilityLabel(String(localized: "Live dictation preview"))
                         .accessibilityValue(state.previewText)
                 } else {
                     Text(state.isWhisperMode ? "Whisper listening…" : "Listening…")
@@ -330,11 +334,17 @@ private struct DictationPanelView: View {
                         Button(action: toggleMute) {
                             Image(systemName: state.isMuted ? "mic.slash.fill" : "mic.fill")
                                 .font(.system(size: 10, weight: .semibold))
-                                .foregroundStyle(state.isMuted ? Color.red : Color.secondary)
+                                .foregroundStyle(state.isMuted ? Theme.Colors.destructive : Color.secondary)
                         }
                         .buttonStyle(.plain)
-                        .help(state.isMuted ? "Unmute Microphone" : "Mute Microphone")
-                        .accessibilityLabel(state.isMuted ? "Unmute microphone" : "Mute microphone")
+                        .tooltip(
+                            state.isMuted
+                                ? String(localized: "Unmute Microphone")
+                                : String(localized: "Mute Microphone"))
+                        .accessibilityLabel(
+                            state.isMuted
+                                ? String(localized: "Unmute microphone")
+                                : String(localized: "Mute microphone"))
                     }
                     if state.isLockedHandsFree, let onSelectLang = state.onSelectLanguage {
                         Menu {
@@ -352,19 +362,19 @@ private struct DictationPanelView: View {
                         }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
-                        .help("Switch dictation language")
-                        .accessibilityLabel("Switch dictation language")
-                        .accessibilityValue(state.activeLanguageCode ?? "Automatic")
+                        .tooltip(String(localized: "Switch dictation language"))
+                        .accessibilityLabel(String(localized: "Switch dictation language"))
+                        .accessibilityValue(state.activeLanguageCode ?? String(localized: "Automatic"))
                     }
                     if state.isLockedHandsFree, let onAccept = state.onAccept {
                         Button(action: onAccept) {
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: 12))
-                                .foregroundStyle(Color.green)
+                                .foregroundStyle(Theme.Colors.success)
                         }
                         .buttonStyle(.plain)
-                        .help("Finish & Insert")
-                        .accessibilityLabel("Finish dictation")
+                        .tooltip(String(localized: "Finish & Insert"))
+                        .accessibilityLabel(String(localized: "Finish dictation"))
                     }
                     if let onCancel = state.onCancel {
                         Button(action: onCancel) {
@@ -373,8 +383,8 @@ private struct DictationPanelView: View {
                                 .foregroundStyle(Theme.Colors.textSecondary)
                         }
                         .buttonStyle(.plain)
-                        .help("Cancel Dictation (Esc)")
-                        .accessibilityLabel("Cancel dictation")
+                        .tooltip(String(localized: "Cancel Dictation (Esc)"), alignment: .trailing)
+                        .accessibilityLabel(String(localized: "Cancel dictation"))
                     }
                 }
                 if state.isRawMode {
@@ -400,7 +410,7 @@ private struct DictationPanelView: View {
             maxWidth: (state.commandModeText != nil && !state.commandModeText!.isEmpty)
                 ? 360
                 : (state.previewText.isEmpty ? (state.isLockedHandsFree ? 250 : 192) : 360),
-            minHeight: 36, maxHeight: 36
+            minHeight: 36
         )
         .glassEffect(.regular, in: .capsule)
         .overlay(
@@ -492,6 +502,12 @@ final class DictationPanelController {
         return NSRect(origin: origin, size: size)
     }
 
+    private func measuredHeight(in panel: DictationPanel, minHeight: CGFloat, maxHeight: CGFloat) -> CGFloat {
+        panel.contentView?.layoutSubtreeIfNeeded()
+        let fitted = ceil(panel.contentView?.fittingSize.height ?? minHeight)
+        return min(maxHeight, max(minHeight, fitted))
+    }
+
     func show(
         position: DictationPillPosition = .bottomCenter,
         compact: Bool = false,
@@ -500,7 +516,7 @@ final class DictationPanelController {
     ) {
         fallbackDismissTask?.cancel()
         fallbackDismissTask = nil
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = NSScreen.underCursor ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else { return }
         activePosition = position
         activeCaretRect = caretRect
@@ -513,6 +529,11 @@ final class DictationPanelController {
         state.activeLanguageCode = DictationLanguage.isoCode(for: activeLanguage)?.uppercased()
         clearFallback()
         state.isSpeechActive = false
+        state.phase = .listening
+        state.levels = [Float](repeating: 0, count: DictationSpectrum.barCount)
+        state.previewText = ""
+        state.isMicSilent = false
+        state.isClamshellMuffled = false
         let isCommand = state.commandModeText != nil && !(state.commandModeText?.isEmpty ?? true)
         let pillWidth: CGFloat
         if compact {
@@ -522,7 +543,12 @@ final class DictationPanelController {
         } else {
             pillWidth = state.isLockedHandsFree ? 248 : 192
         }
-        let pillSize = CGSize(width: pillWidth, height: compact ? 34 : 36)
+        let minHeight: CGFloat = compact ? 34 : 36
+        let maxHeight: CGFloat = compact ? 48 : 56
+        let pillSize = CGSize(
+            width: pillWidth,
+            height: measuredHeight(in: panel, minHeight: minHeight, maxHeight: maxHeight)
+        )
         panel.setFrame(
             Self.frameForPill(
                 size: pillSize,
@@ -533,11 +559,6 @@ final class DictationPanelController {
             ),
             display: true
         )
-        state.phase = .listening
-        state.levels = [Float](repeating: 0, count: DictationSpectrum.barCount)
-        state.previewText = ""
-        state.isMicSilent = false
-        state.isClamshellMuffled = false
         panel.orderFrontRegardless()
 
         installEscapeMonitors()
@@ -545,7 +566,9 @@ final class DictationPanelController {
 
     func updatePreviewText(_ text: String) {
         state.previewText = text
-        guard !state.isCompact, let panel, let screen = panel.screen ?? NSScreen.main else { return }
+        guard !state.isCompact, let panel,
+            let screen = panel.screen ?? NSScreen.underCursor ?? NSScreen.main ?? NSScreen.screens.first
+        else { return }
         let now = CFAbsoluteTimeGetCurrent()
         let isCommand = state.commandModeText != nil && !(state.commandModeText?.isEmpty ?? true)
         let targetWidth: CGFloat
@@ -556,22 +579,29 @@ final class DictationPanelController {
         } else {
             targetWidth = min(360, max(192, CGFloat(text.count * 7 + (state.isLockedHandsFree ? 120 : 85))))
         }
+        let targetHeight = measuredHeight(in: panel, minHeight: 36, maxHeight: 56)
         let diff = abs(panel.frame.width - targetWidth)
-        guard diff > 8 else { return }
-        guard now - lastResizeInstant >= 0.14 || diff >= 28 || text.isEmpty else { return }
+        let heightDiff = abs(panel.frame.height - targetHeight)
+        guard diff > 8 || heightDiff > 1 else { return }
+        guard now - lastResizeInstant >= 0.14 || diff >= 28 || heightDiff > 1 || text.isEmpty else { return }
         lastResizeInstant = now
 
         let newFrame = Self.frameForPill(
-            size: CGSize(width: targetWidth, height: 36),
+            size: CGSize(width: targetWidth, height: targetHeight),
             position: activePosition,
             visibleFrame: screen.visibleFrame,
             fullFrame: screen.frame,
             caretRect: activeCaretRect
         )
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.12
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            panel.animator().setFrame(newFrame, display: true)
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Motion.duration(0.12)
+        if duration == 0 {
+            panel.setFrame(newFrame, display: true)
+        } else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = duration
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(newFrame, display: true)
+            }
         }
     }
 
@@ -588,7 +618,7 @@ final class DictationPanelController {
         // Clear any previous card's handlers atomically so a replacement card never inherits stale closures.
         state.onCopyFallback = nil
         state.onRetryPasteFallback = nil
-        let screen = NSScreen.main ?? NSScreen.screens.first
+        let screen = NSScreen.underCursor ?? NSScreen.main ?? NSScreen.screens.first
         guard let screen else {
             clearFallback()
             return nil
@@ -606,8 +636,9 @@ final class DictationPanelController {
         state.onCopyFallback = onCopy
         state.onRetryPasteFallback = onRetryPaste
         state.phase = .fallback
+        let cardHeight = measuredHeight(in: panel, minHeight: 52, maxHeight: 96)
         let cardFrame = Self.frameForPill(
-            size: CGSize(width: 360, height: 52),
+            size: CGSize(width: 360, height: cardHeight),
             position: activePosition,
             visibleFrame: screen.visibleFrame,
             fullFrame: screen.frame,

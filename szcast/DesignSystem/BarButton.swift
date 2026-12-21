@@ -119,15 +119,17 @@ struct HeaderMenuButton: View {
                 Text(title)
                     .font(metrics.typography.bar)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
                 // One glyph rotates rather than swapping, so opening the menu can't shift layout.
                 Image(systemName: "chevron.down")
                     .font(metrics.typography.disclosure)
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
                     .animation(reduceMotion ? nil : Theme.MenuMotion.chevronAnimation, value: isOpen)
+                    .accessibilityHidden(true)
             }
             .foregroundStyle(Theme.Colors.textSecondary)
         }
         .help(help)
+        .accessibilityValue(isOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
     }
 }

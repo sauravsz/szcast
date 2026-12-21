@@ -97,6 +97,7 @@ struct ExtensionFailureView: View {
                         .font(metrics.typography.rowTitle)
                         .foregroundStyle(Theme.Colors.textPrimary)
                         .textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader)
                 }
                 if let recoveryTitle, let onRecover {
                     Button(recoveryTitle, action: onRecover)
@@ -132,6 +133,7 @@ struct ExtensionToastPill: View {
     private static let rimOpacity = 0.25
 
     @Environment(\.metrics) private var metrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let toast: ExtensionToast
     let onAction: (String) -> Void
     let onDismiss: () -> Void
@@ -149,7 +151,9 @@ struct ExtensionToastPill: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            mark.frame(width: metrics.size.menuButton, height: metrics.size.menuButton)
+            mark
+                .frame(width: metrics.size.menuButton, height: metrics.size.menuButton)
+                .accessibilityHidden(true)
             HStack(spacing: metrics.spacing.md) {
                 Text(toast.title).foregroundStyle(Theme.Colors.textPrimary).layoutPriority(1)
                 if let message = toast.message, !message.isEmpty {
@@ -194,7 +198,11 @@ struct ExtensionToastPill: View {
         .contentShape(Capsule())
         .onTapGesture(perform: onDismiss)
         .onHover { isHovered in
-            withAnimation(.easeOut(duration: Theme.Duration.hover)) { hovered = isHovered }
+            if reduceMotion {
+                hovered = isHovered
+            } else {
+                withAnimation(.easeOut(duration: Theme.Duration.hover)) { hovered = isHovered }
+            }
         }
         .accessibilityAction(named: "Dismiss", onDismiss)
         .task(id: copiedAt) {

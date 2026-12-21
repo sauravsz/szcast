@@ -254,6 +254,7 @@ private struct EmojiSectionHeader: View {
         .font(metrics.typography.sectionHeader)
         .padding(.top, isFirst ? metrics.spacing.xs : metrics.spacing.emojiSectionSpacing)
         .padding(.bottom, metrics.spacing.md)
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -284,15 +285,25 @@ private struct EmojiGridRowView: View {
         HStack(spacing: spacing) {
             ForEach(0..<columns.rawValue, id: \.self) { column in
                 if column < row.entries.count {
+                    let entry = row[column]
+                    let index = row.start + column
                     EmojiCell(
-                        glyph: row[column].display(tone: tone),
-                        selected: row.start + column == selection,
+                        glyph: entry.display(tone: tone),
+                        name: entry.name,
+                        selected: index == selection,
                         hovered: column == hoveredColumn,
-                        size: cellSize
+                        size: cellSize,
+                        onActivate: {
+                            onSelect(index)
+                            onActivate()
+                        },
+                        onActions: { onActions(index) }
                     )
                 } else {
                     // Empty trailing slots keep a partial last row aligned with the full rows.
-                    Color.clear.frame(width: cellSize, height: cellSize)
+                    Color.clear
+                        .frame(width: cellSize, height: cellSize)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -340,10 +351,14 @@ private struct EmojiGridRowView: View {
 /// Pure content: no gestures, overlays or hover tracking. See docs/features/emoji.md#rendering.
 private struct EmojiCell: View {
     @Environment(\.metrics) private var metrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let glyph: String
+    let name: String
     let selected: Bool
     let hovered: Bool
     let size: CGFloat
+    let onActivate: () -> Void
+    let onActions: () -> Void
 
     private var fill: Color {
         if selected { return Theme.Colors.selection }
@@ -383,7 +398,12 @@ private struct EmojiCell: View {
             }
         }
         .frame(width: size, height: size)
-        .animation(.easeOut(duration: Theme.Duration.hover), value: hovered)
+        .animation(reduceMotion ? nil : .easeOut(duration: Theme.Duration.hover), value: hovered)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+        .accessibilityAction(.default, onActivate)
+        .accessibilityAction(named: String(localized: "Actions"), onActions)
     }
 
     /// Oversized before blur so its multi-colour wash reaches every corner of the selected tile.

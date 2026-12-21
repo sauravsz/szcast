@@ -82,6 +82,12 @@ struct LauncherList: View {
             case .flight: return "flight-card"
             }
         }
+
+        /// Currency calculator cards expose a nested Refresh button that `.combine` would hide.
+        var preservesChildAccessibility: Bool {
+            if case .calc(let result) = self { return result.isCurrency }
+            return false
+        }
     }
 
     /// Where a row sits in the launcher's flat activation order, so ⌘1–⌘0 can name it.
@@ -276,6 +282,12 @@ struct LauncherList: View {
                                         .onRightClick(perform: onCardActions)
                                         .padding(.bottom, metrics.spacing.xs)
                                         .selectionFrame(effectiveCardSelected)
+                                        .accessibilityElement(
+                                            children: card.preservesChildAccessibility ? .contain : .combine
+                                        )
+                                        .accessibilityAddTraits(effectiveCardSelected ? [.isSelected] : [])
+                                        .accessibilityAction(named: String(localized: "Open"), onActivateCard)
+                                        .accessibilityAction(named: String(localized: "Actions"), onCardActions)
                                 case .app(let app):
                                     AppRow(
                                         app: app,
@@ -287,6 +299,8 @@ struct LauncherList: View {
                                     .onRowTap(drag: drag(for: app)) { onActivate(app) }
                                     .onRightClick { onActions(app) }
                                     .selectionFrame(app.id == effectiveSelectedRowID)
+                                    .accessibilityAction(named: String(localized: "Open")) { onActivate(app) }
+                                    .accessibilityAction(named: String(localized: "Actions")) { onActions(app) }
                                 case .favorite(let favorite, let index):
                                     favoriteRow(
                                         favorite, index: index,
@@ -296,6 +310,12 @@ struct LauncherList: View {
                                     .onRowTap(drag: drag(for: favorite)) { onActivateFavorite(index) }
                                     .onRightClick { onFavoriteActions(index) }
                                     .selectionFrame(favorite.id == effectiveSelectedRowID)
+                                    .accessibilityAction(named: String(localized: "Open")) {
+                                        onActivateFavorite(index)
+                                    }
+                                    .accessibilityAction(named: String(localized: "Actions")) {
+                                        onFavoriteActions(index)
+                                    }
                                 case .file(let result, let index):
                                     FileSearchRow(
                                         result: result, selected: row.id == effectiveSelectedRowID,
@@ -308,6 +328,12 @@ struct LauncherList: View {
                                     }
                                     .onRightClick { files?.onActions(index) }
                                     .selectionFrame(row.id == effectiveSelectedRowID)
+                                    .accessibilityAction(named: String(localized: "Open")) {
+                                        files?.onActivate(index)
+                                    }
+                                    .accessibilityAction(named: String(localized: "Actions")) {
+                                        files?.onActions(index)
+                                    }
                                 case .fallback(let app, _, let index):
                                     AppRow(
                                         app: app, selected: row.id == effectiveSelectedRowID,
@@ -317,6 +343,12 @@ struct LauncherList: View {
                                     .onTapGesture { fallbacks?.onActivate(index) }
                                     .onRightClick { fallbacks?.onActions(index) }
                                     .selectionFrame(row.id == effectiveSelectedRowID)
+                                    .accessibilityAction(named: String(localized: "Open")) {
+                                        fallbacks?.onActivate(index)
+                                    }
+                                    .accessibilityAction(named: String(localized: "Actions")) {
+                                        fallbacks?.onActions(index)
+                                    }
                                 }
                             }
                         }
@@ -427,6 +459,7 @@ private struct AppRow: View {
                             .fill(.secondary)
                             .frame(width: 3, height: 3)
                             .offset(y: 3)
+                            .accessibilityHidden(true)
                     }
                 }
             if app.kind == .meeting {
@@ -437,6 +470,7 @@ private struct AppRow: View {
             Text(app.name)
                 .font(metrics.typography.rowTitle)
                 .lineLimit(1)
+                .layoutPriority(1)
             if let subtitle = app.subtitle {
                 Text(subtitle)
                     .font(metrics.typography.rowTrailing)
@@ -483,5 +517,8 @@ private struct AppRow: View {
                 .fill(fill)
         )
         .armedHover($hovered)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(running ? String(localized: "Running") : "")
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
 }

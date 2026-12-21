@@ -52,6 +52,7 @@ struct PalettePlacementTests {
         restoringPartlyOffscreen()
         snapping()
         expandedDetentFollowsGeometry()
+        shortDisplayExpandedClamping()
         menuPanelAnchors()
         tokenGrammar()
         everyInterfaceSize()
@@ -264,6 +265,85 @@ struct PalettePlacementTests {
             expect(
                 top - panelHeight / 2, shifted.midY,
                 "the expanded detent stays centred after display or Interface Size changes")
+        }
+    }
+
+    static func shortDisplayExpandedClamping() {
+        let shortRaw = CGRect(x: 0, y: 0, width: 1280, height: 720)
+        let shortWithMenuBar = CGRect(x: 0, y: 0, width: 1280, height: 695)
+        let shortOffset = CGRect(x: 1920, y: -200, width: 1280, height: 695)
+        let ultraShort = CGRect(x: 0, y: 0, width: 1280, height: 500)
+
+        for size in InterfaceSize.allCases {
+            let panelWidth = size.metrics.size.panelWidth
+            let panelHeight = size.metrics.size.panelHeight
+            let label = "at \(size.rawValue)"
+
+            for screen in [laptop, external, smallest] {
+                let anchor = PalettePlacement.defaultAnchor(
+                    in: screen, width: panelWidth, topMarginFraction: topFraction)
+                let clamped = PalettePlacement.clampedExpandedAnchor(
+                    anchor, panelHeight: panelHeight, in: screen)
+                expect(
+                    clamped == anchor,
+                    "a tall \(Int(screen.width))x\(Int(screen.height)) display keeps its anchor \(label)")
+            }
+
+            let overTop = CGPoint(x: laptop.midX - panelWidth / 2, y: laptop.maxY + 40)
+            expect(
+                PalettePlacement.clampedExpandedAnchor(
+                    overTop, panelHeight: panelHeight, in: laptop
+                ).y,
+                laptop.maxY,
+                "an expanded anchor above the top edge caps at visibleFrame.maxY \(label)")
+        }
+
+        for size in [InterfaceSize.large, .larger] {
+            let panelWidth = size.metrics.size.panelWidth
+            let panelHeight = size.metrics.size.panelHeight
+            let label = "at \(size.rawValue)"
+
+            for screen in [shortRaw, shortWithMenuBar, shortOffset] {
+                let defaultAnchor = PalettePlacement.defaultAnchor(
+                    in: screen, width: panelWidth, topMarginFraction: topFraction)
+                let clampedDefault = PalettePlacement.clampedExpandedAnchor(
+                    defaultAnchor, panelHeight: panelHeight, in: screen)
+                expect(clampedDefault.x, defaultAnchor.x, "clamping keeps horizontal anchor \(label)")
+                expect(
+                    clampedDefault.y - panelHeight >= screen.minY,
+                    "clamped expanded bottom clears visibleFrame.minY on \(Int(screen.width))x\(Int(screen.height)) \(label)")
+                expect(
+                    clampedDefault.y <= screen.maxY,
+                    "clamped expanded top stays within visibleFrame.maxY on \(Int(screen.width))x\(Int(screen.height)) \(label)")
+
+                if size == .larger && screen == shortWithMenuBar {
+                    expect(
+                        defaultAnchor.y - panelHeight < screen.minY,
+                        "1280x695 at .larger overflows before clamping")
+                    expect(
+                        clampedDefault.y, screen.minY + panelHeight,
+                        "1280x695 at .larger shifts top anchor upward to keep bottom bar visible")
+                }
+
+                let low = CGPoint(x: defaultAnchor.x, y: screen.minY + 300)
+                let clampedLow = PalettePlacement.clampedExpandedAnchor(
+                    low, panelHeight: panelHeight, in: screen)
+                expect(clampedLow.x, low.x, "low anchor clamping keeps x \(label)")
+                expect(
+                    clampedLow.y - panelHeight, screen.minY,
+                    "low anchor shifts upward so bottom lands on visibleFrame.minY \(label)")
+                expect(
+                    clampedLow.y <= screen.maxY,
+                    "low anchor stays within visibleFrame.maxY \(label)")
+            }
+
+            let ultraAnchor = PalettePlacement.defaultAnchor(
+                in: ultraShort, width: panelWidth, topMarginFraction: topFraction)
+            let clampedUltra = PalettePlacement.clampedExpandedAnchor(
+                ultraAnchor, panelHeight: panelHeight, in: ultraShort)
+            expect(
+                clampedUltra.y, ultraShort.maxY,
+                "ultra-short display caps top edge at visibleFrame.maxY \(label)")
         }
     }
 

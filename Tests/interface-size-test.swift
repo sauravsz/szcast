@@ -78,6 +78,7 @@ struct InterfaceSizeTests {
         expect(m.radius.glyph, Theme.Radius.glyph, "radius.glyph")
         expect(m.radius.attachmentChip, Theme.Radius.attachmentChip, "radius.attachmentChip")
         expect(m.radius.card, Theme.Radius.card, "radius.card")
+        expect(m.radius.codeBlock, Theme.Radius.codeBlock, "radius.codeBlock")
         expect(m.radius.keyCap, Theme.Radius.keyCap, "radius.keyCap")
         expect(m.radius.tooltip, Theme.Radius.tooltip, "radius.tooltip")
 
@@ -108,6 +109,7 @@ struct InterfaceSizeTests {
             m.size.formMenuExtraRowsHeight, Theme.Size.formMenuExtraRowsHeight,
             "size.formMenuExtraRowsHeight")
         expect(m.size.formFieldFocusStroke, Theme.Size.formFieldFocusStroke, "size.formFieldFocusStroke")
+        expect(m.size.actionMenuWidth, Theme.Size.actionMenuWidth, "size.actionMenuWidth")
         expect(
             m.size.clipboardFilterMenuWidth, Theme.Size.clipboardFilterMenuWidth,
             "size.clipboardFilterMenuWidth")
@@ -135,9 +137,12 @@ struct InterfaceSizeTests {
         expect(m.size.markdownListMarker, Theme.Size.markdownListMarker, "size.markdownListMarker")
         expect(m.size.markdownQuoteBar, Theme.Size.markdownQuoteBar, "size.markdownQuoteBar")
         expect(m.size.chatMessageAction, Theme.Size.chatMessageAction, "size.chatMessageAction")
+        expect(m.size.chatSourceBadge, Theme.Size.chatSourceBadge, "size.chatSourceBadge")
+        expect(m.size.chatJumpToLatest, Theme.Size.chatJumpToLatest, "size.chatJumpToLatest")
         expect(m.size.chatImageThumb, Theme.Size.chatImageThumb, "size.chatImageThumb")
         expect(m.size.chatAttachmentGlyph, Theme.Size.chatAttachmentGlyph, "size.chatAttachmentGlyph")
         expect(m.size.chatAttachmentThumb, Theme.Size.chatAttachmentThumb, "size.chatAttachmentThumb")
+        expect(m.size.chatAttachmentRemove, Theme.Size.chatAttachmentRemove, "size.chatAttachmentRemove")
         expect(m.size.chatAttachmentInset, Theme.Size.chatAttachmentInset, "size.chatAttachmentInset")
         expect(m.size.quickActionPanel, Theme.Size.quickActionPanel, "size.quickActionPanel")
         expect(
@@ -305,7 +310,8 @@ struct InterfaceSizeTests {
             ("radius.dialogSymbol", m.radius.dialogSymbol),
             ("radius.dialog", m.radius.dialog), ("radius.thumbnail", m.radius.thumbnail),
             ("radius.glyph", m.radius.glyph), ("radius.attachmentChip", m.radius.attachmentChip),
-            ("radius.card", m.radius.card), ("radius.keyCap", m.radius.keyCap),
+            ("radius.card", m.radius.card), ("radius.codeBlock", m.radius.codeBlock),
+            ("radius.keyCap", m.radius.keyCap),
             ("radius.tooltip", m.radius.tooltip),
             ("size.panelWidth", m.size.panelWidth), ("size.panelHeight", m.size.panelHeight),
             ("size.headerHeight", m.size.headerHeight),
@@ -326,6 +332,7 @@ struct InterfaceSizeTests {
             ("size.formMenuMinimumWidth", m.size.formMenuMinimumWidth),
             ("size.formMenuExtraRowsHeight", m.size.formMenuExtraRowsHeight),
             ("size.formFieldFocusStroke", m.size.formFieldFocusStroke),
+            ("size.actionMenuWidth", m.size.actionMenuWidth),
             ("size.clipboardFilterMenuWidth", m.size.clipboardFilterMenuWidth),
             ("size.fileSearchFilterMenuWidth", m.size.fileSearchFilterMenuWidth),
             ("size.emojiCategoryMenuWidth", m.size.emojiCategoryMenuWidth),
@@ -341,9 +348,12 @@ struct InterfaceSizeTests {
             ("size.markdownListMarker", m.size.markdownListMarker),
             ("size.markdownQuoteBar", m.size.markdownQuoteBar),
             ("size.chatMessageAction", m.size.chatMessageAction),
+            ("size.chatSourceBadge", m.size.chatSourceBadge),
+            ("size.chatJumpToLatest", m.size.chatJumpToLatest),
             ("size.chatImageThumb", m.size.chatImageThumb),
             ("size.chatAttachmentGlyph", m.size.chatAttachmentGlyph),
             ("size.chatAttachmentThumb", m.size.chatAttachmentThumb),
+            ("size.chatAttachmentRemove", m.size.chatAttachmentRemove),
             ("size.chatAttachmentInset", m.size.chatAttachmentInset),
             ("size.quickActionPanel", m.size.quickActionPanel),
             ("size.quickActionHeaderIcon", m.size.quickActionHeaderIcon),
