@@ -150,6 +150,7 @@ final class TextInjector {
     private let settings: AppSettings
     private let deliveryQueue: DeliveryQueue
     private var automaticGeneration: AutomaticGeneration = 0
+    private var isDrainingForTermination = false
     private var activePasteboardLease: TemporaryPasteboardLease?
     private var copyCheckpoints: [WeakPasteboardCheckpoint] = []
     private let injectedPasteboard: (any PasteboardAccess)?
@@ -201,6 +202,7 @@ final class TextInjector {
     }
 
     func beginAutomaticExpansion(target: InjectionTarget?) -> AutomaticGeneration? {
+        guard !isDrainingForTermination else { return nil }
         cancelAutomaticExpansion()
         guard expansionIsAllowed(generation: automaticGeneration, target: target) else { return nil }
         return automaticGeneration
@@ -213,15 +215,21 @@ final class TextInjector {
     }
 
     func prepareForTermination() {
+        isDrainingForTermination = true
         automaticGeneration &+= 1
         deliveryQueue.cancelAll()
         finishPendingPasteboardOwnership()
     }
 
     func prepareForTerminationAndDrain() async {
+        isDrainingForTermination = true
         automaticGeneration &+= 1
         await deliveryQueue.cancelPendingAndDrain()
         finishPendingPasteboardOwnership()
+    }
+
+    func cancelTerminationDrain() {
+        isDrainingForTermination = false
     }
 
     func cancelArgumentPrompt(
@@ -423,14 +431,13 @@ final class TextInjector {
         expectedKeyword: String?,
         keywordLength: Int,
         isValid: @escaping @MainActor () -> Bool = { true },
-        copy: @escaping @MainActor () -> Bool,
+        copy: @escaping @MainActor () -> Int?,
         onDelivered: @escaping @MainActor () -> Void = {},
         onFailed: @escaping @MainActor () -> Void = {}
     ) {
-        guard !Task.isCancelled, isValid() else { onFailed(); return }
+        guard !isDrainingForTermination, !Task.isCancelled, isValid() else { onFailed(); return }
         let targetApp = target?.externalApp
         if injected != nil {
-            activate(targetApp)
             guard prepareInteractiveExpansion(target: target) else {
                 onFailed()
                 return
@@ -441,16 +448,24 @@ final class TextInjector {
             guard let self else { return }
             let completion = DeliveryCompletion(onDelivered: onDelivered, onFailed: onFailed)
             guard self.finishPendingPasteboardOwnership(),
-                !Task.isCancelled, isValid(), self.activePasteboardLease == nil,
-                copy()
+                !Task.isCancelled, isValid(), self.activePasteboardLease == nil
             else {
                 completion.settle()
                 return
+            }
+            let beforeCopy = self.pasteboard.changeCount
+            guard let receipt = copy() else {
+                completion.settle()
+                return
+            }
+            if receipt != beforeCopy {
+                self.advanceCopyCheckpoints(from: beforeCopy, to: receipt)
             }
             guard let injected else {
                 completion.confirm()
                 return
             }
+            self.activate(targetApp)
             if let editor = target?.ownEditor {
                 await self.deliverInProcess(
                     injected,
@@ -483,7 +498,7 @@ final class TextInjector {
         onDelivered: @escaping @MainActor () -> Void = {},
         onFailed: @escaping @MainActor () -> Void = {}
     ) {
-        guard !Task.isCancelled, isValid() else { onFailed(); return }
+        guard !isDrainingForTermination, !Task.isCancelled, isValid() else { onFailed(); return }
         let targetApp = target?.externalApp
         activate(targetApp)
         if let automaticGeneration {
@@ -1277,7 +1292,9 @@ final class DeliveryQueue {
     }
 
     func drain() async {
-        await tail?.task.value
+        while let task = tail?.task {
+            await task.value
+        }
     }
 
     private func finish(id: UUID) {

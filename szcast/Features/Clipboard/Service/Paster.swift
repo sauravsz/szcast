@@ -167,13 +167,18 @@ enum Paster {
     /// Converts explicit Markdown spans to RTF unless `plainTextOnly` is requested (e.g. code/markdown editors).
     @MainActor @discardableResult
     static func copyPlainText(_ text: String, plainTextOnly: Bool = false) -> Bool {
+        copyPlainTextReceipt(text, plainTextOnly: plainTextOnly) != nil
+    }
+
+    @MainActor
+    static func copyPlainTextReceipt(_ text: String, plainTextOnly: Bool = false) -> Int? {
         beginDelivery()
         let text = stripNullBytes(text)
         let pb = NSPasteboard.general
         let initial = pb.changeCount
         var values: [(NSPasteboard.PasteboardType, Data)] = [(.string, Data(text.utf8))]
         if !plainTextOnly, let rtf = richTextData(for: text) { values.append((.rtf, rtf)) }
-        return publish(values, to: pb, replacing: initial) != nil
+        return publish(values, to: pb, replacing: initial)
     }
 
     private static let markdownLinkRegex = try? NSRegularExpression(pattern: #"\[[^\[\]\n]+\]\(https?://[^\s\)]+\)"#)

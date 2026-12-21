@@ -2213,6 +2213,25 @@ struct SnippetsTests {
             "hotkey echo, modifier release, prompt and tagged events preserve delivery",
             delivered == true && probe.pastes == 1)
 
+        let plainEarly = listener.beginExpansion(route: .hotKey, target: target)
+        event(.keyDown, text: "a", timestamp: 1)
+        check("plain typing before explicitStart still invalidates", !listener.isCurrent(plainEarly))
+
+        let deleteEarly = listener.beginExpansion(route: .hotKey, target: target)
+        event(.keyDown, key: kVK_Delete, timestamp: 1)
+        check("Backspace before explicitStart still invalidates", !listener.isCurrent(deleteEarly))
+
+        let clickEarly = listener.beginExpansion(route: .hotKey, target: target)
+        event(.leftMouseDown, timestamp: 1)
+        check("mouse click before explicitStart still invalidates", !listener.isCurrent(clickEarly))
+
+        let secureEarly = listener.beginExpansion(route: .hotKey, target: target)
+        listener.processEvent(
+            typeRaw: CGEventType.keyDown.rawValue, keyCode: kVK_ANSI_K,
+            flagsRaw: CGEventFlags.maskCommand.rawValue, text: "k",
+            eventUserData: 0, secureEventInputEnabled: true, timestamp: 1)
+        check("secure-input chord before explicitStart still invalidates", !listener.isCurrent(secureEarly))
+
         let typedPaste = listener.beginExpansion(route: .hotKey, target: target)
         let typedChecks = focus.checks
         event(.keyDown, text: "x")
@@ -2514,8 +2533,8 @@ struct SnippetsTests {
                         copy: { text in
                             boardBeforeCopy = board.string(forType: .string)
                             probe.copies.append(text)
-                            backing.clearContents()
-                            return backing.setString(text, forType: .string)
+                            let receipt = backing.clearContents()
+                            return backing.setString(text, forType: .string) ? receipt : nil
                         }, onDelivered: { probe.deliveries += 1 })
                     return await injector.waitForPostedPaste(
                         lease, hadPreviousState: true, isValid: { true }
@@ -2531,6 +2550,118 @@ struct SnippetsTests {
                 && !staleCheckpoint.isCurrent
                 && probe.copies == ["copied"] && probe.deliveries == 1
                 && board.string(forType: .string) == "copied")
+
+        backing.clearContents()
+        check("seed back-to-back copy fixture", backing.setString("baseline", forType: .string))
+        var sequenceCopies: [String] = []
+        var sequenceDeliveries = 0
+        probe.reads = 0
+        queue.enqueue(isAutomatic: false) {
+            _ = await injector.withTemporaryPaste(
+                "loan", keywordLength: 0, isValid: { true }, delete: { _ in true },
+                paste: { lease in
+                    let cpB = injector.capturePasteboard()
+                    let cpC = injector.capturePasteboard()
+                    injector.copyThenDeliver(
+                        nil, target: target, expectedKeyword: nil, keywordLength: 0,
+                        isValid: { true },
+                        copy: {
+                            guard cpB.isCurrent else { return nil }
+                            sequenceCopies.append("first")
+                            let receipt = backing.clearContents()
+                            return backing.setString("first", forType: .string) ? receipt : nil
+                        },
+                        onDelivered: { sequenceDeliveries += 1 })
+                    injector.copyThenDeliver(
+                        nil, target: target, expectedKeyword: nil, keywordLength: 0,
+                        isValid: { true },
+                        copy: {
+                            guard cpC.isCurrent else { return nil }
+                            sequenceCopies.append("second")
+                            let receipt = backing.clearContents()
+                            return backing.setString("second", forType: .string) ? receipt : nil
+                        },
+                        onDelivered: { sequenceDeliveries += 1 })
+                    return await injector.waitForPostedPaste(
+                        lease, hadPreviousState: true, isValid: { true }
+                    ) {
+                        probe.reads >= 2
+                    }
+                })
+        }
+        await injector.drain()
+        check(
+            "back-to-back queued explicit copies advance checkpoints and keep newest",
+            sequenceCopies == ["first", "second"] && sequenceDeliveries == 2
+                && board.string(forType: .string) == "second")
+
+        backing.clearContents()
+        check("seed foreign-after-receipt fixture", backing.setString("baseline", forType: .string))
+        let receiptCpB = injector.capturePasteboard()
+        let receiptCpC = injector.capturePasteboard()
+        var receiptCopies: [String] = []
+        injector.copyThenDeliver(
+            nil, target: target, expectedKeyword: nil, keywordLength: 0,
+            isValid: { true },
+            copy: {
+                guard receiptCpB.isCurrent else { return nil }
+                receiptCopies.append("first")
+                let owned = backing.clearContents()
+                guard backing.setString("first", forType: .string) else { return nil }
+                backing.clearContents()
+                _ = backing.setString("foreign-after-copy", forType: .string)
+                return owned
+            })
+        injector.copyThenDeliver(
+            nil, target: target, expectedKeyword: nil, keywordLength: 0,
+            isValid: { true },
+            copy: {
+                guard receiptCpC.isCurrent else { return nil }
+                receiptCopies.append("second")
+                let owned = backing.clearContents()
+                return backing.setString("second", forType: .string) ? owned : nil
+            })
+        await injector.drain()
+        check(
+            "receipt-based advancement never adopts a foreign write racing after copy",
+            receiptCopies == ["first"] && !receiptCpC.isCurrent
+                && board.string(forType: .string) == "foreign-after-copy")
+
+        backing.clearContents()
+        check("seed lingering-lease copy fixture", backing.setString("original", forType: .string))
+        board.writeFailuresRemaining = 0
+        var lingeringCopies: [String] = []
+        _ = await injector.withTemporaryPaste(
+            "loan", keywordLength: 0, isValid: { true }, delete: { _ in true },
+            paste: { _ in
+                board.writeFailuresRemaining = 3
+                return true
+            })
+        let lingerCpB = injector.capturePasteboard()
+        let lingerCpC = injector.capturePasteboard()
+        board.writeFailuresRemaining = 0
+        injector.copyThenDeliver(
+            nil, target: target, expectedKeyword: nil, keywordLength: 0,
+            isValid: { true },
+            copy: {
+                guard lingerCpB.isCurrent else { return nil }
+                lingeringCopies.append("first")
+                let owned = backing.clearContents()
+                return backing.setString("first", forType: .string) ? owned : nil
+            })
+        injector.copyThenDeliver(
+            nil, target: target, expectedKeyword: nil, keywordLength: 0,
+            isValid: { true },
+            copy: {
+                guard lingerCpC.isCurrent else { return nil }
+                lingeringCopies.append("second")
+                let owned = backing.clearContents()
+                return backing.setString("second", forType: .string) ? owned : nil
+            })
+        await injector.drain()
+        check(
+            "copyThenDeliver captures beforeCopy after lingering failed restore completes",
+            lingeringCopies == ["first", "second"] && board.string(forType: .string) == "second")
 
         backing.clearContents()
         check("seed queued copyAndPaste fixture", backing.setString("original", forType: .string))
@@ -2554,8 +2685,8 @@ struct SnippetsTests {
                         copy: { text in
                             boardBeforeCopy = board.string(forType: .string)
                             probe.copies.append(text)
-                            backing.clearContents()
-                            return backing.setString(text, forType: .string)
+                            let receipt = backing.clearContents()
+                            return backing.setString(text, forType: .string) ? receipt : nil
                         }, onDelivered: { probe.deliveries += 1 })
                     return await injector.waitForPostedPaste(
                         lease, hadPreviousState: true, isValid: { true }
@@ -2597,8 +2728,8 @@ struct SnippetsTests {
                         isValid: { listener.isCurrent(requestD) },
                         copy: { text in
                             probe.copies.append(text)
-                            backing.clearContents()
-                            return backing.setString(text, forType: .string)
+                            let receipt = backing.clearContents()
+                            return backing.setString(text, forType: .string) ? receipt : nil
                         }, onDelivered: { probe.deliveries += 1 })
                     return await injector.waitForPostedPaste(
                         lease, hadPreviousState: true, isValid: { true }
@@ -2632,7 +2763,7 @@ struct SnippetsTests {
                 if duration == .milliseconds(25) {
                     windowTicks += 1
                     if board.string(forType: .string) != "loan" { loanHeldDuringWindow = false }
-                    try await Task.sleep(for: .milliseconds(1))
+                    try await Task.sleep(for: .milliseconds(5))
                 }
             })
 
@@ -2653,8 +2784,31 @@ struct SnippetsTests {
         queue.enqueue(isAutomatic: false) {
             unpostedRan = true
         }
+        var midQuitFailed = 0
+        var midQuitCopied = 0
+        var midQuitAutoAllowed = true
         await settle { pastePosted && windowTicks >= 1 }
-        await injector.prepareForTerminationAndDrain()
+        var drainStarted = false
+        let drainTask = Task { @MainActor in
+            drainStarted = true
+            await injector.prepareForTerminationAndDrain()
+        }
+        await settle { drainStarted }
+        midQuitAutoAllowed = injector.beginAutomaticExpansion(target: nil) != nil
+        injector.copyThenDeliver(
+            nil, target: nil, expectedKeyword: nil, keywordLength: 0,
+            isValid: { true },
+            copy: {
+                midQuitCopied += 1
+                let receipt = backing.clearContents()
+                return backing.setString("mid-quit", forType: .string) ? receipt : nil
+            },
+            onFailed: { midQuitFailed += 1 })
+        injector.deliver(
+            InjectedText("mid-quit"), target: nil, expectedKeyword: nil, keywordLength: 0,
+            automaticGeneration: nil, isValid: { true },
+            onFailed: { midQuitFailed += 1 })
+        await drainTask.value
         check(
             "termination drain preserves posted paste read window, restores, and cancels unposted work",
             loanHeldDuringWindow
@@ -2662,6 +2816,24 @@ struct SnippetsTests {
                     .contains(windowTicks)
                 && !unpostedRan && board.string(forType: .string) == "original"
                 && !injector.isDelivering)
+        check(
+            "mid-quit enqueue is rejected without bypassing termination drain",
+            !midQuitAutoAllowed && midQuitCopied == 0 && midQuitFailed == 2)
+
+        injector.cancelTerminationDrain()
+        var resumedCopied = false
+        injector.copyThenDeliver(
+            nil, target: nil, expectedKeyword: nil, keywordLength: 0,
+            isValid: { true },
+            copy: {
+                resumedCopied = true
+                let receipt = backing.clearContents()
+                return backing.setString("resumed", forType: .string) ? receipt : nil
+            })
+        await injector.drain()
+        check(
+            "cancelling termination drain re-enables copy delivery",
+            resumedCopied && board.string(forType: .string) == "resumed")
     }
 
     private static func testAutomaticCopyOwnership() async {
@@ -2703,8 +2875,8 @@ struct SnippetsTests {
                 result, action: action, injector: injector, isValid: { listener.isCurrent(request) },
                 copy: { text in
                     probe.copies.append(text)
-                    backing.clearContents()
-                    return backing.setString(text, forType: .string)
+                    let receipt = backing.clearContents()
+                    return backing.setString(text, forType: .string) ? receipt : nil
                 }, onDelivered: { probe.deliveries += 1 })
             check("no eager automatic copy", probe.copies.count == before)
             await injector.drain()
@@ -2809,7 +2981,7 @@ struct SnippetsTests {
                 expansion, action: .paste, injector: injector,
                 isValid: { listener.isCurrent(request) },
                 copy: { _ in
-                    check("paste must not invoke the copy route", false); return false
+                    check("paste must not invoke the copy route", false); return nil
                 },
                 onDelivered: { fixture.delivered += 1 })
         }

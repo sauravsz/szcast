@@ -1082,6 +1082,10 @@ final class AppCore {
         await textInjector.prepareForTerminationAndDrain()
     }
 
+    func cancelTextInjectionTerminationDrain() {
+        textInjector.cancelTerminationDrain()
+    }
+
     /// Idempotent: both switches are tracked, and either one flipping re-runs the whole decision.
     func applyClipboardTextSearch() {
         guard settings.clipboardEnabled, settings.clipboardTextSearchEnabled else {

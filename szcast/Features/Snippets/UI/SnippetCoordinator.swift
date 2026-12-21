@@ -709,7 +709,7 @@ final class SnippetCoordinator {
         request.deliver(
             result, action: action, injector: injector,
             isValid: { [weak self] in self?.isValid(request, record: record) == true },
-            copy: { Paster.copyPlainText($0) },
+            copy: { Paster.copyPlainTextReceipt($0) },
             onDelivered: { [weak self] in
                 guard let self, let confirmation, self.isValid(request, record: record) else { return }
                 self.showMessage(confirmation, .success)

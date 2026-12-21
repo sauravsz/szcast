@@ -143,7 +143,7 @@ struct SnippetExpansionRequest {
         action: SnippetDefaultAction,
         injector: TextInjector,
         isValid: @escaping @MainActor () -> Bool,
-        copy: @escaping @MainActor (String) -> Bool,
+        copy: @escaping @MainActor (String) -> Int?,
         onDelivered: @escaping @MainActor () -> Void
     ) {
         guard result.missingArguments.isEmpty, !Task.isCancelled, isValid() else { return }
@@ -157,7 +157,8 @@ struct SnippetExpansionRequest {
                 text, target: target, expectedKeyword: expectedKeyword, keywordLength: keywordLength,
                 isValid: canDeliver,
                 copy: {
-                    canDeliver() && copyCheckpoint?.isCurrent == true && copy(result.text)
+                    guard canDeliver(), copyCheckpoint?.isCurrent == true else { return nil }
+                    return copy(result.text)
                 },
                 onDelivered: onDelivered)
             return
@@ -175,7 +176,7 @@ struct SnippetExpansionRequest {
             automaticGeneration: automaticGeneration, isValid: canDeliver,
             onDelivered: {
                 // Only the injector knows that the keyword matched and the replacement finished.
-                guard canDeliver(), !copiesAutomatically || copy(result.text) else { return }
+                guard canDeliver(), !copiesAutomatically || copy(result.text) != nil else { return }
                 onDelivered()
             })
     }
@@ -513,16 +514,22 @@ final class SnippetKeywordListener: HealthCheckable {
     ) {
         guard isRequested, status == .active, !isPromptingForArguments else { return }
         guard eventUserData != syntheticEventTag else { return }
-        // Carbon can start the request before the tap reports its triggering chord.
-        guard timestamp == 0 || timestamp > explicitStart else { return }
         let isKeyDown = typeRaw == CGEventType.keyDown.rawValue
         let isFlagsChanged = typeRaw == CGEventType.flagsChanged.rawValue
+        let flags = CGEventFlags(rawValue: flagsRaw)
+        let hasHotkeyModifier =
+            flags.contains(.maskCommand) || flags.contains(.maskControl)
+            || flags.contains(.maskAlternate)
+        // Carbon can start the request before the tap reports its triggering chord.
+        let isExplicitHotkeyEcho =
+            explicitStart != 0 && timestamp != 0 && timestamp <= explicitStart
+            && isKeyDown && hasHotkeyModifier && !secureEventInputEnabled
+        guard !isExplicitHotkeyEcho else { return }
         if (!isKeyDown && !isFlagsChanged) || (isKeyDown && isComposing()) {
             clearBuffer()
             userActivity()
             return
         }
-        let flags = CGEventFlags(rawValue: flagsRaw)
         let input = SnippetKeywordPolicy.classifyInput(
             text: Self.sanitizedText(text),
             isSynthetic: false,
