@@ -11,6 +11,8 @@ struct ExtensionCommandView: View {
     let onActivate: (Int) -> Void
     let onActions: (Int) -> Void
     let onFieldChange: (RenderNode, Any) -> Void
+    var onReload: (() -> Void)?
+    var onConfigure: (() -> Void)?
 
     var body: some View {
         content
@@ -22,8 +24,16 @@ struct ExtensionCommandView: View {
         switch state {
         case .launching where screen.root == nil:
             EmptyResults(text: String(localized: "Starting…"))
-        case .failed(let message), .needsPreferences(let message):
-            ExtensionFailureView(message: message)
+        case .failed(let message):
+            ExtensionFailureView(
+                message: message,
+                recoveryTitle: onReload == nil ? nil : String(localized: "Reload Command"),
+                onRecover: onReload)
+        case .needsPreferences(let message):
+            ExtensionFailureView(
+                message: message,
+                recoveryTitle: onConfigure == nil ? nil : String(localized: "Configure Extension"),
+                onRecover: onConfigure)
         case .finished:
             EmptyResults(text: String(localized: "Done"))
         default:
@@ -51,20 +61,22 @@ struct ExtensionCommandView: View {
                 } else {
                     ExtensionFailureView(
                         message: String(
-                            localized: """
-                                This command renders \(type), which szcast doesn't support yet. See \
-                                docs/extensions.md.
-                                """))
+                            localized:
+                                "This command uses a view type (\(type)) that szcast doesn't support yet."
+                        ))
                 }
             }
         }
     }
 }
 
-/// The stack trace is kept: it is the only debugging signal an author gets.
+/// The stack trace stays available behind a disclosure group without overwhelming the summary.
 struct ExtensionFailureView: View {
     @Environment(\.metrics) private var metrics
     let message: String
+    var recoveryTitle: String?
+    var onRecover: (() -> Void)?
+    @State private var showDetails = false
 
     private var headline: String {
         message.split(separator: "\n").first.map(String.init) ?? message
@@ -77,18 +89,33 @@ struct ExtensionFailureView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: metrics.spacing.md) {
-                HStack(spacing: metrics.spacing.sm) {
+                HStack(alignment: .firstTextBaseline, spacing: metrics.spacing.sm) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
                     Text(headline)
                         .font(metrics.typography.rowTitle)
+                        .foregroundStyle(Theme.Colors.textPrimary)
                         .textSelection(.enabled)
                 }
+                if let recoveryTitle, let onRecover {
+                    Button(recoveryTitle, action: onRecover)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                }
                 if let detail {
-                    Text(detail)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                    DisclosureGroup(
+                        String(localized: "Technical Details"), isExpanded: $showDetails
+                    ) {
+                        Text(detail)
+                            .font(.system(.caption, design: .monospaced))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.top, metrics.spacing.xs)
+                    }
+                    .font(metrics.typography.disclosure)
+                    .foregroundStyle(Theme.Colors.textSecondary)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

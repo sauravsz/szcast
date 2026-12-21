@@ -1595,43 +1595,24 @@ final class DictationCoordinator {
                     } else if environment.isSecureInput() {
                         lastDeliveryWasDirectAX = false
                         Paster.copyConcealedText(text)
-                        panel.state.onCopyFallback = { Paster.copyConcealedText(text) }
-                        panel.showFallbackCard(
+                        presentFallbackCard(
                             text: text,
-                            subtitle: String(localized: "Secure input active — copied to clipboard")
+                            subtitle: String(localized: "Secure input active — copied to clipboard"),
+                            isSecureInput: true,
+                            plainTextOnly: plainTextOnly
                         )
-                        reset(cancelTranscription: false, keepPanel: true)
                         showMessage(String(localized: "Secure input active — copied to clipboard"), .neutral)
                         return
                     } else if !Permissions.isAccessibilityTrusted() {
                         lastDeliveryWasDirectAX = false
                         Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                        panel.state.onCopyFallback = {
-                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                        }
-                        panel.showFallbackCard(
+                        presentFallbackCard(
                             text: text,
-                            subtitle: String(localized: "Copied — Enable Accessibility to auto-paste")
+                            subtitle: String(localized: "Copied — Enable Accessibility to auto-paste"),
+                            isSecureInput: false,
+                            plainTextOnly: plainTextOnly,
+                            retryTarget: target
                         )
-                        reset(cancelTranscription: false, keepPanel: true)
-                        if let target, let originalApp = target.externalApp {
-                            let fallbackToken = token
-                            panel.state.onRetryPasteFallback = { [weak self] in
-                                guard let self, self.token == fallbackToken, self.panel.state.phase == .fallback,
-                                      Permissions.ensureAccessibility(), originalApp.isActive, !originalApp.isTerminated,
-                                      !self.isFocusedFieldSecure(in: target) else { return }
-                                self.panel.state.onRetryPasteFallback = nil
-                                Paster.pasteDictation(
-                                    text, previousApp: originalApp, restorePasteboard: true,
-                                    pressReturnAfter: false, plainTextOnly: plainTextOnly,
-                                    remotePasteMode: self.settings.remoteDesktopPasteMode,
-                                    isValid: { [weak self] in self?.token == fallbackToken }
-                                ) { [weak self] outcome in
-                                    guard let self, self.token == fallbackToken else { return }
-                                    if case .pasted = outcome { self.panel.close() }
-                                }
-                            }
-                        }
                         showMessage(String(localized: "Accessibility permission needed to auto-paste (Copied to clipboard)"), .neutral)
                         return
                     } else {
@@ -1650,9 +1631,12 @@ final class DictationCoordinator {
                         case .uncertain:
                             Self.logStage("unconfirmed insertion", since: deliveryStart)
                             lastDeliveryWasDirectAX = false
-                            panel.state.onCopyFallback = { Paster.copyPlainText(text, plainTextOnly: plainTextOnly) }
-                            panel.showFallbackCard(text: text, subtitle: String(localized: "Check before pasting again"))
-                            reset(cancelTranscription: false, keepPanel: true)
+                            presentFallbackCard(
+                                text: text,
+                                subtitle: String(localized: "Check before pasting again"),
+                                isSecureInput: environment.isSecureInput(),
+                                plainTextOnly: plainTextOnly
+                            )
                         case .inserted:
                             Self.logStage("direct insertion", since: deliveryStart)
                             lastDeliveryWasDirectAX = true
@@ -1703,42 +1687,18 @@ final class DictationCoordinator {
                                     }
                                     reset(cancelTranscription: false, keepPanel: true)
                                 case .fallback(let reason):
-                                    switch reason {
-                                    case .remoteCopied:
-                                        let msg = String(localized: "Copied — paste in remote session")
-                                        panel.state.onCopyFallback = {
-                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                                        }
-                                        panel.showFallbackCard(text: text, subtitle: msg)
-                                        showMessage(msg, .neutral)
-                                        reset(cancelTranscription: false, keepPanel: true)
-                                    case .screenSharingClipboardOff:
-                                        let msg = String(localized: "Enable Shared Clipboard in Screen Sharing — copied")
-                                        panel.state.onCopyFallback = {
-                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                                        }
-                                        panel.showFallbackCard(text: text, subtitle: msg)
-                                        showMessage(msg, .neutral)
-                                        reset(cancelTranscription: false, keepPanel: true)
-                                    case .screenSharingClipboardUnreadable:
-                                        let msg = String(localized: "Copied — paste inside Screen Sharing")
-                                        panel.state.onCopyFallback = {
-                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                                        }
-                                        panel.showFallbackCard(text: text, subtitle: msg)
-                                        showMessage(msg, .neutral)
-                                        reset(cancelTranscription: false, keepPanel: true)
-                                    case .suppressedByNewerWrite:
+                                    if reason == .suppressedByNewerWrite {
                                         panel.close()
                                         reset(cancelTranscription: false, keepPanel: true)
-                                    case .standard:
-                                        let msg = String(localized: "Copied — Focus field and paste")
-                                        panel.state.onCopyFallback = {
-                                            Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
-                                        }
-                                        panel.showFallbackCard(text: text, subtitle: msg)
+                                    } else {
+                                        let msg = Self.fallbackSubtitle(for: reason)
+                                        presentFallbackCard(
+                                            text: text,
+                                            subtitle: msg,
+                                            isSecureInput: environment.isSecureInput(),
+                                            plainTextOnly: plainTextOnly
+                                        )
                                         showMessage(msg, .neutral)
-                                        reset(cancelTranscription: false, keepPanel: true)
                                     }
                                 }
                             }
@@ -1785,11 +1745,117 @@ final class DictationCoordinator {
         cancel()
     }
 
+    private static func fallbackSubtitle(for reason: ClipboardFallbackReason) -> String {
+        switch reason {
+        case .remoteCopied:
+            String(localized: "Copied — paste in remote session")
+        case .screenSharingClipboardOff:
+            String(localized: "Enable Shared Clipboard in Screen Sharing — copied")
+        case .screenSharingClipboardUnreadable:
+            String(localized: "Copied — paste inside Screen Sharing")
+        case .suppressedByNewerWrite:
+            String(localized: "Copied to clipboard")
+        case .standard:
+            String(localized: "Copied — Focus field and paste")
+        }
+    }
+
+    private func presentFallbackCard(
+        text: String,
+        subtitle: String,
+        isSecureInput: Bool,
+        plainTextOnly: Bool,
+        retryTarget: InjectionTarget? = nil
+    ) {
+        reset(cancelTranscription: false, keepPanel: true)
+        let fallbackToken = token
+        panel.state.onCancel = { [weak self] in self?.cancel() }
+        let onCopy: () -> Void = { [weak self] in
+            guard let self,
+                  self.token == fallbackToken,
+                  self.panel.state.phase == .fallback
+            else { return }
+            if isSecureInput || self.environment.isSecureInput() {
+                Paster.copyConcealedText(text)
+            } else {
+                Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+            }
+        }
+        let onRetry: (() -> Void)? = retryTarget.flatMap { target in
+            guard let originalApp = target.externalApp else { return nil }
+            return makeFallbackRetryHandler(
+                text: text,
+                plainTextOnly: plainTextOnly,
+                fallbackToken: fallbackToken,
+                retryTarget: target,
+                originalApp: originalApp
+            )
+        }
+        panel.showFallbackCard(
+            text: text,
+            subtitle: subtitle,
+            isSecureInput: isSecureInput,
+            onCopy: onCopy,
+            onRetryPaste: onRetry
+        )
+    }
+
+    private func makeFallbackRetryHandler(
+        text: String,
+        plainTextOnly: Bool,
+        fallbackToken: UUID,
+        retryTarget: InjectionTarget,
+        originalApp: NSRunningApplication
+    ) -> () -> Void {
+        { [weak self] in
+            guard let self,
+                  self.token == fallbackToken,
+                  self.panel.state.phase == .fallback,
+                  !self.environment.isSecureInput(),
+                  Permissions.ensureAccessibility(),
+                  originalApp.isActive,
+                  !originalApp.isTerminated,
+                  !self.isFocusedFieldSecure(in: retryTarget)
+            else { return }
+            self.panel.state.onRetryPasteFallback = nil
+            Paster.pasteDictation(
+                text, previousApp: originalApp, restorePasteboard: true,
+                pressReturnAfter: false, plainTextOnly: plainTextOnly,
+                remotePasteMode: self.settings.remoteDesktopPasteMode,
+                isValid: { [weak self] in self?.token == fallbackToken }
+            ) { [weak self] outcome in
+                guard let self, self.token == fallbackToken else { return }
+                switch outcome {
+                case .pasted:
+                    self.token = UUID()
+                    self.panel.close()
+                case .fallback(let reason):
+                    if reason == .suppressedByNewerWrite {
+                        self.token = UUID()
+                        self.panel.close()
+                    } else {
+                        self.panel.state.fallbackSubtitle = Self.fallbackSubtitle(for: reason)
+                        guard !self.environment.isSecureInput(),
+                              !self.isFocusedFieldSecure(in: retryTarget)
+                        else { return }
+                        self.panel.state.onRetryPasteFallback = self.makeFallbackRetryHandler(
+                            text: text,
+                            plainTextOnly: plainTextOnly,
+                            fallbackToken: fallbackToken,
+                            retryTarget: retryTarget,
+                            originalApp: originalApp
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     func cancel() {
         if phase == .idle, panel.state.phase == .fallback, panel.state.fallbackText != nil {
             invalidateContextSession()
-            panel.close()
             token = UUID()
+            panel.close()
             return
         }
         guard phase != .stopping, phase != .idle || !settings.dictationEnabled else { return }

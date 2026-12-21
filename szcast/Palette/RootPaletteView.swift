@@ -1187,7 +1187,7 @@ struct RootPaletteView: View {
             }
             // Never gated on the rows: an over-narrow filter empties them, and this is the way out.
             .onKeyPress(phases: .down) { press in
-                guard press.modifiers.contains(.command),
+                guard press.modifiers.intersection([.command, .control, .option, .shift]) == .command,
                     ASCIIKeyboardLayout.matches(press.key, character: "p")
                 else { return .ignored }
                 return performFilterAction() ? .handled : .ignored
@@ -1864,10 +1864,12 @@ struct RootPaletteView: View {
         let modifiers = event.modifierFlags
         let navigationModifiers = modifiers.intersection([.command, .control, .option, .shift])
         if event.charactersIgnoringModifiers == "\u{1B}" {
+            guard !event.isARepeat else { return true }
             escapeMenu()
             return true
         }
         if vm.mode.isNativeEditor, modifiers.contains(.command),
+            !event.isARepeat,
             (hostWindow as? PalettePanel)?.onCommandShortcut?(event) == true
         {
             return true
@@ -1880,6 +1882,7 @@ struct RootPaletteView: View {
             moveMenu(-1)
             return true
         case .some(.carriageReturn), .some(.enter):
+            guard !event.isARepeat else { return true }
             if modifiers.contains([.command, .control]) {
                 guard let target = validatedMenuTarget() else { return true }
                 return target.screen.tertiary(at: target.index)
@@ -1922,15 +1925,20 @@ struct RootPaletteView: View {
             modifiers.isDisjoint(with: [.option, .shift, .control]),
             character == "k"
         {
+            guard !event.isARepeat else { return true }
             toggleActions()
             return true
         }
-        if modifiers.contains(.command), character == "p", performFilterAction() { return true }
-        if let shortcut = PaletteShortcut.resolve(
+        if navigationModifiers == .command, character == "p" {
+            guard !event.isARepeat else { return true }
+            return performFilterAction()
+        }
+        if openMenu == .actions, let shortcut = PaletteShortcut.resolve(
             command: modifiers.contains(.command), shift: modifiers.contains(.shift),
             option: modifiers.contains(.option), control: modifiers.contains(.control),
             isDeleteKey: false, matches: { character == String($0).lowercased() })
         {
+            guard !event.isARepeat else { return true }
             let wasActions = openMenu == .actions
             let previousRowID = snapshotCoordinator.menuActionStamp?.rowID
             guard let target = validatedShortcutTarget(shortcut) else { return false }
@@ -1949,6 +1957,7 @@ struct RootPaletteView: View {
             return true
         }
         if modifiers.contains(.command),
+            !event.isARepeat,
             (hostWindow as? PalettePanel)?.onCommandShortcut?(event) == true
         {
             return true

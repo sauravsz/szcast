@@ -609,7 +609,10 @@ final class ExtensionHostBridge: ExtensionHostAPI {
         if let link = ExtensionDeepLink.parse(url: url), (try? context?.launch(link)) != nil {
             return
         }
-        context?.reopenPalette()
+        guard let context, context.activeLaunchType != .background,
+            context.activeExtensionName != nil
+        else { return }
+        context.reopenPalette()
     }
 
     private func applications(forPath path: String?) -> [[String: Any]] {

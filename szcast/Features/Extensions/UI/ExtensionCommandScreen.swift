@@ -219,9 +219,18 @@ struct ExtensionCommandScreen: PaletteScreen {
                 onFieldChange: { field, value in
                     guard let handler = field.handler("onSzcastChange") else { return }
                     extensions.dispatch(handler: handler, arguments: [value])
-                }
+                },
+                onReload: reloadAction,
+                onConfigure: { extensions.openPreferences(scope: "extension") }
             )
             .onChange(of: vm.query) { _, query in extensions.searchQueryChanged(to: query) })
+    }
+
+    private var reloadAction: (() -> Void)? {
+        guard let ref = extensions.running,
+            let entry = extensions.launcherEntry(forEntryID: ref.entryID)
+        else { return nil }
+        return { Task { await extensions.run(entry) } }
     }
 
     func perform(_ shortcut: PaletteShortcut, at selection: Int) -> Bool {

@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class DictationDisplayState {
-    enum Phase { case listening, transcribing, completed, fallback }
+    enum Phase { case idle, listening, transcribing, completed, fallback }
     var phase: Phase = .listening
     var levels = [Float](repeating: 0, count: DictationSpectrum.barCount)
     var previewText: String = ""
@@ -21,6 +21,7 @@ final class DictationDisplayState {
     var commandModeText: String? = nil
     var fallbackText: String? = nil
     var fallbackSubtitle: String? = nil
+    var isFallbackRedacted: Bool = false
     var onToggleMute: (() -> Void)?
     var onAccept: (() -> Void)?
     var onCancel: (() -> Void)?
@@ -68,6 +69,8 @@ private struct DictationPanelView: View {
 
     private var dotColor: Color {
         switch state.phase {
+        case .idle:
+            return Theme.Colors.textSecondary
         case .listening:
             return state.isSpeechActive ? Color.accentColor : Color.red
         case .transcribing:
@@ -81,6 +84,8 @@ private struct DictationPanelView: View {
 
     private var accessibilityStatusSummary: String {
         switch state.phase {
+        case .idle:
+            return ""
         case .listening:
             if state.isMicSilent { return String(localized: "Dictation listening, no microphone input detected") }
             return state.isLockedHandsFree
@@ -97,7 +102,9 @@ private struct DictationPanelView: View {
 
     var body: some View {
         Group {
-            if state.phase == .fallback {
+            if state.phase == .idle {
+                EmptyView()
+            } else if state.phase == .fallback {
                 fallbackCardBody
             } else if state.isCompact {
                 compactPillBody
@@ -125,11 +132,15 @@ private struct DictationPanelView: View {
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(1)
                 if let text = state.fallbackText, !text.isEmpty {
-                    Text(text)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.Colors.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
+                    Text(
+                        state.isFallbackRedacted
+                            ? String(localized: "Text hidden while Secure Input is active")
+                            : text
+                    )
+                    .font(.system(size: 10))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -429,6 +440,7 @@ final class DictationPanelController {
     private var activeCaretRect: CGRect?
     private var lastResizeInstant: CFAbsoluteTime = 0
     private var fallbackDismissTask: Task<Void, Never>?
+    private var fallbackToken: UUID?
     var onAccept: (() -> Void)?
     var onCancel: (() -> Void)?
 
@@ -563,10 +575,26 @@ final class DictationPanelController {
         }
     }
 
-    func showFallbackCard(text: String, subtitle: String) {
+    @discardableResult
+    func showFallbackCard(
+        text: String,
+        subtitle: String,
+        isSecureInput: Bool = false,
+        onCopy: (() -> Void)? = nil,
+        onRetryPaste: (() -> Void)? = nil
+    ) -> UUID? {
         fallbackDismissTask?.cancel()
+        fallbackDismissTask = nil
+        // Clear any previous card's handlers atomically so a replacement card never inherits stale closures.
+        state.onCopyFallback = nil
+        state.onRetryPasteFallback = nil
         let screen = NSScreen.main ?? NSScreen.screens.first
-        guard let screen else { return }
+        guard let screen else {
+            clearFallback()
+            return nil
+        }
+        let token = UUID()
+        fallbackToken = token
         let panel =
             self.panel
             ?? DictationPanel(
@@ -574,6 +602,9 @@ final class DictationPanelController {
         self.panel = panel
         state.fallbackText = text
         state.fallbackSubtitle = subtitle
+        state.isFallbackRedacted = isSecureInput
+        state.onCopyFallback = onCopy
+        state.onRetryPasteFallback = onRetryPaste
         state.phase = .fallback
         let cardFrame = Self.frameForPill(
             size: CGSize(width: 360, height: 52),
@@ -588,13 +619,18 @@ final class DictationPanelController {
 
         fallbackDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(4.5))
-            guard let self, !Task.isCancelled, self.state.phase == .fallback else { return }
+            guard let self, !Task.isCancelled,
+                  self.fallbackToken == token,
+                  self.state.phase == .fallback
+            else { return }
             self.close()
         }
+        return token
     }
 
     func showSuccessAndClose() {
         fallbackDismissTask?.cancel()
+        clearFallback()
         state.phase = .completed
         fallbackDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
@@ -604,16 +640,20 @@ final class DictationPanelController {
     }
 
     private func clearFallback() {
+        fallbackToken = nil
         state.fallbackText = nil
         state.fallbackSubtitle = nil
+        state.isFallbackRedacted = false
         state.onCopyFallback = nil
         state.onRetryPasteFallback = nil
     }
 
     func close() {
-        clearFallback()
         fallbackDismissTask?.cancel()
         fallbackDismissTask = nil
+        clearFallback()
+        state.onCancel = nil
+        if state.phase == .fallback { state.phase = .idle }
         removeEscapeMonitors()
         panel?.orderOut(nil)
         panel = nil

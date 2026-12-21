@@ -34,8 +34,11 @@ final class HotKeyCenter {
     }
 
     var onRegistrationFailure: ((KeyShortcut) -> Void)?
+    /// Reports per-id registration outcomes: `noErr` clears a prior failure; non-zero records it.
+    var onRegistrationStatusChange: ((String, KeyShortcut, OSStatus) -> Void)?
     private var entries: [String: Entry] = [:]
     private var idToKey: [UInt32: String] = [:]
+    private var pressedKeys: Set<UInt32> = []
     private var nextCarbonID: UInt32 = 0
     private var eventHandler: EventHandlerRef?
     private let signature: OSType = 0x5459_4354  // FourCC "TYCT"
@@ -67,6 +70,7 @@ final class HotKeyCenter {
     func unregister(id: String) {
         guard let entry = entries.removeValue(forKey: id) else { return }
         if let ref = entry.ref { UnregisterEventHotKey(ref) }
+        pressedKeys.remove(entry.carbonID)
         idToKey.removeValue(forKey: entry.carbonID)
     }
 
@@ -84,18 +88,22 @@ final class HotKeyCenter {
         )
         // Another app may own the combo; the binding stays visible but doesn't fire.
         guard error == noErr, let ref else {
-            NSLog("szcast: could not register hotkey for %@ (OSStatus %d)", id, error)
+            let status = error != noErr ? error : OSStatus(eventNotHandledErr)
+            NSLog("szcast: could not register hotkey for %@ (OSStatus %d)", id, status)
             onRegistrationFailure?(entry.shortcut)
+            onRegistrationStatusChange?(id, entry.shortcut, status)
             return
         }
         entry.ref = ref
         entries[id] = entry
+        onRegistrationStatusChange?(id, entry.shortcut, noErr)
     }
 
     private func deactivate(_ id: String) {
         guard var entry = entries[id], let ref = entry.ref else { return }
         UnregisterEventHotKey(ref)
         entry.ref = nil
+        pressedKeys.remove(entry.carbonID)
         entries[id] = entry
     }
 
@@ -126,8 +134,12 @@ final class HotKeyCenter {
             let entry = entries[key]
         else { return OSStatus(eventNotHandledErr) }
         if kind == kEventHotKeyPressed {
+            if entry.onKeyUp != nil {
+                guard pressedKeys.insert(hotKeyID.id).inserted else { return noErr }
+            }
             entry.onKeyDown(flagsRaw)
         } else if kind == kEventHotKeyReleased {
+            pressedKeys.remove(hotKeyID.id)
             guard let onKeyUp = entry.onKeyUp else { return OSStatus(eventNotHandledErr) }
             onKeyUp()
         } else {

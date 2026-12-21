@@ -10,6 +10,7 @@ final class ExtensionCoordinator {
     private let settings: AppSettings
     /// Message-HUD presentation only — never for state this type owns.
     private unowned let core: AppCore
+    private var enableTask: Task<Void, Never>?
 
     init(
         extensions: ExtensionManager,
@@ -39,13 +40,18 @@ final class ExtensionCoordinator {
     func setExtensionsEnabled(_ enabled: Bool) {
         guard enabled != settings.extensionsEnabled else { return }
         guard enabled else {
+            enableTask?.cancel()
+            enableTask = nil
             settings.extensionsEnabled = false
             Task { await extensions.setEnabled(false) }
             return
         }
 
+        guard enableTask == nil else { return }
         NSApp.activate(ignoringOtherApps: true)
-        Task {
+        enableTask = Task { [weak self] in
+            guard let self else { return }
+            defer { enableTask = nil }
             guard
                 await core.confirm(
                     title: String(localized: "Enable extensions?"),
@@ -56,7 +62,9 @@ final class ExtensionCoordinator {
                             to use noticeably more RAM while one is open.
                             """),
                     symbol: "puzzlepiece.extension", confirmTitle: String(localized: "Enable"),
-                    tone: .neutral, confirmRole: .standard)
+                    tone: .neutral, confirmRole: .standard),
+                !Task.isCancelled,
+                !settings.extensionsEnabled
             else { return }
 
             settings.extensionsEnabled = true
@@ -261,17 +269,44 @@ final class ExtensionCoordinator {
 
     /// Escape past an empty search field: pop the extension's own stack, then leave the command.
     func exitExtensionScreen() {
-        Task {
+        guard paletteCoordinator.isVisible, palette.mode == .extensionCommand else { return }
+        let expectedFocus = palette.focusToken
+        let expectedRunning = extensions.running
+        Task { [weak self] in
+            guard let self else { return }
             if await extensions.popNavigation() { return }
+            guard paletteCoordinator.isVisible,
+                palette.mode == .extensionCommand,
+                palette.focusToken == expectedFocus,
+                extensions.running == expectedRunning
+            else { return }
             await extensions.stop()
+            guard paletteCoordinator.isVisible,
+                palette.mode == .extensionCommand,
+                palette.focusToken == expectedFocus,
+                extensions.running == expectedRunning || extensions.running == nil
+            else { return }
             if !palette.pop() { paletteCoordinator.hidePalette() }
         }
     }
 
     /// `popToRoot()` from an extension — back to a fresh root search, command torn down.
     func popExtensionToRoot() {
-        Task {
+        let wasInExtension = palette.mode == .extensionCommand
+        let expectedFocus = palette.focusToken
+        let expectedRunning = extensions.running
+        Task { [weak self] in
+            guard let self else { return }
             await extensions.stop()
+            guard extensions.running == expectedRunning || extensions.running == nil else { return }
+            if wasInExtension {
+                guard paletteCoordinator.isVisible,
+                    palette.mode == .extensionCommand,
+                    palette.focusToken == expectedFocus
+                else { return }
+            } else if !paletteCoordinator.isVisible {
+                return
+            }
             palette.prepare(mode: .launcher)
         }
     }

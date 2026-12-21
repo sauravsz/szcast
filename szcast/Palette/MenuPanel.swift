@@ -136,11 +136,20 @@ final class MenuPanelController {
     }
 
     func hide() {
-        (parent as? PalettePanel)?.onDismissMenu = nil
+        let currentParent = parent
+        (currentParent as? PalettePanel)?.onDismissMenu = nil
+        parent = nil
+        placement = nil
         guard let panel else { return }
         panel.onKeyDown = nil
         panel.onResignKey = nil
-        if panel.isKeyWindow { parent?.makeKey() }
+        // Restore key only to a live attached parent; non-activating PalettePanel stays safe when inactive.
+        if panel.isKeyWindow, panel.isVisible,
+            let currentParent, panel.parent === currentParent, currentParent.isVisible,
+            currentParent.canBecomeKey, NSApp.isActive || currentParent is PalettePanel
+        {
+            currentParent.makeKey()
+        }
         // A hidden child must detach or AppKit restores it with its parent on the next summon.
         panel.parent?.removeChildWindow(panel)
         panel.orderOutAnimated { [weak self] in self?.releaseHiddenContent() }

@@ -76,6 +76,12 @@ struct PaletteShortcutTests {
         expect(resolve("f", command: true), .showInFinder, "⌘F shows the row in Finder")
         expect(resolve("h", command: true, shift: true), .hideFromSearch, "⇧⌘H hides the row")
         expect(resolve("h", command: true), nil, "⌘H is not the hide chord")
+        expect(
+            resolve("h", command: true, shift: true, option: true), .hideFromSearch,
+            "an extra Option still reads ⇧⌘H")
+        expect(
+            resolve("h", command: true, shift: true, control: true), nil,
+            "⌃⇧⌘H does not ambiguously collide between hideFromSearch and hideApp")
         expect(resolve("q", shift: true, control: true), .quit, "⌃⇧Q quits the app")
         expect(resolve("q", control: true), nil, "⌃Q is not the quit chord")
         expect(
@@ -84,6 +90,9 @@ struct PaletteShortcutTests {
         expect(resolve("m", shift: true, control: true), .minimizeWindow, "⌃⇧M minimizes the window")
         expect(resolve("m", command: true), nil, "⌘M stays the app menu's Minimize")
         expect(resolve("h", shift: true, control: true), .hideApp, "⌃⇧H hides the app")
+        expect(
+            resolve("h", shift: true, option: true, control: true), .hideApp,
+            "an extra Option still reads ⌃⇧H")
         expect(resolve("r", command: true), .restart, "⌘R restarts the app")
         expect(resolve("r", command: true, shift: true), .restart, "an extra Shift still reads ⌘R")
 

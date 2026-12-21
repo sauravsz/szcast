@@ -381,28 +381,175 @@ struct DictationFieldTest {
     }
 
     private static func testFallbackActions() async throws {
-        let fixture = Fixture()
-        let previous = Permissions.accessibilityTrusted
-        Permissions.accessibilityTrusted = false
-        defer {
-            Permissions.accessibilityTrusted = previous
-            fixture.cleanup()
+        // 1. Repeated copy works while open, cancel rotates token before close, and stale copy is a no-op.
+        do {
+            let fixture = Fixture()
+            let previous = Permissions.accessibilityTrusted
+            Permissions.accessibilityTrusted = false
+            defer {
+                Permissions.accessibilityTrusted = previous
+                fixture.cleanup()
+            }
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .paste
+            fixture.settings.dictationInstantInsertion = true
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("draft for review")
+            try await wait { DictationPanelController.latest?.state.fallbackText != nil }
+            let panel = DictationPanelController.latest!
+            let state = panel.state
+            let staleCopy = state.onCopyFallback
+            let copies = Paster.copies.count
+            state.onCopyFallback?()
+            state.onCopyFallback?()
+            expect(Paster.copies.count == copies + 2, "Repeated copy works while fallback card is open")
+
+            var copyDuringCloseRan = false
+            let beforeClose = Paster.copies.count
+            panel.onClose = {
+                staleCopy?()
+                copyDuringCloseRan = Paster.copies.count != beforeClose
+            }
+            state.onCancel?()
+            expect(!copyDuringCloseRan, "cancel() rotates token before panel.close()")
+            expect(
+                state.fallbackText == nil && state.onCopyFallback == nil && state.phase == .idle,
+                "Dismissal clears the transcript, action, and resets phase to idle")
+            staleCopy?()
+            expect(Paster.copies.count == beforeClose, "Stale copy closure has zero effect after dismissal")
         }
-        fixture.settings.dictationMode = .toggle
-        fixture.settings.dictationDestination = .paste
-        fixture.settings.dictationInstantInsertion = true
-        fixture.coordinator.pressed()
-        try await wait { fixture.capture.isRecording }
-        fixture.coordinator.pressed()
-        try await wait { fixture.models.pending != nil }
-        fixture.models.finish("draft for review")
-        try await wait { DictationPanelController.latest?.state.fallbackText != nil }
-        let state = DictationPanelController.latest?.state
-        let copies = Paster.copies.count
-        state?.onCopyFallback?()
-        expect(Paster.copies.count == copies + 1, "Copy remains available after transcription resets")
-        state?.onCancel?()
-        expect(state?.fallbackText == nil && state?.onCopyFallback == nil, "Dismissal clears the transcript and action")
+
+        // 2. Replacing fallback card A with card B invalidates card A's copy closure.
+        do {
+            let fixture = Fixture()
+            let previous = Permissions.accessibilityTrusted
+            Permissions.accessibilityTrusted = false
+            defer {
+                Permissions.accessibilityTrusted = previous
+                fixture.cleanup()
+            }
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .paste
+            fixture.settings.dictationInstantInsertion = true
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("first draft")
+            try await wait { DictationPanelController.latest?.state.fallbackText == "First draft" }
+            let cardACopy = DictationPanelController.latest?.state.onCopyFallback
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("second draft")
+            try await wait { DictationPanelController.latest?.state.fallbackText == "Second draft" }
+            let before = Paster.copies.count
+            cardACopy?()
+            expect(Paster.copies.count == before, "Replaced card's copy closure has zero effect")
+            DictationPanelController.latest?.state.onCopyFallback?()
+            expect(Paster.copies.last == "Second draft", "Replacement card's copy closure copies new text")
+        }
+
+        // 3. Secure input pauses delivery before fallback; if active while a card is open, Copy uses concealed text.
+        do {
+            let fixture = Fixture()
+            let previous = Permissions.accessibilityTrusted
+            Permissions.accessibilityTrusted = false
+            defer {
+                Permissions.accessibilityTrusted = previous
+                fixture.cleanup()
+            }
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .paste
+            fixture.settings.dictationInstantInsertion = true
+            let copiesBeforePause = Paster.copies.count
+            let concealedBeforePause = Paster.concealedCopies.count
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.isSecureInput = true
+            fixture.models.finish("secret note")
+            try await wait { !fixture.messages.isEmpty }
+            expect(
+                Paster.copies.count == copiesBeforePause
+                    && Paster.concealedCopies.count == concealedBeforePause
+                    && DictationPanelController.latest?.state.fallbackText == nil,
+                "Secure input pauses delivery before fallback without copying or showing preview")
+
+            // When a fallback card is already open and Secure Input turns on, Copy must write concealed text.
+            fixture.isSecureInput = false
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("sensitive draft")
+            try await wait { DictationPanelController.latest?.state.fallbackText == "Sensitive draft" }
+            let state = DictationPanelController.latest!.state
+            fixture.isSecureInput = true
+            let concealedBefore = Paster.concealedCopies.count
+            state.onCopyFallback?()
+            expect(
+                Paster.concealedCopies.count == concealedBefore + 1,
+                "Fallback Copy switches to concealed text when Secure Input activates while card is open")
+
+            // Verify panel redaction flag directly when Secure Input triggers card presentation.
+            _ = DictationPanelController.latest?.showFallbackCard(
+                text: "Sensitive draft",
+                subtitle: "Secure input active",
+                isSecureInput: true
+            )
+            expect(
+                DictationPanelController.latest?.state.isFallbackRedacted == true,
+                "Fallback card redacts preview when presented under Secure Input")
+        }
+
+        // 4. Retry paste rejects secure input and handles .fallback without stranding the card.
+        do {
+            let fixture = Fixture()
+            let previous = Permissions.accessibilityTrusted
+            Permissions.accessibilityTrusted = false
+            Paster.nextPasteOutcome = nil
+            defer {
+                Permissions.accessibilityTrusted = previous
+                Paster.nextPasteOutcome = nil
+                fixture.cleanup()
+            }
+            let targetApp = NSWorkspace.shared.frontmostApplication ?? NSRunningApplication.current
+            fixture.targetOverride = { .external(targetApp) }
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .paste
+            fixture.settings.dictationInstantInsertion = true
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.coordinator.pressed()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("retry draft")
+            try await wait { DictationPanelController.latest?.state.onRetryPasteFallback != nil }
+            let state = DictationPanelController.latest!.state
+            let copiesBeforeSecure = Paster.copies.count
+            Permissions.accessibilityTrusted = true
+            fixture.isSecureInput = true
+            state.onRetryPasteFallback?()
+            expect(
+                Paster.copies.count == copiesBeforeSecure && state.onRetryPasteFallback != nil,
+                "Retry paste rejects when Secure Input becomes active")
+
+            if targetApp.isActive, !targetApp.isTerminated {
+                fixture.isSecureInput = false
+                Paster.nextPasteOutcome = .fallback(.remoteCopied)
+                state.onRetryPasteFallback?()
+                expect(
+                    state.fallbackSubtitle == String(localized: "Copied — paste in remote session")
+                        && state.onRetryPasteFallback != nil,
+                    "Retry paste .fallback updates subtitle and keeps Retry available")
+            }
+        }
     }
 
     private static func testNewerClipboardWriteWins() async throws {
@@ -1613,6 +1760,7 @@ struct DictationFieldTest {
         let models = DictationModelStore()
         let queue = DeliveryQueue()
         var isSecureInput = false
+        var targetOverride: (@MainActor () -> InjectionTarget?)?
         var foregroundOverride: (@MainActor () -> NSRunningApplication?)?
         var nowOverride: (@MainActor () -> ContinuousClock.Instant)?
         var screenContextCapturer: (@Sendable (
@@ -1687,7 +1835,7 @@ struct DictationFieldTest {
             voiceProfileStore: isolatedVoiceProfileStore,
             transformStore: isolatedTransformStore,
             environment: .init(
-                target: { nil },
+                target: { [weak self] in self?.targetOverride?() },
                 foreground: { [weak self] in self?.foregroundOverride?() },
                 feedback: { _ in },
                 isSecureInput: { [weak self] in self?.isSecureInput ?? false },
@@ -1982,7 +2130,7 @@ final class DictationModelStore {
 
 @MainActor
 final class DictationPanelController {
-    enum Phase { case listening, transcribing, completed, fallback }
+    enum Phase { case idle, listening, transcribing, completed, fallback }
     @MainActor
     final class State {
         var phase = Phase.listening
@@ -2000,6 +2148,7 @@ final class DictationPanelController {
         var commandModeText: String? = nil
         var fallbackText: String? = nil
         var fallbackSubtitle: String? = nil
+        var isFallbackRedacted: Bool = false
         var onToggleMute: (() -> Void)?
         var onAccept: (() -> Void)?
         var onCancel: (() -> Void)?
@@ -2011,6 +2160,8 @@ final class DictationPanelController {
     let state = State()
     var onAccept: (() -> Void)?
     var onCancel: (() -> Void)?
+    var onClose: (() -> Void)?
+    var fallbackToken: UUID?
     var isVisible = false
     init() { Self.latest = self }
     func show(
@@ -2019,22 +2170,46 @@ final class DictationPanelController {
         caretRect: CGRect? = nil,
         activeLanguage: String? = nil
     ) {
+        fallbackToken = nil
         state.isCompact = compact
         state.activeLanguageCode = DictationLanguage.isoCode(for: activeLanguage)?.uppercased()
-        isVisible = true
-    }
-    func showFallbackCard(text: String, subtitle: String) {
-        state.fallbackText = text
-        state.fallbackSubtitle = subtitle
-        state.phase = .fallback
-        isVisible = true
-    }
-    func close() {
-        isVisible = false
         state.fallbackText = nil
         state.fallbackSubtitle = nil
+        state.isFallbackRedacted = false
         state.onCopyFallback = nil
         state.onRetryPasteFallback = nil
+        isVisible = true
+    }
+    @discardableResult
+    func showFallbackCard(
+        text: String,
+        subtitle: String,
+        isSecureInput: Bool = false,
+        onCopy: (() -> Void)? = nil,
+        onRetryPaste: (() -> Void)? = nil
+    ) -> UUID? {
+        let token = UUID()
+        fallbackToken = token
+        state.fallbackText = text
+        state.fallbackSubtitle = subtitle
+        state.isFallbackRedacted = isSecureInput
+        state.onCopyFallback = onCopy
+        state.onRetryPasteFallback = onRetryPaste
+        state.phase = .fallback
+        isVisible = true
+        return token
+    }
+    func close() {
+        onClose?()
+        isVisible = false
+        fallbackToken = nil
+        state.fallbackText = nil
+        state.fallbackSubtitle = nil
+        state.isFallbackRedacted = false
+        state.onCancel = nil
+        state.onCopyFallback = nil
+        state.onRetryPasteFallback = nil
+        if state.phase == .fallback { state.phase = .idle }
     }
     func showSuccessAndClose() { isVisible = false }
     func updatePreviewText(_ text: String) { state.previewText = text }
@@ -2082,7 +2257,9 @@ enum Permissions {
 enum Paster {
     static let szcastEventTag: Int64 = 0x54494E59
     static var copies: [String] = []
+    static var concealedCopies: [String] = []
     static var simulateNewerWrite = false
+    static var nextPasteOutcome: DictationPasteOutcome?
     static var lastRestorePasteboard = false
     static var lastPressReturn = false
     @MainActor
@@ -2118,13 +2295,22 @@ enum Paster {
             completion(.fallback(.suppressedByNewerWrite))
             return
         }
+        if let outcome = nextPasteOutcome {
+            nextPasteOutcome = nil
+            copies.append(text)
+            completion(outcome)
+            return
+        }
         copies.append(text)
         lastRestorePasteboard = restorePasteboard
         lastPressReturn = pressReturnAfter
         completion(.pasted)
     }
     @MainActor static func copyPlainText(_ text: String, plainTextOnly: Bool = false) { copies.append(text) }
-    @MainActor static func copyConcealedText(_ text: String) { copies.append(text) }
+    @MainActor static func copyConcealedText(_ text: String) {
+        copies.append(text)
+        concealedCopies.append(text)
+    }
     @MainActor static func postCommandV(toPid pid: pid_t? = nil) {}
     @MainActor static func postCommandC(toPid pid: pid_t? = nil) {}
     @MainActor static func postCommandCharacter(_ character: Character, fallback: CGKeyCode, toPid pid: pid_t? = nil) {}

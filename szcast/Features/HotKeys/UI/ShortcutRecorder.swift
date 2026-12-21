@@ -80,6 +80,16 @@ struct ShortcutRecorder: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open Accessibility settings")
                 .help("Modifier-only hotkeys need Accessibility access. Click to grant it.")
+            } else if hotKeys.failedRegistrations[action] != nil {
+                let chord = binding.keycaps.joined()
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel(String(localized: "Shortcut unavailable (\(chord))"))
+                    .help(
+                        String(
+                            localized: "Couldn't activate “\(chord)”. Another app or shortcut may already be using it."
+                        )
+                    )
             }
             HStack(spacing: Theme.Spacing.xs) {
                 ForEach(Array(binding.recorderKeycaps.enumerated()), id: \.offset) { _, cap in

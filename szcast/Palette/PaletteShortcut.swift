@@ -84,10 +84,10 @@ enum PaletteShortcut: Equatable {
         if command, !shift, matches("i") { return .showDetails }
         if control, matches("x") { return shift ? .deleteAll : .delete }
         if command, matches("f") { return shift ? .toggleFavorite : .showInFinder }
-        if command, shift, matches("h") { return .hideFromSearch }
+        if command, shift, !control, matches("h") { return .hideFromSearch }
         if control, shift, matches("q") { return option ? .forceQuit : .quit }
         if control, shift, matches("m") { return .minimizeWindow }
-        if control, shift, matches("h") { return .hideApp }
+        if control, shift, !command, matches("h") { return .hideApp }
         if command, matches("r") { return .restart }
         if command, !shift, matches("n") { return .newItem }
         if command, !shift, !option, !control, matches("e") { return .edit }

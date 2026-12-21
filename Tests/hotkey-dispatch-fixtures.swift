@@ -68,6 +68,7 @@ final class HotKeyCenter {
     }
     static weak var current: HotKeyCenter?
     var onRegistrationFailure: ((KeyShortcut) -> Void)?
+    var onRegistrationStatusChange: ((String, KeyShortcut, OSStatus) -> Void)?
     var entries: [String: Entry] = [:]
     var isPaused = false
     init() { Self.current = self }

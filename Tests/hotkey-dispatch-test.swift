@@ -15,6 +15,7 @@ struct HotKeyDispatchTest {
     static func main() {
         for includesShift in [false, true] { dispatch(includesShift: includesShift) }
         allowance()
+        registrationStatusTracking()
         print("\(checks) dispatch checks; \(failures) failures")
         if failures > 0 { exit(1) }
     }
@@ -193,5 +194,80 @@ struct HotKeyDispatchTest {
         relaunched.applyAllowance()
         registeredSnippet?.onKeyDown(0)
         check("a queued press cannot expand a disabled snippet", expanded == ["sample"])
+    }
+
+    static func registrationStatusTracking() {
+        let domain = "szcast.hotkey-status-test.\(UUID())"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let manager = HotKeyManager(defaults: defaults)
+        let center = HotKeyCenter.current!
+        var refused: Set<HotKeyAction> = []
+        manager.allowsAction = { !refused.contains($0) }
+
+        let action = HotKeyAction.command(.sample)
+        let shortcut = KeyShortcut(carbonKeyCode: kVK_ANSI_Y, carbonModifiers: cmdKey | optionKey)
+        manager.setBinding(.combo(shortcut), for: action)
+        check("fresh binding starts without failure", manager.failedRegistrations[action] == nil)
+
+        center.onRegistrationStatusChange?(
+            action.defaultsKey, shortcut, OSStatus(eventHotKeyExistsErr))
+        check(
+            "registration failure records action and OSStatus",
+            manager.failedRegistrations[action] == OSStatus(eventHotKeyExistsErr))
+
+        center.onRegistrationStatusChange?(action.defaultsKey, shortcut, noErr)
+        check("subsequent success clears recorded failure", manager.failedRegistrations[action] == nil)
+
+        center.onRegistrationStatusChange?(
+            action.defaultsKey, shortcut, OSStatus(eventHotKeyExistsErr))
+        refused.insert(action)
+        manager.applyAllowance()
+        check("disallowing action clears recorded failure", manager.failedRegistrations[action] == nil)
+
+        refused.removeAll()
+        manager.applyAllowance()
+        center.onRegistrationStatusChange?(
+            action.defaultsKey, shortcut, OSStatus(eventHotKeyExistsErr))
+        manager.setBinding(nil, for: action)
+        check("unbinding action clears recorded failure", manager.failedRegistrations[action] == nil)
+
+        let baseChord = KeyShortcut.hyperChord(includesShift: false)
+        let shiftChord = KeyShortcut.hyperChord(includesShift: true)
+        let hyperAction = HotKeyAction.command(.searchSnippets)
+        let collidingAction = HotKeyAction.command(.cleanKeyboard)
+        manager.setBinding(
+            .combo(KeyShortcut(carbonKeyCode: kVK_ANSI_J, carbonModifiers: KeyShortcut.carbonModifiers(from: baseChord))),
+            for: hyperAction)
+        manager.setBinding(
+            .combo(KeyShortcut(carbonKeyCode: kVK_ANSI_J, carbonModifiers: KeyShortcut.carbonModifiers(from: shiftChord))),
+            for: collidingAction)
+        manager.retargetHyperBindings(includesShift: true)
+        check(
+            "retargetHyperBindings surfaces collision in failedRegistrations",
+            manager.failedRegistrations[hyperAction] == OSStatus(eventHotKeyExistsErr))
+        manager.retargetHyperBindings(includesShift: false)
+        check(
+            "reverting retargetHyperBindings clears retarget conflict",
+            manager.failedRegistrations[hyperAction] == nil)
+
+        manager.retargetHyperBindings(includesShift: true)
+        check(
+            "re-triggering retarget collision records failure again",
+            manager.failedRegistrations[hyperAction] == OSStatus(eventHotKeyExistsErr))
+        manager.setBinding(nil, for: collidingAction)
+        check(
+            "unbinding colliding action clears retarget conflict",
+            manager.failedRegistrations[hyperAction] == nil)
+
+        // Independent real Carbon failure must survive a retargetHyperBindings pass.
+        center.onRegistrationStatusChange?(
+            hyperAction.defaultsKey,
+            manager.binding(for: hyperAction)!.shortcut!,
+            OSStatus(eventNotHandledErr))
+        manager.retargetHyperBindings(includesShift: false)
+        check(
+            "retargetHyperBindings preserves non-retarget Carbon failures",
+            manager.failedRegistrations[hyperAction] == OSStatus(eventNotHandledErr))
     }
 }

@@ -1,3 +1,4 @@
+import Carbon.HIToolbox
 import Foundation
 
 /// Owns every binding: persistence, registration with both engines, conflicts and dispatch.
@@ -74,6 +75,11 @@ final class HotKeyManager {
         get { center.onRegistrationFailure }
         set { center.onRegistrationFailure = newValue }
     }
+    /// Actions whose last Carbon registration or Hyper retarget failed, mapped to `OSStatus`.
+    private(set) var failedRegistrations: [HotKeyAction: OSStatus] = [:]
+    /// Actions whose current `failedRegistrations` entry came from a skipped Hyper retarget.
+    @ObservationIgnored private var retargetConflictTargets: [HotKeyAction: KeyShortcut] = [:]
+    @ObservationIgnored private var actionByDefaultsKey: [String: HotKeyAction] = [:]
     private var modifierTaps: [HotKeyBinding: HotKeyAction] = [:]
     /// Include Shift for the chord whose combos also answer to ⌃+key; nil when none should.
     private var secureInputEquivalentsIncludeShift: Bool?
@@ -112,6 +118,20 @@ final class HotKeyManager {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        center.onRegistrationStatusChange = { [weak self] id, _, status in
+            self?.handleRegistrationStatus(id: id, status: status)
+        }
+    }
+
+    private func handleRegistrationStatus(id: String, status: OSStatus) {
+        guard let action = actionByDefaultsKey[id] else { return }
+        if status == noErr {
+            failedRegistrations.removeValue(forKey: action)
+            retargetConflictTargets.removeValue(forKey: action)
+        } else if bindings[action]?.shortcut != nil, allowsAction?(action) ?? true {
+            failedRegistrations[action] = status
+            retargetConflictTargets.removeValue(forKey: action)
+        }
     }
 
     func start(
@@ -275,8 +295,12 @@ final class HotKeyManager {
         }
         revision &+= 1
         // Unregister unconditionally: the previous binding may have been a combo.
+        failedRegistrations.removeValue(forKey: action)
+        retargetConflictTargets.removeValue(forKey: action)
+        if binding == nil { actionByDefaultsKey.removeValue(forKey: action.defaultsKey) }
         center.unregister(id: action.defaultsKey)
         register(action)
+        clearResolvedRetargetConflicts()
 
         switch action {
         case .app(let bundleID):
@@ -339,6 +363,8 @@ final class HotKeyManager {
             if allowed {
                 register(action)
             } else {
+                failedRegistrations.removeValue(forKey: action)
+                retargetConflictTargets.removeValue(forKey: action)
                 center.unregister(id: action.defaultsKey)
                 suppressedActions.insert(action)
             }
@@ -397,14 +423,33 @@ final class HotKeyManager {
 
     /// Include Shift redefines the chord, and a stored combo has the old one baked in.
     func retargetHyperBindings(includesShift: Bool) {
+        for action in retargetConflictTargets.keys {
+            failedRegistrations.removeValue(forKey: action)
+        }
+        retargetConflictTargets.removeAll()
         for action in candidateActions {
             guard let shortcut = bindings[action]?.shortcut else { continue }
             let retargeted = shortcut.retargetingHyper(includesShift: includesShift)
             guard retargeted != shortcut else { continue }
             let binding = HotKeyBinding.combo(retargeted)
-            // Skip a collision rather than clobber it: the second registration would fail silently.
-            guard conflictOwner(of: binding, excluding: action) == nil else { continue }
+            // Skip a collision rather than clobber it, and surface the conflict status.
+            guard conflictOwner(of: binding, excluding: action) == nil else {
+                failedRegistrations[action] = OSStatus(eventHotKeyExistsErr)
+                retargetConflictTargets[action] = retargeted
+                continue
+            }
             setBinding(binding, for: action)
+        }
+    }
+
+    private func clearResolvedRetargetConflicts() {
+        guard !retargetConflictTargets.isEmpty else { return }
+        for (action, target) in retargetConflictTargets
+        where conflictOwner(of: .combo(target), excluding: action) == nil {
+            retargetConflictTargets.removeValue(forKey: action)
+            if failedRegistrations[action] == OSStatus(eventHotKeyExistsErr) {
+                failedRegistrations.removeValue(forKey: action)
+            }
         }
     }
 
@@ -491,10 +536,13 @@ final class HotKeyManager {
     private func register(_ action: HotKeyAction) {
         guard let shortcut = binding(for: action)?.shortcut else { return }
         guard allowsAction?(action) ?? true else {
+            failedRegistrations.removeValue(forKey: action)
+            retargetConflictTargets.removeValue(forKey: action)
             suppressedActions.insert(action)
             return
         }
         suppressedActions.remove(action)
+        actionByDefaultsKey[action.defaultsKey] = action
         center.register(
             id: action.defaultsKey, shortcut: shortcut,
             onKeyDown: { [weak self] _ in self?.perform(action) },
