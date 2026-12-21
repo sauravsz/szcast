@@ -37,7 +37,8 @@ struct RootPaletteView: View {
     @State private var openWithReturnsToActions = false
     /// Sampled once by `openActions`, so the running-only rows can't appear while the menu is up.
     @State private var selectionIsRunning = false
-    @State private var menuSelection = 0
+    @State private var menuHighlight = PaletteState.MenuHighlight(row: 0)
+    @State private var modelMenu: ModelMenu?
     /// The argument field whose choices are up, so `menuContent` can rebuild the same menu.
     @State private var argumentOptionsField: String?
     @State private var inputOptions: PopoverMenuContent?
@@ -222,10 +223,10 @@ struct RootPaletteView: View {
     }
 
     private func effectiveLanding(
-        in screen: any PaletteScreen, count: Int, restoringSelection: Bool
+        in screen: any PaletteScreen, rowIDs: [String], restoringSelection: Bool
     ) -> Int {
-        let restored = restoringSelection ? vm.restoredSelection : nil
-        return restored.map { min($0, max(count - 1, 0)) } ?? screen.landingSelection
+        let restored = restoringSelection ? vm.restoredIndex(in: rowIDs) : nil
+        return restored ?? screen.landingSelection
     }
 
     private func previewSnapshot(for screen: any PaletteScreen) -> PaletteSnapshotResolution {
@@ -237,7 +238,7 @@ struct RootPaletteView: View {
             rowIDs: input.rowIDs,
             currentSelection: vm.selection,
             landingSelection: effectiveLanding(
-                in: screen, count: input.rowIDs.count,
+                in: screen, rowIDs: input.rowIDs,
                 restoringSelection: vm.restoredSelection != nil))
     }
 
@@ -263,7 +264,7 @@ struct RootPaletteView: View {
         let input = snapshotInput(for: screen)
         let previousSelection = vm.selection
         let landing = effectiveLanding(
-            in: screen, count: input.rowIDs.count, restoringSelection: restoringSelection)
+            in: screen, rowIDs: input.rowIDs, restoringSelection: restoringSelection)
         let resolution = snapshotCoordinator.tracker.reconcile(
             mode: input.mode,
             query: input.query,
@@ -323,8 +324,14 @@ struct RootPaletteView: View {
             rowIDs: input.rowIDs)
     }
 
+    private var hasMarkedText: Bool {
+        (hostWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true
+    }
+
+    private var keyOwner: PaletteState.KeyOwner { vm.keyOwner(markedText: hasMarkedText) }
+
     private func handleFormReturn(_ press: KeyPress) -> KeyPress.Result {
-        guard !vm.isEditingField, !vm.isComposing else { return .ignored }
+        guard !vm.isEditingField else { return .ignored }
         let modifiers = press.modifiers.intersection([.command, .control, .option, .shift])
         guard modifiers == .command else { return .ignored }
         activateSelection()
@@ -446,7 +453,7 @@ struct RootPaletteView: View {
                     learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
                     learningContext: core.currentLearningContext())
                 return PaletteMenuContent(
-                    popover: filtered.content, selection: $menuSelection,
+                    popover: filtered.content, selection: $menuHighlight.row,
                     visibleRows: Theme.Size.appMenuVisibleRows,
                     search: PopoverMenu.Search(
                         placeholder: String(localized: "Search actions…"), placement: .bottom),
@@ -463,7 +470,7 @@ struct RootPaletteView: View {
             }
             return resolved.menuContent(
                 at: preview.selectedIndex, searchQuery: ActionMenuSearchQuery(vm.menuQuery),
-                menuSelection: $menuSelection,
+                menuSelection: $menuHighlight.row,
                 onActivate: activateMenuItem)
         case .openWith(let targetURL):
             let filtered = OpenWithMenu.content(for: targetURL, core: core)
@@ -473,7 +480,7 @@ struct RootPaletteView: View {
                     learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
                     learningContext: core.currentLearningContext())
             return PaletteMenuContent(
-                popover: filtered.content, selection: $menuSelection,
+                popover: filtered.content, selection: $menuHighlight.row,
                 visibleRows: Theme.Size.appMenuVisibleRows,
                 search: PopoverMenu.Search(
                     placeholder: String(localized: "Search applications…"), placement: .bottom),
@@ -485,7 +492,7 @@ struct RootPaletteView: View {
                 learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
                 learningContext: core.currentLearningContext())
             return PaletteMenuContent(
-                popover: filtered.content, selection: $menuSelection,
+                popover: filtered.content, selection: $menuHighlight.row,
                 visibleRows: Theme.Size.appMenuVisibleRows,
                 search: PopoverMenu.Search(
                     placeholder: String(localized: "Search for actions…"), placement: .bottom),
@@ -500,9 +507,12 @@ struct RootPaletteView: View {
         case .dictionaryScope:
             return headerMenu(dictionaryScopeContent, width: metrics.size.fileSearchFilterMenuWidth)
         case .aiModel:
-            return headerMenu(
-                AIModelMenu.models(coordinator: core.aiChatCoordinator, chat: quickAI),
-                width: metrics.size.menuWidth)
+            guard let modelMenu else { return nil }
+            let query = vm.menuQuery
+            return headerMenu(modelMenu.content, width: metrics.size.menuWidth) { index in
+                guard self.modelMenu === modelMenu, vm.menuQuery == query else { return }
+                activateMenuItem(index)
+            }
         case .aiReasoning:
             return headerMenu(
                 AIModelMenu.reasoning(
@@ -531,7 +541,7 @@ struct RootPaletteView: View {
         case .extensionAccessory:
             return extensionCommandScreen?.searchAccessoryMenu(
                 searchQuery: ActionMenuSearchQuery(vm.menuQuery),
-                menuSelection: $menuSelection, onActivate: activateMenuItem)
+                menuSelection: $menuHighlight.row, onActivate: activateMenuItem)
         case nil: return nil
         }
     }
@@ -712,6 +722,7 @@ struct RootPaletteView: View {
             }
             // Every show bumps focusToken so the search field refocuses.
             .onChange(of: vm.focusToken) {
+                if menuOpen, !vm.menuOpen { closeMenus() }
                 resetCompactSelection()
                 searchFocused = !screen.hidesSearchField
             }
@@ -838,7 +849,16 @@ struct RootPaletteView: View {
                 if menuOpen { closeMenus() }
                 searchFocused = true
                 // Next turn, past the refocus that selects all, so typing extends the answer.
-                Task { @MainActor in (hostWindow as? PalettePanel)?.moveFieldEditorCaretToEnd() }
+                let token = vm.focusToken
+                let rewrite = vm.queryRewriteToken
+                let query = vm.query
+                Task { @MainActor in
+                    guard vm.acceptsFocus(token), vm.queryRewriteToken == rewrite, vm.query == query,
+                        searchFocused, argumentFocused == nil, keyOwner == .palette,
+                        let panel = hostWindow as? PalettePanel, panel.isKeyWindow
+                    else { return }
+                    panel.moveFieldEditorCaretToEnd()
+                }
             }
             .onChange(of: vm.favoriteSlotToken) {
                 if let index = vm.favoriteSlotIndex {
@@ -863,7 +883,7 @@ struct RootPaletteView: View {
                 presentPendingOpenWithMenu(fromActions: false)
             }
             // The hosted tree is its own hierarchy, so the highlight has to be pushed into it.
-            .onChange(of: menuSelection) { syncMenuPanel(presenting: false) }
+            .onChange(of: menuHighlight.row) { syncMenuPanel(presenting: false) }
             .onChange(of: vm.menuQuery) { menuQueryChanged() }
             .onDisappear {
                 emojiAISearch.cancel()
@@ -875,9 +895,15 @@ struct RootPaletteView: View {
             }
             // The first show builds this view after `prepare`, so no handler saw that reset.
             .onAppear {
+                vm.navigationRowID = { [weak coordinator = snapshotCoordinator] mode, query, index in
+                    guard let snapshot = coordinator?.tracker.current,
+                        snapshot.mode == mode.rawValue, snapshot.query == query
+                    else { return nil }
+                    return snapshot.rowID(at: index)
+                }
                 searchFocused = !screen.hidesSearchField
                 land()
-                focusPendingArgument()
+                if let request = vm.pendingArgument { focusPendingArgument(request) }
                 if vm.mode == .emoji { scheduleEmojiAISearch() }
             }
             .modifier(SearchFieldHiding(hidden: hidesSearchField, apply: applySearchFieldHiding))
@@ -996,12 +1022,14 @@ struct RootPaletteView: View {
             .onKeyPress(keys: [.return, KeyEquivalent("\u{3}")], phases: .down) { press in
                 let command = press.modifiers.contains(.command)
                 let option = press.modifiers.contains(.option)
-                if menuOpen, !command, !option {
-                    activateMenuItem(menuSelection)
+                switch keyOwner {
+                case .inputMethod, .controlList: return .ignored
+                case .menu:
+                    if !command, !option { activateMenuItem(menuHighlight.row) }
                     return .handled
+                case .palette: break
                 }
                 if isCollapsed, !command, !option {
-                    guard !vm.isComposing, !vm.isControlListOpen else { return .ignored }
                     activateCompactSelection()
                     return .handled
                 }
@@ -1009,7 +1037,6 @@ struct RootPaletteView: View {
                 if isExtensionForm { return handleFormReturn(press) }
                 let currentScreen = screen
                 guard command || option else {
-                    guard !vm.isComposing else { return .ignored }
                     // The fallback for a hidden-field screen or focused inline argument field.
                     let answersWithoutFocus =
                         (currentScreen.hidesSearchField && currentScreen.rows.isEmpty)
@@ -1068,15 +1095,15 @@ struct RootPaletteView: View {
                 return .handled
             }
             .onKeyPress(keys: [.tab], phases: .down) { press in
-                // ⇥ inside an open list belongs to the list, not to the form's field order.
-                if vm.isControlListOpen || menuOpen { return .handled }
-                if vm.isComposing { return .ignored }
-                advanceTabFocus(backwards: press.modifiers.contains(.shift))
-                return .handled
+                let handled = vm.routeTab(
+                    markedText: hasMarkedText, backwards: press.modifiers.contains(.shift),
+                    advance: advanceTabFocus)
+                return handled ? .handled : .ignored
             }
             .modifier(
                 ExtensionShortcutKeys(
-                    screen: { menuOpen ? nil : screen as? ExtensionCommandScreen }, selection: sel)
+                    screen: { keyOwner == .palette ? screen as? ExtensionCommandScreen : nil },
+                    selection: sel)
             )
             .onKeyPress(phases: .down) { press in
                 guard press.modifiers.contains(.command),
@@ -1185,8 +1212,11 @@ struct RootPaletteView: View {
                 }
         }
         // Next turn, once the show's `land()` and search refocus are done, so neither undoes it.
-        .onChange(of: vm.pendingArgumentEntryID) {
-            Task { @MainActor in focusPendingArgument() }
+        .onChange(of: vm.pendingArgument) { _, request in
+            guard let request else { return }
+            Task { @MainActor in
+                focusPendingArgument(request, requiresKeyWindow: true)
+            }
         }
         .onChange(of: argumentFocused) { _, field in vm.noteEditingField(field != nil) }
         .onChange(of: quickAI.pendingAttachments.map(\.id)) { refreshAttachmentsMenu() }
@@ -1654,20 +1684,58 @@ struct RootPaletteView: View {
             return
         }
         let refreshTask = core.aiChatCoordinator.prepareModelSwitcher()
-        open(.aiModel, highlighting: aiModelHighlight)
+        let menu = ModelMenu(coordinator: core.aiChatCoordinator, chat: quickAI)
+        modelMenu = menu
+        open(.aiModel, highlighting: menu.initialHighlight)
+        let presentation = vm.menuPresentationToken
+        let focus = vm.focusToken
         Task { @MainActor in
             await refreshTask.value
-            guard openMenu == .aiModel else { return }
-            menuSelection = aiModelHighlight
-            syncMenuPanel(presenting: false)
+            guard !refreshTask.isCancelled, openMenu == .aiModel else { return }
+            vm.publishModelRefresh(presentation: presentation, focus: focus) {
+                guard let previous = modelMenu else { return }
+                let updated = ModelMenu(coordinator: core.aiChatCoordinator, chat: quickAI)
+                modelMenu = updated
+                let query = vm.menuQuery
+                let preferred =
+                    query.isEmpty
+                    ? updated.initialHighlight : (menuContent?.preferredSelection ?? 0)
+                let row = menuHighlight.refreshedRow(
+                    previous: previous.visibleIDs(query), current: updated.visibleIDs(query),
+                    preferred: preferred)
+                menuHighlight.row = row
+                syncMenuPanel(presenting: false)
+            }
+        }
+    }
+
+    // A click from an older panel tree must not address a new snapshot by index.
+    @MainActor
+    private final class ModelMenu {
+        let content: PopoverMenuContent
+        let snapshot: PaletteState.ModelMenuSnapshot<AIModelOption>
+        let initialHighlight: Int
+        var displayedQuery: String?
+
+        init(coordinator: AIChatCoordinator, chat: AIChatState) {
+            let built = AIModelMenu.models(coordinator: coordinator, chat: chat)
+            content = built.content
+            snapshot = built.snapshot
+            initialHighlight = built.initialHighlight
+        }
+
+        func visibleRows(_ text: String) -> [PaletteState.ModelMenuRow<AIModelOption.ID>] {
+            let query = ActionMenuSearchQuery(text)
+            return snapshot.visibleRows { query.isEmpty || query.score($0) != nil }
+        }
+
+        func visibleIDs(_ text: String) -> [AIModelOption.ID?] {
+            let query = ActionMenuSearchQuery(text)
+            return snapshot.visibleIDs { query.isEmpty || query.score($0) != nil }
         }
     }
 
     private var quickAI: AIChatState { core.aiChats.quickAI }
-
-    private var aiModelHighlight: Int {
-        AIModelMenu.modelHighlight(coordinator: core.aiChatCoordinator, chat: quickAI)
-    }
 
     private func toggleAIAttachments() {
         if openMenu == .aiAttachments {
@@ -1690,7 +1758,8 @@ struct RootPaletteView: View {
 
     /// Every header menu states its own width, so resizing one never moves another.
     private func headerMenu(
-        _ popover: PopoverMenuContent, width: CGFloat, extraRowsHeight: CGFloat = 0
+        _ popover: PopoverMenuContent, width: CGFloat, extraRowsHeight: CGFloat = 0,
+        onActivate: ((Int) -> Void)? = nil
     ) -> PaletteMenuContent {
         let filtered = popover.matching(
             ActionMenuSearchQuery(vm.menuQuery),
@@ -1698,17 +1767,19 @@ struct RootPaletteView: View {
             learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
             learningContext: core.currentLearningContext())
         return PaletteMenuContent(
-            popover: filtered.content, selection: $menuSelection, width: width,
+            popover: filtered.content, selection: $menuHighlight.row, width: width,
             search: PopoverMenu.Search(placeholder: String(localized: "Search…"), placement: .top),
-            onActivate: activateMenuItem, preferredSelection: filtered.bestMatch,
+            onActivate: onActivate ?? activateMenuItem, preferredSelection: filtered.bestMatch,
             extraRowsHeight: extraRowsHeight)
     }
 
     /// Every open path lands here, so the highlight is always stated rather than left behind.
     private func open(_ menu: OpenMenu, highlighting row: Int) {
         vm.menuQuery = ""
-        menuSelection = row
-        vm.noteMenuPresentation()
+        if menu != .aiModel { modelMenu = nil }
+        menuHighlight = PaletteState.MenuHighlight(row: row)
+        let source = snapshotCoordinator.tracker.current
+        vm.noteMenuPresentation(generation: source.generation, rowID: source.rowID(at: vm.selection))
         openMenu = menu
         vm.menuOpen = true
     }
@@ -1717,6 +1788,7 @@ struct RootPaletteView: View {
         menuPanel.hide()
         if menuOpen { searchFocused = !screen.hidesSearchField }
         openMenu = nil
+        modelMenu = nil
         openWithReturnsToActions = false
         argumentOptionsField = nil
         inputOptions = nil
@@ -1745,16 +1817,17 @@ struct RootPaletteView: View {
         let next =
             content.preferredSelection
             ?? (0..<content.rowCount).first(where: content.isSelectable) ?? 0
-        if next != menuSelection { menuSelection = next }
+        menuHighlight.row = next
         syncMenuPanel(presenting: false)
     }
 
     private func syncMenuPanel(presenting: Bool) {
-        guard let content = menuContent, let corner = menuCorner else {
-            menuPanel.hide()
+        guard vm.isVisible, vm.menuOpen, let content = menuContent, let corner = menuCorner else {
+            if menuOpen { closeMenus() } else { menuPanel.hide() }
             return
         }
         let view = content.view(corner)
+        modelMenu?.displayedQuery = vm.menuQuery
         if presenting, let hostWindow {
             menuPanel.show(
                 view, corner: corner, parent: hostWindow, core: core,
@@ -1765,13 +1838,15 @@ struct RootPaletteView: View {
     }
 
     private func handleMenuPanelKey(_ event: NSEvent) -> Bool {
+        let marked = (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+        guard vm.keyOwner(markedText: marked) == .menu else { return false }
         let modifiers = event.modifierFlags
         let navigationModifiers = modifiers.intersection([.command, .control, .option, .shift])
         if event.charactersIgnoringModifiers == "\u{1B}" {
             escapeMenu()
             return true
         }
-        if vm.mode.isNativeEditor,
+        if vm.mode.isNativeEditor, modifiers.contains(.command),
             (hostWindow as? PalettePanel)?.onCommandShortcut?(event) == true
         {
             return true
@@ -1800,7 +1875,7 @@ struct RootPaletteView: View {
                 guard let target = validatedMenuTarget() else { return true }
                 return target.screen.pasteKeepingWindowOpen(at: target.index)
             }
-            activateMenuItem(menuSelection)
+            activateMenuItem(menuHighlight.row)
             return true
         case .some(.tab), .some(.backTab):
             return true
@@ -1888,7 +1963,7 @@ struct RootPaletteView: View {
             closeMenus()
             return
         }
-        menuSelection = min(menuSelection, max(content.rowCount - 1, 0))
+        menuHighlight.row = min(menuHighlight.row, max(content.rowCount - 1, 0))
         syncMenuPanel(presenting: false)
     }
 
@@ -1977,10 +2052,10 @@ struct RootPaletteView: View {
 
     private func moveMenu(_ delta: Int) {
         guard let content = menuContent else { return }
-        var row = menuSelection + delta
+        var row = menuHighlight.row + delta
         while (0..<content.rowCount).contains(row) {
             if content.isSelectable(row) {
-                menuSelection = row
+                menuHighlight.row = row
                 return
             }
             row += delta
@@ -1995,6 +2070,26 @@ struct RootPaletteView: View {
         }
         guard let content = menuContent, (0..<content.rowCount).contains(index) else { return }
         guard content.isSelectable(index) else { return }
+        if openMenu == .aiModel {
+            guard vm.isVisible, vm.menuOpen, vm.mode == .ai, let modelMenu,
+                modelMenu.displayedQuery == vm.menuQuery
+            else { return }
+            let coordinator = core.aiChatCoordinator
+            vm.dispatchModel(
+                at: index, displayed: modelMenu.visibleRows(vm.menuQuery),
+                current: coordinator.modelOptions,
+                selectConfigure: {
+                    performMenuItem(index, in: content) { coordinator.showSettings() }
+                },
+                selectModel: { option in
+                    performMenuItem(index, in: content) { coordinator.selectModel(option, in: quickAI) }
+                })
+            return
+        }
+        performMenuItem(index, in: content) { content.activate(index) }
+    }
+
+    private func performMenuItem(_ index: Int, in content: PaletteMenuContent, action: () -> Void) {
         if let title = content.titleAt(index), !title.isEmpty {
             let q = vm.menuQuery.trimmingCharacters(in: .whitespacesAndNewlines)
             core.learningStore.recordInteraction(
@@ -2004,15 +2099,15 @@ struct RootPaletteView: View {
         }
         if content.keepsMenuOpen(index) {
             let fromActions = openMenu == .actions
-            content.activate(index)
+            action()
             presentPendingOpenWithMenu(fromActions: fromActions)
             return
         }
         // Close first: an action opening a window must find the palette key, or nothing hides it.
         closeMenus()
         // A mouse click on a row takes the caret with it; menus close back into the field.
-        if argumentFocused == nil, !vm.mode.isNativeEditor { searchFocused = true }
-        content.activate(index)
+        if argumentFocused == nil, !screen.hidesSearchField { searchFocused = true }
+        action()
     }
 
     /// For the chords the panel hands over as tokens, which work while a menu is open.
@@ -2050,6 +2145,7 @@ struct RootPaletteView: View {
             scroll = ScrollIntent(kind: .follow)
             return
         }
+        guard !isExtensionForm else { return }
         guard let accessory = headerAccessory, !accessory.fieldNames.isEmpty else {
             return cycleMode()
         }
@@ -2088,13 +2184,33 @@ struct RootPaletteView: View {
     }
 
     /// The palette was opened to fill one row's fields, so the caret starts in the first empty one.
-    private func focusPendingArgument() {
-        guard vm.pendingArgumentEntryID != nil,
-            let field = headerAccessory?.firstIncompleteField
-        else { return }
-        argumentFocused = field
-        searchFocused = false
-        vm.pendingArgumentEntryID = nil
+    private func focusPendingArgument(
+        _ request: PaletteState.ArgumentRequest, requiresKeyWindow: Bool = false
+    ) {
+        guard vm.pendingArgument == request else { return }
+        let (resolved, preview) = resolvedScreenWithPreview()
+        let index = preview.selectedIndex
+        let entryID: String?
+        if let links = resolved as? QuicklinkListScreen {
+            // Quicklink rows are indexed by UUID, but the shortcut names their launcher entry.
+            let rows = links.rows
+            entryID = rows.indices.contains(index) ? rows[index].entryID : nil
+        } else if let launcher = resolved as? LauncherScreen, launcher.rows.indices.contains(index),
+            case .entry(let entry) = launcher.rows[index]
+        {
+            entryID = entry.id
+        } else {
+            entryID = nil
+        }
+        let canFocus =
+            !isCollapsed && keyOwner == .palette && index == vm.selection
+            && (!requiresKeyWindow || hostWindow?.isKeyWindow == true)
+        vm.consumeArgumentRequest(request, selectedEntryID: entryID, canFocus: canFocus) {
+            let accessory = resolved.headerAccessory(at: index, focus: $argumentFocused)
+            guard let field = accessory?.firstIncompleteField else { return }
+            argumentFocused = field
+            searchFocused = false
+        }
     }
 
     /// An `options=` field is chosen from the palette's own menu, never typed into.
@@ -2164,7 +2280,9 @@ struct RootPaletteView: View {
             searchFocused = false
             return
         }
-        guard let target = validatedSelectionTarget() else { return }
+        guard let target = validatedSelectionTarget(),
+            target.screen.isPrimaryActionEnabled(at: target.index)
+        else { return }
         target.screen.activate(at: target.index)
     }
 
@@ -2172,24 +2290,28 @@ struct RootPaletteView: View {
         let committed = snapshotCoordinator.tracker.current
         let preStamp = committed.stamp(at: vm.selection)
         let (currentScreen, resolution) = resolvedScreenWithReconcile()
-        if resolution.snapshot.rowIDs.isEmpty {
-            guard currentScreen.actsWithoutRows,
-                  committed.mode == resolution.snapshot.mode,
-                  committed.query == resolution.snapshot.query,
-                  committed.filter == resolution.snapshot.filter,
-                  committed.rowIDs.isEmpty
-            else { return nil }
-            return (currentScreen, 0)
+        return vm.resolveSelection(
+            generation: resolution.snapshot.generation, rowID: resolution.selectedRowID
+        ) {
+            if resolution.snapshot.rowIDs.isEmpty {
+                guard currentScreen.actsWithoutRows,
+                    committed.mode == resolution.snapshot.mode,
+                    committed.query == resolution.snapshot.query,
+                    committed.filter == resolution.snapshot.filter,
+                    committed.rowIDs.isEmpty
+                else { return nil }
+                return (currentScreen, 0)
+            }
+            guard let preStamp, let index = resolution.snapshot.validatedIndex(for: preStamp) else {
+                return nil
+            }
+            return (currentScreen, index)
         }
-        guard let preStamp,
-              let index = resolution.snapshot.validatedIndex(for: preStamp)
-        else { return nil }
-        return (currentScreen, index)
     }
 
     private func validatedMenuTarget() -> (screen: any PaletteScreen, index: Int)? {
-        let (currentScreen, resolution) = resolvedScreenWithReconcile()
         if openMenu == .actions, selectedWidgetSlot == nil {
+            let (currentScreen, resolution) = resolvedScreenWithReconcile()
             guard snapshotCoordinator.menuSnapshotGeneration == resolution.snapshot.generation else {
                 closeMenus()
                 return nil
@@ -2208,6 +2330,7 @@ struct RootPaletteView: View {
             return (currentScreen, 0)
         }
         if case .openWith = openMenu, let stamp = snapshotCoordinator.menuActionStamp {
+            let (currentScreen, resolution) = resolvedScreenWithReconcile()
             guard snapshotCoordinator.menuSnapshotGeneration == resolution.snapshot.generation,
                   let index = resolution.snapshot.validatedIndex(for: stamp)
             else {
@@ -2223,20 +2346,17 @@ struct RootPaletteView: View {
         _ shortcut: PaletteShortcut
     ) -> (screen: any PaletteScreen, index: Int)? {
         let committed = snapshotCoordinator.tracker.current
-        let (currentScreen, resolution) = resolvedScreenWithReconcile()
-        let sameSnapshot = !resolution.generationChanged && resolution.snapshot == committed
-        if case .favoriteSlot = shortcut {
-            guard sameSnapshot else { return nil }
-            return (currentScreen, resolution.selectedIndex)
+        let usesSlot: Bool
+        if case .favoriteSlot = shortcut { usesSlot = true } else { usesSlot = false }
+        if usesSlot || (shortcut == .newItem && committed.rowIDs.isEmpty) {
+            let (currentScreen, resolution) = resolvedScreenWithReconcile()
+            guard !resolution.generationChanged, resolution.snapshot == committed else { return nil }
+            return vm.resolveSelection(
+                generation: resolution.snapshot.generation, rowID: resolution.selectedRowID
+            ) { (currentScreen, resolution.selectedIndex) }
         }
-        if shortcut == .newItem, resolution.snapshot.rowIDs.isEmpty {
-            guard sameSnapshot else { return nil }
-            return (currentScreen, 0)
-        }
-        if openMenu == .actions || (openMenu != nil && snapshotCoordinator.menuActionStamp != nil) {
-            return validatedMenuTarget()
-        }
-        return validatedSelectionTarget()
+        // Both paths must sample their stamp before anything commits a replacement row.
+        return menuOpen ? validatedMenuTarget() : validatedSelectionTarget()
     }
 
     private func refreshMenuActionStampIfNeeded(previousRowID: String?) {

@@ -5,6 +5,7 @@ struct PaletteFrame: Equatable {
     let mode: PaletteMode
     let query: String
     let selection: Int
+    var rowID: String?
     var snippetFolderPath: String?
 }
 
@@ -15,7 +16,11 @@ final class PaletteState {
     /// The screens below `mode`, innermost last: a summon starts a new one, navigating pushes on.
     private(set) var backStack: [PaletteFrame] = []
     var query: String = "" { didSet { restoredSelection = nil } }
-    @ObservationIgnored private(set) var restoredSelection: Int?
+    @ObservationIgnored private(set) var restoredSelection: Int? {
+        didSet { restoredRowID = nil }
+    }
+    @ObservationIgnored private var restoredRowID: String?
+    @ObservationIgnored var navigationRowID: ((PaletteMode, String, Int) -> String?)?
     enum WidgetCommandAction: Equatable {
         case selectSlot(Int)
         case activateItem(Int)
@@ -69,8 +74,23 @@ final class PaletteState {
     var pasteTarget: PasteTarget?
     /// Values typed into a row's inline argument fields, keyed by `argumentKey`.
     var commandArguments: [String: String] = [:]
-    /// Set when the palette opens to fill one row's fields; the header focuses the first empty one.
-    var pendingArgumentEntryID: String?
+    struct ArgumentRequest: Equatable {
+        // Reopening the same command can coalesce both writes into one SwiftUI update.
+        let id = UUID()
+        let entryID: String
+        let focus: UUID
+        let query: String
+    }
+
+    private(set) var pendingArgument: ArgumentRequest?
+    var pendingArgumentEntryID: String? {
+        get { pendingArgument?.entryID }
+        set {
+            pendingArgument = newValue.map {
+                ArgumentRequest(entryID: $0, focus: focusToken, query: query)
+            }
+        }
+    }
     /// The row a shortcut opened root search onto, listed alone while the query is its name.
     var argumentEntryID: String?
     /// True once ⌘ has been *held*, which numbers the favorite rows. The panel is the only writer.
@@ -100,6 +120,8 @@ final class PaletteState {
     @ObservationIgnored var onMenuOpenChanged: ((Bool) -> Void)?
     /// A fresh presentation resets a long popover to the row it opens with.
     private(set) var menuPresentationToken = UUID()
+    @ObservationIgnored private var menuSourceGeneration: UInt64?
+    @ObservationIgnored private var menuSourceRowID: String?
     private(set) var openWithToken = UUID()
     @ObservationIgnored private var pendingOpenWithURL: URL?
 
@@ -117,12 +139,78 @@ final class PaletteState {
     func noteVisible(_ visible: Bool) {
         isVisible = visible
         if !visible {
+            pendingArgumentEntryID = nil
+            menuOpen = false
+            menuQuery = ""
             selectedWidgetIndex = nil
             optionCommandHeld = false
         }
     }
 
+    enum KeyOwner {
+        case inputMethod, menu, controlList, palette
+    }
+
+    func keyOwner(markedText: Bool) -> KeyOwner {
+        if markedText { return .inputMethod }
+        // The menu has its own editor; the palette's composition flag belongs to its parent.
+        if menuOpen { return .menu }
+        if isComposing { return .inputMethod }
+        return isControlListOpen ? .controlList : .palette
+    }
+
+    func acceptsFocus(_ token: UUID) -> Bool {
+        isVisible && token == focusToken && !menuOpen && !isControlListOpen
+    }
+
+    func consumeArgumentRequest(
+        _ request: ArgumentRequest, selectedEntryID: String?, canFocus: Bool, focus: () -> Void
+    ) {
+        guard pendingArgument == request else { return }
+        pendingArgument = nil
+        guard canFocus, acceptsFocus(request.focus), query == request.query,
+            selectedEntryID == request.entryID
+        else { return }
+        focus()
+    }
+
+    func routeTab(markedText: Bool, backwards: Bool, advance: (Bool) -> Void) -> Bool {
+        switch keyOwner(markedText: markedText) {
+        case .inputMethod: return false
+        case .controlList, .menu: return true
+        case .palette:
+            advance(backwards)
+            return true
+        }
+    }
+
+    // Nil passes a non-editor chord on to the panel's other handlers.
+    func routePanelReturn(
+        markedText: Bool, commandOnly: Bool, isRepeat: Bool,
+        submission: () -> (enabled: Bool, submit: @MainActor () -> Void)?
+    ) -> Bool? {
+        switch keyOwner(markedText: markedText) {
+        case .inputMethod, .controlList: return false
+        case .menu: return true
+        case .palette: break
+        }
+        guard mode.isNativeEditor, commandOnly else { return nil }
+        if !isRepeat, let action = submission(), action.enabled { action.submit() }
+        return true
+    }
+
     var canGoBack: Bool { !backStack.isEmpty }
+
+    private var currentFrame: PaletteFrame {
+        PaletteFrame(
+            mode: mode, query: query, selection: selection,
+            rowID: navigationRowID?(mode, query, selection), snippetFolderPath: snippetFolderPath)
+    }
+
+    func restoredIndex(in rowIDs: [String]) -> Int? {
+        if let restoredRowID { return rowIDs.firstIndex(of: restoredRowID) }
+        return restoredSelection.map { min($0, max(rowIDs.count - 1, 0)) }
+    }
 
     func prepare(mode: PaletteMode) {
         backStack.removeAll()
@@ -137,12 +225,7 @@ final class PaletteState {
     }
 
     func push(mode: PaletteMode) {
-        if !self.mode.isNativeEditor {
-            backStack.append(
-                PaletteFrame(
-                    mode: self.mode, query: query, selection: selection,
-                    snippetFolderPath: snippetFolderPath))
-        }
+        if !self.mode.isNativeEditor { backStack.append(currentFrame) }
         replace(mode: mode)
     }
 
@@ -152,7 +235,8 @@ final class PaletteState {
         query = frame.query
         snippetFolderPath = frame.snippetFolderPath
         selection = frame.selection
-        restoredSelection = preservingSelection ? frame.selection : nil
+        restoredSelection = preservingSelection || frame.rowID != nil ? frame.selection : nil
+        restoredRowID = frame.rowID
         // Not `resetToken`: landing the list again would throw away the selection restored here.
         followToken = UUID()
         return true
@@ -160,11 +244,9 @@ final class PaletteState {
 
     /// Tab's step deeper into the ring: the screen crossed from is the step back, query and all.
     func pushCarryingQuery(mode: PaletteMode) {
-        backStack.append(
-            PaletteFrame(
-                mode: self.mode, query: query, selection: selection,
-                snippetFolderPath: snippetFolderPath))
+        backStack.append(currentFrame)
         self.mode = mode
+        focusToken = UUID()
     }
 
     @discardableResult
@@ -185,6 +267,7 @@ final class PaletteState {
     /// Tab closing the ring on the launcher, which is its root: nothing is left behind it.
     func resetNavigation() {
         backStack.removeAll()
+        focusToken = UUID()
     }
 
     private func openScreen(_ mode: PaletteMode) {
@@ -223,8 +306,119 @@ final class PaletteState {
         pinChordToken = UUID()
     }
 
-    func noteMenuPresentation() {
+    func noteMenuPresentation(generation: UInt64, rowID: String?) {
         menuPresentationToken = UUID()
+        menuSourceGeneration = generation
+        menuSourceRowID = rowID
+    }
+
+    // A filter can outlive several result updates, even before the key handler runs.
+    func resolveSelection<T>(generation: UInt64, rowID: String?, resolve: () -> T?) -> T? {
+        if menuOpen {
+            guard isVisible, generation == menuSourceGeneration, rowID == menuSourceRowID else {
+                return nil
+            }
+        }
+        return resolve()
+    }
+
+    enum ModelMenuRow<ID: Equatable>: Equatable {
+        case loading
+        case configure
+        case model(ID)
+
+        var modelID: ID? {
+            if case .model(let id) = self { return id }
+            return nil
+        }
+    }
+
+    /// Derives rows, titles and options from one catalog sample so they cannot diverge.
+    struct ModelMenuSnapshot<Option: Identifiable> {
+        let rows: [ModelMenuRow<Option.ID>]
+        let titles: [String]
+        let options: [Option]
+        let isLoading: Bool
+
+        init(
+            options: [Option], isLoading: Bool, loadingTitle: String, configureTitle: String,
+            title: (Option) -> String
+        ) {
+            self.options = options
+            self.isLoading = isLoading
+            var rows: [ModelMenuRow<Option.ID>] = []
+            var titles: [String] = []
+            if isLoading {
+                rows.append(.loading)
+                titles.append(loadingTitle)
+            }
+            for option in options {
+                rows.append(.model(option.id))
+                titles.append(title(option))
+            }
+            if rows.isEmpty {
+                rows.append(.configure)
+                titles.append(configureTitle)
+            }
+            self.rows = rows
+            self.titles = titles
+        }
+
+        func visibleRows(matching predicate: (String) -> Bool) -> [ModelMenuRow<Option.ID>] {
+            zip(rows, titles).compactMap { row, title in
+                predicate(title) ? row : nil
+            }
+        }
+
+        func visibleIDs(matching predicate: (String) -> Bool) -> [Option.ID?] {
+            visibleRows(matching: predicate).map(\.modelID)
+        }
+    }
+
+    struct MenuHighlight {
+        var row: Int { didSet { moved = true } }
+        private(set) var moved = false
+
+        func refreshedRow<ID: Equatable>(previous: [ID?], current: [ID?], preferred: Int) -> Int {
+            guard moved, previous.indices.contains(row), let choice = previous[row] else {
+                return preferred
+            }
+            // A removed choice must not hand Return to its replacement.
+            return current.firstIndex(of: choice) ?? -1
+        }
+    }
+
+    // The live catalog may have changed before the displayed menu gets its refresh.
+    func dispatchModel<Option: Identifiable>(
+        at row: Int, displayed: [Option.ID?], current: [Option], select: (Option) -> Void
+    ) {
+        guard displayed.indices.contains(row), let id = displayed[row],
+            let option = current.first(where: { $0.id == id })
+        else { return }
+        select(option)
+    }
+
+    func dispatchModel<Option: Identifiable>(
+        at row: Int, displayed: [ModelMenuRow<Option.ID>], current: [Option],
+        selectConfigure: () -> Void, selectModel: (Option) -> Void
+    ) {
+        guard displayed.indices.contains(row) else { return }
+        switch displayed[row] {
+        case .loading:
+            return
+        case .configure:
+            selectConfigure()
+        case .model(let id):
+            guard let option = current.first(where: { $0.id == id }) else { return }
+            selectModel(option)
+        }
+    }
+
+    func publishModelRefresh(presentation: UUID, focus: UUID, publish: () -> Void) {
+        guard !Task.isCancelled, isVisible, menuOpen, mode == .ai,
+            menuPresentationToken == presentation, focusToken == focus
+        else { return }
+        publish()
     }
 
     func rewriteQuery(_ text: String) {

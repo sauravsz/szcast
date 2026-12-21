@@ -12,7 +12,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     private(set) weak var previousOwnWindow: NSWindow?
     private var popToRootTimer: Timer?
     // Reopen beat the timeout, so select the preserved query.
-    private var queryWasPreserved = false
+    private var preservedFocusToken: UUID?
     /// Set by a pop to root while hidden and spent by the next show: that screen is already fresh.
     private(set) var isPoppedToRoot = false
     /// Resolved once per show; the top edge is the one that must not drift.
@@ -80,7 +80,10 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     func show() {
         Signposts.interval("PaletteWindowController.show") {
             isPoppedToRoot = false
-            core.palette.focusToken = UUID()
+            let selectQuery = preservedFocusToken == core.palette.focusToken
+            preservedFocusToken = nil
+            let token = UUID()
+            core.palette.focusToken = token
             // Summoned over one of our own windows: there is no external paste or focus target.
             let frontmost = FrontmostApp.current
             let ownPID = NSRunningApplication.current.processIdentifier
@@ -88,7 +91,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             // Recorded even when another app is frontmost: our panels take key without activating.
             let key = NSApp.keyWindow
             // A mode switch re-shows the palette while it holds key; keep what it recorded then.
-            if key !== panel { previousOwnWindow = key }
+            if key !== panel, !(key is MenuPanel) { previousOwnWindow = key }
             // Once per summon, and from `previousApp`, so the label names the paste target.
             core.palette.pasteTarget = PasteTarget(app: previousApp)
             let panel = ensurePanel()
@@ -111,9 +114,21 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             // Non-activating, so summoning never raises our own aux windows behind it.
             panel.makeKeyAndOrderFront(nil)
             panel.orderFrontRegardless()
+            // Select before the first key can edit the query, never on a later key transition.
+            if selectQuery, core.palette.acceptsFocus(token), !core.palette.isEditingField,
+                !core.palette.mode.isNativeEditor, !core.palette.query.isEmpty,
+                let editor = panel.firstResponder as? NSTextView,
+                editor.string == core.palette.query, !editor.hasMarkedText()
+            {
+                panel.selectAllFieldEditorText()
+            }
             // A never-activated login item can drop the first key request, so re-assert.
-            DispatchQueue.main.async { [weak panel] in
-                guard let panel, panel.isVisible, !panel.isKeyWindow else { return }
+            guard !panel.isKeyWindow else { return }
+            DispatchQueue.main.async { [weak self, weak panel] in
+                guard let self, let panel, panel.isVisible, !panel.isKeyWindow,
+                    self.core.palette.acceptsFocus(token), !self.core.isShowingDialog,
+                    NSApp.modalWindow == nil, !QuickLookCoordinator.shared.isVisible
+                else { return }
                 panel.makeKeyAndOrderFront(nil)
             }
         }
@@ -148,8 +163,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// A local monitor sees keys before menu dispatch (`Edit ▸ Copy`/`Paste`); returning nil swallows them.
     private func installPasteMonitor() {
-        pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
-            [weak self] event in
+        pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel?.isKeyWindow == true,
                 let character = Self.commandCharacter(from: event)
             else { return event }
@@ -258,6 +272,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide(restoreFocus: Bool) {
+        // A hide and re-show can coalesce into one SwiftUI visibility update.
+        panel?.onDismissMenu?()
         NotesPanel.refusesInheritedKey = previousOwnWindow?.isVisible != true
         panel?.orderOut(nil)
         NotesPanel.refusesInheritedKey = false
@@ -300,8 +316,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             popToRoot()
             return
         }
-        popToRootTimer = Timer.scheduledTimer(withTimeInterval: timeout.interval, repeats: false) {
-            [weak self] _ in
+        popToRootTimer = Timer.scheduledTimer(
+            withTimeInterval: timeout.interval, repeats: false
+        ) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.popToRootTimer = nil
@@ -333,13 +350,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     /// True while a hidden palette keeps its screen: a reset is pending, or a sign-in holds it.
     func consumePreservedState() -> Bool {
         if core.keeSZService.resumedEntry != nil || core.bitwardenService.resumedItem != nil {
-            queryWasPreserved = true
+            preservedFocusToken = core.palette.focusToken
             return true
         }
         guard let timer = popToRootTimer else { return core.extensions.isSigningIn }
         timer.invalidate()
         popToRootTimer = nil
-        queryWasPreserved = true
+        preservedFocusToken = core.palette.focusToken
         return true
     }
 
@@ -356,8 +373,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// Not for a dialog or a modal: hiding tears down a running command.
     func windowDidResignKey(_ notification: Notification) {
-        if core.palette.menuOpen || NSApp.keyWindow is MenuPanel { return }
         commandEscapeTap.disable()
+        if core.palette.menuOpen || NSApp.keyWindow is MenuPanel { return }
         guard isVisible, !core.isShowingDialog, !core.isCapturingSelection else { return }
         // Keep palette visible when Quick Look preview panel takes key focus.
         if QuickLookCoordinator.shared.isVisible || NSApp.keyWindow is QLPreviewPanel { return }
@@ -372,16 +389,15 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) {
         commandEscapeTap.enable()
         panel?.level = .palette
+        let token = core.palette.focusToken
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
+            guard let self, let panel = self.panel, panel.isKeyWindow,
+                self.core.palette.acceptsFocus(token)
+            else { return }
             // A re-summon leaves first responder where it was, so neither of these gets an event.
-            panel?.trackComposition()
-            if let context = panel?.fieldEditorContext {
+            panel.trackComposition()
+            if !core.palette.isComposing, let context = panel.fieldEditorContext {
                 core.inputSourceSwitcher.applySession(to: context)
-            }
-            if queryWasPreserved {
-                queryWasPreserved = false
-                panel?.selectAllFieldEditorText()
             }
         }
     }
@@ -589,25 +605,32 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         // Handled at the panel: the field editor or a missing main menu eats these first.
         panel.onCommandShortcut = { [weak self] event in
             guard let self else { return false }
-            if core.palette.mode.isNativeEditor,
-                event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter,
-                event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-                !core.palette.isComposing
-            {
-                switch core.palette.mode {
-                case .quicklinkEditor:
-                    core.quicklinkCoordinator.saveQuicklink()
-                case .snippetEditor:
-                    core.snippetCoordinator.requestSnippetSave()
-                case .eventEditor:
-                    core.calendarCoordinator.saveEvent()
-                case .customCommandEditor:
-                    core.customCommandCoordinator.saveCustomCommand()
-                case .systemsReaderSave:
-                    core.systemsReaderService.submitActiveDraft()
-                default: break
+            if event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter {
+                let marked = (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
+                let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                let handled = core.palette.routePanelReturn(
+                    markedText: marked, commandOnly: modifiers == .command, isRepeat: event.isARepeat
+                ) { [core] in
+                    switch core.palette.mode {
+                    case .quicklinkEditor:
+                        let editor = core.quicklinkCoordinator
+                        return (editor.editor?.canSave == true, { editor.saveQuicklink() })
+                    case .snippetEditor:
+                        let editor = core.snippetCoordinator
+                        return (editor.editor?.canSave == true, { editor.requestSnippetSave() })
+                    case .eventEditor:
+                        let calendar = core.calendarCoordinator
+                        return (calendar.editor?.draft.isValid == true, { calendar.saveEvent() })
+                    case .customCommandEditor:
+                        let commands = core.customCommandCoordinator
+                        return (commands.editor?.canSave == true, { commands.saveCustomCommand() })
+                    case .systemsReaderSave:
+                        let reader = core.systemsReaderService
+                        return (reader.activeDraft?.canSubmit == true, { reader.submitActiveDraft() })
+                    default: return nil
+                    }
                 }
-                return true
+                if let handled { return handled }
             }
             if core.palette.mode == .keesz,
                 core.keeSZService.isFormActive,

@@ -183,5 +183,15 @@ struct HotKeyDispatchTest {
         snippetsLoaded = true
         relaunched.applyAllowance()
         check("snippet registers once loaded", relaunchedCenter.entries[snippet.defaultsKey] != nil)
+        var expanded: [String] = []
+        relaunched.onExpandSnippet = { expanded.append($0) }
+        let registeredSnippet = relaunchedCenter.entries[snippet.defaultsKey]
+        registeredSnippet?.onKeyDown(0)
+        registeredSnippet?.onKeyUp?()
+        check("one hotkey press dispatches exactly one expansion", expanded == ["sample"])
+        snippetsLoaded = false
+        relaunched.applyAllowance()
+        registeredSnippet?.onKeyDown(0)
+        check("a queued press cannot expand a disabled snippet", expanded == ["sample"])
     }
 }

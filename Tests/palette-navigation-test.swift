@@ -25,7 +25,288 @@ struct PaletteNavigationTests {
         return vm
     }
 
+    static func focusAndSelectionOwnership() {
+        let vm = searchingLauncher()
+        vm.noteVisible(true)
+        let first = vm.focusToken
+        expect(vm.acceptsFocus(first), "first summon accepts immediate typing")
+        vm.navigationRowID = { mode, query, index in
+            mode == .launcher && query == "clipboard" && index == 3 ? "selected" : nil
+        }
+        vm.push(mode: .clipboard)
+        expect(!vm.acceptsFocus(first), "push invalidates deferred search focus")
+        let nested = vm.focusToken
+        expect(vm.pop(), "return from nested screen")
+        expect(!vm.acceptsFocus(nested), "a closed screen cannot reclaim focus")
+        expect(vm.query == "clipboard", "back restores the original query")
+        expect(vm.restoredIndex(in: ["selected", "other"]) == 0, "selection follows the surviving row ID")
+        expect(vm.restoredIndex(in: ["other"]) == nil, "removed row never activates its former neighbor")
+        vm.query = "next"
+        expect(vm.restoredIndex(in: ["selected"]) == nil, "typing releases the old identity")
+
+        let token = vm.focusToken
+        vm.menuOpen = true
+        expect(vm.keyOwner(markedText: false) == .menu && !vm.acceptsFocus(token), "menu owns input")
+        vm.menuQuery = "x"
+        expect(vm.query == "next", "menu typing leaves the underlying query alone")
+        expect(vm.keyOwner(markedText: true) == .inputMethod, "marked Return cannot invoke a menu item")
+        vm.menuOpen = false
+        vm.noteControlListOpen(true)
+        expect(vm.keyOwner(markedText: false) == .controlList, "open control list owns navigation")
+        expect(!vm.acceptsFocus(token), "pending caret work cannot steal control-list focus")
+        vm.noteControlListOpen(false)
+        vm.isComposing = true
+        expect(vm.keyOwner(markedText: false) == .inputMethod, "composition blocks row submission")
+        vm.isComposing = false
+        expect(vm.keyOwner(markedText: false) == .palette, "composition ends without a second command")
+        vm.noteVisible(false)
+        expect(!vm.acceptsFocus(token), "hidden panel refuses deferred focus")
+        vm.prepare(mode: .launcher)
+        vm.noteVisible(true)
+        expect(!vm.acceptsFocus(token) && vm.acceptsFocus(vm.focusToken), "only the fresh summon owns focus")
+        expect(
+            vm.menuQuery.isEmpty && vm.query.isEmpty && !vm.menuOpen,
+            "fresh summon has no stale menu or query")
+    }
+
+    static func deferredInputRaces() {
+        let vm = searchingLauncher()
+        vm.noteVisible(true)
+        var focuses = 0
+        vm.pendingArgumentEntryID = "A"
+        guard let first = vm.pendingArgument else { expect(false, "argument request created"); return }
+        vm.consumeArgumentRequest(first, selectedEntryID: "B", canFocus: true) { focuses += 1 }
+        expect(focuses == 0 && vm.pendingArgument == nil, "a new row never inherits deferred focus")
+        vm.pendingArgumentEntryID = "A"
+        guard let reopened = vm.pendingArgument else { expect(false, "argument request renewed"); return }
+        for request in [first, reopened, reopened] {
+            vm.consumeArgumentRequest(request, selectedEntryID: "A", canFocus: true) { focuses += 1 }
+        }
+        expect(focuses == 1 && vm.pendingArgument == nil, "only the new request focuses, and only once")
+
+        vm.prepare(mode: .ai)
+        vm.menuOpen = true
+        vm.noteMenuPresentation(generation: 4, rowID: "A")
+        let oldPresentation = vm.menuPresentationToken
+        let focus = vm.focusToken
+        vm.menuOpen = false
+        vm.noteMenuPresentation(generation: 4, rowID: "A")
+        vm.menuOpen = true
+        var updates = 0
+        var highlight = PaletteState.MenuHighlight(row: 0)
+        highlight.row = 1
+        vm.publishModelRefresh(presentation: oldPresentation, focus: focus) {
+            updates += 1
+            highlight.row = 0
+        }
+        expect(updates == 0 && highlight.row == 1, "reopening the menu retires the original refresh")
+        let presentation = vm.menuPresentationToken
+        vm.publishModelRefresh(presentation: presentation, focus: focus) {
+            updates += 1
+            highlight.row = highlight.refreshedRow(previous: ["A", "B"], current: ["B", "A"], preferred: 1)
+        }
+        expect(updates == 1 && highlight.row == 0, "current refresh follows the highlighted model ID")
+        let removed = highlight.refreshedRow(previous: ["B"], current: ["A"], preferred: 0)
+        expect(removed == -1, "a removed model cannot transfer Return to its replacement")
+        vm.prepare(mode: .ai)
+        vm.menuOpen = true
+        vm.publishModelRefresh(presentation: presentation, focus: focus) { updates += 1 }
+        expect(updates == 1, "a previous focus epoch cannot publish a refresh")
+
+        vm.prepare(mode: .launcher)
+        vm.noteMenuPresentation(generation: 10, rowID: "A")
+        vm.menuOpen = true
+        var dispatched: [String] = []
+        func dispatch(_ generation: UInt64, _ id: String) {
+            let target = vm.resolveSelection(generation: generation, rowID: id) { id }
+            if let target { dispatched.append(target) }
+        }
+        dispatch(11, "B")
+        dispatch(10, "B")
+        dispatch(11, "A")
+        dispatch(10, "A")
+        expect(dispatched == ["A"], "a filter shortcut uses only its original row and snapshot")
+        vm.menuOpen = false
+        dispatch(11, "B")
+        expect(dispatched == ["A", "B"], "closing the filter releases its stamp")
+    }
+
+    static func modelDispatchBeforeRefresh() {
+        struct Option: Identifiable, Equatable {
+            let id: String
+            let title: String
+        }
+        let vm = PaletteState()
+        let first = Option(id: "A", title: "Shared")
+        let selected = Option(id: "B", title: "Shared")
+        let replacement = Option(id: "C", title: "Shared")
+        let updated = Option(id: "B", title: "Updated")
+        let displayed = [first.id, selected.id]
+        var dispatched: [Option] = []
+        func activate(_ row: Int, visible: [String?], current: [Option]) {
+            vm.dispatchModel(at: row, displayed: visible, current: current) { dispatched.append($0) }
+        }
+
+        activate(1, visible: displayed, current: [first, selected])
+        expect(dispatched == [selected], "the displayed model dispatches exactly once")
+        activate(1, visible: displayed, current: [first, replacement])
+        expect(dispatched == [selected], "removal before refresh dispatches neither B nor its replacement")
+        activate(1, visible: displayed, current: [updated, first])
+        expect(dispatched == [selected, updated], "reorder before refresh dispatches the current B once")
+
+        dispatched.removeAll()
+        activate(0, visible: [nil, selected.id], current: [first, selected])
+        activate(0, visible: [selected.id], current: [replacement])
+        activate(-1, visible: displayed, current: [first, selected])
+        activate(0, visible: [], current: [first])
+        expect(dispatched.isEmpty, "loading, removed, cleared and non-model rows cannot select a model")
+        activate(1, visible: [nil, selected.id], current: [first, updated])
+        activate(0, visible: [selected.id], current: [first, updated])
+        expect(dispatched == [updated, updated], "filtered B works with and without the loading row")
+    }
+
+    static func modelMenuSnapshotRegression() {
+        struct Option: Identifiable, Equatable {
+            let id: String
+            let title: String
+        }
+        let vm = PaletteState()
+        let modelA = Option(id: "A", title: "Alpha")
+        let modelB = Option(id: "B", title: "Beta")
+        let updatedB = Option(id: "B", title: "Beta Updated")
+        var reads = 0
+        func readCatalog() -> [Option] {
+            reads += 1
+            return reads == 1 ? [modelB, modelA] : [modelA]
+        }
+
+        var dispatched: [Option] = []
+        var configured = 0
+        func activate(
+            _ row: Int, in rows: [PaletteState.ModelMenuRow<String>], current: [Option]
+        ) {
+            vm.dispatchModel(
+                at: row, displayed: rows, current: current,
+                selectConfigure: { configured += 1 },
+                selectModel: { dispatched.append($0) })
+        }
+
+        let initial = PaletteState.ModelMenuSnapshot(
+            options: readCatalog(), isLoading: false,
+            loadingTitle: "Loading models…", configureTitle: "Configure AI", title: \.title)
+        expect(reads == 1, "snapshot construction reads the catalog exactly once")
+        expect(
+            initial.rows == [.model("B"), .model("A")] && initial.titles == ["Beta", "Alpha"],
+            "snapshot rows and titles match the single sample order")
+        activate(0, in: initial.visibleRows { _ in true }, current: readCatalog())
+        expect(
+            reads == 2 && dispatched.isEmpty && configured == 0,
+            "activating stale displayed B against divergent live [A] dispatches nothing")
+
+        let sole = PaletteState.ModelMenuSnapshot(
+            options: [modelB], isLoading: false,
+            loadingTitle: "Loading models…", configureTitle: "Configure AI", title: \.title)
+        activate(0, in: sole.visibleRows { _ in true }, current: [])
+        expect(
+            dispatched.isEmpty && configured == 0,
+            "removed sole option B never falls back to a cached action or Configure AI")
+
+        let configureOnly = PaletteState.ModelMenuSnapshot<Option>(
+            options: [], isLoading: false,
+            loadingTitle: "Loading models…", configureTitle: "Configure AI", title: \.title)
+        expect(
+            configureOnly.rows == [.configure] && configureOnly.titles == ["Configure AI"],
+            "empty non-loading snapshot emits Configure AI explicitly")
+        activate(0, in: configureOnly.visibleRows { _ in true }, current: [modelA])
+        expect(
+            configured == 1 && dispatched.isEmpty,
+            "Configure AI dispatches configure even if live catalog gained [A]")
+
+        let loadingOnly = PaletteState.ModelMenuSnapshot<Option>(
+            options: [], isLoading: true,
+            loadingTitle: "Loading models…", configureTitle: "Configure AI", title: \.title)
+        expect(
+            loadingOnly.rows == [.loading] && loadingOnly.titles == ["Loading models…"],
+            "empty loading snapshot emits only the loading row")
+        activate(0, in: loadingOnly.visibleRows { _ in true }, current: [modelA])
+        activate(0, in: loadingOnly.visibleRows { _ in true }, current: [])
+        expect(
+            configured == 1 && dispatched.isEmpty,
+            "loading row never dispatches a model or Configure AI")
+
+        let loadingWithModels = PaletteState.ModelMenuSnapshot(
+            options: [modelB, modelA], isLoading: true,
+            loadingTitle: "Loading models…", configureTitle: "Configure AI", title: \.title)
+        let allRows = loadingWithModels.visibleRows { _ in true }
+        activate(0, in: allRows, current: [modelA, updatedB])
+        expect(dispatched.isEmpty && configured == 1, "loading prefix row is ignored")
+        activate(1, in: allRows, current: [modelA, updatedB])
+        expect(dispatched == [updatedB], "reordering [B, A] -> [A, B] dispatches current B once")
+
+        let betaOnly = loadingWithModels.visibleRows { $0.contains("Beta") }
+        let loadingMatch = loadingWithModels.visibleRows { $0.contains("Loading") }
+        expect(
+            betaOnly == [.model("B")] && loadingMatch == [.loading],
+            "filtering keeps titles and row identities aligned")
+        activate(0, in: loadingMatch, current: [modelA, updatedB])
+        activate(0, in: betaOnly, current: [modelA, updatedB])
+        expect(dispatched == [updatedB, updatedB], "filtered model row dispatches current B once")
+
+        var highlight = PaletteState.MenuHighlight(row: 0)
+        highlight.row = 0
+        expect(
+            highlight.refreshedRow(
+                previous: loadingOnly.visibleIDs { _ in true },
+                current: initial.visibleIDs { _ in true }, preferred: 1) == 1,
+            "refreshing from loading row adopts preferred model row")
+        expect(
+            highlight.refreshedRow(
+                previous: configureOnly.visibleIDs { _ in true },
+                current: initial.visibleIDs { _ in true }, preferred: 0) == 0,
+            "refreshing from Configure AI adopts preferred model row")
+        expect(
+            highlight.refreshedRow(
+                previous: sole.visibleIDs { _ in true },
+                current: [modelA.id], preferred: 0) == -1,
+            "refreshing away from removed B never selects replacement A")
+    }
+
+    static func formDispatch() {
+        let vm = PaletteState()
+        vm.prepare(mode: .snippetEditor)
+        vm.noteVisible(true)
+        var submissions = 0
+        func submit(enabled: Bool, marked: Bool = false, repeating: Bool = false) -> Bool? {
+            vm.routePanelReturn(markedText: marked, commandOnly: true, isRepeat: repeating) {
+                (enabled, { submissions += 1 })
+            }
+        }
+        expect(submit(enabled: false) == true && submissions == 0, "disabled save is swallowed")
+        expect(submit(enabled: true, marked: true) == false && submissions == 0, "IME owns Return")
+        expect(submit(enabled: true, repeating: true) == true && submissions == 0, "repeat does not submit")
+        expect(submit(enabled: true) == true && submissions == 1, "enabled save is dispatched once")
+
+        var moves: [Bool] = []
+        func tab(_ backwards: Bool, marked: Bool = false) -> Bool {
+            vm.routeTab(markedText: marked, backwards: backwards) { moves.append($0) }
+        }
+        expect(tab(false) && tab(true), "Tab and Shift-Tab reach the form")
+        vm.noteControlListOpen(true)
+        expect(tab(false) && submit(enabled: true) == false, "control list takes precedence")
+        vm.noteControlListOpen(false)
+        vm.menuOpen = true
+        expect(tab(true) && submit(enabled: true) == true, "menu consumes form keys")
+        vm.menuOpen = false
+        expect(!tab(false, marked: true), "marked text leaves Tab to the input method")
+        expect(moves == [false, true] && submissions == 1, "no extra traversal or submission")
+    }
+
     static func main() {
+        focusAndSelectionOwnership()
+        deferredInputRaces()
+        modelDispatchBeforeRefresh()
+        modelMenuSnapshotRegression()
+        formDispatch()
         openingDisarmed()
         deliberateMovementArms()
         scrollingDisarms()
