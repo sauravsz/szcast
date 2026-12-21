@@ -94,10 +94,7 @@ struct RootPaletteView: View {
                 coordinator: core.snippetCoordinator, openMenuCorner: menuCorner,
                 openInputMenu: openInputOptions)
         case .emoji:
-            return EmojiScreen(
-                index: emojiIndex, frequent: frequentEmoji, pinned: core.pinnedEmoji, core: core, vm: vm,
-                tone: settings.emojiSkinTone, defaultColumns: settings.emojiGridColumns,
-                openActions: openActions)
+            return makeEmojiScreen()
         case .fileSearch:
             return FileSearchScreen(
                 session: fileSearch, core: core, vm: vm, openActions: openActions)
@@ -312,10 +309,30 @@ struct RootPaletteView: View {
         return (launcher, index)
     }
 
+    private func makeEmojiScreen() -> EmojiScreen {
+        EmojiScreen(
+            index: emojiIndex, frequent: frequentEmoji, pinned: core.pinnedEmoji, core: core, vm: vm,
+            tone: settings.emojiSkinTone, defaultColumns: settings.emojiGridColumns,
+            openActions: openActions,
+            commitSelection: commitEmojiSelection)
+    }
+
     private func commitLauncherSelection(_ index: Int) {
         guard vm.mode == .launcher else { return }
         let launcher = makeLauncherScreen(snapshotGeneration: snapshotCoordinator.tracker.current.generation)
         let input = snapshotInput(for: launcher)
+        snapshotCoordinator.tracker.commitSelection(
+            index: index,
+            mode: input.mode,
+            query: input.query,
+            filter: input.filter,
+            rowIDs: input.rowIDs)
+    }
+
+    private func commitEmojiSelection(_ index: Int) {
+        guard vm.mode == .emoji else { return }
+        let emoji = makeEmojiScreen()
+        let input = snapshotInput(for: emoji)
         snapshotCoordinator.tracker.commitSelection(
             index: index,
             mode: input.mode,
@@ -705,11 +722,17 @@ struct RootPaletteView: View {
             .onChange(of: snapshotInput) { _, _ in
                 let previousMenuGen = snapshotCoordinator.menuSnapshotGeneration
                 let resolution = reconcileSnapshot(screen: screen)
-                if openMenu == .actions, selectedWidgetSlot == nil,
-                   previousMenuGen != resolution.snapshot.generation
-                {
+                let isStampedOpenWith: Bool
+                if case .openWith = openMenu, snapshotCoordinator.menuActionStamp != nil {
+                    isStampedOpenWith = true
+                } else {
+                    isStampedOpenWith = false
+                }
+                let shouldCloseMenu = (openMenu == .actions && selectedWidgetSlot == nil) || isStampedOpenWith
+                if shouldCloseMenu, previousMenuGen != resolution.snapshot.generation {
                     closeMenus()
                 }
+                vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
             }
             .onChange(of: vm.selection) { _, newSelection in
                 let input = self.snapshotInput(for: screen)
@@ -771,7 +794,6 @@ struct RootPaletteView: View {
                         return
                     }
                 }
-                land(restoringSelection: true)
                 if vm.mode == .emoji { scheduleEmojiAISearch() }
                 if vm.mode == .fileSearch { fileSearch.search(vm.query, filter: vm.fileSearchFilter) }
                 if vm.mode == .launcher { core.fileSearchCoordinator.searchFromLauncher(vm.query) }
@@ -782,7 +804,7 @@ struct RootPaletteView: View {
                 if vm.mode == .extensionCommand, let handler = extensionScreen.searchTextHandler {
                     extensions.dispatch(handler: handler, arguments: [vm.query])
                 }
-                reconcileSnapshot(screen: screen, forceLanding: true, restoringSelection: true)
+                land(restoringSelection: true)
             }
             // Anything typed while the command was still starting predates its handler.
             .onChange(of: extensionScreen.searchTextHandler) { previous, handler in
@@ -795,9 +817,8 @@ struct RootPaletteView: View {
             // The filter is part of the query, so narrowing re-runs it rather than thinning rows.
             .onChange(of: vm.fileSearchFilter) {
                 guard vm.mode == .fileSearch else { return }
-                land()
                 fileSearch.search(vm.query, filter: vm.fileSearchFilter)
-                reconcileSnapshot(screen: screen, forceLanding: true)
+                land()
             }
             .onChange(of: vm.mode) {
                 vm.clipboardFilter = .all
@@ -806,7 +827,6 @@ struct RootPaletteView: View {
                 if vm.mode != .emoji { vm.emojiShowingAIResults = false }
                 vm.emojiGridColumnsOverride = nil
                 if menuOpen { closeMenus() }
-                land(restoringSelection: true)
                 searchFocused = !screen.hidesSearchField
                 if vm.mode != .uninstall { uninstall.cancel() }
                 // Entering with no query is the blank screen's own request for recents.
@@ -836,7 +856,7 @@ struct RootPaletteView: View {
                 if vm.mode != .extensionCommand, extensions.running != nil {
                     Task { await extensions.stop() }
                 }
-                reconcileSnapshot(screen: screen, forceLanding: true, restoringSelection: true)
+                land(restoringSelection: true)
             }
             // `prepare` may change nothing else, so this still lands the list as freshly opened.
             .onChange(of: vm.resetToken) {
@@ -910,6 +930,7 @@ struct RootPaletteView: View {
             // Several paths flip `paletteIsCollapsed`, so resize the window to match.
             .onChange(of: core.paletteCoordinator.paletteIsCollapsed) {
                 resetCompactSelection()
+                vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
                 core.paletteCoordinator.syncPaletteSize()
                 reconcileSnapshot(screen: screen, forceLanding: true)
             }
@@ -1816,7 +1837,7 @@ struct RootPaletteView: View {
         guard menuOpen, let content = menuContent else { return }
         let next =
             content.preferredSelection
-            ?? (0..<content.rowCount).first(where: content.isSelectable) ?? 0
+            ?? (0..<content.rowCount).first(where: content.isSelectable) ?? -1
         menuHighlight.row = next
         syncMenuPanel(presenting: false)
     }

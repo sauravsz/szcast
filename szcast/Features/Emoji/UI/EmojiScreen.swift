@@ -10,6 +10,7 @@ struct EmojiScreen: PaletteScreen {
     let tone: EmojiSkinTone
     let defaultColumns: EmojiGridColumns
     let openActions: () -> Void
+    var commitSelection: ((Int) -> Void)?
 
     private var columns: EmojiGridColumns {
         vm.emojiGridColumnsOverride ?? defaultColumns
@@ -39,8 +40,25 @@ struct EmojiScreen: PaletteScreen {
             learningContext: core.currentLearningContext())
     }
 
+    /// Section-scoped row identity so duplicate glyphs across Pinned / Frequently Used / category
+    /// never collapse onto `firstIndex(of:)` during snapshot reconciliation.
+    struct Row: Identifiable {
+        let id: String
+        let entry: EmojiEntry
+    }
+
+    static func rowID(sectionID: String, glyph: String) -> String {
+        "\(sectionID)\u{1}\(glyph)"
+    }
+
     /// Flat grid order across sections — what the selection indexes.
-    var rows: [EmojiEntry] { sections.flatMap(\.entries) }
+    var rows: [Row] {
+        sections.flatMap { section in
+            section.entries.map { entry in
+                Row(id: Self.rowID(sectionID: section.id, glyph: entry.glyph), entry: entry)
+            }
+        }
+    }
 
     var primaryActionTitle: String {
         core.settings.emojiPrimaryAction == .paste
@@ -50,7 +68,7 @@ struct EmojiScreen: PaletteScreen {
 
     private func entry(at selection: Int) -> EmojiEntry? {
         let rows = rows
-        return rows.indices.contains(selection) ? rows[selection] : nil
+        return rows.indices.contains(selection) ? rows[selection].entry : nil
     }
 
     func actions(at selection: Int) -> PopoverMenuContent? {
@@ -129,15 +147,8 @@ struct EmojiScreen: PaletteScreen {
     }
 
     func frequentlyUsedChanged(from old: [String], to new: [String]) {
-        guard isBrowsing else { return }
-        let start: Int
-        switch vm.emojiCategoryFilter {
-        case .all: start = visiblePins.count
-        case .frequentlyUsed: start = 0
-        case .pinned, .category: return
-        }
-        vm.selection = EmojiGridGeometry.selection(
-            vm.selection, afterSectionAt: start, changesFrom: old, to: new)
+        // PaletteSnapshotTracker owns selection reconciliation using section-scoped row IDs;
+        // raw index writes here race with snapshot reconciliation.
     }
 
     /// One visual row vertically, spilling into the neighbour by column; one cell horizontally.
@@ -197,15 +208,15 @@ struct EmojiScreen: PaletteScreen {
 
     private func togglePin(_ entry: EmojiEntry) {
         let position = visiblePins.firstIndex(of: entry.glyph)
+        let shouldSelectNeighbor = position != nil && pinsLeadGrid && vm.selection == position
         pinned.toggle(entry.glyph)
-        if let position, pinsLeadGrid, vm.selection == position {
-            // The neighbour sliding into the slot takes the selection, not the catalog copy.
-            vm.selection = EmojiGridGeometry.selectionAfterRemovingPin(
+        if shouldSelectNeighbor, let position {
+            // Keep selection on the neighbor taking the vacated slot rather than jumping to index 0
+            // or following the item into the catalog (docs/features/emoji.md).
+            let nextIndex = EmojiGridGeometry.selectionAfterRemovingPin(
                 at: position, remainingCount: visiblePins.count)
-        } else if isBrowsing, vm.emojiCategoryFilter == .all {
-            vm.selection = max(vm.selection + (position == nil ? 1 : -1), 0)
-        } else if vm.emojiCategoryFilter == .pinned {
-            vm.selection = min(vm.selection, max(rows.count - 1, 0))
+            vm.selection = nextIndex
+            commitSelection?(nextIndex)
         }
     }
 
@@ -215,7 +226,6 @@ struct EmojiScreen: PaletteScreen {
             pins.indices.contains(position + delta)
         else { return }
         pinned.swap(entry.glyph, with: pins[position + delta])
-        if pinsLeadGrid, vm.selection == position { vm.selection = position + delta }
     }
 }
 

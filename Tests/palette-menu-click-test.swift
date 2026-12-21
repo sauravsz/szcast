@@ -9,9 +9,15 @@ final class PaletteState {
     var isComposing = false
     var searchFieldFrame = CGRect.zero
     var mode = PaletteMode.launcher
+    var disarmCount = 0
+    var lastDisarmPointer: CGPoint?
+    var pointerMoveCount = 0
 
-    func notePointerMoved(to: CGPoint) {}
-    func disarmHoverHighlight(pointerAt: CGPoint) {}
+    func notePointerMoved(to: CGPoint) { pointerMoveCount += 1 }
+    func disarmHoverHighlight(pointerAt point: CGPoint) {
+        disarmCount += 1
+        lastDisarmPointer = point
+    }
     func noteCommandHeld(_ held: Bool) {}
     func noteCommandChord() {}
     func noteWidgetModifiers(optionCommand: Bool) {}
@@ -184,6 +190,47 @@ struct PaletteMenuClickTests {
 
         field.isEditable = true
         boundaryArrows(in: panel, field: field)
+
+        // Stationary pointer: scroll wheel and keyDown disarm hover; mouseMoved never disarms.
+        let disarmsBefore = state.disarmCount
+        let movesBefore = state.pointerMoveCount
+        if let scroll = CGEvent(
+            scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -12, wheel2: 0, wheel3: 0),
+            let event = NSEvent(cgEvent: scroll)
+        {
+            state.mode = .launcher
+            panel.sendEvent(event)
+            check(
+                state.disarmCount == disarmsBefore + 1,
+                "scrolling disarms hover highlight under a stationary pointer")
+        } else {
+            check(false, "scroll event creation for hover disarm")
+        }
+        if let moved = NSEvent.mouseEvent(
+            with: .mouseMoved, location: CGPoint(x: 60, y: 60), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, eventNumber: 2, clickCount: 0, pressure: 0)
+        {
+            panel.sendEvent(moved)
+            check(
+                state.pointerMoveCount == movesBefore + 1 && state.disarmCount == disarmsBefore + 1,
+                "pointer movement notifies hover arming without disarming")
+        } else {
+            check(false, "mouseMoved event creation")
+        }
+        if let keyDown = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+            context: nil, characters: "a", charactersIgnoringModifiers: "a",
+            isARepeat: false, keyCode: 0)
+        {
+            panel.sendEvent(keyDown)
+            check(
+                state.disarmCount == disarmsBefore + 2,
+                "keyDown disarms hover highlight under a stationary pointer")
+        } else {
+            check(false, "keyDown event creation for hover disarm")
+        }
 
         let hosting = NSHostingView(
             rootView: ScrollView {

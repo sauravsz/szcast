@@ -141,6 +141,18 @@ struct EmojiGridView: View {
     let onActivate: () -> Void
     let onActions: (Int) -> Void
 
+    private func rowEntries(in section: EmojiGridSection, row: Int) -> ArraySlice<EmojiEntry> {
+        let start = min(row * columns.rawValue, section.entries.count)
+        let end = min(start + columns.rawValue, section.entries.count)
+        return section.entries[start..<end]
+    }
+
+    /// Includes column count and row glyph signature so relayouts never leak `@State hoveredColumn`.
+    private func rowID(sectionID: String, row: Int, entries: ArraySlice<EmojiEntry>) -> String {
+        let signature = entries.map(\.glyph).joined(separator: "\u{1}")
+        return "\(sectionID)-c\(columns.rawValue)-row-\(row)-\(signature)"
+    }
+
     /// Headers + rows in visible order; rows are the scroll targets. docs/features/emoji.md
     private var items: [EmojiGridItem] {
         var items: [EmojiGridItem] = []
@@ -153,12 +165,13 @@ struct EmojiGridView: View {
             var row = 0
             while offset < section.entries.count {
                 let end = min(offset + columns.rawValue, section.entries.count)
+                let slice = section.entries[offset..<end]
                 items.append(
                     .row(
                         EmojiGridRow(
-                            id: section.id + "-row-\(row)",
+                            id: rowID(sectionID: section.id, row: row, entries: slice),
                             start: section.start + offset,
-                            entries: section.entries[offset..<end],
+                            entries: slice,
                             isLastInSection: end == section.entries.count)))
                 offset = end
                 row += 1
@@ -172,11 +185,16 @@ struct EmojiGridView: View {
         guard let section = sections.last(where: { selection >= $0.start }),
             selection - section.start < section.entries.count
         else { return nil }
-        return section.id + "-row-\((selection - section.start) / columns.rawValue)"
+        let row = (selection - section.start) / columns.rawValue
+        return rowID(sectionID: section.id, row: row, entries: rowEntries(in: section, row: row))
     }
 
     /// First grid row; selecting into it restores the origin instead, so its header shows.
-    private var firstRowID: String? { sections.first.map { $0.id + "-row-0" } }
+    private var firstRowID: String? {
+        sections.first.map { section in
+            rowID(sectionID: section.id, row: 0, entries: rowEntries(in: section, row: 0))
+        }
+    }
 
     var body: some View {
         let items = items
@@ -305,6 +323,7 @@ private struct EmojiGridRowView: View {
             }
         }
         .onChange(of: palette.hoverDisarmToken) { hoveredColumn = nil }
+        .onChange(of: row.id) { hoveredColumn = nil }
     }
 
     /// Point → column, rejecting the gap between cells and empty slots in a partial row.

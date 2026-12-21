@@ -745,7 +745,10 @@ struct LauncherScreen: PaletteScreen {
     private func reorderedEntryRows() -> [Row] {
         let ordered = reorderedResults()
         let pinned = reorderedFavorites(in: ordered)
-        return pinned.map(Row.init) + ordered.entries.dropFirst(ordered.favoriteCount).map(Row.entry)
+        return pinned.map(Row.init)
+            + ordered.entries.dropFirst(ordered.favoriteCount).map(Row.entry)
+            + files.map(Row.file)
+            + fallbacks.map { Row.fallback($0.fallback, $0.entry) }
     }
 
     private func reorderedFavorites(in ordered: AppIndex.Results) -> [FavoritesStore.Item] {
@@ -850,7 +853,9 @@ struct LauncherScreen: PaletteScreen {
         guard !fallbacks.isEmpty else { return nil }
         return LauncherList.FallbackSection(
             title: Fallback.sectionTitle(query: snapshotQuery),
-            entries: fallbacks.map(\.entry),
+            entries: fallbacks.map {
+                LauncherList.FallbackSection.Entry(id: $0.fallback.id, app: $0.entry)
+            },
             onActivate: { index in
                 guard fallbacks.indices.contains(index) else { return }
                 _ = activate(stamp: stamp(forRowID: "fallback-" + fallbacks[index].fallback.id))

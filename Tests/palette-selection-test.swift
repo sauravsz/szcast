@@ -416,6 +416,8 @@ struct PaletteRowIndexTests {
 
         expectActivationStampValidation()
         expectSurvivingIDReselection()
+        expectSectionScopedDuplicateEmojiIDs()
+        expectEmptyToLateResultsTransition()
         expectScriptedReplayAndPendingRemovedReturn()
         expectRapid100ChangeStress()
 
@@ -512,6 +514,198 @@ struct PaletteRowIndexTests {
         expect(
             afterClipRemoval.selectedIndex == 2 && afterClipRemoval.selectedRowID == "clip-3",
             "reconcile: removing selected row respects non-zero landingSelection")
+    }
+
+    static func expectSectionScopedDuplicateEmojiIDs() {
+        func scoped(_ section: String, _ glyph: String) -> String { "\(section)\u{1}\(glyph)" }
+
+        // Baseline: raw duplicate glyph IDs collapse onto firstIndex(of:), jumping to Pinned.
+        var rawTracker = PaletteSnapshotTracker()
+        _ = rawTracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: ["😀", "🎉", "😀", "🚀", "😀"], currentSelection: 0, landingSelection: 0)
+        rawTracker.noteSelection(index: 4)
+        let rawAfterPin = rawTracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: ["😀", "🎉", "🚀", "😀", "🚀", "😀"], currentSelection: 4, landingSelection: 0)
+        expect(
+            rawAfterPin.selectedIndex == 0,
+            "emoji dup-id: raw glyph IDs jump from catalog index 4 to pinned index 0")
+
+        // Fixed: section-scoped IDs keep the selected occurrence through pin/reorder/remove.
+        var tracker = PaletteSnapshotTracker()
+        let initial = tracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: [
+                scoped("Pinned", "😀"),
+                scoped("Pinned", "🎉"),
+                scoped("Frequently Used", "😀"),
+                scoped("Smileys & People", "🚀"),
+                scoped("Smileys & People", "😀"),
+            ],
+            currentSelection: 0, landingSelection: 0)
+        expect(initial.selectedIndex == 0, "emoji scoped: initial selection lands at index 0")
+
+        // Select catalog occurrence of 😀 (index 4), then pin 🚀 above it.
+        tracker.noteSelection(index: 4)
+        expect(
+            tracker.selectedRowID == scoped("Smileys & People", "😀"),
+            "emoji scoped: tracks catalog occurrence of duplicate glyph")
+        let afterPin = tracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: [
+                scoped("Pinned", "😀"),
+                scoped("Pinned", "🎉"),
+                scoped("Pinned", "🚀"),
+                scoped("Frequently Used", "😀"),
+                scoped("Smileys & People", "🚀"),
+                scoped("Smileys & People", "😀"),
+            ],
+            currentSelection: 4, landingSelection: 0)
+        expect(
+            afterPin.selectedIndex == 5
+                && afterPin.selectedRowID == scoped("Smileys & People", "😀")
+                && afterPin.preservedSelection,
+            "emoji scoped: pinning another glyph keeps selection on catalog occurrence at index 5")
+
+        // Reorder Pinned while pinned 😀 is selected: follows 😀 to index 1.
+        tracker.noteSelection(index: 0)
+        let afterSwap = tracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: [
+                scoped("Pinned", "🎉"),
+                scoped("Pinned", "😀"),
+                scoped("Pinned", "🚀"),
+                scoped("Frequently Used", "😀"),
+                scoped("Smileys & People", "🚀"),
+                scoped("Smileys & People", "😀"),
+            ],
+            currentSelection: 0, landingSelection: 0)
+        expect(
+            afterSwap.selectedIndex == 1
+                && afterSwap.selectedRowID == scoped("Pinned", "😀")
+                && afterSwap.preservedSelection,
+            "emoji scoped: movePin swap follows Pinned😀 from 0 to 1")
+
+        // Unpin selected Pinned😀 while Frequently Used😀 and catalog😀 remain: must not jump to them.
+        let pendingPinnedStamp = afterSwap.snapshot.stamp(at: afterSwap.selectedIndex)
+        let afterUnpin = tracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: [
+                scoped("Pinned", "🎉"),
+                scoped("Pinned", "🚀"),
+                scoped("Frequently Used", "😀"),
+                scoped("Smileys & People", "🚀"),
+                scoped("Smileys & People", "😀"),
+            ],
+            currentSelection: 1, landingSelection: 0)
+        expect(
+            afterUnpin.selectedIndex == 0
+                && afterUnpin.selectedRowID == scoped("Pinned", "🎉")
+                && !afterUnpin.preservedSelection,
+            "emoji scoped: unpinning Pinned😀 lands on landing policy instead of catalog copy")
+        if let pendingPinnedStamp {
+            expect(
+                afterUnpin.snapshot.validatedIndex(for: pendingPinnedStamp) == nil,
+                "emoji scoped: stale stamp for unpinned Pinned😀 never redirects to other sections")
+        }
+
+        // Unpinning a selected middle or last pin keeps selection on the neighbor taking its slot.
+        let pinThree = [scoped("Pinned", "🎉"), scoped("Pinned", "😀"), scoped("Pinned", "🚀")]
+        var pinTracker = PaletteSnapshotTracker()
+        _ = pinTracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: pinThree + [scoped("Smileys & People", "😀")],
+            currentSelection: 0, landingSelection: 0)
+        let afterRemoveMiddle = [scoped("Pinned", "🎉"), scoped("Pinned", "🚀")]
+        let middleNeighbor = EmojiGridGeometry.selectionAfterRemovingPin(
+            at: 1, remainingCount: afterRemoveMiddle.count)
+        pinTracker.commitSelection(
+            index: middleNeighbor, mode: "emoji", query: "", filter: "all",
+            rowIDs: afterRemoveMiddle + [scoped("Smileys & People", "😀")])
+        let reconciledMiddle = pinTracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: afterRemoveMiddle + [scoped("Smileys & People", "😀")],
+            currentSelection: middleNeighbor, landingSelection: 0)
+        expect(
+            reconciledMiddle.selectedIndex == 1
+                && reconciledMiddle.selectedRowID == scoped("Pinned", "🚀"),
+            "emoji scoped: unpinning middle pin commits neighbor at slot 1")
+        let afterRemoveLast = [scoped("Pinned", "🎉")]
+        let lastNeighbor = EmojiGridGeometry.selectionAfterRemovingPin(
+            at: 1, remainingCount: afterRemoveLast.count)
+        pinTracker.commitSelection(
+            index: lastNeighbor, mode: "emoji", query: "", filter: "all",
+            rowIDs: afterRemoveLast + [scoped("Smileys & People", "😀")])
+        let reconciledLast = pinTracker.reconcile(
+            mode: "emoji", query: "", filter: "all",
+            rowIDs: afterRemoveLast + [scoped("Smileys & People", "😀")],
+            currentSelection: lastNeighbor, landingSelection: 0)
+        expect(
+            reconciledLast.selectedIndex == 0
+                && reconciledLast.selectedRowID == scoped("Pinned", "🎉"),
+            "emoji scoped: unpinning last pin commits previous neighbor at slot 0")
+    }
+
+    static func expectEmptyToLateResultsTransition() {
+        var tracker = PaletteSnapshotTracker()
+
+        // Non-empty -> empty clears selectedRowID and bumps generation.
+        _ = tracker.reconcile(
+            mode: "fileSearch", query: "ce", filter: "all",
+            rowIDs: ["file-ce-1"], currentSelection: 0, landingSelection: 0)
+        let empty = tracker.reconcile(
+            mode: "fileSearch", query: "cedar", filter: "all",
+            rowIDs: [], currentSelection: 0, landingSelection: 0)
+        expect(
+            empty.selectedIndex == 0 && empty.selectedRowID == nil
+                && !empty.preservedSelection && empty.generationChanged,
+            "empty->late: empty results clear selectedRowID and bump generation")
+
+        // Staying empty with same context keeps generation stable.
+        let stillEmpty = tracker.reconcile(
+            mode: "fileSearch", query: "cedar", filter: "all",
+            rowIDs: [], currentSelection: 0, landingSelection: 0)
+        expect(
+            stillEmpty.selectedIndex == 0 && stillEmpty.selectedRowID == nil
+                && !stillEmpty.generationChanged,
+            "empty->late: unchanged empty snapshot keeps generation steady")
+
+        // Late results arrive for the same (mode, query, filter).
+        let late = tracker.reconcile(
+            mode: "fileSearch", query: "cedar", filter: "all",
+            rowIDs: ["file-late-1", "file-late-2"], currentSelection: 0, landingSelection: 0)
+        expect(
+            late.selectedIndex == 0 && late.selectedRowID == "file-late-1"
+                && !late.preservedSelection && late.generationChanged,
+            "empty->late: late arrival selects row 0 and bumps generation")
+
+        // Empty -> late with non-zero landingSelection honors landing index.
+        var landingTracker = PaletteSnapshotTracker()
+        _ = landingTracker.reconcile(
+            mode: "clipboard", query: "", filter: "all",
+            rowIDs: [], currentSelection: 0, landingSelection: 1)
+        let lateWithLanding = landingTracker.reconcile(
+            mode: "clipboard", query: "", filter: "all",
+            rowIDs: ["pin-1", "clip-1", "clip-2"], currentSelection: 0, landingSelection: 1)
+        expect(
+            lateWithLanding.selectedIndex == 1 && lateWithLanding.selectedRowID == "clip-1"
+                && lateWithLanding.generationChanged,
+            "empty->late: late arrival honors non-zero landingSelection")
+
+        // Stamp from earlier late batch is rejected after clearing to empty and receiving new results.
+        let firstLateStamp = late.snapshot.stamp(at: 0)
+        _ = tracker.reconcile(
+            mode: "fileSearch", query: "cedar", filter: "all",
+            rowIDs: [], currentSelection: 0, landingSelection: 0)
+        let secondLate = tracker.reconcile(
+            mode: "fileSearch", query: "cedar", filter: "all",
+            rowIDs: ["file-late-1", "file-late-3"], currentSelection: 0, landingSelection: 0)
+        if let firstLateStamp {
+            expect(
+                secondLate.snapshot.validatedIndex(for: firstLateStamp) == nil,
+                "empty->late: stamp from previous late batch fails validation after empty reset")
+        }
     }
 
     static func expectScriptedReplayAndPendingRemovedReturn() {

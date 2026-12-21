@@ -77,6 +77,7 @@ struct FileSearchSessionTests {
         await exactRootWorksWithoutASnapshot()
         await filterChangeRerunsTheQuery()
         await staleCompletionsNeverSurfaceForWrongQueryOrFilter()
+        await emptyToLateResultsTransition()
         await cancelAndReopenWithFilterIsolation()
         await rapid109TransitionsZeroStaleRows()
 
@@ -316,6 +317,35 @@ struct FileSearchSessionTests {
         expect(session.results(for: "cedar").isEmpty, "backspace retires cedar from results(for:)")
         await waitUntil { session.state == .ready }
         expect(session.results(for: "ce").first?.name == "ce", "settled backspace query publishes ce")
+    }
+
+    static func emptyToLateResultsTransition() async {
+        let probe = FileSearchProbe(pausing: "late-query")
+        let session = FileSearchSession { query, filter in
+            query == "no-match" ? [] : await probe.search(query: query, filter: filter)
+        }
+
+        // Start a search that returns no immediate hits while pending, then lands late.
+        session.search("late-query")
+        expect(session.results.isEmpty, "pending query starts with empty results")
+        guard await probe.waitUntilPaused() else { return expect(false, "late-query starts") }
+        expect(session.results(for: "late-query").isEmpty, "still empty before late completion")
+
+        await probe.resumePausedSearch()
+        await waitUntil { session.state == .ready }
+        expect(
+            session.results(for: "late-query").map(\.name) == ["late-query"],
+            "late completion publishes matching row for active query")
+        expect(
+            session.results(for: "late-query", filter: .documents).isEmpty,
+            "late completion stays isolated to requested filter")
+
+        // A subsequent empty result set on the same session clears the previous rows cleanly.
+        session.search("no-match")
+        await waitUntil { session.state == .ready }
+        expect(
+            session.results.isEmpty && session.results(for: "no-match").isEmpty,
+            "empty completion on same session clears previous rows")
     }
 
     static func cancelAndReopenWithFilterIsolation() async {
