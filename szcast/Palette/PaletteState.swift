@@ -399,7 +399,7 @@ final class PaletteState {
     }
 
     func dispatchModel<Option: Identifiable>(
-        at row: Int, displayed: [ModelMenuRow<Option.ID>], current: [Option],
+        at row: Int, displayed: [ModelMenuRow<Option.ID>], current: () -> [Option],
         selectConfigure: () -> Void, selectModel: (Option) -> Void
     ) {
         guard displayed.indices.contains(row) else { return }
@@ -409,7 +409,7 @@ final class PaletteState {
         case .configure:
             selectConfigure()
         case .model(let id):
-            guard let option = current.first(where: { $0.id == id }) else { return }
+            guard let option = current().first(where: { $0.id == id }) else { return }
             selectModel(option)
         }
     }

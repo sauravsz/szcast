@@ -391,6 +391,8 @@ run palette-escape-test    Szcast/Palette/PaletteMode.swift \
                            Szcast/Features/CustomCommands/Model/CustomCommand.swift
 run palette-navigation-test Szcast/Palette/PaletteState.swift \
                            Szcast/Palette/PaletteMode.swift \
+                           Szcast/Palette/ActionMenuSearchQuery.swift \
+                           Szcast/Features/Launcher/Model/SearchRelevance.swift \
                            Szcast/Palette/HoverArming.swift \
                            Szcast/Features/Emoji/Model/EmojiCatalog.swift \
                            Szcast/Features/Clipboard/Model/ClipboardStore.swift \

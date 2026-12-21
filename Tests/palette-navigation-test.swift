@@ -183,7 +183,7 @@ struct PaletteNavigationTests {
         var dispatched: [Option] = []
         var configured = 0
         func activate(
-            _ row: Int, in rows: [PaletteState.ModelMenuRow<String>], current: [Option]
+            _ row: Int, in rows: [PaletteState.ModelMenuRow<String>], current: () -> [Option]
         ) {
             vm.dispatchModel(
                 at: row, displayed: rows, current: current,
@@ -198,7 +198,7 @@ struct PaletteNavigationTests {
         expect(
             initial.rows == [.model("B"), .model("A")] && initial.titles == ["Beta", "Alpha"],
             "snapshot rows and titles match the single sample order")
-        activate(0, in: initial.visibleRows { _ in true }, current: readCatalog())
+        activate(0, in: initial.visibleRows { _ in true }, current: { readCatalog() })
         expect(
             reads == 2 && dispatched.isEmpty && configured == 0,
             "activating stale displayed B against divergent live [A] dispatches nothing")
@@ -206,7 +206,7 @@ struct PaletteNavigationTests {
         let sole = PaletteState.ModelMenuSnapshot(
             options: [modelB], isLoading: false,
             loadingTitle: "Loading models…", configureTitle: "Configure AI", title: \.title)
-        activate(0, in: sole.visibleRows { _ in true }, current: [])
+        activate(0, in: sole.visibleRows { _ in true }, current: { [] })
         expect(
             dispatched.isEmpty && configured == 0,
             "removed sole option B never falls back to a cached action or Configure AI")
@@ -217,10 +217,14 @@ struct PaletteNavigationTests {
         expect(
             configureOnly.rows == [.configure] && configureOnly.titles == ["Configure AI"],
             "empty non-loading snapshot emits Configure AI explicitly")
-        activate(0, in: configureOnly.visibleRows { _ in true }, current: [modelA])
+        var configureCatalogReads = 0
+        activate(0, in: configureOnly.visibleRows { _ in true }, current: {
+            configureCatalogReads += 1
+            return [modelA]
+        })
         expect(
-            configured == 1 && dispatched.isEmpty,
-            "Configure AI dispatches configure even if live catalog gained [A]")
+            configured == 1 && dispatched.isEmpty && configureCatalogReads == 0,
+            "Configure AI dispatches configure without reading live modelOptions")
 
         let loadingOnly = PaletteState.ModelMenuSnapshot<Option>(
             options: [], isLoading: true,
@@ -228,29 +232,48 @@ struct PaletteNavigationTests {
         expect(
             loadingOnly.rows == [.loading] && loadingOnly.titles == ["Loading models…"],
             "empty loading snapshot emits only the loading row")
-        activate(0, in: loadingOnly.visibleRows { _ in true }, current: [modelA])
-        activate(0, in: loadingOnly.visibleRows { _ in true }, current: [])
+        var loadingCatalogReads = 0
+        activate(0, in: loadingOnly.visibleRows { _ in true }, current: {
+            loadingCatalogReads += 1
+            return [modelA]
+        })
+        activate(0, in: loadingOnly.visibleRows { _ in true }, current: {
+            loadingCatalogReads += 1
+            return []
+        })
         expect(
-            configured == 1 && dispatched.isEmpty,
-            "loading row never dispatches a model or Configure AI")
+            configured == 1 && dispatched.isEmpty && loadingCatalogReads == 0,
+            "loading row never dispatches or reads live modelOptions")
 
         let loadingWithModels = PaletteState.ModelMenuSnapshot(
             options: [modelB, modelA], isLoading: true,
             loadingTitle: "Loading models…", configureTitle: "Configure AI", title: \.title)
         let allRows = loadingWithModels.visibleRows { _ in true }
-        activate(0, in: allRows, current: [modelA, updatedB])
+        activate(0, in: allRows, current: { [modelA, updatedB] })
         expect(dispatched.isEmpty && configured == 1, "loading prefix row is ignored")
-        activate(1, in: allRows, current: [modelA, updatedB])
+        activate(1, in: allRows, current: { [modelA, updatedB] })
         expect(dispatched == [updatedB], "reordering [B, A] -> [A, B] dispatches current B once")
 
-        let betaOnly = loadingWithModels.visibleRows { $0.contains("Beta") }
-        let loadingMatch = loadingWithModels.visibleRows { $0.contains("Loading") }
+        let betaQuery = ActionMenuSearchQuery("  bt ")
+        let loadingQuery = ActionMenuSearchQuery("load")
+        let emptyQuery = ActionMenuSearchQuery("   ")
+        let betaOnly = loadingWithModels.visibleRows { betaQuery.isEmpty || betaQuery.score($0) != nil }
+        let loadingMatch = loadingWithModels.visibleRows { loadingQuery.isEmpty || loadingQuery.score($0) != nil }
+        let allMatch = loadingWithModels.visibleRows { emptyQuery.isEmpty || emptyQuery.score($0) != nil }
         expect(
-            betaOnly == [.model("B")] && loadingMatch == [.loading],
-            "filtering keeps titles and row identities aligned")
-        activate(0, in: loadingMatch, current: [modelA, updatedB])
-        activate(0, in: betaOnly, current: [modelA, updatedB])
+            betaOnly == [.model("B")] && loadingMatch == [.loading]
+                && allMatch == [.loading, .model("B"), .model("A")],
+            "ActionMenuSearchQuery filtering keeps titles and row identities aligned")
+        activate(0, in: loadingMatch, current: { [modelA, updatedB] })
+        activate(0, in: betaOnly, current: { [modelA, updatedB] })
         expect(dispatched == [updatedB, updatedB], "filtered model row dispatches current B once")
+
+        let unmovedHighlight = PaletteState.MenuHighlight(row: 0)
+        expect(
+            unmovedHighlight.refreshedRow(
+                previous: initial.visibleIDs { _ in true },
+                current: [modelA.id], preferred: 0) == 0,
+            "unmoved highlight adopts preferred row when catalog refreshes")
 
         var highlight = PaletteState.MenuHighlight(row: 0)
         highlight.row = 0

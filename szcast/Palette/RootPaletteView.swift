@@ -2077,7 +2077,7 @@ struct RootPaletteView: View {
             let coordinator = core.aiChatCoordinator
             vm.dispatchModel(
                 at: index, displayed: modelMenu.visibleRows(vm.menuQuery),
-                current: coordinator.modelOptions,
+                current: { coordinator.modelOptions },
                 selectConfigure: {
                     performMenuItem(index, in: content) { coordinator.showSettings() }
                 },
