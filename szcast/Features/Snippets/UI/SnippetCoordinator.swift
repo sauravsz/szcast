@@ -486,9 +486,7 @@ final class SnippetCoordinator {
                 self.expandSnippet(
                     id: id,
                     target: target,
-                    expectedKeyword: keyword,
-                    keywordLength: keywordLength,
-                    automaticGeneration: generation)
+                    route: .keyword(keyword, length: keywordLength, generation: generation))
             })
     }
 
@@ -512,11 +510,15 @@ final class SnippetCoordinator {
     }
 
     /// The browser's ↵. The target has to be read before the panel hides, as the launcher's does.
-    func expandSnippetFromPalette(id: StoredSnippet.ID, action: SnippetDefaultAction? = nil) {
+    func expandSnippetFromPalette(
+        id: StoredSnippet.ID, action: SnippetDefaultAction? = nil,
+        route: SnippetExpansionRequest.Route = .palette
+    ) {
+        guard settings.snippetsEnabled, store.isSnippetEffectivelyEnabled(id: id) else { return }
         let target = windowController.previousTarget
         // One of our own editors is only reachable again once the palette hands key back to it.
         paletteCoordinator.hidePalette(restoreFocus: target?.ownEditor != nil)
-        expandSnippet(id: id, target: target, action: action)
+        expandSnippet(id: id, target: target, action: action, route: route)
     }
 
     func performFromPalette(_ action: SnippetDefaultAction, id: StoredSnippet.ID) {
@@ -532,7 +534,7 @@ final class SnippetCoordinator {
             return
         }
         if windowController.isVisible {
-            expandSnippetFromPalette(id: id)
+            expandSnippetFromPalette(id: id, route: .hotKey)
             return
         }
         // A window of ours that isn't an editor, such as Settings, has no caret to type at.
@@ -540,28 +542,39 @@ final class SnippetCoordinator {
             showMessage(String(localized: "Click into a text field first"), .neutral)
             return
         }
-        expandSnippet(id: id, target: target)
+        expandSnippet(id: id, target: target, route: .hotKey)
+    }
+
+    private func isValid(_ request: SnippetExpansionRequest, record: StoredSnippet) -> Bool {
+        guard settings.snippetsEnabled, listener.isCurrent(request),
+            store.record(id: record.id) == record, store.isSnippetEffectivelyEnabled(record)
+        else { return false }
+        guard let expected = request.expectedKeyword else { return true }
+        guard let value = store.effectiveKeyword(for: record) else { return false }
+        let keyword = SnippetKeywordPolicy.Keyword(snippetID: record.id, value: value)
+        return keyword.value == expected && keyword.deletionCount == request.keywordLength
     }
 
     func expandSnippet(
         id: StoredSnippet.ID,
         target: InjectionTarget?,
         action: SnippetDefaultAction? = nil,
-        expectedKeyword: String? = nil,
-        keywordLength: Int = 0,
-        automaticGeneration: UInt? = nil
+        route: SnippetExpansionRequest.Route = .palette
     ) {
-        let records = store.snippets
-        guard let record = records.first(where: { $0.id == id }) else {
-            injector.cancelArgumentPrompt(
-                automaticGeneration: automaticGeneration,
-                target: target)
-            return
-        }
+        guard settings.snippetsEnabled, !listener.isPromptingForArguments,
+            let record = store.record(id: id), store.isSnippetEffectivelyEnabled(record)
+        else { return }
         let resolvedAction = action ?? settings.snippetsDefaultAction
-        // Only the interactive path that actually pastes needs to prepare interactive expansion:
-        if automaticGeneration == nil, resolvedAction != .copy {
+        let request = listener.beginExpansion(
+            route: route, target: target,
+            copyCheckpoint: resolvedAction == .paste ? nil : injector.capturePasteboard())
+        if request.automaticGeneration == nil, resolvedAction != .copy {
             guard injector.prepareInteractiveExpansion(target: target) else { return }
+        }
+        guard isValid(request, record: record) else { return }
+        let folders = SnippetFolderPolicy.foldersByPath(from: store.folders)
+        let records = store.snippets.filter {
+            SnippetFolderPolicy.isSnippetEffectivelyEnabled($0.snippet, foldersByPath: folders)
         }
         let context = injector.captureExpansionContext(
             target: target,
@@ -570,8 +583,8 @@ final class SnippetCoordinator {
             record,
             snippets: records,
             context: context)
-        // A typed keyword leaves nothing selected, so only an insertion asked for borrows a ⌘C.
-        guard automaticGeneration == nil, result.readsSelection, context.selection.isEmpty,
+        // Only explicit expansion retries a missing selection; typing a keyword clears it.
+        guard request.automaticGeneration == nil, result.readsSelection, context.selection.isEmpty,
             let app = target?.externalApp
         else {
             finishExpansion(
@@ -579,30 +592,29 @@ final class SnippetCoordinator {
                 records: records,
                 context: context,
                 result: result,
-                target: target,
-                action: resolvedAction,
-                expectedKeyword: expectedKeyword,
-                keywordLength: keywordLength,
-                automaticGeneration: automaticGeneration)
+                request: request,
+                action: resolvedAction)
             return
         }
         Task {
+            guard !Task.isCancelled, isValid(request, record: record) else { return }
             var context = context
-            context.selection = await injector.copySelection(from: app) ?? ""
-            guard !Task.isCancelled else { return }
-            let records = store.snippets
-            guard let record = records.first(where: { $0.id == id && $0.snippet.isEnabled })
-            else { return }
+            let selected = await injector.readSnippetSelection(from: app) { [weak self] in
+                self?.isValid(request, record: record) == true
+            }
+            guard !Task.isCancelled, isValid(request, record: record) else { return }
+            guard let selected else {
+                showMessage(String(localized: "Couldn’t read the selection"), .neutral)
+                return
+            }
+            context.selection = selected
             finishExpansion(
                 record,
                 records: records,
                 context: context,
                 result: SnippetTemplateEngine.expand(record, snippets: records, context: context),
-                target: target,
-                action: resolvedAction,
-                expectedKeyword: nil,
-                keywordLength: 0,
-                automaticGeneration: nil)
+                request: request,
+                action: resolvedAction)
         }
     }
 
@@ -611,11 +623,8 @@ final class SnippetCoordinator {
         records: [StoredSnippet],
         context: SnippetTemplateEngine.ExpansionContext,
         result: SnippetTemplateEngine.ExpansionResult,
-        target: InjectionTarget?,
-        action: SnippetDefaultAction,
-        expectedKeyword: String?,
-        keywordLength: Int,
-        automaticGeneration: UInt?
+        request: SnippetExpansionRequest,
+        action: SnippetDefaultAction
     ) {
         let confirmation: String?
         if record.snippet.showsConfirmation {
@@ -639,22 +648,16 @@ final class SnippetCoordinator {
                 records: records,
                 context: context,
                 missingArgs: result.missingArguments,
-                target: target,
+                request: request,
                 action: action,
-                expectedKeyword: expectedKeyword,
-                keywordLength: keywordLength,
-                automaticGeneration: automaticGeneration,
                 confirmation: confirmation)
             return
         }
         completeSnippetExpansion(
             result,
             record: record,
-            target: target,
+            request: request,
             action: action,
-            expectedKeyword: expectedKeyword,
-            keywordLength: keywordLength,
-            automaticGeneration: automaticGeneration,
             confirmation: confirmation)
     }
 
@@ -663,30 +666,22 @@ final class SnippetCoordinator {
         records: [StoredSnippet],
         context: SnippetTemplateEngine.ExpansionContext,
         missingArgs: [SnippetTemplateEngine.MissingArgument],
-        target: InjectionTarget?,
+        request: SnippetExpansionRequest,
         action: SnippetDefaultAction,
-        expectedKeyword: String?,
-        keywordLength: Int,
-        automaticGeneration: UInt?,
         confirmation: String?
     ) {
-        // The open dialog would refuse this prompt, and its end must not clear the flag under it.
-        guard !core.isShowingDialog else {
-            injector.cancelArgumentPrompt(
-                automaticGeneration: automaticGeneration,
-                target: target)
-            return
-        }
-        listener.isPromptingForArguments = true
         Task {
+            guard !Task.isCancelled, isValid(request, record: record), !core.isShowingDialog else { return }
+            listener.isPromptingForArguments = true
             let arguments = await core.fillSnippetArguments(
                 snippetName: record.snippet.name,
                 arguments: missingArgs)
             listener.isPromptingForArguments = false
+            guard !Task.isCancelled, isValid(request, record: record) else { return }
             guard let arguments else {
                 injector.cancelArgumentPrompt(
-                    automaticGeneration: automaticGeneration,
-                    target: target)
+                    automaticGeneration: request.automaticGeneration,
+                    target: request.target)
                 return
             }
 
@@ -698,11 +693,8 @@ final class SnippetCoordinator {
             completeSnippetExpansion(
                 result,
                 record: record,
-                target: target,
+                request: request,
                 action: action,
-                expectedKeyword: expectedKeyword,
-                keywordLength: keywordLength,
-                automaticGeneration: automaticGeneration,
                 confirmation: confirmation)
         }
     }
@@ -710,53 +702,17 @@ final class SnippetCoordinator {
     private func completeSnippetExpansion(
         _ result: SnippetTemplateEngine.ExpansionResult,
         record: StoredSnippet,
-        target: InjectionTarget?,
+        request: SnippetExpansionRequest,
         action: SnippetDefaultAction,
-        expectedKeyword: String?,
-        keywordLength: Int,
-        automaticGeneration: UInt?,
         confirmation: String?
     ) {
-        switch action {
-        case .copy:
-            Paster.copyPlainText(result.text)
-            if keywordLength > 0 {
-                injector.deliver(
-                    InjectedText(""),
-                    target: target,
-                    expectedKeyword: expectedKeyword,
-                    keywordLength: keywordLength,
-                    automaticGeneration: automaticGeneration)
-            }
-            if let confirmation {
-                showMessage(confirmation, .success)
-            }
-
-        case .paste:
-            injector.deliver(
-                InjectedText(result.text, cursorOffsetFromEnd: result.cursorOffsetFromEnd),
-                target: target,
-                expectedKeyword: expectedKeyword,
-                keywordLength: keywordLength,
-                automaticGeneration: automaticGeneration,
-                onDelivered: { [weak self] in
-                    guard let self, let confirmation else { return }
-                    self.showMessage(confirmation, .success)
-                })
-
-        case .copyAndPaste:
-            Paster.copyPlainText(result.text)
-            injector.deliver(
-                InjectedText(result.text, cursorOffsetFromEnd: result.cursorOffsetFromEnd),
-                target: target,
-                expectedKeyword: expectedKeyword,
-                keywordLength: keywordLength,
-                automaticGeneration: automaticGeneration,
-                onDelivered: { [weak self] in
-                    Paster.copyPlainText(result.text)
-                    guard let self, let confirmation else { return }
-                    self.showMessage(confirmation, .success)
-                })
-        }
+        request.deliver(
+            result, action: action, injector: injector,
+            isValid: { [weak self] in self?.isValid(request, record: record) == true },
+            copy: { Paster.copyPlainText($0) },
+            onDelivered: { [weak self] in
+                guard let self, let confirmation, self.isValid(request, record: record) else { return }
+                self.showMessage(confirmation, .success)
+            })
     }
 }

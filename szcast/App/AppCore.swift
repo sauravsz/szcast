@@ -1078,6 +1078,10 @@ final class AppCore {
         await dictationModels.stop()
     }
 
+    func drainTextInjectionForTermination() async {
+        await textInjector.prepareForTerminationAndDrain()
+    }
+
     /// Idempotent: both switches are tracked, and either one flipping re-runs the whole decision.
     func applyClipboardTextSearch() {
         guard settings.clipboardEnabled, settings.clipboardTextSearchEnabled else {

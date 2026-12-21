@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import Foundation
 import SwiftUI
 
@@ -20,6 +21,14 @@ struct SnippetsTests {
         try await testRepositoryConcurrency()
         try await testDeliveryQueueAndPasteboard()
         await testCopySelectionFallback()
+        await testDeliveryInvalidation()
+        await testPostedPasteReadWindow()
+        await testRestoreOwnershipReceipt()
+        await testFailedRestoreRecoveryOwnership()
+        await testQueuedExplicitCopyDuringPostedPaste()
+        await testTerminationDrainPreservesPostedPaste()
+        await testExplicitDestinationOwnership()
+        await testAutomaticCopyOwnership()
         try await testStoreWatcher()
         testTemplateExpansion()
         testDynamicPlaceholders()
@@ -28,6 +37,8 @@ struct SnippetsTests {
         testKeywordPolicy()
         testKeywordLifecycle()
         await testKeywordListenerLifecycle()
+        await testDelayedKeywordRoutes(size: 100)
+        await testDelayedKeywordRoutes(size: 1_000)
         testOwnEditorInjection()
         testSnippetSearchContentAndFuzzy()
         try await testNestedFoldersMetadataAndMove()
@@ -176,7 +187,8 @@ struct SnippetsTests {
         check(
             "serializer emits canonical key order",
             serialized.hasPrefix(
-                "---\nname: \"Quote \\\" slash \\\\ line\\nreturn\\rtab\\t雪\"\nkeyword: \"!\\\"\\\\\\n\\t\"\nenabled: false\nshow_confirmation: true\n---\n"
+                "---\nname: \"Quote \\\" slash \\\\ line\\nreturn\\rtab\\t雪\"\n"
+                    + "keyword: \"!\\\"\\\\\\n\\t\"\nenabled: false\nshow_confirmation: true\n---\n"
             ))
         check(
             "Markdown codec preserves leading, blank, CRLF, and trailing body boundaries",
@@ -1278,7 +1290,8 @@ struct SnippetsTests {
             Snippet(
                 name: "Values",
                 text:
-                    "C:{clipboard}|S:{selection}|D:{date format=\"yyyy-MM-dd HH:mm\"}|{argument name=\"First\"}|{argument}|{argument name=\"First\"}"
+                    "C:{clipboard}|S:{selection}|D:{date format=\"yyyy-MM-dd HH:mm\"}"
+                    + "|{argument name=\"First\"}|{argument}|{argument name=\"First\"}"
             ))
         let missing = SnippetTemplateEngine.expand(values, snippets: [values], context: context)
         check(
@@ -2027,15 +2040,859 @@ struct SnippetsTests {
                 && rapidOn.status == .needsAccessibility)
     }
 
+    @MainActor
+    private final class KeywordFixture {
+        let editor = HarnessEditor(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
+        var composing = false
+        var focused = true
+        var delivered = 0
+        var matched: [StoredSnippet.ID] = []
+    }
+
+    @MainActor
+    private final class DeliveryProbe {
+        var valid = true
+        var duringDelay: ((Duration) -> Void)?
+        var deletes = 0
+        var pastes = 0
+        var arrows = 0
+        var reads = 0
+        var copies: [String] = []
+        var deliveries = 0
+    }
+
+    private static func testDeliveryInvalidation() async {
+        let backing = NSPasteboard(name: .init("szcast-ownership-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let board = StubPasteboard(backing: backing)
+        let probe = DeliveryProbe()
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: AppSettings(), pasteboard: board,
+            delay: { probe.duringDelay?($0) })
+        func seed(_ text: String) {
+            backing.clearContents()
+            check("seed private board", backing.setString(text, forType: .string))
+        }
+        func attemptPaste() async -> Bool? {
+            await injector.withTemporaryPaste(
+                "fixture\nmultiline", keywordLength: 1, isValid: { probe.valid },
+                delete: { _ in
+                    probe.deletes += 1; return true
+                },
+                paste: { _ in
+                    probe.pastes += 1; return true
+                })
+        }
+        seed("original")
+        let checkpoint = injector.capturePasteboard()
+        probe.duringDelay = { if $0 == .milliseconds(80) { probe.valid = false } }
+        let cancelled = await attemptPaste()
+        check(
+            "cancel during loan prevents posts", cancelled == false && probe.deletes == 0 && probe.pastes == 0
+        )
+        check(
+            "cancelled loan restores only its own write",
+            checkpoint.isCurrent && board.string(forType: .string) == "original" && !injector.isDelivering)
+        probe.valid = true
+        probe.duringDelay = { if $0 == .milliseconds(40) { probe.valid = false } }
+        let interrupted = await attemptPaste()
+        check(
+            "no paste after cancellation between posts",
+            interrupted == false && probe.deletes == 1 && probe.pastes == 0)
+        probe.valid = true
+        probe.duringDelay = nil
+        let completed = await attemptPaste()
+        check("one valid paste", completed == true && probe.deletes == 2 && probe.pastes == 1)
+        check(
+            "own restore preserves checkpoint",
+            checkpoint.isCurrent && board.string(forType: .string) == "original")
+        probe.duringDelay = { if $0 == .milliseconds(8) { probe.valid = false } }
+        let moved = await injector.moveCursor(3, isValid: { probe.valid }) {
+            probe.arrows += 1
+            return true
+        }
+        check("no further cursor movement after invalidation", !moved && probe.arrows == 1)
+
+        probe.valid = true
+        probe.duringDelay = { _ in seed("newer") }
+        let superseded = await attemptPaste()
+        check("new copy supersedes pending loan", superseded == false && !checkpoint.isCurrent)
+        check("new copy survives cleanup", board.string(forType: .string) == "newer" && probe.pastes == 1)
+        probe.duringDelay = { _ in seed("unrelated") }
+        let unavailable = await injector.readSelection(attempts: 2, isValid: { probe.valid }) { nil }
+        check(
+            "an intervening copy is neither a selection nor a restore target",
+            unavailable == nil && board.string(forType: .string) == "unrelated")
+        probe.duringDelay = { _ in probe.valid = false }
+        let stale = await injector.readSelection(attempts: 2, isValid: { probe.valid }) {
+            probe.reads += 1
+            return nil
+        }
+        check("selection retry revalidates before reading", stale == nil && probe.reads == 1)
+        probe.valid = true
+        probe.duringDelay = nil
+        let selected = await injector.readSelection(attempts: 2, isValid: { probe.valid }) {
+            probe.reads += 1
+            return probe.reads == 3 ? "selection" : nil
+        }
+        check("a delayed selection is read from the target", selected == "selection")
+        let empty = await injector.readSelection(attempts: 2, isValid: { probe.valid }) { "" }
+        check("a verified empty selection is distinct from unreadable text", empty == "")
+        let invalidated = await injector.readSelection(attempts: 2, isValid: { probe.valid }) {
+            probe.valid = false
+            return "stale"
+        }
+        check("an invalidated selection is discarded", invalidated == nil)
+    }
+
+    private static func testExplicitDestinationOwnership() async {
+        @MainActor final class Focus {
+            var field: NSString? = "A"
+            var checks = 0
+        }
+        let focus = Focus()
+        let target = InjectionTarget.external(.current)
+        let probe = DeliveryProbe()
+        let backing = NSPasteboard(name: .init("szcast-destination-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: AppSettings(),
+            pasteboard: StubPasteboard(backing: backing), delay: { probe.duringDelay?($0) })
+        let listener = SnippetKeywordListener(
+            tapController: FakeSnippetKeywordTapController(), accessibilityTrusted: { true },
+            secureEventInputEnabled: { false }, currentTarget: { target },
+            focusedElement: { _ in
+                focus.checks += 1
+                return focus.field
+            }, isComposing: { false }, syntheticEventTag: 123, logsTapFailures: false)
+        listener.start(onUserActivity: { injector.cancelAutomaticExpansion() }, onMatch: { _, _, _, _ in })
+        defer {
+            probe.duringDelay = nil
+            listener.stop()
+        }
+        func event(
+            _ type: CGEventType, key: Int = 0, flags: CGEventFlags = [], text: String? = nil,
+            tag: Int64 = 0, timestamp: CGEventTimestamp = .max
+        ) {
+            listener.processEvent(
+                typeRaw: type.rawValue, keyCode: key, flagsRaw: flags.rawValue, text: text,
+                eventUserData: tag, secureEventInputEnabled: false, timestamp: timestamp)
+        }
+        func paste(_ request: SnippetExpansionRequest) async -> Bool? {
+            await injector.withTemporaryPaste(
+                "first\nsecond", keywordLength: request.keywordLength,
+                isValid: { listener.isCurrent(request) }, delete: { _ in true },
+                paste: { _ in
+                    probe.pastes += 1
+                    return true
+                })
+        }
+        func selection(_ request: SnippetExpansionRequest) async -> String? {
+            probe.reads = 0
+            return await injector.readSelection(attempts: 2, isValid: { listener.isCurrent(request) }) {
+                probe.reads += 1
+                return probe.reads == 1 ? nil : "selected"
+            }
+        }
+
+        event(.keyDown, flags: .maskCommand, text: "k")
+        let first = listener.beginExpansion(route: .hotKey, target: target)
+        let checks = focus.checks
+        event(.keyDown, flags: .maskCommand, text: "k", timestamp: 1)
+        event(.flagsChanged, flags: .maskCommand)
+        listener.isPromptingForArguments = true
+        event(.keyDown, key: kVK_Tab)
+        event(.leftMouseDown)
+        listener.isPromptingForArguments = false
+        probe.duringDelay = { _ in event(.leftMouseDown, tag: 123) }
+        check(
+            "hotkey echo, modifier release, prompt and tagged events do not query external focus",
+            focus.checks == checks)
+        let delivered = await paste(first)
+        check(
+            "hotkey echo, modifier release, prompt and tagged events preserve delivery",
+            delivered == true && probe.pastes == 1)
+
+        let typedPaste = listener.beginExpansion(route: .hotKey, target: target)
+        let typedChecks = focus.checks
+        event(.keyDown, text: "x")
+        check("ordinary typing does not query external focus", focus.checks == typedChecks)
+        probe.duringDelay = nil
+        let typedPasteResult = await paste(typedPaste)
+        check(
+            "ordinary typing invalidates pending explicit delivery",
+            typedPasteResult == false && probe.pastes == 1 && !listener.isCurrent(typedPaste))
+
+        let typedRetry = listener.beginExpansion(route: .palette, target: target)
+        probe.duringDelay = { _ in event(.keyDown, text: "x") }
+        let typedSelection = await selection(typedRetry)
+        check(
+            "ordinary typing invalidates pending explicit selection retry",
+            typedSelection == nil && probe.reads == 1 && !listener.isCurrent(typedRetry))
+
+        let deletePaste = listener.beginExpansion(route: .hotKey, target: target)
+        let deleteChecks = focus.checks
+        event(.keyDown, key: kVK_Delete)
+        check("Backspace does not query external focus", focus.checks == deleteChecks)
+        probe.duringDelay = nil
+        let deletePasteResult = await paste(deletePaste)
+        check(
+            "Backspace invalidates pending explicit delivery",
+            deletePasteResult == false && probe.pastes == 1 && !listener.isCurrent(deletePaste))
+
+        let deleteRetry = listener.beginExpansion(route: .palette, target: target)
+        probe.duringDelay = { _ in event(.keyDown, key: kVK_Delete) }
+        let deleteSelection = await selection(deleteRetry)
+        check(
+            "Backspace invalidates pending explicit selection retry",
+            deleteSelection == nil && probe.reads == 1 && !listener.isCurrent(deleteRetry))
+
+        let clicked = listener.beginExpansion(route: .hotKey, target: target)
+        probe.duringDelay = { if $0 == .milliseconds(80) { event(.leftMouseDown) } }
+        let cancelled = await paste(clicked)
+        check(
+            "a click during the paste delay cancels even before AX reports a different field",
+            cancelled == false && probe.pastes == 1 && !listener.isCurrent(clicked))
+
+        let switched = listener.beginExpansion(route: .palette, target: target)
+        probe.duringDelay = { _ in focus.field = "B" }
+        let moved = await paste(switched)
+        check(
+            "a same-PID focus change without a tap event stops palette paste",
+            moved == false && probe.pastes == 1)
+
+        let auto = listener.beginExpansion(
+            route: .keyword("!go", length: 3, generation: 1), target: target)
+        let capturedAutoField = auto.focusedElement.map { CFEqual($0, "B" as NSString) } == true
+        probe.duringDelay = { if $0 == .milliseconds(80) { focus.field = "A" } }
+        let autoMoved = await paste(auto)
+        check(
+            "automatic keyword expansion captures AX field identity and cancels on same-PID switch",
+            capturedAutoField && autoMoved == false && probe.pastes == 1 && !listener.isCurrent(auto))
+
+        let retry = listener.beginExpansion(route: .hotKey, target: target)
+        probe.duringDelay = { _ in focus.field = "B" }
+        let stale = await selection(retry)
+        check("a selection retry cannot read another field in the same PID", stale == nil && probe.reads == 1)
+        let missing = listener.beginExpansion(route: .palette, target: target)
+        focus.field = nil
+        check("a captured field cannot degrade to PID-only validation", !listener.isCurrent(missing))
+
+        let tabbed = listener.beginExpansion(route: .palette, target: target)
+        probe.duringDelay = { _ in event(.keyDown, key: kVK_Tab) }
+        let abandoned = await selection(tabbed)
+        check(
+            "Tab cancels a palette selection retry even without an AX identity",
+            abandoned == nil && probe.reads == 1)
+        let next = listener.beginExpansion(route: .palette, target: target)
+        probe.duringDelay = { _ in event(.keyDown, key: kVK_Tab, tag: 123) }
+        let selected = await selection(next)
+        check(
+            "the next request can retry in place without reviving its predecessor",
+            selected == "selected" && probe.reads == 2 && !listener.isCurrent(tabbed))
+    }
+
+    private static func testPostedPasteReadWindow() async {
+        let backing = NSPasteboard(name: .init("szcast-posted-paste-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let board = StubPasteboard(backing: backing)
+        backing.clearContents()
+        check("seed posted-paste fixture", backing.setString("original", forType: .string))
+        let probe = DeliveryProbe()
+        defer { probe.duringDelay = nil }
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: AppSettings(), pasteboard: board,
+            delay: { duration in
+                try Task.checkCancellation()
+                probe.duringDelay?(duration)
+            })
+        probe.duringDelay = { duration in
+            guard duration == .milliseconds(25) else { return }
+            probe.reads += 1
+            if board.string(forType: .string) == "loan" { probe.pastes += 1 }
+        }
+        func post(cancelTask: Bool, readable: Bool) async -> Bool? {
+            await injector.withTemporaryPaste(
+                "loan", keywordLength: 0, isValid: { probe.valid }, delete: { _ in true },
+                paste: { lease in
+                    // The recipient has a queued paste but has not consumed the board yet.
+                    if cancelTask {
+                        withUnsafeCurrentTask { task in task?.cancel() }
+                    } else {
+                        probe.valid = false
+                    }
+                    return await injector.waitForPostedPaste(
+                        lease, hadPreviousState: readable, isValid: { probe.valid }
+                    ) {
+                        check("invalidated paste cannot query a different field", false)
+                        return true
+                    }
+                })
+        }
+        let confirmed = await injector.withTemporaryPaste(
+            "loan", keywordLength: 0, isValid: { probe.valid }, delete: { _ in true },
+            paste: { lease in
+                await injector.waitForPostedPaste(lease, hadPreviousState: true, isValid: { probe.valid }) {
+                    probe.reads == 1
+                }
+            })
+        check(
+            "confirmed paste releases the loan immediately after observed landing",
+            confirmed == true && probe.reads == 1 && board.string(forType: .string) == "original")
+        probe.reads = 0
+        probe.pastes = 0
+        let stale = await post(cancelTask: false, readable: false)
+        check("stale paste cannot authorize cursor work", stale == false)
+        check(
+            "unreadable recipient keeps its full 375 ms loan",
+            probe.reads == 15 && probe.pastes == 15 && board.string(forType: .string) == "original")
+        probe.valid = true
+        probe.reads = 0
+        probe.pastes = 0
+        let task = Task { @MainActor in await post(cancelTask: true, readable: true) }
+        let cancelled = await task.value
+        check("cancelled delivery never confirms", task.isCancelled && cancelled == false)
+        check(
+            "cancelling the caller preserves the bounded read window and then restores",
+            probe.reads == 80 && probe.pastes == 80 && board.string(forType: .string) == "original")
+        probe.reads = 0
+        probe.duringDelay = { duration in
+            guard duration == .milliseconds(25) else { return }
+            probe.reads += 1
+            backing.clearContents()
+            _ = backing.setString("foreign", forType: .string)
+        }
+        let lost = await post(cancelTask: false, readable: true)
+        check(
+            "competing copy ends the read window immediately and is never restored over",
+            lost == false && probe.reads == 1 && board.string(forType: .string) == "foreign")
+    }
+
+    private static func testRestoreOwnershipReceipt() async {
+        let backing = NSPasteboard(name: .init("szcast-restore-race-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let board = StubPasteboard(backing: backing)
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: AppSettings(), pasteboard: board,
+            delay: { _ in })
+        for replacement in ["new copy", "original"] {
+            backing.clearContents()
+            check("seed restore race", backing.setString("original", forType: .string))
+            let checkpoint = injector.capturePasteboard()
+            let pasted = await injector.withTemporaryPaste(
+                "loan", keywordLength: 0, isValid: { checkpoint.isCurrent }, delete: { _ in true },
+                paste: { _ in
+                    board.afterWrite = {
+                        // Competing writer runs after restore wrote, before writeObjects returns.
+                        backing.clearContents()
+                        _ = backing.setString(replacement, forType: .string)
+                    }
+                    return true
+                })
+            check(
+                "late external write cannot authorize automatic copy, even with identical text",
+                pasted == true && !checkpoint.isCurrent && board.afterWrite == nil
+                    && board.string(forType: .string) == replacement)
+        }
+    }
+
+    private static func testFailedRestoreRecoveryOwnership() async {
+        let backing = NSPasteboard(name: .init("szcast-restore-recovery-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let board = StubPasteboard(backing: backing)
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: AppSettings(), pasteboard: board,
+            delay: { _ in })
+
+        backing.clearContents()
+        check("seed failed-restore fixture", backing.setString("original", forType: .string))
+        let lease = TemporaryPasteboardLease.begin(text: "loan", pasteboard: board)
+        let clearsAfterBegin = board.clearCount
+        board.writeFailuresRemaining = 1
+        let firstRestore = lease?.restoreIfOwned()
+        check(
+            "first failed restore retains verified clear receipt and ownership",
+            firstRestore == .failed && lease?.isOwned == true
+                && board.clearCount == clearsAfterBegin + 1)
+        let secondRestore = lease?.restoreIfOwned()
+        check(
+            "retry reuses verified clear receipt and restores original",
+            secondRestore == .restored(changeCount: board.changeCount)
+                && board.clearCount == clearsAfterBegin + 1
+                && lease?.isOwned == false
+                && board.string(forType: .string) == "original")
+
+        backing.clearContents()
+        check("seed bounded-retry fixture", backing.setString("original", forType: .string))
+        let retryCheckpoint = injector.capturePasteboard()
+        let retried = await injector.withTemporaryPaste(
+            "loan", keywordLength: 0, isValid: { retryCheckpoint.isCurrent }, delete: { _ in true },
+            paste: { _ in
+                board.writeFailuresRemaining = 1
+                return true
+            })
+        check(
+            "transient restore write failure retries within withTemporaryPaste and advances checkpoint",
+            retried == true && retryCheckpoint.isCurrent
+                && board.string(forType: .string) == "original" && !injector.isDelivering)
+
+        backing.clearContents()
+        check("seed abandoned-recovery fixture", backing.setString("original", forType: .string))
+        let abandonedCheckpoint = injector.capturePasteboard()
+        let exhausted = await injector.withTemporaryPaste(
+            "loan", keywordLength: 0, isValid: { abandonedCheckpoint.isCurrent },
+            delete: { _ in true },
+            paste: { _ in
+                board.writeFailuresRemaining = 3
+                return true
+            })
+        check(
+            "exhausted restore retries leave the owned lease active",
+            exhausted == true && injector.isDelivering && !abandonedCheckpoint.isCurrent)
+        backing.clearContents()
+        check("seed competing copy after failed restore", backing.setString("foreign", forType: .string))
+        injector.prepareForTermination()
+        check(
+            "competing write after failed restore supersedes recovery without touching foreign item",
+            !injector.isDelivering && !abandonedCheckpoint.isCurrent
+                && board.string(forType: .string) == "foreign")
+    }
+
+    private static func testQueuedExplicitCopyDuringPostedPaste() async {
+        let backing = NSPasteboard(name: .init("szcast-queued-copy-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let board = StubPasteboard(backing: backing)
+        let queue = DeliveryQueue()
+        let probe = DeliveryProbe()
+        let settings = AppSettings()
+        settings.snippetsEnabled = true
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: settings, deliveryQueue: queue,
+            pasteboard: board,
+            delay: { duration in
+                if duration == .milliseconds(25) {
+                    try await Task.sleep(for: .milliseconds(5))
+                    probe.duringDelay?(duration)
+                }
+            })
+        let editor = HarnessEditor(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
+        let target = InjectionTarget.ownEditor(editor)
+        let listener = SnippetKeywordListener(
+            tapController: FakeSnippetKeywordTapController(), accessibilityTrusted: { true },
+            secureEventInputEnabled: { false }, currentTarget: { target }, isComposing: { false },
+            syntheticEventTag: 123, logsTapFailures: false)
+        listener.start(onUserActivity: { injector.cancelAutomaticExpansion() }, onMatch: { _, _, _, _ in })
+        defer { listener.stop() }
+        let snippet = record("/fixture/explicit.md", Snippet(name: "Explicit", text: "copied"))
+        let context = SnippetTemplateEngine.ExpansionContext(
+            clipboard: "fixture", selection: "", now: Date(timeIntervalSince1970: 1_000),
+            calendar: Calendar(identifier: .gregorian), locale: Locale(identifier: "en_US_POSIX"),
+            timeZone: .gmt)
+        let result = SnippetTemplateEngine.expand(snippet, snippets: [snippet], context: context)
+
+        backing.clearContents()
+        check("seed queued-copy fixture", backing.setString("original", forType: .string))
+        let staleCheckpoint = injector.capturePasteboard()
+        backing.clearContents()
+        check("seed post-foreign baseline", backing.setString("baseline", forType: .string))
+        var boardBeforeCopy: String?
+        var copyRanWhileLoanActive = false
+        probe.duringDelay = { _ in
+            probe.reads += 1
+            if !probe.copies.isEmpty { copyRanWhileLoanActive = true }
+        }
+        queue.enqueue(isAutomatic: false) {
+            _ = await injector.withTemporaryPaste(
+                "loan", keywordLength: 0, isValid: { true }, delete: { _ in true },
+                paste: { lease in
+                    let checkpointB = injector.capturePasteboard()
+                    let requestB = listener.beginExpansion(
+                        route: .palette, target: target, copyCheckpoint: checkpointB)
+                    requestB.deliver(
+                        result, action: .copy, injector: injector,
+                        isValid: { listener.isCurrent(requestB) },
+                        copy: { text in
+                            boardBeforeCopy = board.string(forType: .string)
+                            probe.copies.append(text)
+                            backing.clearContents()
+                            return backing.setString(text, forType: .string)
+                        }, onDelivered: { probe.deliveries += 1 })
+                    return await injector.waitForPostedPaste(
+                        lease, hadPreviousState: true, isValid: { true }
+                    ) {
+                        probe.reads >= 2
+                    }
+                })
+        }
+        await injector.drain()
+        check(
+            "explicit copy waits for posted paste restore and advances its checkpoint",
+            !copyRanWhileLoanActive && boardBeforeCopy == "baseline"
+                && !staleCheckpoint.isCurrent
+                && probe.copies == ["copied"] && probe.deliveries == 1
+                && board.string(forType: .string) == "copied")
+
+        backing.clearContents()
+        check("seed queued copyAndPaste fixture", backing.setString("original", forType: .string))
+        editor.string = ""
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        probe.reads = 0
+        probe.copies = []
+        probe.deliveries = 0
+        boardBeforeCopy = nil
+        copyRanWhileLoanActive = false
+        queue.enqueue(isAutomatic: false) {
+            _ = await injector.withTemporaryPaste(
+                "loan", keywordLength: 0, isValid: { true }, delete: { _ in true },
+                paste: { lease in
+                    let checkpointC = injector.capturePasteboard()
+                    let requestC = listener.beginExpansion(
+                        route: .palette, target: target, copyCheckpoint: checkpointC)
+                    requestC.deliver(
+                        result, action: .copyAndPaste, injector: injector,
+                        isValid: { listener.isCurrent(requestC) },
+                        copy: { text in
+                            boardBeforeCopy = board.string(forType: .string)
+                            probe.copies.append(text)
+                            backing.clearContents()
+                            return backing.setString(text, forType: .string)
+                        }, onDelivered: { probe.deliveries += 1 })
+                    return await injector.waitForPostedPaste(
+                        lease, hadPreviousState: true, isValid: { true }
+                    ) {
+                        probe.reads >= 2
+                    }
+                })
+        }
+        await injector.drain()
+        check(
+            "explicit copyAndPaste waits for posted paste restore before copying and pasting",
+            !copyRanWhileLoanActive && boardBeforeCopy == "original"
+                && probe.copies == ["copied"] && probe.deliveries == 1
+                && editor.string == "copied" && board.string(forType: .string) == "copied")
+
+        backing.clearContents()
+        check("seed foreign-intervening fixture", backing.setString("original", forType: .string))
+        probe.reads = 0
+        probe.copies = []
+        probe.deliveries = 0
+        var foreignCheckpoint: PasteboardCheckpoint?
+        probe.duringDelay = { _ in
+            probe.reads += 1
+            if probe.reads == 1 {
+                backing.clearContents()
+                _ = backing.setString("foreign", forType: .string)
+            }
+        }
+        queue.enqueue(isAutomatic: false) {
+            _ = await injector.withTemporaryPaste(
+                "loan", keywordLength: 0, isValid: { true }, delete: { _ in true },
+                paste: { lease in
+                    let checkpointD = injector.capturePasteboard()
+                    foreignCheckpoint = checkpointD
+                    let requestD = listener.beginExpansion(
+                        route: .palette, target: target, copyCheckpoint: checkpointD)
+                    requestD.deliver(
+                        result, action: .copy, injector: injector,
+                        isValid: { listener.isCurrent(requestD) },
+                        copy: { text in
+                            probe.copies.append(text)
+                            backing.clearContents()
+                            return backing.setString(text, forType: .string)
+                        }, onDelivered: { probe.deliveries += 1 })
+                    return await injector.waitForPostedPaste(
+                        lease, hadPreviousState: true, isValid: { true }
+                    ) {
+                        nil
+                    }
+                })
+        }
+        await injector.drain()
+        check(
+            "foreign write during posted paste prevents queued explicit copy from overwriting",
+            probe.copies.isEmpty && probe.deliveries == 0
+                && foreignCheckpoint?.isCurrent == false
+                && board.string(forType: .string) == "foreign")
+    }
+
+    private static func testTerminationDrainPreservesPostedPaste() async {
+        let backing = NSPasteboard(name: .init("szcast-termination-drain-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let board = StubPasteboard(backing: backing)
+        let queue = DeliveryQueue()
+        var windowTicks = 0
+        var loanHeldDuringWindow = true
+        var pastePosted = false
+        var unpostedRan = false
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: AppSettings(), deliveryQueue: queue,
+            pasteboard: board,
+            delay: { duration in
+                try Task.checkCancellation()
+                if duration == .milliseconds(25) {
+                    windowTicks += 1
+                    if board.string(forType: .string) != "loan" { loanHeldDuringWindow = false }
+                    try await Task.sleep(for: .milliseconds(1))
+                }
+            })
+
+        backing.clearContents()
+        check("seed termination-drain fixture", backing.setString("original", forType: .string))
+        queue.enqueue(isAutomatic: false) {
+            _ = await injector.withTemporaryPaste(
+                "loan", keywordLength: 0, isValid: { true }, delete: { _ in true },
+                paste: { lease in
+                    pastePosted = true
+                    return await injector.waitForPostedPaste(
+                        lease, hadPreviousState: false, isValid: { true }
+                    ) {
+                        nil
+                    }
+                })
+        }
+        queue.enqueue(isAutomatic: false) {
+            unpostedRan = true
+        }
+        await settle { pastePosted && windowTicks >= 1 }
+        await injector.prepareForTerminationAndDrain()
+        check(
+            "termination drain preserves posted paste read window, restores, and cancels unposted work",
+            loanHeldDuringWindow
+                && (PasteConfirmationPolicy.minimumPolls...PasteConfirmationPolicy.minimumPolls + 1)
+                    .contains(windowTicks)
+                && !unpostedRan && board.string(forType: .string) == "original"
+                && !injector.isDelivering)
+    }
+
+    private static func testAutomaticCopyOwnership() async {
+        let backing = NSPasteboard(name: .init("szcast-auto-copy-\(UUID().uuidString)"))
+        defer { backing.releaseGlobally() }
+        let board = StubPasteboard(backing: backing)
+        let probe = DeliveryProbe()
+        let settings = AppSettings()
+        settings.snippetsEnabled = true
+        let injector = TextInjector(
+            clipboardManager: ClipboardManager(), settings: settings, pasteboard: board,
+            delay: { probe.duringDelay?($0) })
+        let editor = HarnessEditor(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
+        let target = InjectionTarget.ownEditor(editor)
+        let listener = SnippetKeywordListener(
+            tapController: FakeSnippetKeywordTapController(), accessibilityTrusted: { true },
+            secureEventInputEnabled: { false }, currentTarget: { target }, isComposing: { false },
+            syntheticEventTag: 123, logsTapFailures: false)
+        listener.start(onUserActivity: { injector.cancelAutomaticExpansion() }, onMatch: { _, _, _, _ in })
+        defer { listener.stop() }
+        let snippet = record("/fixture/auto.md", Snippet(name: "Auto", text: "result", keyword: "!go"))
+        let context = SnippetTemplateEngine.ExpansionContext(
+            clipboard: "fixture", selection: "", now: Date(timeIntervalSince1970: 1_000),
+            calendar: Calendar(identifier: .gregorian), locale: Locale(identifier: "en_US_POSIX"),
+            timeZone: .gmt)
+        let result = SnippetTemplateEngine.expand(snippet, snippets: [snippet], context: context)
+        func expand(_ action: SnippetDefaultAction, input: String = "!go") async {
+            editor.string = input
+            editor.setSelectedRange(NSRange(location: input.utf16.count, length: 0))
+            guard let generation = injector.beginAutomaticExpansion(target: target) else {
+                check("automatic copy starts", false)
+                return
+            }
+            let request = listener.beginExpansion(
+                route: .keyword("!go", length: 3, generation: generation), target: target,
+                copyCheckpoint: injector.capturePasteboard())
+            let before = probe.copies.count
+            request.deliver(
+                result, action: action, injector: injector, isValid: { listener.isCurrent(request) },
+                copy: { text in
+                    probe.copies.append(text)
+                    backing.clearContents()
+                    return backing.setString(text, forType: .string)
+                }, onDelivered: { probe.deliveries += 1 })
+            check("no eager automatic copy", probe.copies.count == before)
+            await injector.drain()
+        }
+        await expand(.copy, input: "!no")
+        check("unmatched trigger cannot copy", probe.copies.isEmpty && editor.string == "!no")
+        probe.duringDelay = { _ in listener.userActivity() }
+        await expand(.copyAndPaste)
+        check(
+            "typing during convergence cancels both effects", probe.copies.isEmpty && editor.string == "!go")
+        probe.duringDelay = { _ in
+            backing.clearContents()
+            _ = backing.setString("newer", forType: .string)
+        }
+        await expand(.copy)
+        check(
+            "a competing copy wins before trigger deletion",
+            probe.copies.isEmpty && editor.string == "!go" && board.string(forType: .string) == "newer")
+        probe.duringDelay = nil
+        await expand(.copy)
+        check("copy only removes the trigger", editor.string.isEmpty && probe.copies == ["result"])
+        await expand(.copyAndPaste)
+        check(
+            "copy and paste delivers exactly once",
+            editor.string == "result" && probe.copies == ["result", "result"] && probe.deliveries == 2)
+    }
+
+    private static func testDelayedKeywordRoutes(size: Int) async {
+        let fixture = KeywordFixture()
+        let editor = fixture.editor
+        let fixed = Date(timeIntervalSince1970: 1_000)
+        let listener = SnippetKeywordListener(
+            tapController: FakeSnippetKeywordTapController(), accessibilityTrusted: { true },
+            secureEventInputEnabled: { false }, now: { fixed },
+            currentTarget: { fixture.focused ? .ownEditor(editor) : nil },
+            isComposing: { fixture.composing }, syntheticEventTag: 123, logsTapFailures: false)
+        defer { listener.stop() }
+        let records = (0..<size).map { index in
+            record(
+                "/fixture/keyword-\(index).md",
+                Snippet(name: "Entry \(index)", text: "A{cursor}e\u{301}", keyword: "!k\(index)."))
+        }
+        listener.update(records)
+        let settings = AppSettings()
+        settings.snippetsEnabled = true
+        let injector = TextInjector(clipboardManager: ClipboardManager(), settings: settings)
+        listener.start(
+            onUserActivity: { injector.cancelAutomaticExpansion() },
+            onMatch: { id, _, _, _ in fixture.matched.append(id) })
+        func type(_ text: String) {
+            listener.processEvent(
+                typeRaw: CGEventType.keyDown.rawValue, keyCode: 0, flagsRaw: 0, text: text,
+                eventUserData: 0, secureEventInputEnabled: false)
+        }
+        var samples: [Double] = []
+        var expected: [StoredSnippet.ID] = []
+        for step in 0..<100 {
+            let index = size - 1 - step
+            let trigger = "!K\(index)."
+            for character in trigger.dropLast() { type(String(character)) }
+            let start = DispatchTime.now().uptimeNanoseconds
+            type(".")
+            samples.append(Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000)
+            let pending = listener.matchTask
+            check("deferred, not consumed synchronously", pending != nil && fixture.matched == expected)
+            switch step % 5 {
+            case 0: expected.append(records[index].id)
+            case 1: type("x")
+            case 2: fixture.focused = false
+            case 3: fixture.composing = true
+            default: listener.invalidateExpansion()
+            }
+            await pending?.value
+            fixture.focused = true
+            fixture.composing = false
+            check("only eligible delayed matches fire", fixture.matched == expected)
+        }
+        print("keywords=\(size) events=100 matches=\(expected.count) match_p95_ms=\(samples.sorted()[94])")
+        check("exactly one in five delayed requests survives", fixture.matched.count == 20)
+        type("!k0.")
+        check("multi-character input is not a typed trigger", listener.matchTask == nil)
+        for character in "!k0." { type(String(character)) }
+        let queued = listener.matchTask
+        listener.update([])
+        await queued?.value
+        check("removing a trigger cancels a queued callback", queued != nil && fixture.matched == expected)
+        let disabled = record(
+            "/fixture/off/entry.md", Snippet(name: "Off", text: "never", keyword: "!off", folder: "off"))
+        listener.update([disabled], folders: [SnippetFolder(path: "off", metadata: .init(isEnabled: false))])
+        for character in "!off" { type(String(character)) }
+        check("disabled folders never schedule expansion", listener.matchTask == nil)
+        listener.update(records)
+        guard let snippet = records.first else { return }
+        let target = InjectionTarget.ownEditor(editor)
+        let context = SnippetTemplateEngine.ExpansionContext(
+            clipboard: "fixture", selection: "", now: fixed, calendar: Calendar(identifier: .gregorian),
+            locale: Locale(identifier: "en_US_POSIX"), timeZone: .gmt)
+        let expansion = SnippetTemplateEngine.expand(snippet, snippets: records, context: context)
+        check("cursor measures a decomposed grapheme once", expansion.cursorOffsetFromEnd == 1)
+        func deliver(_ request: SnippetExpansionRequest) {
+            request.deliver(
+                expansion, action: .paste, injector: injector,
+                isValid: { listener.isCurrent(request) },
+                copy: { _ in
+                    check("paste must not invoke the copy route", false); return false
+                },
+                onDelivered: { fixture.delivered += 1 })
+        }
+        func automatic() -> SnippetExpansionRequest? {
+            guard let generation = injector.beginAutomaticExpansion(target: target) else { return nil }
+            return listener.beginExpansion(
+                route: .keyword("!k0.", length: 4, generation: generation), target: target)
+        }
+        func seed() {
+            editor.string = "বাংলা\nहिन्दी !k0."
+            editor.setSelectedRange(NSRange(location: editor.string.utf16.count, length: 0))
+        }
+        seed()
+        guard let keyword = automatic() else { check("automatic route starts", false); return }
+        deliver(keyword)
+        await injector.drain()
+        let prefix = "বাংলা\nहिन्दी "
+        check("only the trigger is replaced", editor.string.utf8.elementsEqual((prefix + "Ae\u{301}").utf8))
+        check(
+            "cursor lands before the final grapheme",
+            editor.selectedRange().location == prefix.utf16.count + 1)
+        seed()
+        guard let stale = automatic() else { check("second keyword starts", false); return }
+        deliver(stale)
+        let hotKey = listener.beginExpansion(route: .hotKey, target: target)
+        deliver(hotKey)
+        await injector.drain()
+        check(
+            "hotkey cancels the queued delete",
+            editor.string == prefix + "!k0.Ae\u{301}" && fixture.delivered == 2)
+        seed()
+        let palette = listener.beginExpansion(route: .palette, target: target)
+        deliver(palette)
+        await injector.drain()
+        check(
+            "palette never deletes a trigger",
+            editor.string == prefix + "!k0.Ae\u{301}" && fixture.delivered == 3)
+        seed()
+        guard let queuedDelivery = automatic() else { check("queued route starts", false); return }
+        deliver(queuedDelivery)
+        fixture.focused = false
+        await injector.drain()
+        fixture.focused = true
+        check(
+            "losing the editor after enqueue cancels deletion and insertion",
+            editor.string == prefix + "!k0." && fixture.delivered == 3)
+
+        guard let prompt = automatic() else { check("prompt route starts", false); return }
+        listener.isPromptingForArguments = true
+        type("x")
+        listener.isPromptingForArguments = false
+        check("prompt typing does not cancel a valid request", listener.isCurrent(prompt))
+        injector.cancelArgumentPrompt(automaticGeneration: prompt.automaticGeneration, target: target)
+        deliver(prompt)
+        await injector.drain()
+        check(
+            "a late result after Cancel cannot erase the trigger",
+            editor.string == prefix + "!k0." && fixture.delivered == 3)
+
+        guard let cancelled = automatic() else { check("session route starts", false); return }
+        listener.isPromptingForArguments = true
+        type("x")
+        listener.sessionDidResign()
+        listener.isPromptingForArguments = false
+        listener.sessionDidBecomeActive()
+        deliver(cancelled)
+        await injector.drain()
+        check(
+            "session loss preserves the trigger",
+            editor.string == prefix + "!k0." && fixture.delivered == 3)
+    }
+
     private static func testKeywordListenerLifecycle() async {
         let permissions = FakeSnippetPermissions()
         let tap = FakeSnippetKeywordTapController()
         tap.installFailuresRemaining = 1
+        let editor = HarnessEditor(frame: NSRect(x: 0, y: 0, width: 320, height: 120))
         let listener = SnippetKeywordListener(
             tapController: tap,
             accessibilityTrusted: { permissions.accessibility },
             secureEventInputEnabled: { false },
             now: { Date(timeIntervalSince1970: 1_000) },
+            currentTarget: { .ownEditor(editor) }, isComposing: { false },
             syntheticEventTag: 123,
             logsTapFailures: false)
         var activityCount = 0
@@ -2196,11 +3053,33 @@ struct SnippetsTests {
     }
 
     private static func testSnippetSearchContentAndFuzzy() {
-        let s1 = record("/tmp/s1.md", Snippet(name: "Meeting Notes", text: "Team sync notes and action items for Friday.", keyword: "!meet", folder: "Work"))
+        let s1 = record(
+            "/tmp/s1.md",
+            Snippet(
+                name: "Meeting Notes",
+                text: "Team sync notes and action items for Friday.",
+                keyword: "!meet", folder: "Work"))
         let s2 = record("/tmp/s2.md", Snippet(name: "Shrug Emoji", text: "¯\\_(ツ)_/¯", keyword: "!shrug"))
-        let s3 = record("/tmp/s3.md", Snippet(name: "API Request", text: "curl -X POST https://api.service.com/v1/auth -H 'Content-Type: application/json' -d '{\"token\": \"secret\"}'", keyword: "!curl", folder: "Development"))
-        let s4 = record("/tmp/s4.md", Snippet(name: "Diet Plan", text: "Eat a banana and drink green tea every morning.", isPinned: true))
-        let s5 = record("/tmp/s5.md", Snippet(name: "Architecture Blueprint", text: "Microservices design and database sharding principles.", isPinned: false))
+        let s3 = record(
+            "/tmp/s3.md",
+            Snippet(
+                name: "API Request",
+                text:
+                    "curl -X POST https://api.service.com/v1/auth -H 'Content-Type: application/json'"
+                    + " -d '{\"token\": \"secret\"}'",
+                keyword: "!curl", folder: "Development"))
+        let s4 = record(
+            "/tmp/s4.md",
+            Snippet(
+                name: "Diet Plan",
+                text: "Eat a banana and drink green tea every morning.",
+                isPinned: true))
+        let s5 = record(
+            "/tmp/s5.md",
+            Snippet(
+                name: "Architecture Blueprint",
+                text: "Microservices design and database sharding principles.",
+                isPinned: false))
 
         let all = [s1, s2, s3, s4, s5]
 
@@ -2419,6 +3298,8 @@ struct SnippetsTests {
 private final class StubPasteboard: PasteboardAccess {
     let backing: NSPasteboard
     var writeFailuresRemaining = 0
+    var afterWrite: (() -> Void)?
+    private(set) var clearCount = 0
 
     init(backing: NSPasteboard) {
         self.backing = backing
@@ -2429,7 +3310,8 @@ private final class StubPasteboard: PasteboardAccess {
 
     @discardableResult
     func clearContents() -> Int {
-        backing.clearContents()
+        clearCount += 1
+        return backing.clearContents()
     }
 
     func writeObjects(_ objects: [any NSPasteboardWriting]) -> Bool {
@@ -2437,7 +3319,11 @@ private final class StubPasteboard: PasteboardAccess {
             writeFailuresRemaining -= 1
             return false
         }
-        return backing.writeObjects(objects)
+        guard backing.writeObjects(objects) else { return false }
+        let hook = afterWrite
+        afterWrite = nil
+        hook?()
+        return true
     }
 
     func replaceObjects(_ objects: [any NSPasteboardWriting]) -> Bool {

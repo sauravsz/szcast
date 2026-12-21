@@ -142,19 +142,48 @@ final class DeliveryCompletion {
 final class TextInjector {
     typealias AutomaticGeneration = UInt
 
+    private struct WeakPasteboardCheckpoint {
+        weak var value: PasteboardCheckpoint?
+    }
+
     private let clipboardManager: ClipboardManager
     private let settings: AppSettings
     private let deliveryQueue: DeliveryQueue
     private var automaticGeneration: AutomaticGeneration = 0
     private var activePasteboardLease: TemporaryPasteboardLease?
+    private var copyCheckpoints: [WeakPasteboardCheckpoint] = []
+    private let injectedPasteboard: (any PasteboardAccess)?
+    private let delay: @MainActor (Duration) async throws -> Void
+    private var pasteboard: any PasteboardAccess { injectedPasteboard ?? NSPasteboard.general }
 
     init(
         clipboardManager: ClipboardManager, settings: AppSettings,
-        deliveryQueue: DeliveryQueue = DeliveryQueue()
+        deliveryQueue: DeliveryQueue = DeliveryQueue(),
+        pasteboard: (any PasteboardAccess)? = nil,
+        delay: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.clipboardManager = clipboardManager
         self.settings = settings
         self.deliveryQueue = deliveryQueue
+        injectedPasteboard = pasteboard
+        self.delay = delay
+    }
+
+    func capturePasteboard() -> PasteboardCheckpoint {
+        copyCheckpoints.removeAll { $0.value == nil }
+        if let existing = copyCheckpoints.reversed().compactMap(\.value).first(where: \.isCurrent) {
+            return existing
+        }
+        let checkpoint = PasteboardCheckpoint(pasteboard)
+        copyCheckpoints.append(WeakPasteboardCheckpoint(value: checkpoint))
+        return checkpoint
+    }
+
+    private func advanceCopyCheckpoints(from previous: Int, to next: Int) {
+        copyCheckpoints.removeAll { $0.value == nil }
+        for entry in copyCheckpoints {
+            entry.value?.advance(from: previous, to: next)
+        }
     }
 
     /// A paste is still in flight, or we still hold the pasteboard it borrowed.
@@ -186,6 +215,12 @@ final class TextInjector {
     func prepareForTermination() {
         automaticGeneration &+= 1
         deliveryQueue.cancelAll()
+        finishPendingPasteboardOwnership()
+    }
+
+    func prepareForTerminationAndDrain() async {
+        automaticGeneration &+= 1
+        await deliveryQueue.cancelPendingAndDrain()
         finishPendingPasteboardOwnership()
     }
 
@@ -263,11 +298,39 @@ final class TextInjector {
             automaticGeneration: nil, onDelivered: onDelivered, onFailed: onFailed)
     }
 
+    /// An external ⌘C has no ownership receipt, even if only one change precedes the first poll.
+    func readSnippetSelection(
+        from targetApp: NSRunningApplication?, isValid: @MainActor () -> Bool
+    ) async -> String? {
+        guard let targetApp, !Task.isCancelled, isValid() else { return nil }
+        await deliveryQueue.drain()
+        guard !Task.isCancelled, isValid(), finishPendingPasteboardOwnership(),
+            await activateAndWaitForTarget(targetApp, automaticGeneration: nil, isValid: isValid),
+            !Task.isCancelled, isValid(),
+            deliveryIsAllowed(
+                automaticGeneration: nil, targetApp: targetApp,
+                promptForInteractiveAccessibility: true)
+        else { return nil }
+        return await readSelection(
+            attempts: 2,
+            isValid: {
+                isValid()
+                    && self.deliveryIsAllowed(
+                        automaticGeneration: nil, targetApp: targetApp,
+                        promptForInteractiveAccessibility: false)
+            },
+            read: {
+                let result = AccessibilityText.readDetailed(in: targetApp)
+                if case .text(let text) = result.selection { return text }
+                return result.isExplicitlyEmpty ? "" : nil
+            })
+    }
+
     /// A `changeCount` that never moves means nothing was selected, not that the old clipboard won.
     func copySelection(from targetApp: NSRunningApplication?) async -> String? {
         await deliveryQueue.drain()
         guard finishPendingPasteboardOwnership(),
-            await activateAndWaitForTarget(targetApp, automaticGeneration: nil),
+            await activateAndWaitForTarget(targetApp, automaticGeneration: nil, isValid: { true }),
             deliveryIsAllowed(
                 automaticGeneration: nil, targetApp: targetApp,
                 promptForInteractiveAccessibility: true)
@@ -296,7 +359,9 @@ final class TextInjector {
         attempts: Int = TextInjector.copyPollAttempts
     ) async -> String? {
         // A second borrow would snapshot the first's copy and read its restore as a selection.
-        guard !isBorrowingCopy, let original = PasteboardSnapshot(pasteboard: pasteboard) else {
+        guard !isBorrowingCopy, !isReadingSelection,
+            let original = PasteboardSnapshot(pasteboard: pasteboard)
+        else {
             return nil
         }
         isBorrowingCopy = true
@@ -328,11 +393,85 @@ final class TextInjector {
     }
 
     private var isBorrowingCopy = false
+    private var isReadingSelection = false
 
     /// A copy lands well inside a second; past that the app was never going to answer.
     private static let copyPollAttempts = 40
     private static let fastPeekPollAttempts = 8
     private static let copyPollInterval = Duration.milliseconds(25)
+
+    /// A cold renderer can expose its AX selection a turn after activation.
+    func readSelection(
+        attempts: Int, isValid: @MainActor () -> Bool, read: @MainActor () -> String?
+    ) async -> String? {
+        guard attempts > 0, !isReadingSelection, !isBorrowingCopy else { return nil }
+        isReadingSelection = true
+        defer { isReadingSelection = false }
+        for attempt in 0..<attempts {
+            if attempt > 0, !(await wait(for: Self.copyPollInterval)) { return nil }
+            guard !Task.isCancelled, isValid() else { return nil }
+            let text = read()
+            guard !Task.isCancelled, isValid() else { return nil }
+            if let text { return text }
+        }
+        return nil
+    }
+
+    func copyThenDeliver(
+        _ injected: InjectedText?,
+        target: InjectionTarget?,
+        expectedKeyword: String?,
+        keywordLength: Int,
+        isValid: @escaping @MainActor () -> Bool = { true },
+        copy: @escaping @MainActor () -> Bool,
+        onDelivered: @escaping @MainActor () -> Void = {},
+        onFailed: @escaping @MainActor () -> Void = {}
+    ) {
+        guard !Task.isCancelled, isValid() else { onFailed(); return }
+        let targetApp = target?.externalApp
+        if injected != nil {
+            activate(targetApp)
+            guard prepareInteractiveExpansion(target: target) else {
+                onFailed()
+                return
+            }
+        }
+
+        deliveryQueue.enqueue(isAutomatic: false) { [weak self] in
+            guard let self else { return }
+            let completion = DeliveryCompletion(onDelivered: onDelivered, onFailed: onFailed)
+            guard self.finishPendingPasteboardOwnership(),
+                !Task.isCancelled, isValid(), self.activePasteboardLease == nil,
+                copy()
+            else {
+                completion.settle()
+                return
+            }
+            guard let injected else {
+                completion.confirm()
+                return
+            }
+            if let editor = target?.ownEditor {
+                await self.deliverInProcess(
+                    injected,
+                    into: editor,
+                    expectedKeyword: expectedKeyword,
+                    keywordLength: keywordLength,
+                    automaticGeneration: nil,
+                    isValid: isValid,
+                    completion: completion)
+                return
+            }
+            await self.performDelivery(
+                injected,
+                targetApp: targetApp,
+                expectedKeyword: expectedKeyword,
+                keywordLength: keywordLength,
+                automaticGeneration: nil,
+                isValid: isValid,
+                completion: completion)
+        }
+    }
 
     func deliver(
         _ injected: InjectedText,
@@ -344,6 +483,7 @@ final class TextInjector {
         onDelivered: @escaping @MainActor () -> Void = {},
         onFailed: @escaping @MainActor () -> Void = {}
     ) {
+        guard !Task.isCancelled, isValid() else { onFailed(); return }
         let targetApp = target?.externalApp
         activate(targetApp)
         if let automaticGeneration {
@@ -376,6 +516,7 @@ final class TextInjector {
                 expectedKeyword: expectedKeyword,
                 keywordLength: keywordLength,
                 automaticGeneration: automaticGeneration,
+                isValid: isValid,
                 completion: completion)
         }
     }
@@ -403,7 +544,11 @@ final class TextInjector {
                 expectedKeyword: expectedKeyword, keywordLength: keywordLength)
             {
             case .matched(let range):
+                guard !Task.isCancelled, isValid() else { return }
                 editor.inject(injected, over: range)
+                guard !Task.isCancelled, isValid(),
+                    inProcessDeliveryIsAllowed(automaticGeneration: automaticGeneration, editor: editor)
+                else { return }
                 completion.confirm()
                 return
             case .rejected:
@@ -428,156 +573,132 @@ final class TextInjector {
         expectedKeyword: String?,
         keywordLength: Int,
         automaticGeneration: AutomaticGeneration?,
+        isValid: @MainActor () -> Bool,
         completion: DeliveryCompletion
     ) async {
         defer { completion.settle() }
-        guard finishPendingPasteboardOwnership(),
+        guard !Task.isCancelled, isValid(), finishPendingPasteboardOwnership(),
             await activateAndWaitForTarget(
-                targetApp,
-                automaticGeneration: automaticGeneration),
+                targetApp, automaticGeneration: automaticGeneration, isValid: isValid),
+            !Task.isCancelled, isValid(),
             deliveryIsAllowed(
                 automaticGeneration: automaticGeneration,
                 targetApp: targetApp,
                 promptForInteractiveAccessibility: true)
         else { return }
 
-        let accessibilityReplacement = await replaceUsingAccessibility(
-            injected,
-            targetApp: targetApp,
-            expectedKeyword: expectedKeyword,
-            keywordLength: keywordLength,
-            automaticGeneration: automaticGeneration)
-        if accessibilityReplacement == .delivered {
+        func canDeliver() -> Bool {
+            !Task.isCancelled && isValid()
+                && deliveryIsAllowed(
+                    automaticGeneration: automaticGeneration, targetApp: targetApp,
+                    promptForInteractiveAccessibility: false)
+        }
+        guard canDeliver() else { return }
+        let replacement = await replaceUsingAccessibility(
+            injected, targetApp: targetApp, expectedKeyword: expectedKeyword,
+            keywordLength: keywordLength, automaticGeneration: automaticGeneration,
+            isValid: canDeliver)
+        guard canDeliver() else { return }
+        if replacement == .delivered {
             completion.confirm()
             return
         }
-        guard accessibilityReplacement.fallsBackToEvents else { return }
-
-        guard
+        guard replacement.fallsBackToEvents,
             await deliverUsingEvents(
-                injected.text,
-                keywordLength: keywordLength,
-                targetApp: targetApp,
-                automaticGeneration: automaticGeneration)
+                injected.text, keywordLength: keywordLength, targetApp: targetApp, isValid: canDeliver),
+            canDeliver(),
+            await moveCursor(
+                injected.cursorOffsetFromEnd, isValid: canDeliver,
+                post: {
+                    self.postKey(code: CGKeyCode(kVK_LeftArrow), targetApp: targetApp)
+                }), canDeliver()
         else { return }
-
-        guard let offset = injected.cursorOffsetFromEnd, offset > 0 else {
-            completion.confirm()
-            return
-        }
-        for index in 0..<offset {
-            guard
-                deliveryIsAllowed(
-                    automaticGeneration: automaticGeneration,
-                    targetApp: targetApp,
-                    promptForInteractiveAccessibility: false),
-                postKey(code: CGKeyCode(kVK_LeftArrow), targetApp: targetApp)
-            else { return }
-            if index < offset - 1,
-                !(await wait(for: .milliseconds(8)))
-            {
-                return
-            }
-        }
         completion.confirm()
+    }
+
+    func moveCursor(
+        _ offset: Int?, isValid: @MainActor () -> Bool, post: @MainActor () -> Bool
+    ) async -> Bool {
+        guard let offset, offset > 0 else { return true }
+        for index in 0..<offset {
+            if index > 0, !(await wait(for: .milliseconds(8))) { return false }
+            guard !Task.isCancelled, isValid(), post() else { return false }
+        }
+        return true
     }
 
     private func deliverUsingEvents(
         _ text: String,
         keywordLength: Int,
         targetApp: NSRunningApplication?,
-        automaticGeneration: AutomaticGeneration?
+        isValid: @MainActor () -> Bool
     ) async -> Bool {
-        let prefersInstantPaste = settings.dictationPasteMode == .allAtOnce
-        let isShortSingleLine =
-            text.count <= 100
-            && !text.contains("\n")
-            && !text.contains("\r")
-        if isShortSingleLine && !prefersInstantPaste {
-            return await deliverUsingUnicodeEvents(
-                text,
-                keywordLength: keywordLength,
-                targetApp: targetApp,
-                automaticGeneration: automaticGeneration)
+        guard isValid(), let deletions = makeDeletionEvents(count: keywordLength) else { return false }
+        let isShortSingleLine = text.count <= 100 && !text.contains("\n") && !text.contains("\r")
+        // Copy-only expansion deletes the trigger; it must not paste an empty item.
+        if !text.isEmpty, !isShortSingleLine || settings.dictationPasteMode == .allAtOnce {
+            let pasted = await withTemporaryPaste(
+                text, keywordLength: keywordLength, isValid: isValid,
+                delete: { lease in
+                    await self.postEventGroups(deletions, targetApp: targetApp) {
+                        isValid() && lease.isOwned
+                    }
+                },
+                paste: { lease in
+                    let previous = self.accessibilityTextState(in: targetApp)
+                    guard isValid(), lease.isOwned else { return false }
+                    Paster.postCommandV(toPid: targetApp?.processIdentifier)
+                    return await self.waitForPostedPaste(
+                        lease, hadPreviousState: previous != nil, isValid: isValid
+                    ) {
+                        guard let previous, let current = self.accessibilityTextState(in: targetApp) else {
+                            return nil
+                        }
+                        return current != previous
+                    }
+                })
+            if let pasted { return pasted }
         }
 
-        guard let lease = beginTemporaryPasteboardLease(text) else {
-            return await deliverUsingUnicodeEvents(
-                text,
-                keywordLength: keywordLength,
-                targetApp: targetApp,
-                automaticGeneration: automaticGeneration)
-        }
-        activePasteboardLease = lease
-        defer { finish(lease) }
-
-        guard let deletionEvents = makeDeletionEvents(count: keywordLength),
-            await wait(for: .milliseconds(80)),
-            lease.isOwned,
-            deliveryIsAllowed(
-                automaticGeneration: automaticGeneration,
-                targetApp: targetApp,
-                promptForInteractiveAccessibility: false),
-            await postEventGroups(
-                deletionEvents,
-                targetApp: targetApp,
-                automaticGeneration: automaticGeneration),
-            await waitAfterKeywordDeletion(keywordLength),
-            lease.isOwned,
-            deliveryIsAllowed(
-                automaticGeneration: automaticGeneration,
-                targetApp: targetApp,
-                promptForInteractiveAccessibility: false)
+        guard isValid(), let insertions = makeUnicodeEvents(text),
+            await postEventGroups(deletions, targetApp: targetApp, isValid: isValid),
+            isValid(), await waitAfterKeywordDeletion(keywordLength), isValid(),
+            await postEventGroups(insertions, targetApp: targetApp, isValid: isValid),
+            isValid(), await wait(for: .milliseconds(100))
         else { return false }
-
-        let stateBeforePaste = accessibilityTextState(in: targetApp)
-        Paster.postCommandV(toPid: targetApp?.processIdentifier)
-        return await waitForPasteConfirmation(
-            previousState: stateBeforePaste,
-            pasteboardLease: lease,
-            targetApp: targetApp,
-            automaticGeneration: automaticGeneration)
+        return isValid()
     }
 
-    private func deliverUsingUnicodeEvents(
-        _ text: String,
-        keywordLength: Int,
-        targetApp: NSRunningApplication?,
-        automaticGeneration: AutomaticGeneration?
-    ) async -> Bool {
-        guard let insertionEvents = makeUnicodeEvents(text),
-            let deletionEvents = makeDeletionEvents(count: keywordLength),
-            deliveryIsAllowed(
-                automaticGeneration: automaticGeneration,
-                targetApp: targetApp,
-                promptForInteractiveAccessibility: false),
-            await postEventGroups(
-                deletionEvents,
-                targetApp: targetApp,
-                automaticGeneration: automaticGeneration),
-            await waitAfterKeywordDeletion(keywordLength),
-            await postEventGroups(
-                insertionEvents,
-                targetApp: targetApp,
-                automaticGeneration: automaticGeneration)
+    /// Only an unavailable loan permits Unicode fallback; a failed post may already have landed.
+    func withTemporaryPaste(
+        _ text: String, keywordLength: Int, isValid: @MainActor () -> Bool,
+        delete: @MainActor (TemporaryPasteboardLease) async -> Bool,
+        paste: @MainActor (TemporaryPasteboardLease) async -> Bool
+    ) async -> Bool? {
+        guard !Task.isCancelled, isValid(), !isBorrowingCopy, finishPendingPasteboardOwnership(),
+            activePasteboardLease == nil
+        else {
+            return false
+        }
+        guard let lease = beginTemporaryPasteboardLease(text, isValid: isValid) else { return nil }
+        activePasteboardLease = lease
+        defer { finishPendingPasteboardOwnership(lease) }
+        guard await wait(for: .milliseconds(80)), isValid(), lease.isOwned,
+            await delete(lease), isValid(), lease.isOwned,
+            await waitAfterKeywordDeletion(keywordLength), isValid(), lease.isOwned,
+            await paste(lease), isValid(), lease.isOwned
         else { return false }
-
-        return await wait(for: .milliseconds(100))
+        return true
     }
 
     /// Each group is one keystroke, spaced so a target that stops accepting them halts the rest.
     private func postEventGroups(
         _ events: [[CGEvent]],
         targetApp: NSRunningApplication?,
-        automaticGeneration: AutomaticGeneration?
+        isValid: @MainActor () -> Bool
     ) async -> Bool {
         for index in events.indices {
-            guard
-                deliveryIsAllowed(
-                    automaticGeneration: automaticGeneration,
-                    targetApp: targetApp,
-                    promptForInteractiveAccessibility: false)
-            else { return false }
+            guard isValid() else { return false }
             post(events[index], targetApp: targetApp)
             if index < events.count - 1,
                 !(await wait(for: .milliseconds(8)))
@@ -593,27 +714,35 @@ final class TextInjector {
         return await wait(for: .milliseconds(40))
     }
 
-    private func beginTemporaryPasteboardLease(_ text: String) -> TemporaryPasteboardLease? {
+    private func beginTemporaryPasteboardLease(
+        _ text: String, isValid: @MainActor () -> Bool
+    ) -> TemporaryPasteboardLease? {
         clipboardManager.prepareForSzcastPasteboardMutation()
+        let board = pasteboard
+        let previous = board.changeCount
         return TemporaryPasteboardLease.begin(
-            text: text,
-            pasteboard: NSPasteboard.general
-        ) { [clipboardManager] changeCount in
-            clipboardManager.synchronizeAfterSzcastPasteboardMutation(
-                changeCount: changeCount)
+            text: text, pasteboard: board,
+            isValid: { isValid() && board.changeCount == previous }
+        ) { changeCount in
+            advanceCopyCheckpoints(from: previous, to: changeCount)
+            clipboardManager.synchronizeAfterSzcastPasteboardMutation(changeCount: changeCount)
         }
     }
 
     @discardableResult
-    private func finishPendingPasteboardOwnership() -> Bool {
-        guard let lease = activePasteboardLease else { return true }
-        for _ in 0..<3 where lease.isOwned { finish(lease) }
+    private func finishPendingPasteboardOwnership(_ target: TemporaryPasteboardLease? = nil) -> Bool {
+        guard let lease = target ?? activePasteboardLease else { return true }
+        for _ in 0..<3 {
+            finish(lease)
+            if !lease.isOwned { break }
+        }
         return !lease.isOwned
     }
 
     private func finish(_ lease: TemporaryPasteboardLease) {
         switch lease.restoreIfOwned() {
         case .restored(let changeCount):
+            advanceCopyCheckpoints(from: lease.ownedChangeCount, to: changeCount)
             // Keeps the poller from recording the restored original as a second copy.
             clipboardManager.synchronizeAfterSzcastPasteboardMutation(changeCount: changeCount)
         case .superseded:
@@ -660,8 +789,10 @@ final class TextInjector {
 
     private func activateAndWaitForTarget(
         _ targetApp: NSRunningApplication?,
-        automaticGeneration: AutomaticGeneration?
+        automaticGeneration: AutomaticGeneration?,
+        isValid: @MainActor () -> Bool
     ) async -> Bool {
+        guard !Task.isCancelled, isValid() else { return false }
         guard let targetApp else {
             return deliveryIsAllowed(
                 automaticGeneration: automaticGeneration,
@@ -670,6 +801,7 @@ final class TextInjector {
         }
         activate(targetApp)
         for _ in 0..<50 {
+            guard !Task.isCancelled, isValid() else { return false }
             if targetApp.isActive,
                 NSWorkspace.shared.frontmostApplication?.processIdentifier
                     == targetApp.processIdentifier
@@ -708,14 +840,14 @@ final class TextInjector {
         targetApp: NSRunningApplication?,
         expectedKeyword: String?,
         keywordLength: Int,
-        automaticGeneration: AutomaticGeneration?
+        automaticGeneration: AutomaticGeneration?,
+        isValid: @MainActor () -> Bool
     ) async -> AccessibilityReplacement {
         guard let targetApp else { return .unavailable }
         let state = await accessibilityTarget(
-            in: targetApp,
-            expectedKeyword: expectedKeyword,
-            keywordLength: keywordLength,
-            automaticGeneration: automaticGeneration)
+            in: targetApp, expectedKeyword: expectedKeyword, keywordLength: keywordLength,
+            automaticGeneration: automaticGeneration, isValid: isValid)
+        guard isValid() else { return .rejected }
         guard case .ready(let target) = state else {
             if case .rejected = state { return .rejected }
             return .unavailable
@@ -724,6 +856,7 @@ final class TextInjector {
         guard setSelectedRange(target.replacementRange, in: target.element) else {
             return .unavailable
         }
+        guard isValid() else { return .rejected }
         let setterError = AXUIElementSetAttributeValue(
             target.element,
             kAXSelectedTextAttribute as CFString,
@@ -736,13 +869,14 @@ final class TextInjector {
             default:
                 stringValue(in: target.element)
             }
-        switch TextReplacementPolicy.accessibilityWriteDisposition(
+        let disposition = TextReplacementPolicy.accessibilityWriteDisposition(
             setterError: setterError,
             originalValue: target.value,
             replacementRange: target.replacementRange,
             insertedText: injected.text,
             observedValue: observed)
-        {
+        guard isValid() else { return .rejected }
+        switch disposition {
         case .delivered:
             _ = setSelectedRange(
                 NSRange(
@@ -767,20 +901,18 @@ final class TextInjector {
         in targetApp: NSRunningApplication,
         expectedKeyword: String?,
         keywordLength: Int,
-        automaticGeneration: AutomaticGeneration?
+        automaticGeneration: AutomaticGeneration?,
+        isValid: @MainActor () -> Bool
     ) async -> AccessibilityTargetState {
         for attempt in 0..<Self.convergenceAttempts {
+            guard isValid() else { return .rejected }
             let state = inspectAccessibilityTarget(
                 in: targetApp,
                 expectedKeyword: expectedKeyword,
                 keywordLength: keywordLength)
             guard case .pending = state else { return state }
             guard attempt < Self.convergenceAttempts - 1,
-                automaticGeneration != nil,
-                deliveryIsAllowed(
-                    automaticGeneration: automaticGeneration,
-                    targetApp: targetApp,
-                    promptForInteractiveAccessibility: false),
+                automaticGeneration != nil, isValid(),
                 await wait(for: Self.convergenceInterval)
             else { return .unavailable }
         }
@@ -839,35 +971,46 @@ final class TextInjector {
     private static let convergenceAttempts = 8
     private static let convergenceInterval = Duration.milliseconds(5)
 
-    private func waitForPasteConfirmation(
-        previousState: AccessibilityTextState?,
-        pasteboardLease: TemporaryPasteboardLease,
-        targetApp: NSRunningApplication?,
-        automaticGeneration: AutomaticGeneration?
+    /// After posting ⌘V, cancellation can revoke further input but cannot recall the paste.
+    /// Keep the loan alive for the recipient even when the delivery task itself is cancelled.
+    func waitForPostedPaste(
+        _ lease: TemporaryPasteboardLease, hadPreviousState: Bool,
+        isValid: @MainActor () -> Bool, landed: @MainActor () -> Bool?
     ) async -> Bool {
         var readStateAfterPaste = false
-        for attempt in 0..<80 {
-            guard pasteboardLease.isOwned,
-                deliveryIsAllowed(
-                    automaticGeneration: automaticGeneration,
-                    targetApp: targetApp,
-                    promptForInteractiveAccessibility: false)
-            else { return false }
-
-            if let previousState,
-                let currentState = accessibilityTextState(in: targetApp)
-            {
+        var attempt = 0
+        while attempt < PasteConfirmationPolicy.maximumPolls {
+            guard lease.isOwned else { return false }
+            guard !Task.isCancelled, isValid() else { break }
+            if let changed = landed() {
                 readStateAfterPaste = true
-                if currentState != previousState { return true }
+                if changed { return true }
             }
             if PasteConfirmationPolicy.acceptsUnconfirmedDelivery(
-                attempt: attempt,
-                hadPreviousState: previousState != nil,
+                attempt: attempt, hadPreviousState: hadPreviousState,
                 readStateAfterPaste: readStateAfterPaste)
             {
                 return true
             }
-            guard await wait(for: .milliseconds(25)) else { return false }
+            guard await wait(for: PasteConfirmationPolicy.pollInterval) else { break }
+            attempt += 1
+        }
+
+        // A cancelled Task.sleep throws immediately. Shield only the remaining bounded read
+        // window, never AX polling, posting, cursor movement or success notification.
+        let polls =
+            hadPreviousState ? PasteConfirmationPolicy.maximumPolls : PasteConfirmationPolicy.minimumPolls
+        if attempt < polls, lease.isOwned {
+            await Task { @MainActor [delay, attempt] in
+                for _ in attempt..<polls {
+                    guard lease.isOwned else { return }
+                    do {
+                        try await delay(PasteConfirmationPolicy.pollInterval)
+                    } catch {
+                        return
+                    }
+                }
+            }.value
         }
         return false
     }
@@ -1046,7 +1189,7 @@ final class TextInjector {
 
     private func wait(for duration: Duration) async -> Bool {
         do {
-            try await Task.sleep(for: duration)
+            try await delay(duration)
             return !Task.isCancelled
         } catch {
             return false
@@ -1076,12 +1219,16 @@ enum UnicodeTypingChunk {
 }
 
 enum PasteConfirmationPolicy {
+    static let pollInterval = Duration.milliseconds(25)
+    static let minimumPolls = 15
+    static let maximumPolls = 80
+
     static func acceptsUnconfirmedDelivery(
         attempt: Int,
         hadPreviousState: Bool,
         readStateAfterPaste: Bool
     ) -> Bool {
-        attempt >= 15 && (!hadPreviousState || !readStateAfterPaste)
+        attempt >= minimumPolls && (!hadPreviousState || !readStateAfterPaste)
     }
 }
 
@@ -1124,6 +1271,11 @@ final class DeliveryQueue {
         automaticTaskID = nil
     }
 
+    func cancelPendingAndDrain() async {
+        for task in tasks.values { task.cancel() }
+        await tail?.task.value
+    }
+
     func drain() async {
         await tail?.task.value
     }
@@ -1145,6 +1297,24 @@ protocol PasteboardAccess: AnyObject {
 
 extension NSPasteboard: PasteboardAccess {}
 
+/// Follows only writes and restores made by the injector, never a new external copy.
+@MainActor
+final class PasteboardCheckpoint {
+    private let pasteboard: any PasteboardAccess
+    private var expected: Int
+
+    fileprivate init(_ pasteboard: any PasteboardAccess) {
+        self.pasteboard = pasteboard
+        expected = pasteboard.changeCount
+    }
+
+    var isCurrent: Bool { pasteboard.changeCount == expected }
+
+    fileprivate func advance(from previous: Int, to next: Int) {
+        if expected == previous { expected = next }
+    }
+}
+
 @MainActor
 final class TemporaryPasteboardLease {
     enum RestoreResult: Equatable {
@@ -1154,12 +1324,13 @@ final class TemporaryPasteboardLease {
     }
 
     private let pasteboard: any PasteboardAccess
-    private let ownedChangeCount: Int
+    fileprivate let ownedChangeCount: Int
     private let original: PasteboardSnapshot
+    private var restoreReceipt: Int?
     private var isFinished = false
 
     var isOwned: Bool {
-        !isFinished && pasteboard.changeCount == ownedChangeCount
+        !isFinished && pasteboard.changeCount == (restoreReceipt ?? ownedChangeCount)
     }
 
     private init(
@@ -1175,22 +1346,32 @@ final class TemporaryPasteboardLease {
     static func begin(
         text: String,
         pasteboard: any PasteboardAccess,
+        isValid: @MainActor () -> Bool = { true },
         onMutation: (Int) -> Void = { _ in }
     ) -> TemporaryPasteboardLease? {
-        guard let snapshot = PasteboardSnapshot(pasteboard: pasteboard),
+        let marker = Data(UUID().uuidString.utf8)
+        guard isValid(), let snapshot = PasteboardSnapshot(pasteboard: pasteboard),
             let temporaryItem = PasteboardSnapshot.temporaryItem(carrying: text),
+            temporaryItem.setData(marker, forType: ClipboardManager.internalType),
             let originalItems = snapshot.pasteboardItems(),
-            pasteboard.changeCount == snapshot.changeCount
+            isValid(), pasteboard.changeCount == snapshot.changeCount
         else { return nil }
 
-        pasteboard.clearContents()
+        let cleared = pasteboard.clearContents()
+        guard pasteboard.changeCount == cleared else { return nil }
         guard pasteboard.writeObjects([temporaryItem]) else {
-            if originalItems.isEmpty || pasteboard.writeObjects(originalItems) {
-                onMutation(pasteboard.changeCount)
+            if pasteboard.changeCount == cleared,
+                originalItems.isEmpty || pasteboard.writeObjects(originalItems),
+                pasteboard.changeCount == cleared
+            {
+                onMutation(cleared)
             }
             return nil
         }
         let ownedChangeCount = pasteboard.changeCount
+        guard pasteboard.pasteboardItems?.first?.data(forType: ClipboardManager.internalType) == marker,
+            pasteboard.changeCount == ownedChangeCount
+        else { return nil }
         onMutation(ownedChangeCount)
         return TemporaryPasteboardLease(
             pasteboard: pasteboard,
@@ -1201,15 +1382,42 @@ final class TemporaryPasteboardLease {
     /// The lent board holds nothing of the original, so restoring rewrites the snapshot whole.
     func restoreIfOwned() -> RestoreResult {
         guard !isFinished else { return .superseded }
-        guard pasteboard.changeCount == ownedChangeCount else {
+        let expectedChangeCount = restoreReceipt ?? ownedChangeCount
+        guard pasteboard.changeCount == expectedChangeCount else {
             isFinished = true
             return .superseded
         }
         guard let items = original.pasteboardItems() else { return .failed }
-        pasteboard.clearContents()
+        let cleared: Int
+        if let restoreReceipt {
+            cleared = restoreReceipt
+        } else {
+            guard pasteboard.changeCount == ownedChangeCount else {
+                isFinished = true
+                return .superseded
+            }
+            cleared = pasteboard.clearContents()
+            guard pasteboard.changeCount == cleared else {
+                isFinished = true
+                return .superseded
+            }
+            restoreReceipt = cleared
+        }
+        guard items.isEmpty || pasteboard.writeObjects(items) else {
+            guard pasteboard.changeCount == cleared else {
+                isFinished = true
+                return .superseded
+            }
+            return .failed
+        }
+        // Only clearContents returned an ownership receipt. A later sample can belong to
+        // a writer that replaced our restore before writeObjects even returned.
+        guard pasteboard.changeCount == cleared else {
+            isFinished = true
+            return .superseded
+        }
         isFinished = true
-        guard items.isEmpty || pasteboard.writeObjects(items) else { return .failed }
-        return .restored(changeCount: pasteboard.changeCount)
+        return .restored(changeCount: cleared)
     }
 }
 

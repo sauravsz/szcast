@@ -166,10 +166,12 @@ Arguments are unique and requested in first-appearance order, including argument
 snippets. Inserted clipboard, selection, and argument values are literal: token-shaped text inside a
 value is not expanded again.
 
-`{selection}` is read through Accessibility. When that reads nothing, a snippet you insert yourself —
-from the launcher, Search Snippets or its shortcut — falls back to a ⌘C, as described in
-[quick-actions.md](quick-actions.md#reading-the-selection). Keyword expansion never sends one: a typed
-keyword leaves nothing selected.
+`{selection}` reads the selected text through Accessibility. If the first read returns nothing, a
+snippet you insert from the launcher, Search Snippets or a shortcut retries in the same app (and
+the same field whenever Accessibility provides field identity). A confirmed empty selection expands
+to empty text. If the selection remains unreadable, expansion stops rather than sending ⌘C or using
+unrelated clipboard contents. Keyword expansion never sends ⌘C or retries the selection: typing a
+keyword clears the selection.
 
 Snippet references are case-insensitive. Duplicate names or keywords resolve deterministically by
 file-path identity. Nested references support five levels, detect cycles by file identity, and leave
