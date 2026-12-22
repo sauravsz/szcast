@@ -416,7 +416,7 @@ final class AIChatCoordinator {
     }
 
     func deleteChatPrompt(id: UUID) {
-        try? core.chatPrompts.remove(id: id)
+        _ = try? core.chatPrompts.remove(id: id)
     }
 
     func triggerPrompt(_ prompt: ChatPrompt, in chat: AIChatState, argument: String? = nil) {

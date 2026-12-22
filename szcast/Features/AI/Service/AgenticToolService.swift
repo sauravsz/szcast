@@ -173,7 +173,7 @@ final class AgenticToolService: Sendable {
             if focusedResult == .success,
                let focusedElement = focusedElementValue,
                CFGetTypeID(focusedElement) == AXUIElementGetTypeID() {
-                let axElement = unsafeBitCast(focusedElement, to: AXUIElement.self)
+                let axElement = unsafeDowncast(focusedElement, to: AXUIElement.self)
                 var textValue: CFTypeRef?
                 if AXUIElementCopyAttributeValue(axElement, kAXValueAttribute as CFString, &textValue) == .success,
                    let fullStr = textValue as? String, !fullStr.isEmpty {

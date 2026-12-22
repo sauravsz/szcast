@@ -352,16 +352,16 @@ struct DictationFieldTest {
         // 3. Auto-learn inserted span isolation helper handles both suffix and mid-document edits.
         expect(
             DictationCoordinator.extractInsertedSegment(
-                baseline: "Topics - Resume",
-                updated: "Topics - Resume Saurav works"
-            ) == "Saurav works",
+                baseline: "Topics - Notes",
+                updated: "Topics - Notes Cedar works"
+            ) == "Cedar works",
             "Auto-learn segment extractor isolates appended pasted span"
         )
         expect(
             DictationCoordinator.extractInsertedSegment(
                 baseline: "I met today",
-                updated: "I met Saurav Sharma today"
-            ) == "Saurav Sharma",
+                updated: "I met Jordan Ellis today"
+            ) == "Jordan Ellis",
             "Auto-learn segment extractor isolates mid-sentence edited span"
         )
     }

@@ -171,11 +171,11 @@ enum ShellCommandRunner {
             events: events,
             stop: { [weak stopFlag = stopped, weak exitFlag = exited] in
                 stopFlag?.mark()
-                guard exitFlag?.isSet != true else { return }
+                guard let exitFlag, !exitFlag.isSet else { return }
                 terminal.signalSession(SIGTERM)
                 // The backstop, for a command that ignores a polite ask.
-                queue.asyncAfter(deadline: .now() + stopGrace) {
-                    guard exitFlag?.isSet != true else { return }
+                queue.asyncAfter(deadline: .now() + stopGrace) { [weak exitFlag] in
+                    guard let exitFlag, !exitFlag.isSet else { return }
                     terminal.signalSession(SIGKILL)
                 }
             })

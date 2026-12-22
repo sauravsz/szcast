@@ -33,6 +33,8 @@ struct NotesTests {
         try await testStoreRelocates()
         try await testFlushDuringActiveRename()
         try await testSelectionDuringInactiveRename()
+        try await testRenameWaitsForTrashPublication()
+        try await testDailyNoteRejectedAfterInactiveRename()
         try await testBatch73Reliability()
         try await testDailyNoteCreationAndReuse()
         try testImageAttachments()
@@ -1180,6 +1182,107 @@ struct NotesTests {
         let bytes = try Data(contentsOf: repo.fileURL(for: c))
         check("draft persists at C", bytes == Data("Latest C · café".utf8))
         check("B stays absent", !FileManager.default.fileExists(atPath: repo.fileURL(for: b).path))
+    }
+
+    private static func testRenameWaitsForTrashPublication() async throws {
+        let root = temporaryRoot("trash-rename")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let a = try repo.create(title: "A", source: "Active A").id
+        let b = try repo.create(title: "B", source: "Original B").id
+        let c = NoteID(rawValue: "C.md")
+        let store = NotesStore(repository: repo, loadSelection: { a })
+        defer { store.stop() }
+        guard await store.start(), store.activeID == a else {
+            check("trash-rename fixture opens A", false)
+            return
+        }
+
+        var trashReady = false
+        var releaseTrash = false
+        store.beforeTrashPublication = {
+            trashReady = true
+            let released = await waitUntil(timeout: .seconds(10)) { releaseTrash }
+            check("release trash publication", released)
+        }
+        let target = store.trashTarget(for: a)
+        let trashTask = Task { await store.trash(target) }
+        guard await waitUntil({ trashReady }) else {
+            releaseTrash = true
+            _ = await trashTask.value
+            check("trash reaches publication barrier", false)
+            return
+        }
+
+        var renameWaited = false
+        store.onSaveWait = { renameWaited = true }
+        let renameTask = Task { await store.rename(b, to: "C") }
+        let blocked = await waitUntil { renameWaited }
+        check("inactive rename waits on trash writer ownership", blocked)
+        releaseTrash = true
+        let trashed = await trashTask.value
+        let earlyRename = await renameTask.value
+        check(
+            "trash promotes B cleanly and rejects pre-trash rename",
+            trashed && earlyRename == nil && store.activeID == b && !store.hasConflict)
+        check(
+            "B bytes remain intact and A is absent",
+            (try? Data(contentsOf: repo.fileURL(for: b))) == Data("Original B".utf8)
+                && !FileManager.default.fileExists(atPath: repo.fileURL(for: c).path))
+
+        store.updateSource("Edited B")
+        let saved = await store.flush()
+        let canQuit = await store.retrySave()
+        check("editing promoted B and quitting succeed", saved && canQuit && !store.isDirty)
+        let finalRename = await store.rename(b, to: "C")
+        check("post-trash rename of B to C succeeds", finalRename == c && store.activeID == c)
+    }
+
+    private static func testDailyNoteRejectedAfterInactiveRename() async throws {
+        let root = temporaryRoot("daily-rename")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let a = try repo.create(title: "A", source: "Active A").id
+        let store = NotesStore(repository: repo, loadSelection: { a })
+        defer { store.stop() }
+        guard await store.start(), store.activeID == a else {
+            check("daily-rename fixture opens A", false)
+            return
+        }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        let today = Date()
+        let dailyTitle = formatter.string(from: today)
+        let dailyID = try repo.create(title: dailyTitle, source: "Daily body").id
+
+        var dailyReady = false
+        var releaseDaily = false
+        store.beforeDailyNotePublication = {
+            dailyReady = true
+            let released = await waitUntil(timeout: .seconds(10)) { releaseDaily }
+            check("release daily note publication", released)
+        }
+        let dailyTask = Task { await store.openOrCreateDailyNote(on: today) }
+        guard await waitUntil({ dailyReady }) else {
+            releaseDaily = true
+            _ = await dailyTask.value
+            check("daily note reaches publication barrier", false)
+            return
+        }
+
+        let renamed = await store.rename(dailyID, to: "RenamedDaily")
+        check("inactive daily rename succeeds", renamed == NoteID(rawValue: "RenamedDaily.md"))
+        releaseDaily = true
+        let openedStale = await dailyTask.value
+        check(
+            "stale daily read cannot install obsolete identity",
+            !openedStale && store.activeID == a && !store.hasConflict)
+        check(
+            "summaries keep RenamedDaily instead of old daily ID",
+            store.summaries.contains { $0.id == NoteID(rawValue: "RenamedDaily.md") }
+                && !store.summaries.contains { $0.id == dailyID })
     }
 
     private static func testBatch73Reliability() async throws {

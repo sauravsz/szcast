@@ -141,6 +141,7 @@ struct LifecycleStressTest {
     private final class ContextProbe: @unchecked Sendable {
         struct PendingEntry {
             let queryID: UUID
+            let evidence: Rank.Evidence?
             let cont: CheckedContinuation<Rank.Evidence?, Error>
         }
 
@@ -181,7 +182,9 @@ struct LifecycleStressTest {
             let evidence = try await index.shadowEvidence(for: context, tokens: tokens, request: request)
             if mode.hold {
                 return try await withCheckedThrowingContinuation { cont in
-                    lock.withLock { $0.pending.append(PendingEntry(queryID: request.query, cont: cont)) }
+                    lock.withLock {
+                        $0.pending.append(PendingEntry(queryID: request.query, evidence: evidence, cont: cont))
+                    }
                 }
             }
             return evidence
@@ -196,7 +199,7 @@ struct LifecycleStressTest {
                 return copy
             }
             for entry in all.reversed() {
-                entry.cont.resume(returning: nil)
+                entry.cont.resume(returning: entry.evidence)
             }
         }
 

@@ -217,7 +217,7 @@ enum CalcDataTransformers {
         let display = partsSummary.joined(separator: " • ")
 
         // Format clean JSON for clipboard copy
-        var copyPayload: [String: Any] = ["header": header, "payload": payload]
+        let copyPayload: [String: Any] = ["header": header, "payload": payload]
         if let prettyData = try? JSONSerialization.data(withJSONObject: copyPayload, options: [.prettyPrinted, .sortedKeys]),
            let prettyString = String(data: prettyData, encoding: .utf8) {
             return CalcResult(expression: query, payload: .value(display: display, copyText: prettyString), canChain: false)

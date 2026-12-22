@@ -39,7 +39,7 @@ enum AccessibilityText {
             CFGetTypeID(focusedValue) == AXUIElementGetTypeID()
         else { return nil }
 
-        let element = unsafeBitCast(focusedValue, to: AXUIElement.self)
+        let element = unsafeDowncast(focusedValue, to: AXUIElement.self)
         AXUIElementSetMessagingTimeout(element, timeout)
         return element
     }
@@ -86,7 +86,7 @@ enum AccessibilityText {
             let rangeValue,
             CFGetTypeID(rangeValue) == AXValueGetTypeID()
         else { return false }
-        let axRange = unsafeBitCast(rangeValue, to: AXValue.self)
+        let axRange = unsafeDowncast(rangeValue, to: AXValue.self)
         guard AXValueGetType(axRange) == .cfRange else { return false }
         var range = CFRange()
         guard AXValueGetValue(axRange, .cfRange, &range) else { return false }

@@ -51,13 +51,13 @@ final class ConfettiWindowController {
 
         hostingView.startEmission()
 
-        dismissTask = Task { @MainActor [weak self] in
+        dismissTask = Task { @MainActor [weak self, weak overlayWindow] in
             try? await Task.sleep(nanoseconds: 600_000_000)
             guard !Task.isCancelled else { return }
             hostingView.stopEmission()
 
             try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let overlayWindow else { return }
 
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.35

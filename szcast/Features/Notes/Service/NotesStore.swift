@@ -20,6 +20,8 @@ final class NotesStore {
     @ObservationIgnored var onWriteSnapshot: (@MainActor () -> Void)?
     @ObservationIgnored var beforeRenamePublication: (@MainActor () async -> Void)?
     @ObservationIgnored var beforeSelectionPublication: (@MainActor () async -> Void)?
+    @ObservationIgnored var beforeTrashPublication: (@MainActor () async -> Void)?
+    @ObservationIgnored var beforeDailyNotePublication: (@MainActor () async -> Void)?
     @ObservationIgnored var onSaveWait: (@MainActor () -> Void)?
     @ObservationIgnored var beforeSearchPublication: (@MainActor () async -> Void)?
     var hasConflict: Bool { saveConflict != nil }
@@ -250,6 +252,7 @@ final class NotesStore {
         guard await flush(), saveConflict == nil else { return false }
         cancelSearch()
         let original = editorStamp
+        let generation = renameGeneration
         let repository = repository
         let result = await detached {
             let loaded = try repository.createWithRevision(source: source)
@@ -260,11 +263,12 @@ final class NotesStore {
         guard !Task.isCancelled, original.repository == repositoryGeneration else { return false }
         switch result {
         case .success(let payload):
+            let updatedSummaries = generation == renameGeneration ? payload.1 : summaries
             guard original == editorStamp else {
-                summaries = payload.1
+                summaries = updatedSummaries
                 return false
             }
-            apply(payload.0.document, revision: payload.0.revision, summaries: payload.1)
+            apply(payload.0.document, revision: payload.0.revision, summaries: updatedSummaries)
             return true
         case .failure(let failure):
             publish(.operation(failure))
@@ -290,7 +294,8 @@ final class NotesStore {
         }) {
             return await select(existing.id)
         }
-        guard await flush(), saveConflict == nil else { return false }
+        let generation = renameGeneration
+        guard await flush(), generation == renameGeneration, saveConflict == nil else { return false }
         cancelSearch()
         let original = editorStamp
         let repository = repository
@@ -306,7 +311,10 @@ final class NotesStore {
         } recover: {
             repository.notesDirectory
         }
-        guard !Task.isCancelled, original.repository == repositoryGeneration else { return false }
+        await beforeDailyNotePublication?()
+        guard !Task.isCancelled, original.repository == repositoryGeneration,
+            generation == renameGeneration
+        else { return false }
         switch result {
         case .success(let payload):
             guard original == editorStamp else {
@@ -438,13 +446,35 @@ final class NotesStore {
     func trash(_ target: TrashTarget) async -> Bool {
         let id = target.id
         let original = editorStamp
+        let generation = renameGeneration
         guard target.repository == original.repository, !Task.isCancelled,
             await flush(), !Task.isCancelled, original == editorStamp,
+            generation == renameGeneration, renamingID == nil,
             saveConflict == nil, !isDirty
         else { return false }
-        let repository = repository
         let replacesActive = id == activeID
         let remaining = summaries.filter { $0.id != id }
+        var succeeded = false
+        // Hold the writer through trash publication so a concurrent rename cannot move a successor.
+        let task = Task { @MainActor in
+            defer { saveTask = nil }
+            guard !Task.isCancelled else { return }
+            succeeded = await performTrash(
+                id, replacesActive: replacesActive, remaining: remaining, original: original)
+        }
+        saveTask = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        return succeeded
+    }
+
+    private func performTrash(
+        _ id: NoteID, replacesActive: Bool, remaining: [NoteSummary], original: EditorStamp
+    ) async -> Bool {
+        let repository = repository
         let result = await detached {
             try repository.trash(id: id)
             let summaries = (try? repository.list()) ?? remaining
@@ -453,6 +483,7 @@ final class NotesStore {
         } recover: {
             repository.fileURL(for: id)
         }
+        if case .success = result { await beforeTrashPublication?() }
         guard original.repository == repositoryGeneration else { return false }
         switch result {
         case .success(let payload):
