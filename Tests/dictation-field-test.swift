@@ -31,6 +31,7 @@ struct DictationFieldTest {
         try await testControlCharacterStrippingAndHealing()
         try await testCommandModeEditabilityAndWakeContext()
         try await testContextLifecycleAndRankingInCoordinator()
+        try await testDeepgramStreamingR12Matrix()
         try await testOutboundConsentAndTransportSpies()
         print("ALL PASSED")
     }
@@ -1439,6 +1440,432 @@ struct DictationFieldTest {
                    && first25.contains("CedarDisk") && sentBody.contains("CedarDisk"),
                    "First 25 merged hints keep exact 8/7/4/6 quotas with project terms inside repo slots")
             await index.close()
+        }
+    }
+
+    private static func makeSpeechSamples(count: Int) -> [Float] {
+        (0..<count).map { idx in
+            Float(sin(2.0 * Double.pi * 440.0 * Double(idx) / 16_000.0)) * 0.25
+        }
+    }
+
+    private static func pcm16Bytes(_ samples: [Float]) -> Data {
+        var data = Data(capacity: samples.count * 2)
+        for sample in samples {
+            let clamped = max(-1.0, min(1.0, sample))
+            var pcm16 = Int16(clamped * 32_767.0).littleEndian
+            withUnsafeBytes(of: &pcm16) { data.append(contentsOf: $0) }
+        }
+        return data
+    }
+
+    private nonisolated static func wavSampleCount(from data: Data) -> Int? {
+        guard data.count >= 44,
+              String(bytes: data.prefix(4), encoding: .ascii) == "RIFF",
+              String(bytes: data[8..<12], encoding: .ascii) == "WAVE" else { return nil }
+        var offset = 12
+        while offset + 8 <= data.count {
+            let id = String(bytes: data[offset..<(offset + 4)], encoding: .ascii)
+            let size = data[(offset + 4)..<(offset + 8)].withUnsafeBytes {
+                $0.loadUnaligned(as: UInt32.self).littleEndian
+            }
+            if id == "data" { return Int(size) / 2 }
+            offset += 8 + Int(size)
+        }
+        return nil
+    }
+
+    private static func testDeepgramStreamingR12Matrix() async throws {
+        let okResp: @Sendable (URLRequest, Data) throws -> (Data, URLResponse) = { req, body in
+            guard let url = req.url,
+                  let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+                throw URLError(.badURL)
+            }
+            return (body, resp)
+        }
+        let restJSON = Data("{\"results\":{\"channels\":[{\"alternatives\":[{\"transcript\":\"rest retry\"}]}]}}".utf8)
+        let preRoll = makeSpeechSamples(count: 1_600)
+        let live = makeSpeechSamples(count: 1_600).map { $0 * 0.5 }
+        let full = preRoll + live
+
+        // 1. Pre-roll replay ordering and complete stream produce zero REST retries.
+        do {
+            let sentPCM = Mutex<[Data]>([])
+            let closePayloads = Mutex<[String]>([])
+            let restRequests = Mutex<[URLRequest]>([])
+            let socketStarted = Mutex(false)
+            let closeSent = AsyncStream<Void>.makeStream()
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.settings.dictationTranscriptionProvider = .cloud
+            fixture.settings.dictationCloudSpeechProvider = .deepgram
+            fixture.settings.deepgramAPIKey = "dg-test-key"
+            fixture.settings.dictationShareVocabulary = false
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .copy
+            let deliveredFinal = Mutex(false)
+            let deliveredMetadata = Mutex(false)
+            fixture.deepgramStreamFactory = {
+                DeepgramStreamingSession(socketFactory: { _ in
+                    socketStarted.withLock { $0 = true }
+                    return DeepgramStreamingSession.StreamSocket(
+                        resume: {},
+                        sendData: { data, done in
+                            sentPCM.withLock { $0.append(data) }
+                            done(nil)
+                        },
+                        sendText: { text in
+                            closePayloads.withLock { $0.append(text) }
+                            closeSent.continuation.finish()
+                        },
+                        receive: {
+                            let sendFinal = deliveredFinal.withLock { seen -> Bool in
+                                if seen { return false }
+                                seen = true
+                                return true
+                            }
+                            if sendFinal {
+                                return .string(
+                                    "{\"is_final\":true,\"channel\":{\"alternatives\":[{\"transcript\":\"hello world\"}]}}"
+                                )
+                            }
+                            for await _ in closeSent.stream {}
+                            let sendMeta = deliveredMetadata.withLock { seen -> Bool in
+                                if seen { return false }
+                                seen = true
+                                return true
+                            }
+                            if sendMeta { return .string("{\"type\":\"Metadata\"}") }
+                            throw URLError(.networkConnectionLost)
+                        },
+                        cancel: { _, _ in }
+                    )
+                })
+            }
+            fixture.deepgramAudioOverride = DeepgramAudioService(transport: { req in
+                restRequests.withLock { $0.append(req) }
+                return try okResp(req, restJSON)
+            })
+            Paster.copies.removeAll()
+            _ = fixture.coordinator
+            fixture.capture.simulatedSamples = full
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.capture.onSamples?(preRoll)
+            fixture.capture.onSamples?(live)
+            try await wait { socketStarted.withLock { $0 } }
+            fixture.coordinator.pressed()
+            try await wait { !Paster.copies.isEmpty }
+            let joinedPCM = sentPCM.withLock { $0.reduce(into: Data()) { $0.append($1) } }
+            expect(joinedPCM == pcm16Bytes(full),
+                   "R12 complete stream replays pre-roll and live PCM in FIFO order")
+            expect(closePayloads.withLock { $0 == ["{\"type\":\"CloseStream\"}"] },
+                   "R12 complete stream sends CloseStream once")
+            expect(restRequests.withLock { $0.isEmpty },
+                   "R12 complete stream with Metadata does not retry REST")
+            expect(Paster.copies.last == "Hello world",
+                   "R12 complete stream delivers streamed transcript")
+        }
+
+        // 2. Pre-roll replay waits behind consent gate and fails on flush error or overflow.
+        do {
+            let sentFrames = Mutex<[Data]>([])
+            let postConnect = makeSpeechSamples(count: 800).map { $0 * 0.25 }
+            let gate = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+            let replayClose = AsyncStream<Void>.makeStream()
+            let replaySentFinal = Mutex(false)
+            let session = DeepgramStreamingSession(socketFactory: { _ in
+                DeepgramStreamingSession.StreamSocket(
+                    resume: {},
+                    sendData: { data, done in
+                        sentFrames.withLock { $0.append(data) }
+                        done(nil)
+                    },
+                    sendText: { _ in replayClose.continuation.finish() },
+                    receive: {
+                        let first = replaySentFinal.withLock { s -> Bool in
+                            if s { return false }; s = true; return true
+                        }
+                        if first {
+                            return .string("{\"is_final\":true,\"channel\":{\"alternatives\":[{\"transcript\":\"ok\"}]}}")
+                        }
+                        for await _ in replayClose.stream {}
+                        return .string("{\"type\":\"Metadata\"}")
+                    },
+                    cancel: { _, _ in }
+                )
+            })
+            let startTask = Task {
+                await session.start(
+                    apiKey: "dg-key", model: "nova-3", language: "en",
+                    keyterms: ["CedarTerm"],
+                    canShareKeyterms: {
+                        await withCheckedContinuation { cont in
+                            gate.continuation.yield(cont)
+                            gate.continuation.finish()
+                        }
+                        return true
+                    }
+                )
+            }
+            var iter = gate.stream.makeAsyncIterator()
+            if let cont = await iter.next() {
+                await session.sendPCM(preRoll)
+                await session.sendPCM(live)
+                cont.resume()
+            }
+            await startTask.value
+            await session.sendPCM(postConnect)
+            try await wait { sentFrames.withLock { $0.count == 3 } }
+            let flushed = sentFrames.withLock { $0 }
+            expect(flushed == [pcm16Bytes(preRoll), pcm16Bytes(live), pcm16Bytes(postConnect)],
+                   "R12 pre-connect pre-roll frames replay ahead of post-connect frames in order")
+            await session.cancel()
+
+            let flushClose = AsyncStream<Void>.makeStream()
+            let flushSentFinal = Mutex(false)
+            let failedFlushSession = DeepgramStreamingSession(socketFactory: { _ in
+                DeepgramStreamingSession.StreamSocket(
+                    resume: {},
+                    sendData: { _, done in done(URLError(.cannotWriteToFile)) },
+                    sendText: { _ in flushClose.continuation.finish() },
+                    receive: {
+                        let first = flushSentFinal.withLock { s -> Bool in
+                            if s { return false }; s = true; return true
+                        }
+                        if first {
+                            return .string("{\"is_final\":true,\"channel\":{\"alternatives\":[{\"transcript\":\"ok\"}]}}")
+                        }
+                        for await _ in flushClose.stream {}
+                        return .string("{\"type\":\"Metadata\"}")
+                    },
+                    cancel: { _, _ in }
+                )
+            })
+            await failedFlushSession.sendPCM(preRoll)
+            await failedFlushSession.start(apiKey: "dg-key", model: "nova-3", language: "en", keyterms: [])
+            let failedFlushResult = await failedFlushSession.finish(expectedSamples: preRoll.count)
+            expect(failedFlushResult == nil,
+                   "R12 failed pre-roll flush forces full-recording fallback")
+
+            let overflowClose = AsyncStream<Void>.makeStream()
+            let overflowSentFinal = Mutex(false)
+            let overflowSession = DeepgramStreamingSession(socketFactory: { _ in
+                DeepgramStreamingSession.StreamSocket(
+                    resume: {},
+                    sendData: { _, done in done(nil) },
+                    sendText: { _ in overflowClose.continuation.finish() },
+                    receive: {
+                        let first = overflowSentFinal.withLock { s -> Bool in
+                            if s { return false }; s = true; return true
+                        }
+                        if first {
+                            return .string("{\"is_final\":true,\"channel\":{\"alternatives\":[{\"transcript\":\"ok\"}]}}")
+                        }
+                        for await _ in overflowClose.stream {}
+                        return .string("{\"type\":\"Metadata\"}")
+                    },
+                    cancel: { _, _ in }
+                )
+            })
+            let overflowSamples = makeSpeechSamples(count: 81_000)
+            await overflowSession.sendPCM(overflowSamples)
+            await overflowSession.start(apiKey: "dg-key", model: "nova-3", language: "en", keyterms: [])
+            let overflowResult = await overflowSession.finish(expectedSamples: overflowSamples.count)
+            expect(overflowResult == nil,
+                   "R12 pre-connect buffer overflow forces full-recording fallback")
+        }
+
+        // 3. Each incomplete stream mode retries the full recording via REST exactly once.
+        enum IncompleteMode: String {
+            case failedSendData
+            case asyncFailedSendAfterClose
+            case failedCloseStream
+            case missingFrames
+            case timeoutNoMetadata
+            case earlyClose
+            case finalWithoutSummary
+            case overflowBuffer
+        }
+
+        let cases: [IncompleteMode] = [
+            .failedSendData, .asyncFailedSendAfterClose, .failedCloseStream, .missingFrames,
+            .timeoutNoMetadata, .earlyClose, .finalWithoutSummary, .overflowBuffer
+        ]
+        for mode in cases {
+            let restCounts = Mutex<[Int?]>([])
+            let cancelCodes = Mutex<[URLSessionWebSocketTask.CloseCode]>([])
+            let closePayloads = Mutex<[String]>([])
+            let sentPCMBytes = Mutex(0)
+            let emittedFinal = Mutex(false)
+            let emittedMeta = Mutex(false)
+            let socketStarted = Mutex(false)
+            let finalDeliveredFlag = Mutex(false)
+            let earlyCloseGate = AsyncStream<Void>.makeStream()
+            let earlyCloseThrownFlag = Mutex(false)
+            let closeGate = AsyncStream<Void>.makeStream()
+            let deferredSendDone = Mutex<(@Sendable ((any Error)?) -> Void)?>(nil)
+            let contextEnteredFlag = Mutex(false)
+            let contextRelease = DispatchSemaphore(value: 0)
+            let fixture = Fixture()
+            defer {
+                contextRelease.signal()
+                fixture.cleanup()
+            }
+            fixture.settings.dictationTranscriptionProvider = .cloud
+            fixture.settings.dictationCloudSpeechProvider = .deepgram
+            fixture.settings.deepgramAPIKey = "dg-test-key"
+            fixture.settings.dictationShareVocabulary = mode == .overflowBuffer
+            fixture.settings.dictationScreenContextEnabled = mode == .overflowBuffer
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationDestination = .copy
+            if mode == .overflowBuffer {
+                fixture.foregroundOverride = { NSRunningApplication.current }
+                fixture.isolatedDictionaryStore.addWord(canonical: "CedarTerm")
+                fixture.screenContextCapturer = { _, appName, bundleID, _ in
+                    contextEnteredFlag.withLock { $0 = true }
+                    _ = contextRelease.wait(timeout: .now() + 5)
+                    return DictationScreenContext(
+                        appName: appName, bundleID: bundleID, windowTitle: "Doc",
+                        documentURL: nil, selectedText: nil, surroundingText: nil,
+                        visibleScreenText: nil, terms: [], usedOCR: false
+                    )
+                }
+            }
+            let expectedSamples = mode == .overflowBuffer ? makeSpeechSamples(count: 81_000) : full
+            fixture.deepgramStreamFactory = {
+                DeepgramStreamingSession(socketFactory: { _ in
+                    socketStarted.withLock { $0 = true }
+                    return DeepgramStreamingSession.StreamSocket(
+                        resume: {},
+                        sendData: { data, done in
+                            sentPCMBytes.withLock { $0 += data.count }
+                            if mode == .failedSendData {
+                                done(URLError(.cannotWriteToFile))
+                            } else if mode == .asyncFailedSendAfterClose {
+                                let stored = deferredSendDone.withLock { current -> Bool in
+                                    if current == nil { current = done; return true }
+                                    return false
+                                }
+                                if !stored { done(nil) }
+                            } else {
+                                done(nil)
+                            }
+                        },
+                        sendText: { text in
+                            closePayloads.withLock { $0.append(text) }
+                            if mode == .failedCloseStream {
+                                throw URLError(.networkConnectionLost)
+                            }
+                            if mode == .asyncFailedSendAfterClose {
+                                let callback = deferredSendDone.withLock { cb in
+                                    let out = cb
+                                    cb = nil
+                                    return out
+                                }
+                                callback?(URLError(.cannotWriteToFile))
+                            }
+                            closeGate.continuation.finish()
+                        },
+                        receive: {
+                            let first = emittedFinal.withLock { seen -> Bool in
+                                if seen { return false }
+                                seen = true
+                                return true
+                            }
+                            if first {
+                                finalDeliveredFlag.withLock { $0 = true }
+                                return .string(
+                                    "{\"is_final\":true,\"channel\":{\"alternatives\":[{\"transcript\":\"partial final\"}]}}"
+                                )
+                            }
+                            switch mode {
+                            case .earlyClose:
+                                for await _ in earlyCloseGate.stream {}
+                                earlyCloseThrownFlag.withLock { $0 = true }
+                                throw URLError(.networkConnectionLost)
+                            case .finalWithoutSummary:
+                                for await _ in closeGate.stream {}
+                                throw URLError(.networkConnectionLost)
+                            case .timeoutNoMetadata:
+                                try await Task.sleep(for: .seconds(5))
+                                throw CancellationError()
+                            default:
+                                for await _ in closeGate.stream {}
+                                let sendMeta = emittedMeta.withLock { seen -> Bool in
+                                    if seen { return false }
+                                    seen = true
+                                    return true
+                                }
+                                if sendMeta { return .string("{\"type\":\"Metadata\"}") }
+                                throw URLError(.networkConnectionLost)
+                            }
+                        },
+                        cancel: { code, _ in
+                            cancelCodes.withLock { $0.append(code) }
+                        }
+                    )
+                })
+            }
+            fixture.deepgramAudioOverride = DeepgramAudioService(transport: { req in
+                restCounts.withLock { $0.append(wavSampleCount(from: req.httpBody ?? Data())) }
+                return try okResp(req, restJSON)
+            })
+            Paster.copies.removeAll()
+            _ = fixture.coordinator
+            fixture.capture.simulatedSamples = expectedSamples
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            if mode == .overflowBuffer {
+                // Keep stream.start() blocked until the oversized frame trips pre-connect overflow.
+                try await wait { contextEnteredFlag.withLock { $0 } }
+                fixture.capture.onSamples?(expectedSamples)
+                try await Task.sleep(for: .milliseconds(40))
+                contextRelease.signal()
+            } else if mode == .missingFrames {
+                fixture.capture.onSamples?(preRoll)
+            } else {
+                fixture.capture.onSamples?(preRoll)
+                fixture.capture.onSamples?(live)
+            }
+            try await wait { socketStarted.withLock { $0 } }
+            try await wait { finalDeliveredFlag.withLock { $0 } }
+            if mode == .earlyClose {
+                earlyCloseGate.continuation.finish()
+                try await wait { earlyCloseThrownFlag.withLock { $0 } }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            fixture.coordinator.pressed()
+            try await waitLong { !Paster.copies.isEmpty }
+            let retries = restCounts.withLock { $0 }
+            let sentCloses = closePayloads.withLock { $0 }
+            expect(retries.count == 1, "R12 \(mode.rawValue) retries REST exactly once (got \(retries.count))")
+            expect(retries.first == expectedSamples.count,
+                   "R12 \(mode.rawValue) uploads full recording (\(String(describing: retries.first)) vs \(expectedSamples.count))")
+            expect(Paster.copies.last == "Rest retry",
+                   "R12 \(mode.rawValue) delivers REST transcript rather than incomplete stream")
+            switch mode {
+            case .failedSendData, .missingFrames, .earlyClose, .overflowBuffer:
+                expect(sentCloses.isEmpty,
+                       "R12 \(mode.rawValue) aborts before sending CloseStream")
+            case .failedCloseStream:
+                expect(sentCloses == ["{\"type\":\"CloseStream\"}"],
+                       "R12 failedCloseStream attempted CloseStream payload once")
+                expect(!cancelCodes.withLock { $0.contains(.goingAway) },
+                       "R12 failedCloseStream does not wait for Metadata timeout")
+            case .timeoutNoMetadata:
+                expect(sentCloses == ["{\"type\":\"CloseStream\"}"],
+                       "R12 timeoutNoMetadata sent CloseStream payload once")
+                expect(cancelCodes.withLock { $0.contains(.goingAway) },
+                       "R12 timeout cancels socket with goingAway")
+            case .finalWithoutSummary, .asyncFailedSendAfterClose:
+                expect(sentCloses == ["{\"type\":\"CloseStream\"}"],
+                       "R12 \(mode.rawValue) sent CloseStream payload once")
+            }
+            if mode == .overflowBuffer {
+                expect(sentPCMBytes.withLock { $0 == 0 },
+                       "R12 overflowBuffer dropped pending pre-connect frames before connect")
+            }
         }
     }
 

@@ -229,6 +229,32 @@ struct EmojiSearchTests {
             history.records.count == 300 && !history.records.contains(where: { $0.glyph == "0" }),
             "a full history evicts the oldest emoji")
 
+        let customRanking = EmojiIndex(customKeywords: customKeywords)
+        await customRanking.load("A|ship|ob|0|\nB|rocket|ob|0|\nC|cafe|ob|0|")
+        let customFrequency = FrequentEmojiStore(
+            fileURL: directory.appendingPathComponent("custom-frequency.json"))
+        customKeywords.setKeywords(["ship"], for: "B")
+        expect(
+            customRanking.search("ship", frequent: customFrequency).map(\.glyph).first == "B",
+            "exact custom keyword outranks exact built-in name")
+        customKeywords.setKeywords(["rocketship"], for: "A")
+        expect(
+            customRanking.search("rocket", frequent: customFrequency).map(\.glyph) == ["B", "A"],
+            "partial custom keyword cannot outrank exact built-in name")
+        customKeywords.setKeywords(["hi"], for: "C")
+        expect(
+            !customRanking.localTextResults("this", frequent: customFrequency).map(\.glyph).contains("C"),
+            "query containing shorter custom keyword does not match")
+        customKeywords.setKeywords(["Café"], for: "B")
+        expect(
+            customRanking.search("cafe", frequent: customFrequency).first?.glyph == "B",
+            "custom keyword matching folds diacritics and case")
+        customKeywords.setKeywords(["x1y2z3w"], for: "A")
+        await customRanking.load("A|alpha|ob|0|\nB|beta|ob|0|xyzw")
+        expect(
+            customRanking.localTextResults("xyzw", frequent: customFrequency).map(\.glyph) == ["B", "A"],
+            "subsequence custom keyword ranks below literal built-in keyword")
+
         expect(index.search("face", frequent: frequent, limit: 1).count == 1, "one-result limit")
         expect(index.search("face", frequent: frequent, limit: 12).count == 12, "limit is memoized")
         expect(index.search(" ", frequent: frequent).isEmpty, "empty query")

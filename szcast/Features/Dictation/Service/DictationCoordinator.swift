@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import OSLog
+import Synchronization
 import UniformTypeIdentifiers
 
 @MainActor
@@ -166,8 +167,14 @@ final class DictationCoordinator {
     @ObservationIgnored private var speculativeCoveredSample = 0
     @ObservationIgnored private var speculativeChunks: [(startSample: Int, endSample: Int, text: String, words: [TranscriptWord], segments: [TranscriptSegment])] = []
     @ObservationIgnored private var captureStartInstant: Double = 0
+    private struct StreamForwardState: Sendable {
+        let stream: DeepgramStreamingSession
+        let continuation: AsyncStream<[Float]>.Continuation
+        let consumer: Task<Void, Never>
+    }
     @ObservationIgnored private var deepgramStream: DeepgramStreamingSession?
     @ObservationIgnored private var deepgramStreamActive = false
+    @ObservationIgnored nonisolated private let deepgramForwarder = Mutex<StreamForwardState?>(nil)
     @ObservationIgnored private var pendingStartCue: UUID?
     @ObservationIgnored private var activeTranscriptionSamples: [Float] = []
     @ObservationIgnored private var finishWhenStarted = false
@@ -285,13 +292,30 @@ final class DictationCoordinator {
     ) -> @Sendable ([Float]) -> Void {
         { [weak coordinator] samples in
             livePreview.feed(samples)
-            Task { @MainActor [weak coordinator] in
-                guard let coordinator, coordinator.deepgramStreamActive,
-                      let stream = coordinator.deepgramStream
-                else { return }
-                await stream.sendPCM(samples)
-            }
+            guard let coordinator else { return }
+            coordinator.enqueueStreamSamples(samples)
         }
+    }
+
+    private nonisolated func enqueueStreamSamples(_ samples: [Float]) {
+        deepgramForwarder.withLock { state in
+            _ = state?.continuation.yield(samples)
+        }
+    }
+
+    private nonisolated func takeStreamForwarder(matching stream: DeepgramStreamingSession? = nil) -> StreamForwardState? {
+        deepgramForwarder.withLock { state in
+            if let stream, state?.stream !== stream { return nil }
+            let popped = state
+            state = nil
+            return popped
+        }
+    }
+
+    private nonisolated func cancelStreamForwarder(matching stream: DeepgramStreamingSession? = nil) {
+        guard let popped = takeStreamForwarder(matching: stream) else { return }
+        popped.continuation.finish()
+        popped.consumer.cancel()
     }
 
     nonisolated static func makePauseBoundaryHandler(
@@ -707,6 +731,20 @@ final class DictationCoordinator {
             let stream = environment.deepgramStreamFactory?() ?? DeepgramStreamingSession()
             deepgramStream = stream
             deepgramStreamActive = true
+            let (pcmStream, continuation) = AsyncStream<[Float]>.makeStream()
+            let consumer = Task {
+                for await samples in pcmStream {
+                    guard !Task.isCancelled else { break }
+                    await stream.sendPCM(samples)
+                }
+            }
+            let previousForwarder = deepgramForwarder.withLock { state -> StreamForwardState? in
+                let old = state
+                state = StreamForwardState(stream: stream, continuation: continuation, consumer: consumer)
+                return old
+            }
+            previousForwarder?.continuation.finish()
+            previousForwarder?.consumer.cancel()
             let dgKey = settings.deepgramAPIKey
             let dgModel = settings.dictationDeepgramModel
             let dgLang = settings.dictationLanguage
@@ -733,6 +771,7 @@ final class DictationCoordinator {
                 guard token == current, deepgramStream === stream, deepgramStreamActive,
                       settings.dictationEnabled, !rawModeSession, !environment.isSecureInput(),
                       !isFocusedFieldSecure(in: target) else {
+                    cancelStreamForwarder(matching: stream)
                     await stream.cancel()
                     return
                 }
@@ -746,6 +785,7 @@ final class DictationCoordinator {
                 )
             }
         } else {
+            cancelStreamForwarder()
             deepgramStream = nil
             deepgramStreamActive = false
         }
@@ -1037,6 +1077,15 @@ final class DictationCoordinator {
                     var streamText: String?
                     if settings.dictationCloudSpeechProvider == .deepgram, deepgramStreamActive, let stream = deepgramStream {
                         deepgramStreamActive = false
+                        // Drain chunks emitted before capture.stop() returned in FIFO order.
+                        if let forwarder = takeStreamForwarder(matching: stream) {
+                            forwarder.continuation.finish()
+                            await forwarder.consumer.value
+                        }
+                        guard token == current, !Task.isCancelled else {
+                            await stream.cancel()
+                            return
+                        }
                         streamText = await stream.finish(expectedSamples: rawSamples.count)
                         guard token == current, !Task.isCancelled else { return }
                         if deepgramStream === stream {
@@ -1976,6 +2025,7 @@ final class DictationCoordinator {
         speculativeCoveredSample = 0
         speculativeChunks = []
         deepgramStreamActive = false
+        cancelStreamForwarder()
         activeTranscriptionSamples = []
         let pendingStream = deepgramStream
         deepgramStream = nil

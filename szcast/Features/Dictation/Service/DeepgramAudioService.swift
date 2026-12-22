@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import Synchronization
 
 actor DeepgramAudioService {
     typealias Transport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -215,6 +216,12 @@ actor DeepgramStreamingSession {
         )
     }
 
+    private final class SendFailureFlag: Sendable {
+        private let failed = Mutex(false)
+        func markFailed() { failed.withLock { $0 = true } }
+        var isFailed: Bool { failed.withLock { $0 } }
+    }
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DeepgramStream")
     private static let maxPendingBytes = 160_000 // ~5s of 16 kHz mono PCM16 pre-connect buffer
     private let socketFactory: SocketFactory
@@ -222,6 +229,7 @@ actor DeepgramStreamingSession {
     private var receiveTask: Task<Void, Never>?
     private var transcripts: [String] = []
     private var failed = false
+    private var sendFailure = SendFailureFlag()
     private var started = false
     private var closed = false
     private var isFinishing = false
@@ -270,6 +278,8 @@ actor DeepgramStreamingSession {
         let ws = socketFactory(request)
         self.task = ws
         self.failed = false
+        let socketFailure = SendFailureFlag()
+        self.sendFailure = socketFailure
         self.started = true
         self.isFinishing = false
         self.receivedSummary = false
@@ -277,9 +287,9 @@ actor DeepgramStreamingSession {
         ws.resume()
 
         for frame in pendingFrames {
-            ws.sendData(frame) { [weak self] error in
+            ws.sendData(frame) { error in
                 if error != nil {
-                    Task { await self?.markFailed() }
+                    socketFailure.markFailed()
                 }
             }
         }
@@ -324,7 +334,7 @@ actor DeepgramStreamingSession {
     }
 
     func sendPCM(_ samples: [Float]) {
-        guard !closed, !failed, !isFinishing, !samples.isEmpty else { return }
+        guard !closed, !failed, !sendFailure.isFailed, !isFinishing, !samples.isEmpty else { return }
         sampleCount += samples.count
         let data = Self.pcm16Data(from: samples)
         if !started {
@@ -343,9 +353,10 @@ actor DeepgramStreamingSession {
             droppedEarlyAudio = true
             return
         }
-        task.sendData(data) { [weak self] error in
+        let socketFailure = self.sendFailure
+        task.sendData(data) { error in
             if error != nil {
-                Task { await self?.markFailed() }
+                socketFailure.markFailed()
             }
         }
     }
@@ -353,7 +364,7 @@ actor DeepgramStreamingSession {
     func finish(expectedSamples: Int) async -> String? {
         guard !closed, !isFinishing else { return nil }
         defer { cancel() }
-        guard !failed, !droppedEarlyAudio, sampleCount == expectedSamples,
+        guard !failed, !sendFailure.isFailed, !droppedEarlyAudio, sampleCount == expectedSamples,
               let ws = task, let reader = receiveTask else { return nil }
         isFinishing = true
         do {
@@ -381,7 +392,9 @@ actor DeepgramStreamingSession {
         }
 
         // A final segment alone does not confirm the end of the recording.
-        guard completed, receivedSummary, !failed, !closed, !Task.isCancelled else { return nil }
+        guard completed, receivedSummary, !failed, !sendFailure.isFailed, !closed, !Task.isCancelled else {
+            return nil
+        }
         return joinedTranscripts()
     }
 
@@ -410,10 +423,6 @@ actor DeepgramStreamingSession {
         if !isFinishing {
             failed = true
         }
-    }
-
-    private func markFailed() {
-        failed = true
     }
 
     private func handleMessageText(_ json: String) -> Bool {

@@ -136,10 +136,13 @@ final class EmojiIndex {
                 let custom = customStore.keywords(for: entry.glyph)
                 if !custom.isEmpty {
                     for kw in custom {
-                        if kw.localizedCaseInsensitiveContains(q) || q.localizedCaseInsensitiveContains(kw) {
-                            textScore = max(textScore ?? 0, 150_000)
-                            break
-                        }
+                        guard let match = FuzzyMatch.match(query, candidate: FuzzyMatch.Candidate(kw))
+                        else { continue }
+                        let candidateScore = match.tier == .exact
+                            ? Self.exactCustomKeywordScore
+                            : min(match.score, Self.leadingWordScore) - Self.keywordPenalty
+                        textScore = max(textScore ?? Int.min, candidateScore)
+                        if match.tier == .exact { break }
                     }
                 }
 
@@ -171,6 +174,8 @@ final class EmojiIndex {
     /// Just under half a tier, so an equal-quality name match always wins.
     private static let keywordPenalty = 500
     private static let frecencyLimit = 100
+    /// Exact user-assigned keywords outrank built-in names; partial ones follow keyword scoring.
+    private static let exactCustomKeywordScore = 105_000
     /// A complete leading name word: above an exact keyword, below the exact name.
     private static let leadingWordScore = 95_000
     /// Scattered query words rank below every literal phrase, name-only words first.
