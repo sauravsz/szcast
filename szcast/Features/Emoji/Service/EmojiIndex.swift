@@ -40,9 +40,14 @@ final class EmojiIndex {
     private var byBaseGlyph: [String: EmojiEntry] = [:]
     /// Parallel to `entries`.
     private var foldedEntries: [FoldedEntry] = []
+    @ObservationIgnored private let customKeywords: CustomEmojiKeywordStore
     @ObservationIgnored private var searchMemo = Memo<SearchKey, [EmojiEntry]>()
     /// Bumped on each load, so the key above names the catalog it scored.
     private var revision = 0
+
+    init(customKeywords: CustomEmojiKeywordStore = .shared) {
+        self.customKeywords = customKeywords
+    }
 
     var isLoaded: Bool { !entries.isEmpty }
 
@@ -110,7 +115,7 @@ final class EmojiIndex {
         let words = unwrapped.split(whereSeparator: \.isWhitespace).map(String.init)
         let q = words.joined(separator: " ")
         guard !q.isEmpty, limit > 0 else { return [] }
-        let customStore = CustomEmojiKeywordStore.shared
+        let customStore = customKeywords
         let customRev = customStore.revision
         let key = SearchKey(
             query: q, revision: revision, frequentID: ObjectIdentifier(frequent),

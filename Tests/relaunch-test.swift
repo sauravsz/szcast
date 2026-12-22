@@ -77,15 +77,18 @@ struct RelaunchTests {
         let first = events().filter { $0.hasPrefix("first.") }
         let flush = ["first.flush-start", "first.flush-end"]
         let cleanup = ["first.cleanup-start", "first.repeat-deferred", "first.heartbeat", "first.cleanup-end"]
+        let drain = ["first.drain"]
         check("the original process terminates after async cleanup (failure \(failOnFlush)): \(first)", exited)
         guard exited else { return }
         check("the original process exits successfully", process.terminationStatus == 0)
         var expected = ["first.start", "first.request-returned"]
         if failOnFlush != 0 {
-            if failOnFlush == 2 { expected += flush + cleanup }
-            expected += ["first.flush-start", "first.flush-failed", "first.reply-no", "first.retry"]
+            if failOnFlush == 2 { expected += flush + cleanup + drain }
+            expected += ["first.flush-start", "first.flush-failed"]
+            if failOnFlush == 2 { expected += ["first.drain-cancel"] }
+            expected += ["first.reply-no", "first.retry"]
         }
-        expected += flush + cleanup + flush + ["first.reply-yes", "first.teardown"]
+        expected += flush + cleanup + drain + flush + ["first.reply-yes", "first.teardown"]
         check("quit respects both saves, defers duplicates and allows retry (failure \(failOnFlush)): \(first)",
               first == expected)
         guard relaunch else { return }
@@ -184,6 +187,14 @@ final class AppCore {
         }
         try? await Task.sleep(for: .milliseconds(150))
         record("cleanup-end")
+    }
+
+    func drainTextInjectionForTermination() async {
+        record("drain")
+    }
+
+    func cancelTextInjectionTerminationDrain() {
+        record("drain-cancel")
     }
 
     private var flushCount = 0

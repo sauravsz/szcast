@@ -19,7 +19,9 @@ struct EmojiSearchTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let frequent = FrequentEmojiStore(fileURL: directory.appendingPathComponent("frequency.json"))
-        let index = EmojiIndex()
+        let customKeywords = CustomEmojiKeywordStore(
+            fileURL: directory.appendingPathComponent("custom-keywords.json"))
+        let index = EmojiIndex(customKeywords: customKeywords)
         await index.load()
 
         // Pins are authored order, not usage order: reloads retain it and imports sanitize it.
@@ -66,7 +68,7 @@ struct EmojiSearchTests {
 
         // Packs for the Mac's languages join English, which keeps its ranking for every user.
         let resources = Bundle(path: "szcast/Resources")!
-        let multilingual = EmojiIndex()
+        let multilingual = EmojiIndex(customKeywords: customKeywords)
         await multilingual.load(languages: ["fr-FR", "ja-JP", "en-US"], bundle: resources)
         for (query, glyph) in [
             ("poulet", "🐔"), ("gateau", "🎂"), ("gâteau d'anniversaire", "🎂"),
@@ -85,11 +87,11 @@ struct EmojiSearchTests {
                     == index.search(query, frequent: frequent).prefix(5).map(\.glyph),
                 "\(query) ranks as it does in English alone")
         }
-        let english = EmojiIndex()
+        let english = EmojiIndex(customKeywords: customKeywords)
         await english.load(languages: ["en-US"], bundle: resources)
         expect(english.entries.map(\.keywords) == index.entries.map(\.keywords), "English reads no pack")
 
-        let chinese = EmojiIndex()
+        let chinese = EmojiIndex(customKeywords: customKeywords)
         await chinese.load(languages: ["zh-Hans-CN", "en-US"], bundle: resources)
         for (query, glyph) in [("猫", "🐱"), ("汉堡", "🍔"), ("cat", "🐱")] {
             expect(
@@ -115,7 +117,7 @@ struct EmojiSearchTests {
                 == index.search("ＰＩＮＡＴＡ", frequent: frequent),
             "accent and width folding are preserved")
 
-        let boundaries = EmojiIndex()
+        let boundaries = EmojiIndex(customKeywords: customKeywords)
         await boundaries.load("A|zebra|ob|0|red,blue\nB|ladybug bug|ob|0|red")
         expect(
             !boundaries.search("db", frequent: frequent).contains { $0.glyph == "A" },
@@ -156,7 +158,7 @@ struct EmojiSearchTests {
         frequent.record("🙏")
         expect(index.search("pray", frequent: frequent).first?.glyph == "🙏", "usage reranks a tie")
 
-        let ranking = EmojiIndex()
+        let ranking = EmojiIndex(customKeywords: customKeywords)
         await ranking.load("A|alpha|ob|0|\nB|beta|ob|0|alpha")
         let rankingFrequency = FrequentEmojiStore(
             fileURL: directory.appendingPathComponent("ranking-frequency.json"))
