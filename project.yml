@@ -25,6 +25,14 @@ settings:
       # Its own scheme too, so a link never lands in whichever channel macOS happens to pick.
       SZCAST_URL_SCHEME: szcast-dev
       DICTATION_EXECUTABLE_NAME: szcast Dev Dictation
+      # Zero #Preview/PreviewProvider blocks and zero ObjC *-Swift.h consumers in this repo.
+      ENABLE_PREVIEWS: NO
+      ENABLE_DEBUG_DYLIB: NO
+      SWIFT_OBJC_INTERFACE_HEADER_NAME: ""
+      # Avoids monolithic -experimental-emit-module-separately + explicit-module scan overhead on Debug builds.
+      SWIFT_USE_INTEGRATED_DRIVER: NO
+      # Caps swiftc `-j8` -> `-j4` on <=8 GiB Macs to avoid swap thrash; passthrough on >=16 GiB / CI.
+      SWIFT_EXEC: "$(SRCROOT)/Scripts/swiftc-jobs.sh"
     Release:
       DICTATION_EXECUTABLE_NAME: szcast Dictation
       # Release-only: library validation refuses Debug's `.debug.dylib`, whose team never matches.
