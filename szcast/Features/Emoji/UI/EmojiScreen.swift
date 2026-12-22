@@ -31,13 +31,14 @@ struct EmojiScreen: PaletteScreen {
     }
 
     private var sections: [EmojiGridSection] {
-        EmojiGrid.sections(
+        let browsing = isBrowsing
+        return EmojiGrid.sections(
             query: vm.query, index: index, frequent: frequent, pinned: pinned,
             filter: vm.emojiCategoryFilter, columns: columns,
             isShowingAI: vm.emojiShowingAIResults,
-            aiEntries: core.emojiAISearch.cachedEntries(for: vm.query),
-            learningSnapshot: core.learningStore.snapshot(for: .emoji),
-            learningContext: core.currentLearningContext())
+            aiEntries: browsing ? [] : core.emojiAISearch.cachedEntries(for: vm.query),
+            learningSnapshot: browsing ? nil : core.learningStore.snapshot(for: .emoji),
+            learningContext: browsing ? nil : core.currentLearningContext())
     }
 
     /// Section-scoped row identity so duplicate glyphs across Pinned / Frequently Used / category

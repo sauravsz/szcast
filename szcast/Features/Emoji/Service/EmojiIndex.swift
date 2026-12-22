@@ -43,7 +43,7 @@ final class EmojiIndex {
     @ObservationIgnored private let customKeywords: CustomEmojiKeywordStore
     @ObservationIgnored private var searchMemo = Memo<SearchKey, [EmojiEntry]>()
     /// Bumped on each load, so the key above names the catalog it scored.
-    private var revision = 0
+    private(set) var revision = 0
 
     init(customKeywords: CustomEmojiKeywordStore = .shared) {
         self.customKeywords = customKeywords

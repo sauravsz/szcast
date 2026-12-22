@@ -10,6 +10,19 @@ struct EmojiGridSection: Identifiable {
 }
 
 enum EmojiGrid {
+    private struct BrowseKey: Equatable {
+        let indexID: ObjectIdentifier
+        let indexRevision: Int
+        let pinnedID: ObjectIdentifier
+        let pinnedRevision: Int
+        let frequentID: ObjectIdentifier
+        let frequentRevision: Int
+        let filter: EmojiCategoryFilter
+        let columns: EmojiGridColumns
+    }
+
+    @MainActor private static var browseMemo = Memo<BrowseKey, [EmojiGridSection]>()
+
     /// Ranked results while searching, otherwise pinned, frequent and catalog sections in order.
     @MainActor
     static func sections(
@@ -18,6 +31,49 @@ enum EmojiGrid {
         isShowingAI: Bool = false, aiEntries: [EmojiEntry] = [],
         learningSnapshot: LearningScopeSnapshot? = nil, learningContext: LearningContext? = nil
     ) -> [EmojiGridSection] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            let key = BrowseKey(
+                indexID: ObjectIdentifier(index),
+                indexRevision: index.revision,
+                pinnedID: ObjectIdentifier(pinned),
+                pinnedRevision: pinned.revision,
+                frequentID: ObjectIdentifier(frequent),
+                frequentRevision: frequent.revision,
+                filter: filter,
+                columns: columns)
+            return browseMemo.value(for: key) {
+                var sections: [EmojiGridSection] = []
+                var start = 0
+                func append(_ title: String, _ entries: [EmojiEntry]) {
+                    guard !entries.isEmpty else { return }
+                    sections.append(EmojiGridSection(title: title, entries: entries, start: start))
+                    start += entries.count
+                }
+                switch filter {
+                case .all:
+                    append(String(localized: "Pinned"), pinned.glyphs.compactMap(index.entry(for:)))
+                    append(
+                        String(localized: "Frequently Used"),
+                        frequentlyUsed(frequent, in: index, columns: columns))
+                    for section in index.categorySections {
+                        append(section.category.title, section.entries)
+                    }
+                case .pinned:
+                    append(String(localized: "Pinned"), pinned.glyphs.compactMap(index.entry(for:)))
+                case .frequentlyUsed:
+                    append(
+                        String(localized: "Frequently Used"),
+                        frequentlyUsed(frequent, in: index, columns: columns))
+                case .category(let category):
+                    if let section = index.categorySections.first(where: { $0.category == category }) {
+                        append(section.category.title, section.entries)
+                    }
+                }
+                return sections
+            }
+        }
+
         var sections: [EmojiGridSection] = []
         var start = 0
         func append(_ title: String, _ entries: [EmojiEntry]) {
@@ -25,72 +81,47 @@ enum EmojiGrid {
             sections.append(EmojiGridSection(title: title, entries: entries, start: start))
             start += entries.count
         }
-
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            switch filter {
-            case .all:
-                append(String(localized: "Pinned"), pinned.glyphs.compactMap(index.entry(for:)))
-                append(
-                    String(localized: "Frequently Used"),
-                    frequentlyUsed(frequent, in: index, columns: columns))
-                for section in index.categorySections {
-                    append(section.category.title, section.entries)
-                }
-            case .pinned:
-                append(String(localized: "Pinned"), pinned.glyphs.compactMap(index.entry(for:)))
-            case .frequentlyUsed:
-                append(
-                    String(localized: "Frequently Used"),
-                    frequentlyUsed(frequent, in: index, columns: columns))
-            case .category(let category):
-                if let section = index.categorySections.first(where: { $0.category == category }) {
-                    append(section.category.title, section.entries)
-                }
-            }
-        } else {
-            let local = index.localTextResults(query, frequent: frequent)
-            let usesAI = isShowingAI || local.count < EmojiSemanticSearchEngine.weakLocalMatchThreshold
-            let fallback = usesAI ? EmojiSemanticSearchEngine.search(query, in: index, frequent: frequent) : []
-            let activeAI = usesAI ? aiEntries : []
-            let results = EmojiSemanticSearchEngine.blendResults(
-                local: local,
-                ai: activeAI,
-                semanticFallback: fallback,
-                preferAI: isShowingAI,
-                limit: 320
-            )
-            let filtered: [EmojiEntry]
-            switch filter {
-            case .all:
-                filtered = results
-            case .pinned:
-                let glyphs = Set(pinned.glyphs)
-                filtered = results.filter { glyphs.contains($0.glyph) }
-            case .frequentlyUsed:
-                let glyphs = Set(frequentlyUsed(frequent, in: index, columns: columns).map(\.glyph))
-                filtered = results.filter { glyphs.contains($0.glyph) }
-            case .category(let category):
-                filtered = results.filter { $0.category == category }
-            }
-            let ranked: [EmojiEntry]
-            if let learningSnapshot, !learningSnapshot.items.isEmpty {
-                ranked = filtered.enumerated().sorted { lhs, rhs in
-                    let lBoost = AdaptiveRanker.boost(
-                        for: lhs.element.glyph, query: trimmed, snapshot: learningSnapshot,
-                        context: learningContext).total
-                    let rBoost = AdaptiveRanker.boost(
-                        for: rhs.element.glyph, query: trimmed, snapshot: learningSnapshot,
-                        context: learningContext).total
-                    let lScore = lBoost - Double(lhs.offset) * 160
-                    let rScore = rBoost - Double(rhs.offset) * 160
-                    return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
-                }.map(\.element)
-            } else {
-                ranked = filtered
-            }
-            append(String(localized: "Results"), ranked)
+        let local = index.localTextResults(query, frequent: frequent)
+        let usesAI = isShowingAI || local.count < EmojiSemanticSearchEngine.weakLocalMatchThreshold
+        let fallback = usesAI ? EmojiSemanticSearchEngine.search(query, in: index, frequent: frequent) : []
+        let activeAI = usesAI ? aiEntries : []
+        let results = EmojiSemanticSearchEngine.blendResults(
+            local: local,
+            ai: activeAI,
+            semanticFallback: fallback,
+            preferAI: isShowingAI,
+            limit: 320
+        )
+        let filtered: [EmojiEntry]
+        switch filter {
+        case .all:
+            filtered = results
+        case .pinned:
+            let glyphs = Set(pinned.glyphs)
+            filtered = results.filter { glyphs.contains($0.glyph) }
+        case .frequentlyUsed:
+            let glyphs = Set(frequentlyUsed(frequent, in: index, columns: columns).map(\.glyph))
+            filtered = results.filter { glyphs.contains($0.glyph) }
+        case .category(let category):
+            filtered = results.filter { $0.category == category }
         }
+        let ranked: [EmojiEntry]
+        if let learningSnapshot, !learningSnapshot.items.isEmpty {
+            ranked = filtered.enumerated().sorted { lhs, rhs in
+                let lBoost = AdaptiveRanker.boost(
+                    for: lhs.element.glyph, query: trimmed, snapshot: learningSnapshot,
+                    context: learningContext).total
+                let rBoost = AdaptiveRanker.boost(
+                    for: rhs.element.glyph, query: trimmed, snapshot: learningSnapshot,
+                    context: learningContext).total
+                let lScore = lBoost - Double(lhs.offset) * 160
+                let rScore = rBoost - Double(rhs.offset) * 160
+                return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+            }.map(\.element)
+        } else {
+            ranked = filtered
+        }
+        append(String(localized: "Results"), ranked)
         return sections
     }
 
@@ -141,12 +172,6 @@ struct EmojiGridView: View {
     let onActivate: () -> Void
     let onActions: (Int) -> Void
 
-    private func rowEntries(in section: EmojiGridSection, row: Int) -> ArraySlice<EmojiEntry> {
-        let start = min(row * columns.rawValue, section.entries.count)
-        let end = min(start + columns.rawValue, section.entries.count)
-        return section.entries[start..<end]
-    }
-
     /// Includes column count and row glyph signature so relayouts never leak `@State hoveredColumn`.
     private func rowID(sectionID: String, row: Int, entries: ArraySlice<EmojiEntry>) -> String {
         let signature = entries.map(\.glyph).joined(separator: "\u{1}")
@@ -180,24 +205,24 @@ struct EmojiGridView: View {
         return items
     }
 
-    /// The row holding the selection; IDs are section-namespaced, as frequents repeat.
-    private var selectedRowID: String? {
-        guard let section = sections.last(where: { selection >= $0.start }),
-            selection - section.start < section.entries.count
-        else { return nil }
-        let row = (selection - section.start) / columns.rawValue
-        return rowID(sectionID: section.id, row: row, entries: rowEntries(in: section, row: row))
-    }
-
-    /// First grid row; selecting into it restores the origin instead, so its header shows.
-    private var firstRowID: String? {
-        sections.first.map { section in
-            rowID(sectionID: section.id, row: 0, entries: rowEntries(in: section, row: 0))
+    private func rowIDs(from items: [EmojiGridItem]) -> (first: String?, selected: String?) {
+        var first: String?
+        var selected: String?
+        for item in items {
+            guard case .row(let row) = item else { continue }
+            if first == nil { first = row.id }
+            if selection >= row.start, selection < row.start + row.entries.count {
+                selected = row.id
+                if first != nil { break }
+            }
         }
+        return (first, selected)
     }
 
     var body: some View {
         let items = items
+        let firstItemID = items.first?.id
+        let targets = rowIDs(from: items)
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
@@ -205,7 +230,7 @@ struct EmojiGridView: View {
                         switch item {
                         case .header(_, let title, let count):
                             EmojiSectionHeader(
-                                title: title, count: count, isFirst: item.id == items.first?.id)
+                                title: title, count: count, isFirst: item.id == firstItemID)
                         case .row(let row):
                             EmojiGridRowView(
                                 row: row, selection: selection, tone: tone, columns: columns,
@@ -215,7 +240,7 @@ struct EmojiGridView: View {
                                 .bottom,
                                 row.isLastInSection ? 0 : metrics.spacing.md
                             )
-                            .selectionFrame(item.id == selectedRowID)
+                            .selectionFrame(item.id == targets.selected)
                         }
                     }
                 }
@@ -229,7 +254,7 @@ struct EmojiGridView: View {
             .thinScrollbar()
             // Snap to the origin on the first grid row so its header shows too.
             .scrollFollowsSelection(
-                scroll, row: selectedRowID, atOrigin: selectedRowID == firstRowID, proxy: proxy
+                scroll, row: targets.selected, atOrigin: targets.selected == targets.first, proxy: proxy
             )
         }
     }
@@ -373,18 +398,19 @@ private struct EmojiCell: View {
         return ZStack {
             shape.fill(fill)
             if selected {
-                // A blurred duplicate keeps every colour in the glyph instead of inventing a tint.
+                // Single blurred halo masked for both interior wash and 2pt ring tint (half the blur cost).
                 selectedHalo
-                    .opacity(0.25)
-                    .clipShape(shape)
+                    .mask {
+                        ZStack {
+                            shape.inset(by: 2).fill(.white.opacity(0.25))
+                            shape.strokeBorder(.white.opacity(0.30), lineWidth: 2)
+                        }
+                    }
             }
             Text(glyph)
                 .font(.system(size: glyphSize))
             if selected {
                 shape.strokeBorder(Theme.Colors.emojiSelectionBorder, lineWidth: 2)
-                selectedHalo
-                    .opacity(0.30)
-                    .mask(shape.strokeBorder(lineWidth: 2))
                 shape.inset(by: 2)
                     .strokeBorder(Theme.Colors.emojiInnerBorder, lineWidth: 1)
             } else if hovered {

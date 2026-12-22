@@ -935,7 +935,10 @@ struct RootPaletteView: View {
                 resetCompactSelection()
                 vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
                 core.paletteCoordinator.syncPaletteSize()
-                reconcileSnapshot(screen: screen, forceLanding: true)
+                let current = snapshotCoordinator.tracker.current
+                if current.mode != snapshotMode || current.query != vm.query || current.filter != activeFilter {
+                    reconcileSnapshot(screen: screen, forceLanding: true)
+                }
             }
     }
 

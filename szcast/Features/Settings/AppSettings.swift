@@ -1345,6 +1345,21 @@ final class AppSettings {
         defaults.set(true, forKey: Key.extendedFeaturesV1Migrated.rawValue)
     }
 
+    /// Parses integer defaults from plist `Int`, non-bool `NSNumber`, or `NSArgumentDomain` numeric strings.
+    static func storedInt(forKey key: String, in defaults: UserDefaults) -> Int? {
+        guard let value = defaults.object(forKey: key) else { return nil }
+        if let number = value as? NSNumber {
+            guard CFGetTypeID(number) != CFBooleanGetTypeID(), !CFNumberIsFloatType(number) else {
+                return nil
+            }
+            return number.intValue
+        }
+        if let string = value as? String {
+            return Int(string.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return nil
+    }
+
     init() {
         Self.runExtendedFeaturesMigration(defaults: defaults)
         BundledFontDefaults.applyIfNeeded(defaults: defaults)
@@ -1557,8 +1572,7 @@ final class AppSettings {
             defaults.object(forKey: Key.dictationPlaysSounds.rawValue) == nil
             || defaults.bool(forKey: Key.dictationPlaysSounds.rawValue)
         dictationIdleRelease =
-            defaults.object(forKey: Key.dictationIdleRelease.rawValue)
-            .flatMap { $0 as? Int }
+            Self.storedInt(forKey: Key.dictationIdleRelease.rawValue, in: defaults)
             .flatMap(DictationIdleRelease.init(rawValue:)) ?? .never
         dictationLanguage =
             defaults.string(forKey: Key.dictationLanguage.rawValue)
@@ -1595,8 +1609,7 @@ final class AppSettings {
             .flatMap(S1Context.init(rawValue:)) ?? .general
         let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
         dictationS1IdleRelease =
-            defaults.object(forKey: Key.dictationS1IdleRelease.rawValue)
-            .flatMap { $0 as? Int }
+            Self.storedInt(forKey: Key.dictationS1IdleRelease.rawValue, in: defaults)
             .flatMap(DictationIdleRelease.init(rawValue:))
             ?? (lowMemoryMac ? .fiveMinutes : .never)
         dictationTranscriptionProvider = DictationTranscriptionProvider.fromStored(
@@ -1700,8 +1713,7 @@ final class AppSettings {
         notetakerAutoStartOnCall = defaults.bool(forKey: Key.notetakerAutoStartOnCall.rawValue)
         notetakerStopWhenCallEnds = defaults.object(forKey: Key.notetakerStopWhenCallEnds.rawValue) == nil
             || defaults.bool(forKey: Key.notetakerStopWhenCallEnds.rawValue)
-        notetakerMaxDuration = defaults.object(forKey: Key.notetakerMaxDurationMinutes.rawValue)
-            .flatMap { $0 as? Int }
+        notetakerMaxDuration = Self.storedInt(forKey: Key.notetakerMaxDurationMinutes.rawValue, in: defaults)
             .flatMap(NotetakerMaxDuration.init(rawValue:)) ?? .twoHours
         notetakerDefaultTemplateID = defaults.string(forKey: Key.notetakerDefaultTemplateID.rawValue) ?? "default"
         notetakerAutonomy = defaults.string(forKey: Key.notetakerAutonomy.rawValue)
@@ -1821,8 +1833,7 @@ final class AppSettings {
             defaults.object(forKey: Key.calendarShowInLauncher.rawValue) == nil
             || defaults.bool(forKey: Key.calendarShowInLauncher.rawValue)
         calendarLauncherLimit =
-            defaults.object(forKey: Key.calendarLauncherLimit.rawValue)
-            .flatMap { $0 as? Int }
+            Self.storedInt(forKey: Key.calendarLauncherLimit.rawValue, in: defaults)
             .flatMap(CalendarLauncherLimit.init(rawValue:)) ?? .five
         // No case is zero, so an unset key falls through to the default.
         calendarSpan =
@@ -1850,8 +1861,7 @@ final class AppSettings {
         calendarMenuBarHidesWhenEmpty =
             defaults.bool(forKey: Key.calendarMenuBarHidesWhenEmpty.rawValue)
         hideCurrentEvent =
-            defaults.object(forKey: Key.hideCurrentEvent.rawValue)
-            .flatMap { $0 as? Int }
+            Self.storedInt(forKey: Key.hideCurrentEvent.rawValue, in: defaults)
             .flatMap(HideCurrentEvent.init(rawValue:)) ?? .dontHide
         navigationEnabled = defaults.object(forKey: Key.navigationEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.navigationEnabled.rawValue)

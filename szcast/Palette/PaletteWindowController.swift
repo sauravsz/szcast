@@ -117,9 +117,12 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             // Re-resolve the anchor now, then hold it so resizes never move the window.
             anchor = nil
             // Size and place before ordering front, so a compact summon never flashes.
+            let wasVisible = panel.isVisible
             positionPanel(panel, collapsed: core.paletteCoordinator.paletteIsCollapsed)
             // Flush first-mount layout off-screen, so the safe-area settle isn't visible.
-            panel.contentView?.layoutSubtreeIfNeeded()
+            if !wasVisible {
+                panel.contentView?.layoutSubtreeIfNeeded()
+            }
             core.inputSourceSwitcher.beginSession(
                 preferredInputSourceID: core.settings.autoSwitchInputSourceID)
             // Events go stale while the palette is closed, and the countdown only ticks while up.
@@ -746,7 +749,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         let frame = PalettePlacement.frame(
             at: placementAnchor, size: CGSize(width: size.panelWidth, height: height),
             outset: renderingOutset)
-        panel.setFrame(frame, display: true)
+        if panel.frame != frame {
+            panel.setFrame(frame, display: true)
+        }
     }
 
     /// The display to anchor to; never `NSScreen.main`, which follows the focused window.
