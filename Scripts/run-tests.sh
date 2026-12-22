@@ -1416,6 +1416,81 @@ run slow ext-test          -parse-as-library \
                            Szcast/Platform/Compression/Zlib.swift \
                            Szcast/Features/Clipboard/Model/ColorValue.swift \
                            Szcast/Features/Clipboard/Model/ColorSpaces.swift
+run slow lifecycle-stress-test \
+                           Szcast/Platform/Signposts.swift \
+                           Szcast/Platform/Appearance.swift \
+                           Szcast/Platform/AppDisplayName.swift \
+                           Szcast/Platform/KeychainSecretStore.swift \
+                           Szcast/Platform/ProcessExit.swift \
+                           Szcast/Platform/Compression/Zlib.swift \
+                           Szcast/Platform/Images/SystemIconTheme.swift \
+                           Szcast/Platform/Images/RaycastIconTheme.swift \
+                           Szcast/Platform/Images/IconCache.swift \
+                           Szcast/DesignSystem/PaletteThemePreset.swift \
+                           Szcast/DesignSystem/Theme.swift \
+                           Szcast/DesignSystem/InterfaceMetrics.swift \
+                           Szcast/Palette/PalettePlacement.swift \
+                           Szcast/Features/PaletteRowIndex.swift \
+                           $L/SearchRelevance.swift \
+                           Szcast/Features/Clipboard/Model/ColorValue.swift \
+                           Szcast/Features/Clipboard/Model/ColorSpaces.swift \
+                           $FS/Model/*.swift \
+                           $FS/Service/FileSearchSession.swift \
+                           $FILE_INDEX \
+                           Szcast/Features/Notes/Model/*.swift \
+                           Szcast/Features/Notes/Service/*.swift \
+                           Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
+                           Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
+                           Szcast/Features/Dictation/Model/DictationContextRanking.swift \
+                           Szcast/Features/Dictation/Model/DictationContextGate.swift \
+                           Szcast/Features/Dictation/Service/DictationContextIndex.swift \
+                           Szcast/Features/Dictation/Service/DictationContextLookup.swift \
+                           $E/Model/ExtensionLaunchError.swift \
+                           $E/Model/ExtensionMenuBarSnapshot.swift \
+                           $E/Model/ExtensionCommandMetadata.swift \
+                           $E/Model/ExtensionInstallPolicy.swift \
+                           $E/Model/ExtensionListing.swift \
+                           $E/Model/ExtensionGitHubSource.swift \
+                           $E/Model/ExtensionPackageManager.swift \
+                           $E/Model/ExtensionStoreResponse.swift \
+                           $E/Model/ExtensionAppearance.swift \
+                           $E/Model/ExtensionBootConfig.swift \
+                           $E/Model/ExtensionDeepLink.swift \
+                           $E/Model/ExtensionLaunchType.swift \
+                           $E/Model/ExtensionFormField.swift \
+                           $E/Model/ExtensionGridLayout.swift \
+                           $E/Model/ExtensionSearchState.swift \
+                           $E/Model/ExtensionManifest.swift \
+                           $E/Model/ExtensionRefreshPolicy.swift \
+                           $E/Model/ExtensionRefreshState.swift \
+                           $E/Model/RenderNode.swift \
+                           $E/Model/ExtensionPickerItem.swift \
+                           $E/Model/ExtensionSearchAccessory.swift \
+                           $E/Service/ExtensionStorage.swift \
+                           $E/Service/ExtensionMenuBarHost.swift \
+                           $E/Service/ExtensionMenuBarManager.swift \
+                           $E/Service/ExtensionCommandMetadataStore.swift \
+                           $E/Service/ExtensionVersionStore.swift \
+                           $E/Service/ExtensionAppearanceStore.swift \
+                           $E/Service/ExtensionCleanup.swift \
+                           $E/Service/ExtensionStoreClient.swift \
+                           $E/Service/ExtensionInstaller.swift \
+                           $E/Service/ExtensionSignInSession.swift \
+                           $E/Service/ExtensionCatalog.swift \
+                           $E/Service/ExtensionFetcher.swift \
+                           $E/Service/ExtensionIconCache.swift \
+                           $E/Service/ExtensionNodeShims.swift \
+                           $E/Service/ExtensionRuntime.swift \
+                           $E/Service/ExtensionNameResolver.swift \
+                           $E/Service/ExtensionWebSocketBridge.swift \
+                           $E/Service/ExtensionHostBridge.swift \
+                           $E/Service/ExtensionManager.swift \
+                           $E/UI/ExtensionMenuBarController.swift \
+                           $E/UI/ExtensionMenuBarImage.swift \
+                           $E/UI/ExtensionTintColors.swift \
+                           $E/UI/ExtensionAnimatedImage.swift \
+                           $E/UI/ExtensionImage.swift \
+                           $E/UI/ExtensionScreen.swift
 run settings-history-test  Szcast/Features/Settings/SettingsTab.swift \
                            Szcast/Features/Settings/SettingsHistory.swift \
                            Szcast/Features/Settings/SettingsAnchor.swift \
