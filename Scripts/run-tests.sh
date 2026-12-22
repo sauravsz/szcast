@@ -10,6 +10,295 @@ cd "$(dirname "$0")/.." || exit 1
 BIN="${TMPDIR:-/tmp}/szcast-harness"
 mkdir -p "$BIN"
 
+# Content-keyed compile cache (binary reuse only; every execution still runs fresh).
+# Default off until reviewed; set SZCAST_HARNESS_CACHE=on to enable.
+CACHE_MODE="${SZCAST_HARNESS_CACHE:-off}"
+CACHE_DIR="${SZCAST_HARNESS_CACHE_DIR:-${TMPDIR:-/tmp}/szcast-harness-cache}"
+CACHE_MAX_BYTES="${SZCAST_HARNESS_CACHE_MAX_BYTES:-1073741824}"
+CACHE_MAX_AGE_DAYS="${SZCAST_HARNESS_CACHE_MAX_AGE_DAYS:-14}"
+CACHE_SCHEMA="szcast-harness-cache-v1"
+
+cache_enabled() {
+    [ "$CACHE_MODE" = "on" ] || return 1
+    [ -n "$CACHE_DIR" ] || return 1
+    [ ! -L "$CACHE_DIR" ] || return 1
+    [ -n "${SZCAST_TEST_CACHE_TOOLCHAIN:-}" ] || return 1
+    # Bypass if any implicit compiler/loader environment override is set.
+    if [ -n "${SOURCE_DATE_EPOCH:-}${CPATH:-}${C_INCLUDE_PATH:-}${CPLUS_INCLUDE_PATH:-}${OBJC_INCLUDE_PATH:-}${LIBRARY_PATH:-}${DYLD_FRAMEWORK_PATH:-}${DYLD_LIBRARY_PATH:-}${DYLD_INSERT_LIBRARIES:-}${OTHER_SWIFT_FLAGS:-}" ]; then
+        return 1
+    fi
+    return 0
+}
+
+compute_toolchain_digest() {
+    local swiftc_bin ver sdk_path sdk_build arch
+    swiftc_bin=$(command -v swiftc 2>/dev/null) || return 1
+    ver=$(swiftc --version 2>&1) || return 1
+    sdk_path=$(xcrun --show-sdk-path --sdk macosx 2>/dev/null) || return 1
+    sdk_build=""
+    if [ -f "$sdk_path/System/Library/CoreServices/SystemVersion.plist" ]; then
+        sdk_build=$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' \
+            "$sdk_path/System/Library/CoreServices/SystemVersion.plist" 2>/dev/null || true)
+    fi
+    if [ -z "$sdk_build" ]; then
+        sdk_build=$(xcrun --show-sdk-build-version --sdk macosx 2>/dev/null || true)
+    fi
+    if [ -z "$sdk_build" ] && [ -f "$sdk_path/SDKSettings.plist" ]; then
+        sdk_build=$(/usr/libexec/PlistBuddy -c 'Print :Version' \
+            "$sdk_path/SDKSettings.plist" 2>/dev/null || true)
+    fi
+    [ -n "$sdk_build" ] || return 1
+    arch=$(uname -m 2>/dev/null) || return 1
+    {
+        printf 'swiftc_bin\0%s\n' "$swiftc_bin"
+        printf 'ver\0%s\n' "$ver"
+        printf 'sdk_path\0%s\n' "$sdk_path"
+        printf 'sdk_build\0%s\n' "$sdk_build"
+        printf 'arch\0%s\n' "$arch"
+        printf 'DEVELOPER_DIR\0%s\n' "${DEVELOPER_DIR:-}"
+        printf 'SDKROOT\0%s\n' "${SDKROOT:-}"
+        printf 'TOOLCHAINS\0%s\n' "${TOOLCHAINS:-}"
+        printf 'SWIFT_EXEC\0%s\n' "${SWIFT_EXEC:-}"
+        printf 'MACOSX_DEPLOYMENT_TARGET\0%s\n' "${MACOSX_DEPLOYMENT_TARGET:-}"
+    } | /usr/bin/shasum -a 256 | awk '{print $1}'
+}
+
+ensure_cache_dir() {
+    [ ! -L "$CACHE_DIR" ] || return 1
+    if [ ! -e "$CACHE_DIR" ]; then
+        (umask 077 && mkdir -p "$CACHE_DIR/entries") || return 1
+    fi
+    [ -d "$CACHE_DIR" ] && [ ! -L "$CACHE_DIR" ] || return 1
+    [ ! -L "$CACHE_DIR/entries" ] || return 1
+    if [ ! -d "$CACHE_DIR/entries" ]; then
+        (umask 077 && mkdir -p "$CACHE_DIR/entries") || return 1
+    fi
+    local owner entries_owner uid
+    owner=$(/usr/bin/stat -f '%u' "$CACHE_DIR" 2>/dev/null) || return 1
+    entries_owner=$(/usr/bin/stat -f '%u' "$CACHE_DIR/entries" 2>/dev/null) || return 1
+    uid=$(id -u)
+    [ "$owner" = "$uid" ] && [ "$entries_owner" = "$uid" ] || return 1
+    [ ! -L "$CACHE_DIR/.lock" ] || return 1
+    chmod 700 "$CACHE_DIR" "$CACHE_DIR/entries" 2>/dev/null || return 1
+    return 0
+}
+
+# Echoes SHA-256 key to stdout, or returns 1 to bypass caching.
+cache_key() {
+    local name=$1 opt=$2
+    shift 2
+    cache_enabled || return 1
+    case "$name" in
+        *[!a-z0-9-]*|"") return 1;;
+    esac
+    case "$opt" in
+        -Onone|-O) ;;
+        *) return 1;;
+    esac
+
+    local self_sha tok expecting_d=0 sources=() argv_tokens=()
+    while [ "$#" -gt 0 ]; do
+        tok=$1
+        shift
+        argv_tokens+=("$tok")
+        if [ "$expecting_d" -eq 1 ]; then
+            if [ "$tok" = "SZCAST_ORDER_CHECKS" ] && [ "$name" = "ranking-test" ]; then
+                expecting_d=0
+                continue
+            fi
+            return 1
+        fi
+        case "$tok" in
+            -parse-as-library)
+                ;;
+            -D)
+                expecting_d=1
+                ;;
+            -*)
+                return 1
+                ;;
+            *)
+                sources+=("$tok")
+                ;;
+        esac
+    done
+    [ "$expecting_d" -eq 0 ] || return 1
+    [ "${#sources[@]}" -gt 0 ] || return 1
+    [ -f "$SELF" ] && [ ! -L "$SELF" ] || return 1
+    self_sha=$(/usr/bin/shasum -a 256 < "$SELF" | awk '{print $1}') || return 1
+
+    local f fsize fsha
+    for f in "${sources[@]}"; do
+        [ -f "$f" ] && [ ! -L "$f" ] || return 1
+    done
+    {
+        printf 'schema\0%s\n' "$CACHE_SCHEMA"
+        printf 'runner\0%s\n' "$self_sha"
+        printf 'toolchain\0%s\n' "$SZCAST_TEST_CACHE_TOOLCHAIN"
+        printf 'pwd\0%s\n' "$PWD"
+        printf 'name\0%s\n' "$name"
+        printf 'swift\0-swift-version\06\0%s\n' "$opt"
+        for tok in "${argv_tokens[@]}"; do
+            printf 'arg\0%s\n' "$tok"
+        done
+        for f in "${sources[@]}"; do
+            fsize=$(/usr/bin/stat -f '%z' "$f" 2>/dev/null) || exit 1
+            fsha=$(/usr/bin/shasum -a 256 < "$f" | awk '{print $1}') || exit 1
+            printf 'file\0%s\0%s\0%s\n' "$f" "$fsize" "$fsha"
+        done
+    } | /usr/bin/shasum -a 256 | awk '{print $1}'
+}
+
+restore_verified() {
+    local key=$1 dest=$2 name=$3
+    ensure_cache_dir || return 1
+    local entry="$CACHE_DIR/entries/$key"
+    [ -d "$entry" ] && [ ! -L "$entry" ] || return 1
+    [ -f "$entry/bin" ] && [ ! -L "$entry/bin" ] && [ -s "$entry/bin" ] && [ -x "$entry/bin" ] || {
+        rm -rf "$entry" 2>/dev/null || true
+        return 1
+    }
+    [ -f "$entry/meta" ] && [ ! -L "$entry/meta" ] || {
+        rm -rf "$entry" 2>/dev/null || true
+        return 1
+    }
+    local uid bin_owner meta_owner
+    uid=$(id -u)
+    bin_owner=$(/usr/bin/stat -f '%u' "$entry/bin" 2>/dev/null) || return 1
+    meta_owner=$(/usr/bin/stat -f '%u' "$entry/meta" 2>/dev/null) || return 1
+    if [ "$bin_owner" != "$uid" ] || [ "$meta_owner" != "$uid" ]; then
+        return 1
+    fi
+
+    local m_ver="" m_key="" m_sha="" m_size="" m_name="" k v
+    while IFS='=' read -r k v; do
+        case "$k" in
+            version)    m_ver=$v;;
+            key)        m_key=$v;;
+            bin_sha256) m_sha=$v;;
+            bin_size)   m_size=$v;;
+            name)       m_name=$v;;
+            *)          rm -rf "$entry" 2>/dev/null || true; return 1;;
+        esac
+    done < "$entry/meta"
+
+    if [ "$m_ver" != "1" ] || [ "$m_key" != "$key" ] || [ "$m_name" != "$name" ]; then
+        rm -rf "$entry" 2>/dev/null || true
+        return 1
+    fi
+    case "$m_size" in *[!0-9]*|"") rm -rf "$entry" 2>/dev/null || true; return 1;; esac
+    case "$m_sha" in *[!0-9a-f]*|"") rm -rf "$entry" 2>/dev/null || true; return 1;; esac
+    [ "${#m_sha}" -eq 64 ] || { rm -rf "$entry" 2>/dev/null || true; return 1; }
+
+    local actual_size actual_sha
+    actual_size=$(/usr/bin/stat -f '%z' "$entry/bin" 2>/dev/null) || return 1
+    if [ "$actual_size" != "$m_size" ]; then
+        rm -rf "$entry" 2>/dev/null || true
+        return 1
+    fi
+    actual_sha=$(/usr/bin/shasum -a 256 < "$entry/bin" | awk '{print $1}') || return 1
+    if [ "$actual_sha" != "$m_sha" ]; then
+        rm -rf "$entry" 2>/dev/null || true
+        return 1
+    fi
+
+    local tmp
+    tmp=$(mktemp "$BIN/.restore.XXXXXX") || return 1
+    if ! cp -p "$entry/bin" "$tmp" 2>/dev/null || ! chmod 755 "$tmp" 2>/dev/null; then
+        rm -f "$tmp" 2>/dev/null || true
+        return 1
+    fi
+    mv -f "$tmp" "$dest" || { rm -f "$tmp" 2>/dev/null || true; return 1; }
+    touch "$entry/meta" 2>/dev/null || true
+    return 0
+}
+
+evict_cache_if_needed() {
+    case "$CACHE_MAX_BYTES" in *[!0-9]*|"") CACHE_MAX_BYTES=1073741824;; esac
+    case "$CACHE_MAX_AGE_DAYS" in *[!0-9]*|"") CACHE_MAX_AGE_DAYS=14;; esac
+    local keep_key=$1 now age_cutoff mtime sz path total=0 target=0
+    now=$(date +%s)
+    age_cutoff=$((now - CACHE_MAX_AGE_DAYS * 86400))
+    # Remove stale staging directories older than 60 minutes.
+    find "$CACHE_DIR" -maxdepth 1 -name '.tmp.*' -type d -mmin +60 -exec rm -rf {} + 2>/dev/null || true
+
+    local entries_file
+    entries_file=$(mktemp "$CACHE_DIR/.evict.XXXXXX") || return 0
+    for path in "$CACHE_DIR/entries"/*; do
+        [ -d "$path" ] && [ ! -L "$path" ] || continue
+        local ek
+        ek=$(basename "$path")
+        if [ ! -f "$path/bin" ] || [ ! -f "$path/meta" ]; then
+            [ "$ek" = "$keep_key" ] || rm -rf "$path" 2>/dev/null || true
+            continue
+        fi
+        mtime=$(/usr/bin/stat -f '%m' "$path/meta" 2>/dev/null) || continue
+        sz=$(/usr/bin/stat -f '%z' "$path/bin" 2>/dev/null) || continue
+        if [ "$ek" != "$keep_key" ] && [ "$mtime" -lt "$age_cutoff" ]; then
+            rm -rf "$path" 2>/dev/null || true
+            continue
+        fi
+        total=$((total + sz))
+        printf '%s %s %s\n' "$mtime" "$sz" "$ek" >> "$entries_file"
+    done
+
+    if [ "$total" -gt "$CACHE_MAX_BYTES" ]; then
+        target=$((CACHE_MAX_BYTES * 80 / 100))
+        sort -n -k1,1 "$entries_file" | while read -r _ sz ek; do
+            [ "$total" -le "$target" ] && break
+            [ "$ek" = "$keep_key" ] && continue
+            rm -rf "$CACHE_DIR/entries/$ek" 2>/dev/null || true
+            total=$((total - sz))
+        done
+    fi
+    rm -f "$entries_file" 2>/dev/null || true
+}
+
+publish_complete() {
+    local key=$1 src=$2 name=$3
+    ensure_cache_dir || return 0
+    [ -f "$src" ] && [ ! -L "$src" ] && [ -s "$src" ] && [ -x "$src" ] || return 0
+    local stage sz sha dest="$CACHE_DIR/entries/$key"
+    stage=$(mktemp -d "$CACHE_DIR/.tmp.XXXXXX") || return 0
+    if ! cp -p "$src" "$stage/bin" 2>/dev/null || ! chmod 755 "$stage/bin" 2>/dev/null; then
+        rm -rf "$stage" 2>/dev/null || true
+        return 0
+    fi
+    sz=$(/usr/bin/stat -f '%z' "$stage/bin" 2>/dev/null) || { rm -rf "$stage"; return 0; }
+    sha=$(/usr/bin/shasum -a 256 < "$stage/bin" | awk '{print $1}') || { rm -rf "$stage"; return 0; }
+    {
+        printf 'version=1\n'
+        printf 'key=%s\n' "$key"
+        printf 'bin_sha256=%s\n' "$sha"
+        printf 'bin_size=%s\n' "$sz"
+        printf 'name=%s\n' "$name"
+    } > "$stage/meta" || { rm -rf "$stage"; return 0; }
+    chmod 600 "$stage/meta" 2>/dev/null || true
+
+    lockf -k "$CACHE_DIR/.lock" /bin/bash -c '
+        dest=$1; stage=$2; key=$3
+        if [ -d "$dest" ] && [ ! -L "$dest" ] && [ -f "$dest/bin" ] && [ -f "$dest/meta" ]; then
+            rm -rf "$stage" 2>/dev/null || true
+            exit 0
+        fi
+        rm -rf "$dest" 2>/dev/null || true
+        mv "$stage" "$dest" 2>/dev/null || rm -rf "$stage" 2>/dev/null || true
+    ' _ "$dest" "$stage" "$key" 2>/dev/null || rm -rf "$stage" 2>/dev/null || true
+
+    lockf -k "$CACHE_DIR/.lock" env \
+        SZCAST_HARNESS_CACHE_DIR="$CACHE_DIR" \
+        SZCAST_HARNESS_CACHE_MAX_BYTES="$CACHE_MAX_BYTES" \
+        SZCAST_HARNESS_CACHE_MAX_AGE_DAYS="$CACHE_MAX_AGE_DAYS" \
+        "$SELF" --evict "$key" >/dev/null 2>&1 || true
+    return 0
+}
+
+if [ "${1:-}" = "--evict" ]; then
+    ensure_cache_dir || exit 0
+    evict_cache_if_needed "${2:-}"
+    exit 0
+fi
+
 # `--exec` is the worker half: xargs re-enters here once per queued harness.
 if [ "${1:-}" = "--exec" ]; then
     shift
@@ -24,8 +313,25 @@ if [ "${1:-}" = "--exec" ]; then
     }
     TIMEFORMAT=%1R
     if [ "$name" = ranking-test ]; then set -- -D SZCAST_ORDER_CHECKS "$@"; fi
-    if ! compiled=$( { time swiftc -swift-version 6 "$opt" "$@" "Tests/$name.swift" -o "$BIN/$name" > "$BIN/$name.log" 2>&1; } 2>&1 ); then
-        fail "did not compile"
+    cache_hit=0
+    ckey=""
+    if ckey=$(cache_key "$name" "$opt" "$@" "Tests/$name.swift" 2>/dev/null) && [ -n "$ckey" ]; then
+        if restore_verified "$ckey" "$BIN/$name" "$name" 2>/dev/null; then
+            cache_hit=1
+        fi
+    else
+        ckey=""
+    fi
+    if [ "$cache_hit" -eq 0 ]; then
+        if ! compiled=$( { time swiftc -swift-version 6 "$opt" "$@" "Tests/$name.swift" -o "$BIN/$name" > "$BIN/$name.log" 2>&1; } 2>&1 ); then
+            fail "did not compile"
+        fi
+        if [ -n "$ckey" ]; then
+            ckey_after=$(cache_key "$name" "$opt" "$@" "Tests/$name.swift" 2>/dev/null || true)
+            if [ "$ckey_after" = "$ckey" ]; then
+                publish_complete "$ckey" "$BIN/$name" "$name" 2>/dev/null || true
+            fi
+        fi
     fi
     { time "$BIN/$name" > "$BIN/$name.log" 2>&1; } 2> "$BIN/$name.time" &
     pid=$!
@@ -42,10 +348,15 @@ if [ "${1:-}" = "--exec" ]; then
     done
     wait "$pid"
     status=$?
-    took=$(< "$BIN/$name.time")
+    # Bash 3.2 mixes signal notices ("Trace/BPT trap: 5") into the redirected timing file.
+    took=$(awk '/^[0-9]+(\.[0-9]+)?$/ { v = $0 } END { print (v == "" ? "?" : v) }' "$BIN/$name.time" 2>/dev/null)
     if [ "$status" -gt 128 ]; then fail "crashed (signal $((status - 128))) after ${took}s"; fi
     if [ "$status" -ne 0 ]; then fail "assertion failed after ${took}s"; fi
-    printf '\033[32mok\033[0m    %-25s %5ss  \033[2m(compile %ss)\033[0m\n' "$name" "$took" "$compiled"
+    if [ "$cache_hit" -eq 1 ]; then
+        printf '\033[32mok\033[0m    %-25s %5ss  \033[2m(cached)\033[0m\n' "$name" "$took"
+    else
+        printf '\033[32mok\033[0m    %-25s %5ss  \033[2m(compile %ss)\033[0m\n' "$name" "$took" "$compiled"
+    fi
     exit 0
 fi
 
@@ -1430,6 +1741,12 @@ fi
 # `sort -s` is stable, so the slow harnesses lead and everything else keeps its declaration order.
 JOBS="${SZCAST_TEST_JOBS:-4}"
 export SZCAST_TEST_TIMEOUT="${SZCAST_TEST_TIMEOUT:-300}"
+if [ "$CACHE_MODE" = "on" ]; then
+    SZCAST_TEST_CACHE_TOOLCHAIN=$(compute_toolchain_digest 2>/dev/null || true)
+    export SZCAST_TEST_CACHE_TOOLCHAIN
+else
+    unset SZCAST_TEST_CACHE_TOOLCHAIN
+fi
 started=$SECONDS
 
 # Numbers each result, and names what is still running whenever the output goes quiet.
