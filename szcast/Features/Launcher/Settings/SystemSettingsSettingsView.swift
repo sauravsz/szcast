@@ -3,10 +3,7 @@ import SwiftUI
 struct SystemSettingsSettingsView: View {
     var body: some View {
         DashboardSettingsPage(tab: .systemSettings) {
-            DashboardPageHeader(
-                "System Settings",
-                subtitle: "Open macOS Settings panes straight from the launcher."
-            )
+            DashboardPageHeader("System Settings")
 
             LauncherCategorySwitchSection(
                 kind: .systemSettings, anchor: .systemSettingsSystemSettings,

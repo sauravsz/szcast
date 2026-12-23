@@ -11,10 +11,7 @@ struct GeneralSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .general) {
-            DashboardPageHeader(
-                "General",
-                subtitle: "Startup behavior, search, fallbacks, navigation & permissions."
-            )
+            DashboardPageHeader("General")
 
             DashboardSettingsCard(anchor: .generalGeneral) {
                 DashboardLabeledRow {
@@ -50,15 +47,13 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalGeneral, "Show in menu bar")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Shortcuts still work when the menu bar icon is hidden.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.showInMenuBar)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
                 }
+                .help("Shortcuts still work when hidden.")
 
                 DashboardDivider()
 
@@ -66,9 +61,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalGeneral, "Automatically check for updates")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("You can still check for updates manually.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.automaticallyCheckForUpdates)
                         .labelsHidden()
@@ -82,9 +74,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalGeneral, "Pop to Root Search")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("After the launcher closes.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.popToRootTimeout) {
                         ForEach(PopToRootTimeout.allCases) { timeout in
@@ -94,6 +83,7 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 180)
                 }
+                .help("After the launcher closes.")
 
                 DashboardDivider()
 
@@ -101,9 +91,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalGeneral, "Escape Key Behavior")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("When the search field is empty.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.escapeKeyBehavior) {
                         ForEach(EscapeKeyBehavior.allCases) { behavior in
@@ -113,6 +100,7 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 180)
                 }
+                .help("When the search field is empty.")
 
                 // Empty only when TIS fails; one layout still lists, so the row stays put.
                 if !inputSources.isEmpty {
@@ -121,9 +109,6 @@ struct GeneralSettingsView: View {
                         SettingsRowTitle(.generalGeneral, "Auto-switch input source")
                             .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("While the launcher is open.")
-                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                            .foregroundStyle(DashboardPalette.muted)
                     } control: {
                         Picker("", selection: $settings.autoSwitchInputSourceID) {
                             Text("None").tag(nil as String?)
@@ -134,6 +119,7 @@ struct GeneralSettingsView: View {
                         .labelsHidden()
                         .frame(maxWidth: 180)
                     }
+                    .help("While the launcher is open.")
                 }
             }
 
@@ -144,9 +130,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalCalculator, "Number format")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("With a decimal comma, use ; to separate arguments.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.calcNumberStyle) {
                         ForEach(CalcNumberStyle.allCases) { style in
@@ -157,6 +140,7 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 200)
                 }
+                .help("With a decimal comma, use ; to separate arguments.")
 
                 DashboardDivider()
 
@@ -164,9 +148,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalCalculator, "Enable Flight Tracker")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Look up flight status in Root Search and the Flight Tracker widget.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.flightTrackerEnabled)
                         .labelsHidden()
@@ -180,9 +161,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalWeather, "Temperature unit")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Shared by Weather in Root Search and the Weather widget.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.weatherUseFahrenheit) {
                         Text("Celsius (°C)").tag(false)
@@ -198,9 +176,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalWeather, "Default weather city")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Shown in the Weather widget when location access is unavailable.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     TextField(
                         "",
@@ -211,6 +186,7 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 200)
                 }
+                .help("Fallback when location access is unavailable.")
             }
 
             DashboardSettingsCard(anchor: .generalSearch) {
@@ -218,15 +194,13 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalSearch, "Show suggestions")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Shows your most-used items when the search field is empty.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.launcherShowsSuggestions)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
                 }
+                .help("Most-used items when search is empty.")
 
                 DashboardDivider()
 
@@ -234,9 +208,6 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalSearch, "Search sensitivity")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("A lower value allows less exact matches.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.rootSearchSensitivity) {
                         ForEach(SearchSensitivity.allCases) { sensitivity in
@@ -246,6 +217,7 @@ struct GeneralSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 180)
                 }
+                .help("Lower allows less exact matches.")
 
                 DashboardDivider()
 
@@ -253,15 +225,13 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalSearch, "Adaptive search learning")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Learns patterns across search, files, and commands locally on this Mac.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.adaptiveLearningEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
                 }
+                .help("Learns patterns locally on this Mac.")
 
                 DashboardDivider()
 
@@ -269,15 +239,13 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalSearch, "Context-aware ranking")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Adapts results subtly using active app and time of day.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.adaptiveLearningUsesContext)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
                 }
+                .help("Uses active app and time of day.")
                 .settingsEnabled(settings.adaptiveLearningEnabled)
 
                 DashboardDivider()
@@ -286,15 +254,13 @@ struct GeneralSettingsView: View {
                     SettingsRowTitle(.generalSearch, "Learned ranking")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Learned privately from the results you pick.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Button("Reset…", role: .destructive) {
                         confirmingRankingReset = true
                     }
                     .buttonStyle(.brandDestructive(compact: true))
                 }
+                .help("Learned locally from selected results.")
             }
 
             FallbacksSectionContent()

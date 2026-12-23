@@ -25,11 +25,8 @@ struct ExtensionStorePanel: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             ExtensionSettingsEditorHeader(
                 title: storeInstall == nil
-                    ? String(localized: "Search Extensions") : String(localized: "Install Extension"),
-                subtitle: String(
-                    localized: """
-                        The Raycast Store's extensions arrive built, so they install as they are.
-                        """))
+                    ? String(localized: "Search Extensions") : String(localized: "Install Extension")
+            )
             // The same borderless field the panes use, rather than a bordered capsule of its own.
             if storeInstall == nil {
                 SettingsFilterField(prompt: "Search extensions…", query: $query)
@@ -94,11 +91,6 @@ struct ExtensionStorePanel: View {
                 .foregroundStyle(.tertiary)
             Text("Search for an extension")
                 .font(.headline)
-            Text(
-                "By name, or by what it does — \u{201C}colour\u{201D}, \u{201C}github\u{201D}, \u{201C}window\u{201D}."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

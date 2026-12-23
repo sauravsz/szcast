@@ -21,15 +21,11 @@ struct WindowManagementSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .windowManagement) {
-            DashboardPageHeader(
-                "Window Management",
-                subtitle: "Snap, resize, build multi-window layouts, and manage project rooms."
-            )
+            DashboardPageHeader("Window Management")
 
             DashboardFeatureSwitchCard(
                 anchor: .windowManagementWindowManagement,
                 enableTitle: "Enable window management",
-                enableSubtitle: "Moves the last window you used. Needs Accessibility.",
                 isEnabled: $settings.windowManagementEnabled,
                 showsInLauncher: $settings.windowManagementShowInLauncher,
                 showsIcon: true,
@@ -120,9 +116,6 @@ struct WindowManagementSettingsView: View {
                 SettingsRowTitle(.windowManagementOptions, "Cycling")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text(settings.windowCycle.detail)
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Picker("", selection: $settings.windowCycle) {
                     ForEach(WindowCycle.allCases) { cycle in
@@ -132,6 +125,7 @@ struct WindowManagementSettingsView: View {
                 .labelsHidden()
                 .frame(maxWidth: 180)
             }
+            .help(settings.windowCycle.detail)
 
             DashboardDivider()
 
@@ -139,9 +133,6 @@ struct WindowManagementSettingsView: View {
                 SettingsRowTitle(.windowManagementOptions, "Gap between windows")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Between tiled windows and screen edges.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 HStack(spacing: Theme.Spacing.sm) {
                     Text("\(settings.windowGap) pt")
@@ -154,6 +145,7 @@ struct WindowManagementSettingsView: View {
                     .labelsHidden()
                 }
             }
+            .help("Between tiled windows and screen edges.")
 
             DashboardDivider()
 
@@ -161,9 +153,6 @@ struct WindowManagementSettingsView: View {
                 SettingsRowTitle(.windowManagementOptions, "Wrap around displays")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Moving past the last display returns to the first.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $settings.windowWrapsDisplays)
                     .labelsHidden()
@@ -177,15 +166,13 @@ struct WindowManagementSettingsView: View {
                 SettingsRowTitle(.windowManagementOptions, "Keep aspect ratio")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Off keeps a window's size when it moves to another display.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $settings.windowKeepsProportions)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
             }
+            .help("Off keeps window size across displays.")
 
             DashboardDivider()
 
@@ -193,9 +180,6 @@ struct WindowManagementSettingsView: View {
                 SettingsRowTitle(.windowManagementOptions, "Shortcut preset")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Fills in another app's shortcuts. Others stay as they are.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 HStack(spacing: Theme.Spacing.sm) {
                     Picker("Shortcut preset", selection: $chosenPreset) {
@@ -217,6 +201,7 @@ struct WindowManagementSettingsView: View {
                             || chosenPreset == core.windowShortcutPresetCoordinator.matchingPreset)
                 }
             }
+            .help("Applies another app's shortcuts; leaves others unchanged.")
         }
     }
 

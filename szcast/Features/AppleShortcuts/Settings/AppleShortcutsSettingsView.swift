@@ -17,15 +17,11 @@ struct AppleShortcutsSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .appleShortcuts) {
-            DashboardPageHeader(
-                "Apple Shortcuts",
-                subtitle: "Run your Apple Shortcuts directly from szcast."
-            )
+            DashboardPageHeader("Apple Shortcuts")
 
             DashboardFeatureSwitchCard(
                 anchor: .appleShortcutsAppleShortcuts,
                 enableTitle: "Enable Apple Shortcuts",
-                enableSubtitle: "Run your shortcuts from the launcher.",
                 isEnabled: $settings.appleShortcutsEnabled
             )
 
@@ -61,9 +57,6 @@ struct AppleShortcutsSettingsView: View {
                 Text("Apple Shortcuts App")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Create or edit shortcuts in Apple’s Shortcuts app.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Open Shortcuts") { core.appleShortcutCoordinator.openShortcutsApp() }
                     .buttonStyle(.brandSecondary)

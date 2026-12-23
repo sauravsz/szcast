@@ -3,10 +3,7 @@ import SwiftUI
 struct SystemActionsSettingsView: View {
     var body: some View {
         DashboardSettingsPage(tab: .systemActions) {
-            DashboardPageHeader(
-                "System Actions",
-                subtitle: "Lock Screen, Sleep, Trash, Volume, Dark Mode, and system controls."
-            )
+            DashboardPageHeader("System Actions")
 
             LauncherCategorySwitchSection(
                 kind: .systemAction, anchor: .systemActionsSystemActions,

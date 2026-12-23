@@ -11,9 +11,7 @@ struct FallbacksSectionContent: View {
         VStack(alignment: .leading, spacing: 12) {
             DashboardAnchorHeader(anchor: .generalFallbacks, trailingText: "\(fallbacks.count)")
 
-            DashboardSettingsCard(
-                footer: "Shown below every search as “Use … with”. Includes quicklinks with an {argument}."
-            ) {
+            DashboardSettingsCard {
                 let fallbacks = fallbacks
                 if fallbacks.isEmpty {
                     Text("Nothing to offer — their features are off.")

@@ -69,6 +69,7 @@ final class ModifierTapMonitor: HealthCheckable {
     private var globeDown = false
     private var holdKey: ModifierKey?
     private var holding = false
+    private var holdStartedAt: TimeInterval = 0
     private var secondaryHoldKey: ModifierKey?
     private var holdingSecondary = false
     @ObservationIgnored private var nonHoldModifierTimestamps: [ModifierKey: TimeInterval] = [:]
@@ -166,6 +167,13 @@ final class ModifierTapMonitor: HealthCheckable {
             )
             _ = modifiers
         } else {
+            // Cancel silently if another key lands right after holdKey (e.g. Fn+Delete / Fn+Arrow).
+            if holding, keyCode >= 0, now - holdStartedAt < 0.15 {
+                modifierDetector.cancel()
+                cancelPendingSingle()
+                cancelHold()
+                return
+            }
             // While a push-to-talk hold is active, mouse clicks and unrelated keys must never abort dictation.
             if holding || holdingSecondary {
                 return
@@ -186,14 +194,13 @@ final class ModifierTapMonitor: HealthCheckable {
         switch event {
         case .pressed(let key):
             if let holdKey, key == holdKey {
-                let holdDelay: TimeInterval = (onHoldDoubleTap != nil) ? 0.14 : 0.11
-                pendingHold = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(holdDelay))
-                    guard !Task.isCancelled, let self else { return }
-                    pendingHold = nil
-                    holding = true
-                    onHoldPressed?()
-                }
+                // Start push-to-talk immediately on press; DictationCoordinator handles double-tap-to-lock.
+                pendingHold?.cancel()
+                pendingHold = nil
+                cancelPendingSingle()
+                holding = true
+                holdStartedAt = ProcessInfo.processInfo.systemUptime
+                onHoldPressed?()
             } else if let secondaryHoldKey, key == secondaryHoldKey {
                 let hasTapBinding =
                     bound.contains(key.singleBinding)
@@ -272,6 +279,7 @@ final class ModifierTapMonitor: HealthCheckable {
     private func cancelHold() {
         pendingHold?.cancel()
         pendingHold = nil
+        holdStartedAt = 0
         if holding {
             holding = false
             onHoldCancelled?()
@@ -285,6 +293,7 @@ final class ModifierTapMonitor: HealthCheckable {
     private func releaseActiveHoldOnInterruption() {
         pendingHold?.cancel()
         pendingHold = nil
+        holdStartedAt = 0
         if holding {
             holding = false
             onHoldReleased?()
@@ -298,6 +307,7 @@ final class ModifierTapMonitor: HealthCheckable {
     private func finishHoldOnKeyRelease(isSecondary: Bool) {
         pendingHold?.cancel()
         pendingHold = nil
+        holdStartedAt = 0
         modifierDetector.reset()
         doubleTapDetector.reset()
         if isSecondary {

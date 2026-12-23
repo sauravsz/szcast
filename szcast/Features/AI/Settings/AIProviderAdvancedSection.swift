@@ -33,9 +33,6 @@ struct AIProviderAdvancedSection: View {
                     Text("Command path")
                         .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Empty finds \(kind.command) the way Terminal does.")
-                        .dashboardFont(size: 12)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     HStack(spacing: Theme.Spacing.sm) {
                         TextField("Command path", text: $path, prompt: Text("Automatic"))
@@ -62,9 +59,6 @@ struct AIProviderAdvancedSection: View {
                     Text("Variables")
                         .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Set for \(kind.title) only, each time it starts.")
-                        .dashboardFont(size: 12)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Button("Add Variable", action: addVariable)
                         .buttonStyle(.brandSecondary(compact: true))
@@ -131,10 +125,7 @@ struct AIProviderAdvancedSection: View {
         }
         return saveFailed
             ? String(localized: "The variables could not be saved to your login Keychain.")
-            : String(
-                localized: """
-                    Values stay in your login Keychain. A change applies the next time \(kind.title) starts.
-                    """)
+            : String(localized: "Stored in Keychain. Applies on next launch.")
     }
 
     private func note(for name: String) -> String? {

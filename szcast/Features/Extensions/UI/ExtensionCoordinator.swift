@@ -328,7 +328,7 @@ final class ExtensionCoordinator {
                 palette.mode == .extensionCommand,
                 extensions.running == expectedRunning || extensions.running == nil
             else { return }
-            if !palette.pop() { paletteCoordinator.hidePalette() }
+            if !palette.goBackOrReturnToRoot() { paletteCoordinator.hidePalette() }
         }
     }
 

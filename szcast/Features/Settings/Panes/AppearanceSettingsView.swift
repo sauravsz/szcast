@@ -8,10 +8,7 @@ struct AppearanceSettingsView: View {
         _ = paletteThemePreset
         @Bindable var settings = settings
         return DashboardSettingsPage(tab: .appearance) {
-            DashboardPageHeader(
-                "Appearance",
-                subtitle: "Themes, interface scale, typography, and launcher window chrome."
-            )
+            DashboardPageHeader("Appearance")
 
             DashboardSettingsCard(anchor: .appearanceAppearance) {
                 DashboardLabeledRow {
@@ -95,9 +92,6 @@ struct AppearanceSettingsView: View {
                     SettingsRowTitle(.appearanceAppearance, "Drag to move the launcher")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Move the launcher by dragging the search bar.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.paletteDraggable)
                         .labelsHidden()
@@ -121,8 +115,7 @@ private struct WindowModeRow: View {
         _ = paletteThemePreset
         return SettingsRow(
             title: "Window mode",
-            subtitle: String(localized: "Choose how the launcher opens."),
-            subtitleLineLimit: 2, alignment: .top, anchor: .appearanceAppearance
+            alignment: .top, anchor: .appearanceAppearance
         ) {
             HStack(spacing: Theme.Spacing.md) {
                 option(String(localized: "Compact"), image: "WindowModeCompact", compact: true)
@@ -197,7 +190,6 @@ private struct InterfaceSizeRow: View {
         _ = paletteThemePreset
         return SettingsRow(
             title: "Interface size",
-            subtitle: String(localized: "Resizes the launcher and its panels, but not Settings."),
             anchor: .appearanceAppearance
         ) {
             HStack(spacing: Theme.Spacing.xs) {
@@ -206,6 +198,7 @@ private struct InterfaceSizeRow: View {
                 }
             }
         }
+        .help("Resizes launcher panels, not Settings.")
     }
 
     private func segment(_ size: InterfaceSize) -> some View {
@@ -245,13 +238,14 @@ private struct LauncherTypographyRows: View {
                 SettingsRowTitle(.appearanceAppearance, "Result title font size")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("\(Int(settings.launcherRowTitleFontSize)) pt (default: 14 pt)")
+                Text("\(Int(settings.launcherRowTitleFontSize)) pt")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Stepper("", value: $settings.launcherRowTitleFontSize, in: 11...24, step: 1)
                     .labelsHidden()
             }
+            .help("Default: 14 pt")
 
             DashboardDivider()
 
@@ -259,13 +253,14 @@ private struct LauncherTypographyRows: View {
                 SettingsRowTitle(.appearanceAppearance, "Subtitle font size")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("\(Int(settings.launcherRowSubtitleFontSize)) pt (default: 12 pt)")
+                Text("\(Int(settings.launcherRowSubtitleFontSize)) pt")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Stepper("", value: $settings.launcherRowSubtitleFontSize, in: 10...20, step: 1)
                     .labelsHidden()
             }
+            .help("Default: 12 pt")
 
             DashboardDivider()
 
@@ -273,9 +268,6 @@ private struct LauncherTypographyRows: View {
                 SettingsRowTitle(.appearanceAppearance, "Custom font")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Applies to launcher search results and menus.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Picker("", selection: $settings.launcherFontFamily) {
                     BundledFontPickerOptions()
@@ -340,9 +332,6 @@ private struct SettingsTypographyRows: View {
                 SettingsRowTitle(.appearanceAppearance, "Settings font")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("The built-in typeface across Settings panes. Choose System Default to use your Mac's own.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Picker("", selection: $settings.settingsFontFamily) {
                     BundledFontPickerOptions()
@@ -350,6 +339,7 @@ private struct SettingsTypographyRows: View {
                 .labelsHidden()
                 .frame(maxWidth: 220)
             }
+            .help("Choose System Default for the macOS font.")
 
             DashboardDivider()
 
@@ -357,13 +347,14 @@ private struct SettingsTypographyRows: View {
                 SettingsRowTitle(.appearanceAppearance, "Settings title font size")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("\(Int(settings.settingsRowTitleFontSize)) pt (default: 13 pt)")
+                Text("\(Int(settings.settingsRowTitleFontSize)) pt")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Stepper("", value: $settings.settingsRowTitleFontSize, in: 11...22, step: 1)
                     .labelsHidden()
             }
+            .help("Default: 13 pt")
 
             DashboardDivider()
 
@@ -371,13 +362,14 @@ private struct SettingsTypographyRows: View {
                 SettingsRowTitle(.appearanceAppearance, "Settings subtitle font size")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("\(Int(settings.settingsRowSubtitleFontSize)) pt (default: 11 pt)")
+                Text("\(Int(settings.settingsRowSubtitleFontSize)) pt")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Stepper("", value: $settings.settingsRowSubtitleFontSize, in: 9...18, step: 1)
                     .labelsHidden()
             }
+            .help("Default: 11 pt")
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("SETTINGS PREVIEW")
@@ -426,10 +418,6 @@ private struct ThemePresetSelectorRow: View {
                 Spacer()
                 DashboardStatusBadge(text: settings.appThemePreset.title, style: .neutral)
             }
-            Text(settings.appThemePreset.subtitle)
-                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                .foregroundStyle(DashboardPalette.muted)
-                .fixedSize(horizontal: false, vertical: true)
 
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
@@ -501,6 +489,7 @@ private struct ThemePresetTile: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .help(preset.subtitle)
         .accessibilityLabel(preset.title)
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }

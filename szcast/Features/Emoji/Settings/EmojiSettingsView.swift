@@ -6,10 +6,7 @@ struct EmojiSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .emoji) {
-            DashboardPageHeader(
-                "Emoji & Symbols",
-                subtitle: "Configure grid density, skin tone defaults, and keyword memory."
-            )
+            DashboardPageHeader("Emoji & Symbols")
 
             FeatureCommandsCard(owner: .emoji, anchor: .emojiCommands)
 
@@ -22,9 +19,6 @@ struct EmojiSettingsView: View {
                     SettingsRowTitle(.emojiAppearance, "Primary Action")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(settings.emojiPrimaryAction.subtitle)
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.emojiPrimaryAction) {
                         ForEach(EmojiPrimaryAction.allCases) { action in
@@ -33,6 +27,7 @@ struct EmojiSettingsView: View {
                     }
                     .labelsHidden()
                     .frame(maxWidth: 180)
+                    .help(settings.emojiPrimaryAction.subtitle)
                 }
 
                 DashboardDivider()
@@ -73,14 +68,12 @@ struct EmojiSettingsView: View {
                     SettingsRowTitle(.emojiAppearance, "Save AI-generated custom keywords")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Stores your search terms as custom keywords on the emoji you copied or pasted.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.emojiSaveAIKeywords)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
+                        .help("Stores search terms as custom keywords on copied or pasted emoji.")
                 }
             }
 
@@ -88,21 +81,16 @@ struct EmojiSettingsView: View {
                 SettingsRowTitle(.emojiAppearance, "Replace System Emoji Picker")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
-                Text(
-                    """
-                    To replace macOS's default Character Viewer (⌃⌘Space or Globe/Fn key), \
-                    record your preferred shortcut directly on the 'Search Emoji & Symbols' \
-                    command above in the Commands card.
-                    """
-                )
-                .dashboardFont(size: 12)
-                .foregroundStyle(DashboardPalette.muted)
+                Text("Record a shortcut in Commands above.")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
             }
             .dashboardSurfaceCard(
                 padding: 16,
                 alignment: .leading,
                 background: DashboardPalette.surfaceSoft
             )
+            .help("Replace macOS Character Viewer (⌃⌘Space or Globe/Fn) via Search Emoji & Symbols above.")
         }
     }
 }

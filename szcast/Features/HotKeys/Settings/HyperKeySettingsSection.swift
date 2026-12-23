@@ -25,10 +25,9 @@ struct HyperKeySettingsSection: View {
 
     private var hyperSubtitle: String {
         guard settings.hyperKey != .none else {
-            return String(localized: "Use one key to hold \(hyperGlyphs) together.")
+            return String(localized: "Hold \(hyperGlyphs) with one key.")
         }
-        return String(
-            localized: "\(settings.hyperKey.title) sends \(hyperGlyphs), shown as ✦ in shortcuts.")
+        return String(localized: "Sends \(hyperGlyphs) (shown as ✦).")
     }
 
     var body: some View {
@@ -67,9 +66,6 @@ struct HyperKeySettingsSection: View {
                     SettingsRowTitle(.generalHyperKey, "Quick Press")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("When you press and release \(settings.hyperKey.title) on its own.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.hyperKeyQuickPress) {
                         Text("Does Nothing").tag(HyperKeyQuickPress.none)
@@ -81,6 +77,7 @@ struct HyperKeySettingsSection: View {
                     .labelsHidden()
                     .frame(maxWidth: 180)
                 }
+                .help("Action when tapping \(settings.hyperKey.title) alone.")
             }
 
             DashboardDivider()
@@ -104,21 +101,18 @@ struct HyperKeySettingsSection: View {
                     SettingsRowTitle(.generalHyperKey, "Secure Input Compatibility")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(
-                        """
-                        szcast's Hyper shortcuts also work in password fields and secure terminals, \
-                        where Right Control (⌃) with the same key triggers them. \
-                        While on, Right Control (⌃) acts as the Hyper Key too.
-                        """
-                    )
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
+                    Text("Right Control (⌃) acts as Hyper.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.hyperKeySecureInputCompatibility)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
                 }
+                .help(
+                    "Hyper shortcuts work in password fields and secure terminals via Right Control (⌃)."
+                )
             }
         }
         .onAppear { takeover = manager.takeover() }

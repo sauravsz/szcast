@@ -68,10 +68,7 @@ struct DictationSettingsView: View {
 
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
-                DashboardPageHeader(
-                    "Dictation",
-                    subtitle: "On-device voice transcription, live preview, AI polish, dictionary & history."
-                )
+                DashboardPageHeader("Dictation")
 
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 18) {
@@ -211,7 +208,6 @@ struct DictationSettingsView: View {
         DashboardFeatureSwitchCard(
             anchor: .dictationDictation,
             enableTitle: "Enable Dictation",
-            enableSubtitle: "Transcribe speech on your Mac with a local model.",
             isEnabled: enabledBinding
         )
 
@@ -298,10 +294,6 @@ struct DictationSettingsView: View {
                         Text(issue)
                             .font(.caption)
                             .foregroundStyle(DashboardPalette.errorText)
-                    } else {
-                        Text("Click to record any custom hotkey or modifier.")
-                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                            .foregroundStyle(DashboardPalette.muted)
                     }
                 }
                 Spacer()
@@ -327,19 +319,12 @@ struct DictationSettingsView: View {
                 }
             }
 
-            Text("Press Escape anytime to cancel an active recording.")
-                .font(.caption)
-                .foregroundStyle(DashboardPalette.muted)
-
             DashboardDivider()
 
             DashboardLabeledRow {
                 SettingsRowTitle(.dictationCommands, "Recording mode")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Hold to talk, or press once to start and again to stop.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Picker("", selection: $bSettings.dictationMode) {
                     ForEach(DictationMode.allCases) { mode in
@@ -356,9 +341,6 @@ struct DictationSettingsView: View {
                 SettingsRowTitle(.dictationOutput, "Input device")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Choose the microphone used for recording.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Picker("", selection: microphoneBinding) {
                     Text(microphones.isEmpty ? "No microphone available" : "System default").tag("")
@@ -377,9 +359,6 @@ struct DictationSettingsView: View {
                 SettingsRowTitle(.dictationCommands, "Play sounds")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Play a sound when recording starts and stops.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $bSettings.dictationPlaysSounds)
                     .labelsHidden()
@@ -417,9 +396,6 @@ struct DictationSettingsView: View {
                 SettingsRowTitle(.dictationOutput, "Enable AI Polish (S1-mini)")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Clean up and format transcriptions automatically; clean short takes skip cleanup.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $bSettings.dictationS1Enabled)
                     .labelsHidden()
@@ -435,9 +411,6 @@ struct DictationSettingsView: View {
                         SettingsRowTitle(.dictationOutput, "Cleanup model")
                             .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("Choose the text model used to clean up transcriptions.")
-                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                            .foregroundStyle(DashboardPalette.muted)
                     },
                     effortLabel: {
                         SettingsRowTitle(.dictationOutput, "Cleanup reasoning effort")
@@ -621,10 +594,7 @@ struct DictationSettingsView: View {
             }
         }
 
-        DashboardSettingsCard(
-            title: "Vocabulary Packs",
-            footer: "Ready-made word lists for a field. Turn one on and szcast starts fixing words it gets wrong."
-        ) {
+        DashboardSettingsCard(title: "Vocabulary Packs") {
             ForEach(Array(VocabularyPackType.allCases.enumerated()), id: \.element) { index, pack in
                 if index > 0 {
                     DashboardDivider()
@@ -704,10 +674,7 @@ struct DictationSettingsView: View {
 
     @ViewBuilder
     private func snippetsSection(settings: AppSettings) -> some View {
-        DashboardSettingsCard(
-            title: "Dictation Snippets",
-            footer: "Say a snippet's trigger keyword during dictation to expand it automatically."
-        ) {
+        DashboardSettingsCard(title: "Dictation Snippets") {
             HStack {
                 Button {
                     newSnippetKeyword = ""
@@ -773,9 +740,6 @@ struct DictationSettingsView: View {
                 SettingsRowTitle(.dictationOutput, "Audio archive retention")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Controls how long compressed .m4a recordings remain stored for replay and re-transcription.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Picker("", selection: $bSettings.dictationAudioRetentionDays) {
                     Text("Text only (delete audio immediately)").tag(0)
@@ -962,9 +926,6 @@ struct DictationSettingsView: View {
             Text("Import Words")
                 .dashboardFont(size: 18, weight: .semibold)
                 .foregroundStyle(DashboardPalette.ink)
-            Text("Bring your words in from anywhere. Nothing is added until you review it.")
-                .dashboardFont(size: 12)
-                .foregroundStyle(DashboardPalette.muted)
 
             TextEditor(text: $importPasteText)
                 .font(.system(.body, design: .monospaced))
@@ -1069,10 +1030,6 @@ struct DictationSettingsView: View {
                     .buttonStyle(.brandSecondary(compact: true))
                 }
             }
-
-            Text("Pairs blocked here won't be auto-learned again from corrections.")
-                .dashboardFont(size: 12)
-                .foregroundStyle(DashboardPalette.muted)
 
             if let undo = unblockUndoToken {
                 HStack(spacing: 8) {

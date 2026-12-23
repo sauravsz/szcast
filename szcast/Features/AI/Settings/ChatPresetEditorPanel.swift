@@ -55,8 +55,8 @@ struct ChatPresetEditorPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             SettingsEditorHeader(
-                title: existing == nil ? "New Assistant" : "Edit \(existing?.name ?? "")",
-                subtitle: "Chats started from this assistant inherit its instructions, model, tools, and defaults.")
+                title: existing == nil ? "New Assistant" : "Edit \(existing?.name ?? "")"
+            )
 
             HStack(alignment: .bottom, spacing: Theme.Spacing.lg) {
                 nameField
@@ -145,7 +145,7 @@ struct ChatPresetEditorPanel: View {
                             .allowsHitTesting(false)
                     }
                 }
-            Text("Sent even when the system prompt is off, but never to Apple Intelligence.")
+            Text("Skipped for Apple Intelligence.")
                 .font(.caption)
                 .foregroundStyle(DashboardPalette.muted)
         }
@@ -167,9 +167,6 @@ struct ChatPresetEditorPanel: View {
                             .allowsHitTesting(false)
                     }
                 }
-            Text("Appended under ### User Context when using this preset.")
-                .font(.caption)
-                .foregroundStyle(DashboardPalette.muted)
         }
     }
 

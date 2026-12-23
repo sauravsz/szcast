@@ -9,15 +9,11 @@ struct ClipboardSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .clipboard) {
-            DashboardPageHeader(
-                "Clipboard History",
-                subtitle: "Keep copied items, links, images, and PDFs indexed privately on this Mac."
-            )
+            DashboardPageHeader("Clipboard History")
 
             DashboardFeatureSwitchCard(
                 anchor: .clipboardClipboard,
                 enableTitle: "Enable Clipboard History",
-                enableSubtitle: "Keep copied items ready to reuse.",
                 isEnabled: $settings.clipboardEnabled
             )
 
@@ -45,14 +41,12 @@ struct ClipboardSettingsView: View {
                     SettingsRowTitle(.clipboardHistory, "Search text in images and PDFs")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Recognized on this Mac while idle.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.clipboardTextSearchEnabled)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
+                        .help("Recognized on this Mac while idle.")
                 }
 
                 DashboardDivider()
@@ -61,9 +55,6 @@ struct ClipboardSettingsView: View {
                     SettingsRowTitle(.clipboardHistory, "Fetch website previews for links")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Show title, summary, and preview image for copied URLs.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.clipboardFetchLinkPreviews)
                         .labelsHidden()
@@ -77,9 +68,6 @@ struct ClipboardSettingsView: View {
                     SettingsRowTitle(.clipboardHistory, "Default action")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("↵ does this, and Paste takes its shortcut.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.clipboardDefaultAction) {
                         ForEach(ClipboardDefaultAction.allCases) { action in
@@ -88,6 +76,7 @@ struct ClipboardSettingsView: View {
                     }
                     .labelsHidden()
                     .frame(maxWidth: 180)
+                    .help("↵ does this, and Paste takes its shortcut.")
                 }
             }
             .settingsEnabled(settings.clipboardEnabled)
@@ -104,7 +93,7 @@ struct ClipboardSettingsView: View {
                     SettingsRowTitle(.clipboardDisabledApplications, "Clear history")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Removes every entry except pinned ones.")
+                    Text("Keeps pinned items.")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {

@@ -9,7 +9,7 @@ struct AllowedDeepLinksSection: View {
         DashboardSettingsCard(
             anchor: .generalDeepLinks,
             trailingText: links.isEmpty ? nil : "\(links.count)",
-            footer: "Commands you chose Always Allow for when a link asked to run them."
+            footer: "Links run these commands without asking."
         ) {
             if links.isEmpty {
                 Text("None. A link from another app or a web page asks before it runs a command.")

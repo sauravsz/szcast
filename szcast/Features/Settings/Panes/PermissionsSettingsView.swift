@@ -29,7 +29,7 @@ struct PermissionsSectionContent: View {
                     title: "Accessibility",
                     subtitle: isStuck
                         ? "Shortcuts stopped responding even though Accessibility looks allowed. Tap Repair or toggle szcast off and on."
-                        : "Allows pasting and window management.",
+                        : "Pasting & window management.",
                     statusText: isStuck ? String(localized: "Needs repair") : accessibilityStatus.title,
                     statusStyle: isStuck ? .amberSoft : (accessibilityTrusted ? .greenSoft : .amberSoft),
                     isGranted: accessibilityTrusted && !isStuck,
@@ -54,7 +54,7 @@ struct PermissionsSectionContent: View {
                 PermissionCard(
                     anchor: .generalPermissionsFullDiskAccess,
                     title: "Full Disk Access",
-                    subtitle: "Allows File Search and finding protected app leftovers.",
+                    subtitle: "File Search & app leftovers.",
                     statusText: fullDiskAccessStatus.title,
                     statusStyle: fullDiskAccess ? .greenSoft : .amberSoft,
                     isGranted: fullDiskAccess,
@@ -72,7 +72,6 @@ struct PermissionsSectionContent: View {
                 PermissionCard(
                     anchor: .generalPermissionsCalendars,
                     title: "Calendars",
-                    subtitle: "Allows joining your next meeting.",
                     statusText: calendarStatus.title,
                     statusStyle: calendarAccess == .granted ? .greenSoft : (calendarNeedsPrompt ? .neutral : .amberSoft),
                     isGranted: calendarAccess == .granted,
@@ -95,7 +94,6 @@ struct PermissionsSectionContent: View {
                 PermissionCard(
                     anchor: .generalPermissionsMicrophone,
                     title: "Microphone",
-                    subtitle: "Allows dictating text.",
                     statusText: microphoneStatus.title,
                     statusStyle: microphoneAccess == .authorized
                         ? .greenSoft
@@ -193,7 +191,7 @@ struct PermissionsSectionContent: View {
 private struct PermissionCard<Icon: View>: View {
     let anchor: SettingsAnchor
     let title: LocalizedStringResource
-    let subtitle: LocalizedStringResource
+    var subtitle: LocalizedStringResource?
     let statusText: String
     let statusStyle: DashboardStatusBadge.Style
     let isGranted: Bool
@@ -206,7 +204,7 @@ private struct PermissionCard<Icon: View>: View {
 
     var body: some View {
         DashboardSettingsCard(anchor: anchor, padding: 16, spacing: 14) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: subtitle == nil ? .center : .top, spacing: 12) {
                 icon()
                     .padding(6)
                     .background(
@@ -217,10 +215,12 @@ private struct PermissionCard<Icon: View>: View {
                     SettingsRowTitle(anchor, title)
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(subtitle)
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if let subtitle {
+                        Text(subtitle)
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer(minLength: 0)
             }

@@ -13,7 +13,6 @@ struct NavigationSectionContent: View {
             DashboardFeatureSwitchCard(
                 anchor: .generalNavigation,
                 enableTitle: "Enable navigation",
-                enableSubtitle: "Switch windows and search menu bar items.",
                 isEnabled: $settings.navigationEnabled
             )
 
@@ -46,7 +45,6 @@ struct NavigationSectionContent: View {
 
                 SettingsRow(
                     title: "Excluded Applications",
-                    subtitle: String(localized: "Their menus are never searched."),
                     anchor: .generalMenuSearch
                 ) {
                     EmptyView()

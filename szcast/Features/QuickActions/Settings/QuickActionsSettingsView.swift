@@ -18,15 +18,11 @@ struct QuickActionsSettingsView: View {
 
     var body: some View {
         DashboardSettingsPage(tab: .quickActions) {
-            DashboardPageHeader(
-                "Quick Actions",
-                subtitle: "Act on selected text immediately with AI writing presets and translation."
-            )
+            DashboardPageHeader("Quick Actions")
 
             DashboardFeatureSwitchCard(
                 anchor: .quickActionsQuickActions,
                 enableTitle: "Enable Quick Actions",
-                enableSubtitle: "Act on selected text. Nothing is read until you press a shortcut.",
                 isEnabled: enabledBinding,
                 showsHeader: false
             )
@@ -99,7 +95,6 @@ struct QuickActionsSettingsView: View {
         return DashboardSettingsCard(
             anchor: .quickActionsActions,
             trailingText: "\(builtIns.count + customActions.actions.count)",
-            footer: "Replace writes into your document, and undo restores it. Preview shows a panel first.",
             spacing: 0
         ) {
             ForEach(Array(builtIns.enumerated()), id: \.element) { index, action in
@@ -186,10 +181,7 @@ struct QuickActionsSettingsView: View {
     }
 
     private var languageSection: some View {
-        DashboardSettingsCard(
-            anchor: .quickActionsTranslate,
-            footer: "Apple's translator, on this Mac. A language downloads on first use."
-        ) {
+        DashboardSettingsCard(anchor: .quickActionsTranslate) {
             DashboardLabeledRow {
                 SettingsRowTitle(.quickActionsTranslate, "Translate to")
                     .dashboardFont(size: appSettings.settingsRowTitleFontSize, weight: .medium)
@@ -310,10 +302,7 @@ struct QuickActionsSettingsView: View {
 
         var body: some View {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-                SettingsEditorHeader(
-                    title: "Customize \(action.title)",
-                    subtitle: "Tell szcast how you want \(action.title) to handle your selected text."
-                )
+                SettingsEditorHeader(title: "Customize \(action.title)")
 
                 TextEditor(text: $instructions)
                     .font(.body)

@@ -21,15 +21,11 @@ struct SnippetsSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .snippets) {
-            DashboardPageHeader(
-                "Snippets",
-                subtitle: "Organize reusable templates and trigger them by keyword or shortcut."
-            )
+            DashboardPageHeader("Snippets")
 
             DashboardFeatureSwitchCard(
                 anchor: .snippetsSnippets,
                 enableTitle: "Enable snippets",
-                enableSubtitle: "Expand templates from the launcher or by keyword.",
                 // Enabling is also keyword-expansion consent, so it uses the confirming setter.
                 isEnabled: Binding(
                     get: { settings.snippetsEnabled },
@@ -69,9 +65,6 @@ struct SnippetsSettingsView: View {
                         SettingsRowTitle(.snippetsSnippets, "Default action")
                             .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("↵ performs this action.")
-                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                            .foregroundStyle(DashboardPalette.muted)
                     } control: {
                         Picker("", selection: $settings.snippetsDefaultAction) {
                             ForEach(SnippetDefaultAction.allCases) { action in
@@ -80,6 +73,7 @@ struct SnippetsSettingsView: View {
                         }
                         .labelsHidden()
                         .frame(maxWidth: 180)
+                        .help("↵ performs this action.")
                     }
                 }
 

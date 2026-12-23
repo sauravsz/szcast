@@ -52,7 +52,7 @@ struct WordAtlasSection: View {
             DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Share spelling hints")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                Text("Allow external transcription and cleanup services to receive selected vocabulary. Audio and transcript settings are separate.")
+                Text("External services receive selected vocabulary.")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {
@@ -71,9 +71,6 @@ struct WordAtlasSection: View {
                 SettingsRowTitle(.dictationOutput, "Self-Learning Dictionary")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Automatically detects when you correct a dictation and adds the corrected word.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: bSettings.dictationAutoLearnDictionary)
                     .labelsHidden()
@@ -87,14 +84,9 @@ struct WordAtlasSection: View {
                 SettingsRowTitle(.dictationOutput, "Screen context awareness")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text(
-                    """
-                    Reads active window titles, editor context around the cursor, and visible UI labels \
-                    to spell names and terms accurately. Skips KeeSZ, password fields, and 2FA managers.
-                    """
-                )
-                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                .foregroundStyle(DashboardPalette.muted)
+                Text("Skips KeeSZ & password fields.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: bSettings.dictationScreenContextEnabled)
                     .labelsHidden()
@@ -117,14 +109,6 @@ struct WordAtlasSection: View {
                             )
                         }
                     }
-                    Text(
-                        """
-                        Reads visible text on screen when an app exposes sparse Accessibility labels \
-                        and Screen Recording is allowed.
-                        """
-                    )
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     HStack(spacing: 8) {
                         if settings.dictationScreenOCREnabled && !hasScreenRecordingAccess {
@@ -150,14 +134,6 @@ struct WordAtlasSection: View {
                 SettingsRowTitle(.dictationOutput, "Mac word repository")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text(
-                    """
-                    Continuously indexes distinctive words from apps, folders, files, Notes, \
-                    Snippets, chats, and enabled Markdown/Obsidian notes.
-                    """
-                )
-                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: bSettings.dictationMacWordRepoEnabled)
                     .labelsHidden()
@@ -177,9 +153,6 @@ struct WordAtlasSection: View {
                 SettingsRowTitle(.dictationOutput, "Blocked words")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Prevents specific auto-learned word pairs from being added back.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 HStack(spacing: 8) {
                     if !coordinator.dictionaryStore.blockedWords.isEmpty {
@@ -205,11 +178,7 @@ struct WordAtlasSection: View {
 
         return DashboardSettingsCard(
             title: "Auto-Learned Words",
-            trailingText: "\(learned.count)",
-            footer: """
-                Words picked up automatically when you edit pasted dictations. \
-                Promote keepers to Dictionary or block unwanted fixes.
-                """
+            trailingText: "\(learned.count)"
         ) {
             if learned.isEmpty {
                 Text("No auto-learned words yet. Edit a pasted dictation and szcast will learn it here.")
@@ -279,12 +248,7 @@ struct WordAtlasSection: View {
 
         DashboardSettingsCard(
             title: "Word Repository",
-            trailingText: "\(coordinator.wordRepository.entries.count)",
-            footer: """
-                Discovered from your Mac metadata, screen context, and continuous dictation feedback. \
-                Removed words stay out of this repository. Clear pauses automatic scans until you choose Refresh Index. \
-                Custom Terms are separate.
-                """
+            trailingText: "\(coordinator.wordRepository.entries.count)"
         ) {
             if coordinator.wordRepository.storageUnavailable {
                 Text("Word storage is unavailable. Changes may not be saved. Automatic scans are paused.")
@@ -521,20 +485,12 @@ private struct WordRepositoryFoldersCard: View {
         DashboardSettingsCard(
             title: "Folder Focus",
             trailingText: settings.dictationWordRepoFolders.isEmpty
-                ? nil : "\(settings.dictationWordRepoFolders.count)",
-            footer: """
-                Focus Most folders are indexed first with highest prompt priority for their folder \
-                and file names. Include folders guarantee paths are scanned alongside or instead of \
-                the automatic Mac scan.
-                """
+                ? nil : "\(settings.dictationWordRepoFolders.count)"
         ) {
             DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Automatic Mac scan")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Keep automatic whole-Mac folder and file name discovery running.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $bSettings.dictationWordRepoAutoScan)
                     .labelsHidden()
@@ -548,9 +504,6 @@ private struct WordRepositoryFoldersCard: View {
                 SettingsRowTitle(.dictationOutput, "Priority folders")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Choose folders to include or focus on most (applied to folder and file names inside).")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 if focusedCount > 0 {
                     DashboardStatusBadge(
@@ -609,9 +562,6 @@ private struct WordRepositoryFoldersCard: View {
                 SettingsRowTitle(.dictationOutput, "Learn from Markdown files")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Read headings, links and vocabulary from selected Markdown folders inside AIOS.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $bSettings.dictationWordRepoMarkdownEnabled)
                     .labelsHidden()
@@ -626,7 +576,7 @@ private struct WordRepositoryFoldersCard: View {
                     Text("Include Obsidian mirror")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Use the sanitized AIOS copy, not the live vault.")
+                    Text("Uses sanitized AIOS copy only.")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {

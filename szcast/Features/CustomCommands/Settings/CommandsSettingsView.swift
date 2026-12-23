@@ -8,10 +8,7 @@ struct CommandsSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .commands) {
-            DashboardPageHeader(
-                "Commands",
-                subtitle: "Assign hotkeys and aliases to built-in, extension, and custom shell commands."
-            )
+            DashboardPageHeader("Commands")
 
             DashboardSettingsCard(anchor: .commandsLaunchShortcut) {
                 SettingsRow(title: "Launch szcast", anchor: .commandsLaunchShortcut) {
@@ -33,18 +30,14 @@ struct CommandsSettingsView: View {
             DashboardFeatureSwitchCard(
                 anchor: .commandsCustomCommands,
                 enableTitle: "Enable custom commands",
-                enableSubtitle: """
-                    Run as you in /bin/zsh, or the interpreter a #! line names. \
-                    Use full executable paths.
-                    """,
                 isEnabled: $settings.customCommandsEnabled,
                 showsInLauncher: $settings.customCommandsShowInLauncher
             )
+            .help("Runs as you in /bin/zsh or a #! interpreter. Use full executable paths.")
 
             DashboardSettingsCard(
                 title: "Custom Script Commands",
-                trailingText: "\(store.commands.count)",
-                footer: "Import reads a folder of Raycast script commands."
+                trailingText: "\(store.commands.count)"
             ) {
                 ForEach(Array(CommandCatalog.entries(ownedBy: .commands).enumerated()), id: \.element.id) { index, entry in
                     if index > 0 {
@@ -94,6 +87,7 @@ struct CommandsSettingsView: View {
                         SettingsRowTitle(.commandsCustomCommands, "Import Raycast Scripts")
                     }
                     .buttonStyle(.brandSecondary(compact: true))
+                    .help("Reads a folder of Raycast script commands.")
                 }
             }
             .settingsEnabled(settings.customCommandsEnabled)
@@ -173,8 +167,7 @@ private struct ExtensionCommandsSettingsSection: View {
     var body: some View {
         DashboardSettingsCard(
             title: "Extension Commands",
-            trailingText: entries.isEmpty ? nil : "\(entries.count)",
-            footer: "Assign aliases and hotkeys to commands from installed extensions in one central place."
+            trailingText: entries.isEmpty ? nil : "\(entries.count)"
         ) {
             if appIndex.apps.contains(where: { $0.kind == .extensionCommand }) {
                 DashboardSearchPill(

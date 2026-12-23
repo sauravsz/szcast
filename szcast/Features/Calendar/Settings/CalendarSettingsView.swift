@@ -8,15 +8,11 @@ struct CalendarSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .calendar) {
-            DashboardPageHeader(
-                "Calendar & My Schedule",
-                subtitle: "See upcoming events and join video calls directly from szcast."
-            )
+            DashboardPageHeader("Calendar & My Schedule")
 
             DashboardFeatureSwitchCard(
                 anchor: .calendarCalendar,
                 enableTitle: "Join meetings from szcast",
-                enableSubtitle: enableSubtitle,
                 isEnabled: enabledBinding,
                 showsInLauncher: $settings.calendarShowInLauncher,
                 showsIcon: true,
@@ -69,9 +65,6 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarJoining, "Show the meeting card")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Before and after a meeting starts.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.joinWindowMinutes) {
                         ForEach(JoinWindow.allCases) { window in
@@ -88,9 +81,6 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarJoining, "Auto Join Meetings")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("As they start.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.autoJoinMeetings)
                         .labelsHidden()
@@ -132,9 +122,6 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarJoining, "Camera Preview")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Before joining a meeting.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.cameraPreview)
                         .labelsHidden()
@@ -148,15 +135,13 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarJoining, "Suggest meeting recording")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Offer to start Meeting Notetaker after joining a scheduled call.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.calendarSuggestsMeetingRecording)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
                 }
+                .help("Offer Meeting Notetaker after joining a scheduled call.")
 
                 DashboardDivider()
 
@@ -169,9 +154,6 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarMenuBar, "Calendar in Menu Bar")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Separate from the szcast icon.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.calendarMenuBarDisplay) {
                         ForEach(CalendarMenuBarDisplay.allCases) { display in
@@ -181,6 +163,7 @@ struct CalendarSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 180)
                 }
+                .help("Separate from the szcast icon.")
 
                 DashboardDivider()
 
@@ -188,9 +171,6 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarMenuBar, "Days to Show")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("In the menu, My Schedule and launcher search.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.calendarSpan) {
                         ForEach(MeetingSpan.allCases) { span in
@@ -200,6 +180,7 @@ struct CalendarSettingsView: View {
                     .labelsHidden()
                     .frame(maxWidth: 180)
                 }
+                .help("Applies to menu, My Schedule, and launcher search.")
 
                 DashboardDivider()
 
@@ -207,9 +188,6 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarMenuBar, "Show Upcoming Events")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("When the next event appears.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.menuBarEvents) {
                         ForEach(MenuBarEvents.allCases) { lead in
@@ -255,9 +233,6 @@ struct CalendarSettingsView: View {
                     SettingsRowTitle(.calendarMenuBar, "Hide Current Event")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Once it has started.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $settings.hideCurrentEvent) {
                         ForEach(HideCurrentEvent.allCases) { hide in
@@ -282,17 +257,6 @@ struct CalendarSettingsView: View {
         .onAppear { store.refreshAccess() }
     }
 
-    private var enableSubtitle: LocalizedStringResource {
-        switch settings.calendarSpan {
-        case .today:
-            "Reads today's events for join links. Nothing leaves this Mac."
-        case .todayAndTomorrow:
-            "Reads today's and tomorrow's events for join links. Nothing leaves this Mac."
-        case .nextSevenDays:
-            "Reads the next 7 days' events for join links. Nothing leaves this Mac."
-        }
-    }
-
     /// Routed through the coordinator so enabling, which is also consent, confirms first.
     private var enabledBinding: Binding<Bool> {
         Binding(
@@ -312,9 +276,6 @@ private struct MeetingBrowserPicker: View {
             SettingsRowTitle(.calendarJoining, "Open Meeting Links In")
                 .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                 .foregroundStyle(DashboardPalette.ink)
-            Text("When no meeting app handles the link.")
-                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                .foregroundStyle(DashboardPalette.muted)
         } control: {
             Picker("", selection: installedSelection) {
                 Text("Default Browser").tag(String?.none)
@@ -326,6 +287,7 @@ private struct MeetingBrowserPicker: View {
             .labelsHidden()
             .frame(maxWidth: 200)
         }
+        .help("Used when no meeting app handles the link.")
         .onAppear { browsers = MeetingLauncher.installedBrowsers() }
     }
 

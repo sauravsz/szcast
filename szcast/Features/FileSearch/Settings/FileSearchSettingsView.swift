@@ -7,25 +7,15 @@ struct FileSearchSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .fileSearch) {
-            DashboardPageHeader(
-                "File Search",
-                subtitle: "Index folders privately on this Mac for instant file search."
-            )
+            DashboardPageHeader("File Search")
 
             DashboardFeatureSwitchCard(
                 anchor: .fileSearchFileSearch,
                 enableTitle: "Enable File Search",
-                enableSubtitle: "Indexes your disk for instant results. Needs Full Disk Access.",
                 isEnabled: $settings.fileSearchEnabled,
                 showsInLauncher: $settings.fileSearchShowInLauncher,
                 showsIcon: true,
-                showsHeader: false,
-                footer: """
-                    Tip: type a space at the start of szcast's search — then your query — to jump \
-                    straight to this screen. The space is a shortcut, not part of the search, and \
-                    Escape returns you to the launcher. It works with File Search on regardless of \
-                    the switch above: that switch only adds a Files section to ordinary results.
-                    """
+                showsHeader: false
             )
 
             FileSearchAccessSection()
@@ -51,22 +41,17 @@ private struct FileSearchAccessSection: View {
     var body: some View {
         DashboardSettingsCard(
             anchor: .fileSearchFullDiskAccess,
-            footer: granted
-                ? nil
-                : """
-                    File Search reads your disk directly to build a private index on this Mac. \
-                    In System Settings › Privacy & Security › Full Disk Access, turn on \
-                    szcast. If it isn’t listed, click + and choose szcast from \
-                    Applications. If access still shows as required, quit and reopen szcast.
-                    """
+            footer: granted ? nil : "Enable szcast in Full Disk Access, then relaunch."
         ) {
             DashboardLabeledRow {
                 SettingsRowTitle(.fileSearchFullDiskAccess, "Full Disk Access")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text(granted ? "szcast can index every folder." : "File Search can’t index without it.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
+                if !granted {
+                    Text("File Search can’t index without it.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
             } control: {
                 HStack(spacing: 10) {
                     DashboardStatusBadge(
@@ -104,13 +89,7 @@ private struct FileSearchIndexSection: View {
     private var indexer: FileIndexer { core.fileIndexer }
 
     var body: some View {
-        DashboardSettingsCard(
-            anchor: .fileSearchIndex,
-            footer: """
-                Built once, then kept current as files change. Indexing uses extra memory only \
-                while it runs.
-                """
-        ) {
+        DashboardSettingsCard(anchor: .fileSearchIndex) {
             DashboardLabeledRow {
                 SettingsRowTitle(.fileSearchIndex, "Indexed Items")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
@@ -169,11 +148,7 @@ private struct FileSearchScopesSection: View {
         @Bindable var settings = settings
         DashboardSettingsCard(
             anchor: .fileSearchSearchScopes,
-            trailingText: "\(settings.fileSearchScopes.count)",
-            footer: """
-                Only these folders and their contents are indexed. Subfolders already included do not \
-                need to be added separately.
-                """
+            trailingText: "\(settings.fileSearchScopes.count)"
         ) {
             ForEach(Array(settings.fileSearchScopes.enumerated()), id: \.element) { index, scope in
                 if index > 0 {
@@ -194,14 +169,12 @@ private struct FileSearchScopesSection: View {
                 SettingsRowTitle(.fileSearchSearchScopes, "Include hidden files")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Files and folders whose names start with a dot, like ~/.config.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $settings.fileSearchIncludesHiddenFiles)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
+                    .help("Files and folders whose names start with a dot, like ~/.config.")
             }
 
             DashboardDivider()
@@ -259,11 +232,7 @@ private struct FileSearchIgnoreSection: View {
     var body: some View {
         DashboardSettingsCard(
             anchor: .fileSearchIgnorePatterns,
-            trailingText: "\(patterns.count)",
-            footer: """
-                Matching folders are skipped while indexing. A name like node_modules or *.tmp \
-                matches anywhere; a path like ~/Movies skips that folder.
-                """
+            trailingText: "\(patterns.count)"
         ) {
             ForEach(Array(patterns.enumerated()), id: \.element) { index, pattern in
                 if index > 0 {

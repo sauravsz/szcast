@@ -12,10 +12,7 @@ struct ExtendedFeaturesSettingsView: View {
 
     var body: some View {
         DashboardSettingsPage(tab: .extendedFeatures) {
-            DashboardPageHeader(
-                "Extended Features",
-                subtitle: "Optional power tools and integrations. Disabled features are dormant and removed from the launcher."
-            )
+            DashboardPageHeader("Extended Features")
 
             DashboardAnchorHeader(
                 anchor: .extendedFeatures,
@@ -32,7 +29,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 1. Apple Shortcuts
                 featureCard(
                     title: "Apple Shortcuts",
-                    subtitle: "Run Siri and Shortcuts app automations directly from the launcher.",
+                    help: "Run Siri and Shortcuts app automations directly from the launcher.",
                     systemImage: "square.2.layers.3d",
                     isOn: Binding(
                         get: { settings.appleShortcutsEnabled },
@@ -47,7 +44,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 2. Calendar & Meetings
                 featureCard(
                     title: "Calendar & Meetings",
-                    subtitle: "Menu bar countdown, schedule browser, and one-click meeting joining.",
+                    help: "Menu bar countdown, schedule browser, and one-click meeting joining.",
                     systemImage: "calendar",
                     isOn: Binding(
                         get: { settings.calendarEnabled },
@@ -62,7 +59,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 3. Clean Keyboard Mode
                 featureCard(
                     title: "Clean Keyboard Mode",
-                    subtitle: "Temporarily locks all keyboard inputs so keys can be safely wiped down.",
+                    help: "Temporarily locks all keyboard inputs so keys can be safely wiped down.",
                     systemImage: "keyboard",
                     isOn: Binding(
                         get: { settings.cleanKeyboardEnabled },
@@ -77,7 +74,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 4. Display Tweaks & Gamma Control
                 featureCard(
                     title: "Display Tweaks & Gamma Control",
-                    subtitle: "Direct GPU transfer curves, 3-point calibration, and OLED contrast tuning.",
+                    help: "Direct GPU transfer curves, 3-point calibration, and OLED contrast tuning.",
                     systemImage: "sun.max",
                     isOn: Binding(
                         get: { settings.displayTweaksEnabled },
@@ -99,7 +96,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 5. DuckDuckGo Email
                 featureCard(
                     title: "DuckDuckGo Email",
-                    subtitle: "Generate disposable private email forwarding aliases on demand.",
+                    help: "Generate disposable private email forwarding aliases on demand.",
                     systemImage: "envelope.badge.shield.half.filled",
                     isOn: Binding(
                         get: { settings.duckDuckGoEmailEnabled },
@@ -114,7 +111,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 6. TOTP (2FA)
                 featureCard(
                     title: "TOTP (2FA)",
-                    subtitle: "Offline TOTP, HOTP & Steam authenticator with encrypted storage and universal import.",
+                    help: "Offline TOTP, HOTP & Steam authenticator with encrypted storage and universal import.",
                     systemImage: "key.fill",
                     isOn: Binding(
                         get: { settings.totpEnabled },
@@ -129,7 +126,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 7. KeeSZ
                 featureCard(
                     title: "KeeSZ",
-                    subtitle: "Offline password database search and autofill.",
+                    help: "Offline password database search and autofill.",
                     systemImage: "lock.fill",
                     isOn: Binding(
                         get: { settings.keeszEnabled },
@@ -144,7 +141,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 8. Bitwarden
                 featureCard(
                     title: "Bitwarden",
-                    subtitle: "Bitwarden & self-hosted Vaultwarden access with offline cache & Touch ID.",
+                    help: "Bitwarden & self-hosted Vaultwarden access with offline cache & Touch ID.",
                     systemImage: "shield.lefthalf.filled",
                     isOn: Binding(
                         get: { settings.bitwardenEnabled },
@@ -159,7 +156,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 8. System Stats
                 featureCard(
                     title: "System Stats",
-                    subtitle: "Real-time hardware monitor for CPU, RAM, Disk, Battery & Network.",
+                    help: "Real-time hardware monitor for CPU, RAM, Disk, Battery & Network.",
                     systemImage: "gauge.with.needle",
                     isOn: Binding(
                         get: { settings.statsEnabled },
@@ -180,7 +177,7 @@ struct ExtendedFeaturesSettingsView: View {
                 // 9. Systems Reader
                 featureCard(
                     title: "Systems Reader",
-                    subtitle: "Save browser tabs, URLs, clipboard links, and selections via API key.",
+                    help: "Save browser tabs, URLs, clipboard links, and selections via API key.",
                     systemImage: "bookmark.fill",
                     isOn: Binding(
                         get: { settings.systemsReaderEnabled },
@@ -213,7 +210,7 @@ struct ExtendedFeaturesSettingsView: View {
     @ViewBuilder
     private func featureCard(
         title: String,
-        subtitle: String,
+        help: String,
         systemImage: String,
         isOn: Binding<Bool>,
         targetTab: SettingsTab
@@ -236,12 +233,6 @@ struct ExtendedFeaturesSettingsView: View {
                         .tint(DashboardPalette.switchTint)
                 }
 
-                Text(subtitle)
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(2)
-                    .frame(minHeight: 32, alignment: .topLeading)
-
                 HStack {
                     DashboardStatusBadge(
                         text: isOn.wrappedValue ? String(localized: "Enabled") : String(localized: "Dormant"),
@@ -256,5 +247,6 @@ struct ExtendedFeaturesSettingsView: View {
                 }
             }
         }
+        .help(help)
     }
 }

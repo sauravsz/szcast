@@ -32,6 +32,9 @@ final class PalettePanel: NSPanel, AnimatedPanel {
     /// Nil until a field takes focus; a non-activating panel can only scope input to this.
     var fieldEditorContext: NSTextInputContext? { fieldEditor?.inputContext }
 
+    /// Live marked-text state directly from AppKit's field editor, avoiding stale cached flags.
+    var hasMarkedText: Bool { fieldEditor?.hasMarkedText() == true }
+
     /// SwiftUI's text fields all edit through the window's one shared field editor.
     private var fieldEditor: NSTextView? { firstResponder as? NSTextView }
 
@@ -216,10 +219,16 @@ final class PalettePanel: NSPanel, AnimatedPanel {
         }
         if event.type == .keyDown,
             Int(event.keyCode) == kVK_Escape,
-            event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
-            onEscape?() == true
+            event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
         {
-            return
+            let composing = hasMarkedText
+            if !composing, paletteState?.isComposing == true {
+                paletteState?.isComposing = false
+            }
+            if !composing {
+                if event.isARepeat { return }
+                if onEscape?() == true { return }
+            }
         }
         if event.type == .keyDown,
             Int(event.keyCode) == kVK_Delete,

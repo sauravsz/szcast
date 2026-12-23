@@ -107,13 +107,6 @@ struct AIConnectionEditorPanel: View {
                                 .font(.caption)
                                 .foregroundStyle(DashboardPalette.rawAmber)
                             }
-                        } else {
-                            Label(
-                                "Runs locally via Ollama — no API key required.",
-                                systemImage: "desktopcomputer"
-                            )
-                            .font(.caption)
-                            .foregroundStyle(DashboardPalette.muted)
                         }
                         if let error {
                             Text(error)
@@ -135,11 +128,7 @@ struct AIConnectionEditorPanel: View {
                     DashboardSettingsCard(
                         title: "Models",
                         trailingText: connection.models.isEmpty
-                            ? nil : "\(connection.models.count) selected",
-                        footer: """
-                            Search the models available to this key and add one or more. Exact model \
-                            IDs remain available when discovery is unsupported.
-                            """
+                            ? nil : "\(connection.models.count) selected"
                     ) {
                         modelDiscoveryContent
                     }
@@ -186,22 +175,16 @@ struct AIConnectionEditorPanel: View {
     }
 
     private var headersSection: some View {
-        DashboardSettingsCard(
-            title: "Request Headers",
-            footer: headers.isEmpty
-                ? nil : "Sent with every request, replacing a default header of the same name."
-        ) {
+        DashboardSettingsCard(title: "Request Headers") {
             DashboardLabeledRow {
                 Text("Custom HTTP headers")
                     .dashboardFont(size: 13, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Sent with every request, replacing a default header of the same name.")
-                    .dashboardFont(size: 12)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Add Header", action: addHeader)
                     .buttonStyle(.brandSecondary(compact: true))
             }
+            .help("Replaces matching default headers.")
             ForEach($headers) { $header in
                 DashboardDivider()
                 HStack(spacing: Theme.Spacing.sm) {
@@ -601,8 +584,7 @@ struct OllamaRAMRecommendationsGroup: View {
 
     var body: some View {
         DashboardSettingsCard(
-            title: "Suggested Ollama Models for \(systemRAM) GB RAM",
-            footer: "Suggestions are ranked by your Mac's installed memory. Pulling downloads via local Ollama."
+            title: "Suggested Ollama Models for \(systemRAM) GB RAM"
         ) {
             HStack(spacing: Theme.Spacing.md) {
                 VStack(alignment: .leading, spacing: 2) {

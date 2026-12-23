@@ -166,36 +166,51 @@ struct ModelLibrarySettingsView: View {
         .onChange(of: installedAI.statuses) { syncAISelection() }
     }
 
-    // MARK: - Header & Clickable Pipeline Bento Strip
+    // MARK: - Header & Active Pipeline Strip
 
     private var headerAndBentoStrip: some View {
         VStack(alignment: .leading, spacing: 14) {
-            DashboardPageHeader(
-                "Model Library",
-                subtitle: "Voice & text models, plus BYOK routing."
-            )
+            DashboardPageHeader("Model Library")
 
-            HStack(spacing: 12) {
-                DashboardBentoStatCard(
-                    eyebrow: "1 · MODELS",
-                    title: activeVoiceLabel,
-                    statusText: modelsBentoStatus,
-                    statusColor: activeVoiceIsCloud ? DashboardPalette.rausch : DashboardPalette.liveGreen,
-                    isSelected: selectedCategory == .models
+            HStack(spacing: 0) {
+                LibraryPipelineSegment(
+                    eyebrow: String(localized: "VOICE"),
+                    value: activeVoiceLabel,
+                    meta: activeVoiceIsCloud ? String(localized: "Cloud BYOK") : String(localized: "On-Device"),
+                    dotColor: activeVoiceIsCloud ? DashboardPalette.rausch : DashboardPalette.liveGreen
                 ) {
                     selectCategory(.models)
                 }
 
-                DashboardBentoStatCard(
-                    eyebrow: "2 · BYOK & ROUTING",
-                    title: byokBentoTitle,
-                    statusText: providerSummary,
-                    statusColor: readyBYOKCount > 0 ? DashboardPalette.liveGreen : DashboardPalette.muted,
-                    isSelected: selectedCategory == .byok
+                Divider().overlay(DashboardPalette.hairline).frame(height: 36)
+
+                LibraryPipelineSegment(
+                    eyebrow: String(localized: "CLEANUP"),
+                    value: activeCleanupSummary,
+                    meta: activeCleanupScope,
+                    dotColor: settings.dictationS1Enabled ? DashboardPalette.liveGreen : DashboardPalette.muted
+                ) {
+                    selectCategory(.models)
+                }
+
+                Divider().overlay(DashboardPalette.hairline).frame(height: 36)
+
+                LibraryPipelineSegment(
+                    eyebrow: String(localized: "API KEYS"),
+                    value: byokBentoTitle,
+                    meta: providerSummary,
+                    dotColor: readyBYOKCount > 0 ? DashboardPalette.liveGreen : DashboardPalette.muted
                 ) {
                     selectCategory(.byok)
                 }
             }
+            .padding(.vertical, 4)
+            .background(DashboardPalette.surfaceCard)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+            )
         }
     }
 
@@ -220,33 +235,8 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var searchAndCategoryBar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            DashboardSearchPill(
-                "Search models, sizes, or providers…",
-                text: $searchQuery,
-                clearAccessibilityLabel: String(localized: "Clear model search")
-            ) {
-                Button {
-                    withAnimation(DashboardCardMotion.gentle) { installedOnly.toggle() }
-                } label: {
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(installedOnly ? DashboardPalette.liveGreen : DashboardPalette.muted.opacity(0.45))
-                            .frame(width: 6, height: 6)
-                        Text("Installed")
-                            .dashboardFont(size: 11, weight: .medium)
-                    }
-                    .foregroundStyle(installedOnly ? DashboardPalette.selectedSegmentInk : DashboardPalette.muted)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        Capsule().fill(installedOnly ? DashboardPalette.selectedSegmentBg : DashboardPalette.surfaceSoft)
-                    )
-                }
-                .buttonStyle(.plain)
-            }
-
-            HStack(spacing: 20) {
+        HStack(alignment: .center, spacing: 16) {
+            HStack(spacing: 18) {
                 ForEach(ModelLibraryCategory.allCases) { category in
                     DashboardUnderlineTab(
                         title: category.rawValue,
@@ -255,13 +245,76 @@ struct ModelLibrarySettingsView: View {
                         withAnimation(DashboardCardMotion.gentle) { selectedCategory = category }
                     }
                 }
-                Spacer(minLength: 0)
             }
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(DashboardPalette.hairline)
-                    .frame(height: 1)
+
+            Spacer(minLength: 8)
+
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DashboardPalette.muted)
+                        .accessibilityHidden(true)
+
+                    TextField("Search models or providers…", text: $searchQuery)
+                        .textFieldStyle(.plain)
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.ink)
+                        .accessibilityLabel(String(localized: "Search models or providers"))
+
+                    if !searchQuery.isEmpty {
+                        Button {
+                            searchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(DashboardPalette.muted)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Clear model search"))
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(minWidth: 190, maxWidth: 260)
+                .background(DashboardPalette.surfaceCard)
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(DashboardPalette.hairline, lineWidth: 1))
+
+                Button {
+                    withAnimation(DashboardCardMotion.gentle) { installedOnly.toggle() }
+                } label: {
+                    HStack(spacing: 5) {
+                        Circle()
+                            .fill(installedOnly ? DashboardPalette.liveGreen : DashboardPalette.muted.opacity(0.45))
+                            .frame(width: 6, height: 6)
+                            .accessibilityHidden(true)
+                        Text("Installed")
+                            .dashboardFont(size: 11.5, weight: .medium)
+                    }
+                    .foregroundStyle(installedOnly ? DashboardPalette.selectedSegmentInk : DashboardPalette.body)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(
+                        Capsule().fill(installedOnly ? DashboardPalette.selectedSegmentBg : DashboardPalette.surfaceSoft)
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(
+                            installedOnly ? DashboardPalette.selectedSegmentBg : DashboardPalette.hairline,
+                            lineWidth: 1
+                        )
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Filter installed models only"))
+                .accessibilityAddTraits(installedOnly ? .isSelected : [])
             }
+            .padding(.bottom, 6)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(DashboardPalette.hairline)
+                .frame(height: 1)
         }
     }
 
@@ -316,15 +369,11 @@ struct ModelLibrarySettingsView: View {
         .dashboardSurfaceCard(padding: 28, alignment: .center)
     }
 
-    // MARK: - Section 1: Models (Voice & Text)
-
-    private var twoColGrid: [GridItem] {
-        [GridItem(.adaptive(minimum: 255), spacing: 12, alignment: .top)]
-    }
+    // MARK: - Section 1: Models (Grouped Native Lists)
 
     @ViewBuilder
     private func modelsSection(bSettings: Bindable<AppSettings>) -> some View {
-        VStack(alignment: .leading, spacing: 22) {
+        VStack(alignment: .leading, spacing: 24) {
             if showsVoiceSection {
                 voiceSection(bSettings: bSettings)
             }
@@ -336,44 +385,75 @@ struct ModelLibrarySettingsView: View {
 
     @ViewBuilder
     private func voiceSection(bSettings: Bindable<AppSettings>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             DashboardAnchorHeader(
                 anchor: .modelLibrarySpeech,
                 trailingText: "\(filteredLocalVoiceModels.count) local · \(showsCloudVoiceCards ? 2 : 0) cloud"
             )
 
-            if showsCloudVoiceCards {
-                LazyVGrid(columns: twoColGrid, spacing: 12) {
-                    groqVoiceCard(bSettings: bSettings)
-                    deepgramVoiceCard(bSettings: bSettings)
-                }
-            }
+            VStack(spacing: 0) {
+                if !filteredLocalVoiceModels.isEmpty {
+                    groupSubheader(String(localized: "ON-DEVICE"))
 
-            if !filteredLocalVoiceModels.isEmpty {
-                LazyVGrid(columns: twoColGrid, spacing: 12) {
-                    ForEach(filteredLocalVoiceModels) { model in
-                        localVoiceCard(model)
+                    ForEach(Array(filteredLocalVoiceModels.enumerated()), id: \.element.id) { index, model in
+                        if index > 0 {
+                            DashboardDivider()
+                                .padding(.horizontal, 14)
+                        }
+                        localVoiceRow(model)
                     }
                 }
+
+                if showsCloudVoiceCards {
+                    if !filteredLocalVoiceModels.isEmpty {
+                        DashboardDivider()
+                    }
+                    groupSubheader(String(localized: "CLOUD API"))
+                    groqVoiceRow(bSettings: bSettings)
+                    DashboardDivider()
+                        .padding(.horizontal, 14)
+                    deepgramVoiceRow(bSettings: bSettings)
+                }
             }
+            .background(DashboardPalette.surfaceCard)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+            )
         }
     }
 
+    private func groupSubheader(_ title: String) -> some View {
+        HStack {
+            Text(title)
+                .dashboardFont(size: 10, weight: .bold)
+                .tracking(0.8)
+                .foregroundStyle(DashboardPalette.muted)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 11)
+        .padding(.bottom, 6)
+    }
+
     @ViewBuilder
-    private func groqVoiceCard(bSettings: Bindable<AppSettings>) -> some View {
+    private func groqVoiceRow(bSettings: Bindable<AppSettings>) -> some View {
         let isActive = settings.dictationTranscriptionProvider == .cloud
             && settings.dictationCloudSpeechProvider == .groq
         let directKey = settings.groqAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasBYOK = hasEnabledBYOKGroqConnection
         let hasKey = !directKey.isEmpty || hasBYOK
+        let meta = (directKey.isEmpty && hasBYOK)
+            ? String(localized: "Cloud · ~250 ms · 100+ languages · Using BYOK key")
+            : String(localized: "Cloud · ~250 ms · 100+ languages")
 
-        cloudVoiceCard(
+        cloudVoiceRow(
             title: "Groq · Whisper Large v3",
-            subtitle: "Cloud BYOK · ~250ms · 100+ langs",
+            subtitle: meta,
             isActive: isActive,
             hasKey: hasKey,
-            statusNote: (directKey.isEmpty && hasBYOK) ? "Using BYOK key" : nil,
-            keyHelpText: "Configure Groq API key…",
+            keyHelpText: String(localized: "Configure Groq API key"),
             onPrimaryTap: {
                 if hasKey {
                     settings.dictationCloudSpeechProvider = .groq
@@ -389,18 +469,17 @@ struct ModelLibrarySettingsView: View {
     }
 
     @ViewBuilder
-    private func deepgramVoiceCard(bSettings: Bindable<AppSettings>) -> some View {
+    private func deepgramVoiceRow(bSettings: Bindable<AppSettings>) -> some View {
         let isActive = settings.dictationTranscriptionProvider == .cloud
             && settings.dictationCloudSpeechProvider == .deepgram
         let hasKey = !settings.deepgramAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        cloudVoiceCard(
+        cloudVoiceRow(
             title: "Deepgram · \(settings.dictationDeepgramModel)",
-            subtitle: "Cloud BYOK · 23× speed",
+            subtitle: String(localized: "Cloud · 23× speed · Streaming"),
             isActive: isActive,
             hasKey: hasKey,
-            statusNote: nil,
-            keyHelpText: "Configure Deepgram API key & model…",
+            keyHelpText: String(localized: "Configure Deepgram API key and model"),
             onPrimaryTap: {
                 if hasKey {
                     settings.dictationCloudSpeechProvider = .deepgram
@@ -416,66 +495,61 @@ struct ModelLibrarySettingsView: View {
     }
 
     @ViewBuilder
-    private func cloudVoiceCard(
+    private func cloudVoiceRow(
         title: String,
         subtitle: String,
         isActive: Bool,
         hasKey: Bool,
-        statusNote: String?,
         keyHelpText: String,
         onPrimaryTap: @escaping () -> Void,
         onConfigureKey: @escaping () -> Void
     ) -> some View {
-        SettingsInteractiveCard(isActive: isActive) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button(action: onPrimaryTap) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .center, spacing: 6) {
-                            Text(title)
-                                .dashboardFont(size: 14, weight: .semibold)
-                                .foregroundStyle(DashboardPalette.ink)
-                                .lineLimit(1)
+        LibraryRowContainer(isActive: isActive) {
+            HStack(alignment: .center, spacing: 12) {
+                rowIconBadge(systemImage: "cloud.fill", isActive: isActive)
 
-                            Spacer(minLength: 4)
-
-                            if isActive {
-                                DashboardStatusBadge(text: "Active", style: .rausch)
-                            } else if hasKey {
-                                Circle().fill(DashboardPalette.liveGreen).frame(width: 7, height: 7)
-                            } else {
-                                DashboardStatusBadge(text: "Cloud", style: .neutral)
-                            }
-                        }
-
-                        Text(subtitle)
-                            .dashboardFont(size: 12)
-                            .foregroundStyle(DashboardPalette.muted)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .dashboardFont(size: 13.5, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
                             .lineLimit(1)
+
+                        if isActive {
+                            DashboardStatusBadge(text: "Active", style: .rausch)
+                        } else if !hasKey {
+                            DashboardStatusBadge(text: "Needs Key", style: .amberSoft)
+                        }
                     }
-                    .contentShape(Rectangle())
+
+                    Text(subtitle)
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
+                .layoutPriority(1)
+
+                Spacer(minLength: 12)
 
                 HStack(spacing: 8) {
-                    DashboardCircleIconButton(systemImage: "key", helpText: keyHelpText, action: onConfigureKey)
-
-                    if let statusNote {
-                        HStack(spacing: 4) {
-                            Circle().fill(DashboardPalette.liveGreen).frame(width: 6, height: 6)
-                            Text(statusNote)
-                                .dashboardFont(size: 11, weight: .medium)
-                                .foregroundStyle(DashboardPalette.liveGreen)
-                        }
+                    if !isActive && hasKey {
+                        DashboardSecondaryPillButton("Use", action: onPrimaryTap)
+                            .accessibilityLabel(String(localized: "Use \(title)"))
                     }
 
-                    Spacer(minLength: 0)
+                    DashboardSecondaryPillButton(hasKey ? String(localized: "API Key…") : String(localized: "Add Key…")) {
+                        onConfigureKey()
+                    }
+                    .help(keyHelpText)
+                    .accessibilityLabel(keyHelpText)
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
 
     @ViewBuilder
-    private func localVoiceCard(_ model: DictationModel) -> some View {
+    private func localVoiceRow(_ model: DictationModel) -> some View {
         let isSelected = settings.dictationTranscriptionProvider == .local && settings.dictationModel == model
         let isInstalled = coordinator.models.isInstalled(model)
         let isDownloading = coordinator.models.downloading == model
@@ -485,79 +559,86 @@ struct ModelLibrarySettingsView: View {
         let isRecommended = model == DictationModel.recommended(forLanguage: settings.dictationLanguage)
         let sizeText = formattedModelSize(for: model)
 
-        SettingsInteractiveCard(isActive: isSelected) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    if isInstalled {
-                        activateSpeechModel(model)
-                    } else if coordinator.models.downloading == nil && !isRemoving {
-                        downloadSpeechModel(model)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .center, spacing: 6) {
-                            Text(model.title)
-                                .dashboardFont(size: 14, weight: .semibold)
-                                .foregroundStyle(DashboardPalette.ink)
-                                .lineLimit(1)
+        LibraryRowContainer(isActive: isSelected) {
+            HStack(alignment: .center, spacing: 12) {
+                rowIconBadge(systemImage: model.isQwen ? "globe" : "waveform", isActive: isSelected)
 
-                            Spacer(minLength: 4)
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(model.title)
+                            .dashboardFont(size: 13.5, weight: .semibold)
+                            .foregroundStyle(DashboardPalette.ink)
+                            .lineLimit(1)
 
-                            if isSelected {
-                                DashboardStatusBadge(text: "Active", style: .rausch)
-                            } else if isRecommended {
-                                DashboardStatusBadge(text: "Recommended", style: .rauschSoft)
-                            } else if isInstalled {
-                                Circle().fill(DashboardPalette.liveGreen).frame(width: 7, height: 7)
-                            }
+                        if isSelected {
+                            DashboardStatusBadge(text: "Active", style: .rausch)
+                        } else if isRecommended {
+                            DashboardStatusBadge(text: "Recommended", style: .rauschSoft)
                         }
+                    }
 
+                    HStack(spacing: 6) {
                         Text(voiceCardSubtitle(for: model, sizeText: sizeText))
                             .dashboardFont(size: 12)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
+
+                        if isSelected && isHot {
+                            Text("· Loaded")
+                                .dashboardFont(size: 11.5, weight: .medium)
+                                .foregroundStyle(DashboardPalette.liveGreen)
+                                .fixedSize()
+                        } else if isSelected && isPrewarming {
+                            Text("· Warming…")
+                                .dashboardFont(size: 11.5, weight: .medium)
+                                .foregroundStyle(DashboardPalette.muted)
+                                .fixedSize()
+                        }
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .layoutPriority(1)
+
+                Spacer(minLength: 12)
 
                 if isDownloading, let progress = coordinator.models.downloadProgress {
                     HStack(spacing: 8) {
                         downloadProgressBar(received: progress.received, total: progress.total)
+                            .frame(width: 170)
                         DashboardCircleIconButton(systemImage: "xmark", helpText: "Cancel download") {
                             coordinator.models.cancelDownload()
                         }
+                        .accessibilityLabel(String(localized: "Cancel \(model.title) download"))
                     }
                 } else {
                     HStack(spacing: 8) {
-                        if isSelected {
-                            if isHot {
-                                HStack(spacing: 4) {
-                                    Circle().fill(DashboardPalette.liveGreen).frame(width: 6, height: 6)
-                                    Text("Loaded in memory").dashboardFont(size: 11, weight: .medium)
-                                        .foregroundStyle(DashboardPalette.liveGreen)
-                                }
-                            } else if isPrewarming {
-                                Text("Warming…").dashboardFont(size: 11).foregroundStyle(DashboardPalette.muted)
-                            } else {
-                                DashboardSecondaryPillButton("Prewarm") { coordinator.models.prewarm(model) }
+                        if isSelected && !isHot && !isPrewarming {
+                            DashboardSecondaryPillButton("Prewarm") {
+                                coordinator.models.prewarm(model)
                             }
+                            .accessibilityLabel(String(localized: "Prewarm \(model.title)"))
+                        } else if !isSelected && isInstalled {
+                            DashboardSecondaryPillButton("Use") {
+                                activateSpeechModel(model)
+                            }
+                            .accessibilityLabel(String(localized: "Use \(model.title)"))
                         } else if !isInstalled {
-                            DashboardCircleIconButton(
-                                systemImage: "icloud.and.arrow.down",
-                                helpText: "Download \(model.title)",
-                                disabled: coordinator.models.downloading != nil || isRemoving
+                            DashboardSecondaryPillButton(
+                                disabled: coordinator.models.downloading != nil || isRemoving,
+                                action: { downloadSpeechModel(model) }
                             ) {
-                                downloadSpeechModel(model)
+                                Label("Download", systemImage: "icloud.and.arrow.down")
                             }
+                            .accessibilityLabel(String(localized: "Download \(model.title)"))
                         }
 
-                        Spacer(minLength: 0)
-
                         if !isInstalled {
-                            DashboardCircleIconButton(systemImage: "folder", helpText: "Use existing local model folder…") {
+                            DashboardCircleIconButton(
+                                systemImage: "folder",
+                                helpText: "Use existing local model folder…"
+                            ) {
                                 importCustomModelFolder(for: model)
                             }
+                            .accessibilityLabel(String(localized: "Choose local folder for \(model.title)"))
                         } else {
                             DashboardCircleIconButton(
                                 systemImage: "trash",
@@ -566,30 +647,68 @@ struct ModelLibrarySettingsView: View {
                             ) {
                                 removeSpeechModel(model)
                             }
+                            .accessibilityLabel(String(localized: "Remove \(model.title)"))
                         }
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
     }
 
+    private func rowIconBadge(systemImage: String, isActive: Bool) -> some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(isActive ? DashboardPalette.rausch : DashboardPalette.body)
+            .frame(width: 30, height: 30)
+            .background(isActive ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .accessibilityHidden(true)
+    }
+
     // MARK: - Text Models
 
     private var textModelsSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             DashboardAnchorHeader(
                 anchor: .modelLibraryTextModels,
                 trailingText: textModelsTrailingSummary
             )
 
-            LazyVGrid(columns: twoColGrid, spacing: 12) {
-                ForEach(filteredTextModels) { textModel in
-                    localTextModelCard(textModel)
+            VStack(spacing: 0) {
+                if !filteredTextModels.isEmpty {
+                    groupSubheader(String(localized: "ON-DEVICE"))
+
+                    ForEach(Array(filteredTextModels.enumerated()), id: \.element.id) { index, textModel in
+                        if index > 0 {
+                            DashboardDivider()
+                                .padding(.horizontal, 14)
+                        }
+                        localTextModelRow(textModel)
+                    }
                 }
-                ForEach(filteredBYOKTextModels) { entry in
-                    byokTextModelCard(entry)
+
+                if !filteredBYOKTextModels.isEmpty {
+                    if !filteredTextModels.isEmpty {
+                        DashboardDivider()
+                    }
+                    groupSubheader(String(localized: "CLOUD (BYOK)"))
+
+                    ForEach(Array(filteredBYOKTextModels.enumerated()), id: \.element.id) { index, entry in
+                        if index > 0 {
+                            DashboardDivider()
+                                .padding(.horizontal, 14)
+                        }
+                        byokTextModelRow(entry)
+                    }
                 }
             }
+            .background(DashboardPalette.surfaceCard)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+            )
         }
     }
 
@@ -616,7 +735,7 @@ struct ModelLibrarySettingsView: View {
     }
 
     @ViewBuilder
-    private func byokTextModelCard(_ entry: BYOKTextModelEntry) -> some View {
+    private func byokTextModelRow(_ entry: BYOKTextModelEntry) -> some View {
         let displayTitle = entry.connection.displayName(for: entry.model)
         let hasKey = byokKeyStatuses[entry.connection.id] == true
         let isReady = hasKey || AIEndpointPolicy.isLoopback(entry.connection.baseURL)
@@ -624,76 +743,80 @@ struct ModelLibrarySettingsView: View {
             $0.connectionID == entry.connection.id && $0.model == entry.model
         } ?? false
         let icon = AIModelOption.icon(for: entry.connection.provider, model: entry.model)
+        let subtitle = displayTitle == entry.model
+            ? entry.connection.title
+            : "\(entry.connection.title) · \(entry.model)"
 
-        SettingsInteractiveCard(isActive: isSelected) {
-            HStack(alignment: .center, spacing: 10) {
-                Button {
-                    if isReady {
-                        activateBYOKCleanupModel(entry)
-                    } else {
-                        openBYOKEditor(for: entry.connection)
-                    }
-                } label: {
-                    HStack(alignment: .center, spacing: 10) {
-                        MenuIconImage(icon: icon, edge: 16)
+        LibraryRowContainer(isActive: isSelected) {
+            HStack(alignment: .center, spacing: 12) {
+                MenuIconImage(icon: icon, edge: 15)
+                    .foregroundStyle(isSelected ? DashboardPalette.rausch : DashboardPalette.ink)
+                    .frame(width: 30, height: 30)
+                    .background(isSelected ? DashboardPalette.rauschSoft : DashboardPalette.surfaceSoft)
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityHidden(true)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 8) {
+                        Text(displayTitle)
+                            .dashboardFont(size: 13.5, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
-                            .frame(width: 22, height: 22)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(displayTitle)
-                                .dashboardFont(size: 13, weight: .semibold)
-                                .foregroundStyle(DashboardPalette.ink)
-                                .lineLimit(1)
-
-                            Text(entry.connection.title)
-                                .dashboardFont(size: 11)
-                                .foregroundStyle(DashboardPalette.muted)
-                                .lineLimit(1)
-                        }
-
-                        Spacer(minLength: 4)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
                         if isSelected {
                             DashboardStatusBadge(text: "Active", style: .rausch)
-                        } else {
-                            Circle()
-                                .fill(isReady ? DashboardPalette.liveGreen : DashboardPalette.rawAmber)
-                                .frame(width: 7, height: 7)
+                        } else if !isReady {
+                            DashboardStatusBadge(text: "Needs Key", style: .amberSoft)
                         }
                     }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(
-                    isReady
-                        ? String(localized: "Use \(displayTitle) for transcript refinement")
-                        : String(localized: "Add API key for \(entry.connection.title)")
-                )
 
-                if !isSelected && isReady {
-                    DashboardSecondaryPillButton("Select") {
-                        activateBYOKCleanupModel(entry)
+                    Text(subtitle)
+                        .dashboardFont(size: 12)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .layoutPriority(1)
+
+                Spacer(minLength: 12)
+
+                HStack(spacing: 8) {
+                    if !isSelected && isReady {
+                        DashboardSecondaryPillButton("Use") {
+                            activateBYOKCleanupModel(entry)
+                        }
+                        .accessibilityLabel(String(localized: "Use \(displayTitle) for cleanup"))
+                    } else if !isReady {
+                        DashboardSecondaryPillButton("Add Key…") {
+                            openBYOKEditor(for: entry.connection)
+                        }
+                        .accessibilityLabel(String(localized: "Add API key for \(entry.connection.title)"))
                     }
-                }
 
-                DashboardCircleIconButton(
-                    systemImage: "pencil",
-                    helpText: "Edit \(displayTitle) name…"
-                ) {
-                    byokModelEditor = entry
+                    DashboardCircleIconButton(
+                        systemImage: "pencil",
+                        helpText: "Rename \(displayTitle)"
+                    ) {
+                        byokModelEditor = entry
+                    }
+                    .accessibilityLabel(String(localized: "Rename \(displayTitle)"))
+
+                    DashboardCircleIconButton(
+                        systemImage: "trash",
+                        helpText: "Remove \(displayTitle)"
+                    ) {
+                        removeBYOKModel(entry.model, from: entry.connection)
+                    }
+                    .accessibilityLabel(String(localized: "Remove \(displayTitle)"))
                 }
-                DashboardCircleIconButton(
-                    systemImage: "trash",
-                    helpText: "Remove \(displayTitle)"
-                ) {
-                    removeBYOKModel(entry.model, from: entry.connection)
-                }
+                .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
 
     @ViewBuilder
-    private func localTextModelCard(_ model: DictationTextModel) -> some View {
+    private func localTextModelRow(_ model: DictationTextModel) -> some View {
         let isSelected = settings.dictationS1Enabled
             && settings.dictationPolishProvider == .localS1
             && settings.dictationLocalTextModel == model
@@ -702,94 +825,97 @@ struct ModelLibrarySettingsView: View {
             && coordinator.s1Downloader.activeDownloadModel == model
         let sizeText = formattedTextModelSize(for: model)
 
-        SettingsInteractiveCard(isActive: isSelected) {
-            VStack(alignment: .leading, spacing: 10) {
-                Button {
-                    if isInstalled {
-                        aiSettings.selectCleanup(nil)
-                        settings.dictationPolishProvider = .localS1
-                        settings.dictationLocalTextModel = model
-                        settings.dictationS1Enabled = true
-                    } else if !coordinator.s1Downloader.isDownloading {
-                        downloadErrorMessage = nil
-                        coordinator.s1Downloader.download(model)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(alignment: .center, spacing: 6) {
+        LibraryRowContainer(isActive: isSelected) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .center, spacing: 12) {
+                    rowIconBadge(systemImage: "sparkles", isActive: isSelected)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
                             Text(model.title)
-                                .dashboardFont(size: 14, weight: .semibold)
+                                .dashboardFont(size: 13.5, weight: .semibold)
                                 .foregroundStyle(DashboardPalette.ink)
                                 .lineLimit(1)
 
-                            Spacer(minLength: 4)
-
                             if isSelected {
                                 DashboardStatusBadge(text: "Active", style: .rausch)
-                            } else if isInstalled {
-                                Circle().fill(DashboardPalette.liveGreen).frame(width: 7, height: 7)
                             }
                         }
 
-                        HStack(spacing: 6) {
-                            Text("\(sizeText) · \(model.quantizationBadge)")
-                                .dashboardFont(size: 12)
-                                .foregroundStyle(DashboardPalette.muted)
-                            Spacer()
-                            ratingDots(filled: model.capabilityDots)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                if isDownloadingThis, case .downloading(let progress, let statusText) = coordinator.s1Downloader.status {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            ProgressView(value: progress > 0 ? progress : nil)
-                                .tint(DashboardPalette.rausch)
-                            HStack {
-                                Text(statusText)
-                                Spacer()
-                                if progress > 0 {
-                                    Text("\(Int(progress * 100))%").monospacedDigit()
-                                }
-                            }
-                            .dashboardFont(size: 11)
+                        Text("\(sizeText) · \(model.quantizationBadge) · On-device cleanup")
+                            .dashboardFont(size: 12)
                             .foregroundStyle(DashboardPalette.muted)
-                        }
-                        DashboardCircleIconButton(systemImage: "xmark", helpText: "Cancel download") {
-                            coordinator.s1Downloader.cancelDownload()
-                        }
+                            .lineLimit(1)
                     }
-                } else {
-                    HStack(spacing: 8) {
-                        if isInstalled {
-                            Spacer(minLength: 0)
-                            DashboardCircleIconButton(
-                                systemImage: "trash",
-                                helpText: "Remove \(model.title)",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                removeTextModel(model)
+                    .layoutPriority(1)
+
+                    Spacer(minLength: 12)
+
+                    if isDownloadingThis, case .downloading(let progress, let statusText) = coordinator.s1Downloader.status {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                ProgressView(value: progress > 0 ? progress : nil)
+                                    .tint(DashboardPalette.rausch)
+                                HStack {
+                                    Text(statusText)
+                                    Spacer()
+                                    if progress > 0 {
+                                        Text("\(Int(progress * 100))%").monospacedDigit()
+                                    }
+                                }
+                                .dashboardFont(size: 11)
+                                .foregroundStyle(DashboardPalette.muted)
                             }
-                        } else {
-                            DashboardCircleIconButton(
-                                systemImage: "icloud.and.arrow.down",
-                                helpText: "Download \(model.title)",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                downloadErrorMessage = nil
-                                coordinator.s1Downloader.download(model)
+                            .frame(width: 170)
+
+                            DashboardCircleIconButton(systemImage: "xmark", helpText: "Cancel download") {
+                                coordinator.s1Downloader.cancelDownload()
                             }
-                            Spacer(minLength: 0)
-                            DashboardSecondaryPillButton(
-                                "Import…",
-                                disabled: coordinator.s1Downloader.isDownloading
-                            ) {
-                                importLocalGGUFFile(for: model)
+                            .accessibilityLabel(String(localized: "Cancel \(model.title) download"))
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            if isInstalled && !isSelected {
+                                DashboardSecondaryPillButton("Use") {
+                                    aiSettings.selectCleanup(nil)
+                                    settings.dictationPolishProvider = .localS1
+                                    settings.dictationLocalTextModel = model
+                                    settings.dictationS1Enabled = true
+                                }
+                                .accessibilityLabel(String(localized: "Use \(model.title) for cleanup"))
+                            } else if !isInstalled {
+                                DashboardSecondaryPillButton(
+                                    disabled: coordinator.s1Downloader.isDownloading,
+                                    action: {
+                                        downloadErrorMessage = nil
+                                        coordinator.s1Downloader.download(model)
+                                    }
+                                ) {
+                                    Label("Download", systemImage: "icloud.and.arrow.down")
+                                }
+                                .accessibilityLabel(String(localized: "Download \(model.title)"))
+
+                                DashboardSecondaryPillButton(
+                                    "Import…",
+                                    disabled: coordinator.s1Downloader.isDownloading
+                                ) {
+                                    importLocalGGUFFile(for: model)
+                                }
+                                .accessibilityLabel(String(localized: "Import local GGUF file for \(model.title)"))
+                            }
+
+                            if isInstalled {
+                                DashboardCircleIconButton(
+                                    systemImage: "trash",
+                                    helpText: "Remove \(model.title)",
+                                    disabled: coordinator.s1Downloader.isDownloading
+                                ) {
+                                    removeTextModel(model)
+                                }
+                                .accessibilityLabel(String(localized: "Remove \(model.title)"))
                             }
                         }
+                        .fixedSize(horizontal: true, vertical: false)
                     }
                 }
 
@@ -800,6 +926,7 @@ struct ModelLibrarySettingsView: View {
                     Text(msg)
                         .dashboardFont(size: 11, weight: .medium)
                         .foregroundStyle(DashboardPalette.rausch)
+                        .padding(.leading, 42)
                 }
             }
         }
@@ -866,9 +993,7 @@ struct ModelLibrarySettingsView: View {
                         SettingsRowTitle(.modelLibraryAIModels, "Quick Actions model")
                             .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("Default model unless a Quick Action overrides it.")
-                            .dashboardFont(size: 11)
-                            .foregroundStyle(DashboardPalette.muted)
+                            .help("Default unless a Quick Action overrides it.")
                     },
                     effortLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Quick Actions reasoning effort")
@@ -885,9 +1010,6 @@ struct ModelLibrarySettingsView: View {
                         SettingsRowTitle(.modelLibraryAIModels, "Dictation cleanup model")
                             .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("Used for dictation polish and light transcript touch-ups.")
-                            .dashboardFont(size: 11)
-                            .foregroundStyle(DashboardPalette.muted)
                     },
                     effortLabel: {
                         SettingsRowTitle(.modelLibraryAIModels, "Cleanup reasoning effort")
@@ -952,6 +1074,10 @@ struct ModelLibrarySettingsView: View {
         let icon = AIModelOption.icon(
             for: connection.provider, model: connection.models.first ?? ""
         )
+        let modelCount = connection.models.count
+        let countText = modelCount == 1
+            ? String(localized: "1 model")
+            : String(localized: "\(modelCount) models")
 
         HStack(spacing: 10) {
             Button {
@@ -966,7 +1092,7 @@ struct ModelLibrarySettingsView: View {
                         Text(connection.title)
                             .dashboardFont(size: 13, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("\(connection.models.count) models")
+                        Text(countText)
                             .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
@@ -982,10 +1108,12 @@ struct ModelLibrarySettingsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(String(localized: "Edit \(connection.title)"))
 
             DashboardCircleIconButton(systemImage: "trash", helpText: "Remove \(connection.title)") {
                 pendingRemoval = connection
             }
+            .accessibilityLabel(String(localized: "Remove \(connection.title)"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -995,15 +1123,14 @@ struct ModelLibrarySettingsView: View {
 
     // MARK: - Section & Filtering Helpers
 
-    private func ratingDots(filled: Int) -> some View {
-        HStack(spacing: 3) {
-            ForEach(0..<5, id: \.self) { index in
-                Circle()
-                    .fill(index < filled ? DashboardPalette.rausch : DashboardPalette.hairline)
-                    .frame(width: 5, height: 5)
-            }
+    private var activeCleanupScope: String {
+        guard settings.dictationS1Enabled else { return String(localized: "Disabled") }
+        switch settings.dictationPolishProvider {
+        case .localS1: return String(localized: "On-Device")
+        case .ollama: return String(localized: "Local Ollama")
+        case .appleIntelligence: return String(localized: "On-Device")
+        case .groq, .aiDefault: return String(localized: "Cloud BYOK")
         }
-        .accessibilityLabel("Capability \(filled) out of 5")
     }
 
     private var trimmedSearchQuery: String {
@@ -1215,7 +1342,11 @@ struct ModelLibrarySettingsView: View {
         }
         if !aiSettings.connections.isEmpty {
             let count = aiSettings.connections.count
-            providers.append(String(localized: "\(count) connections"))
+            providers.append(
+                count == 1
+                    ? String(localized: "1 connection")
+                    : String(localized: "\(count) connections")
+            )
         }
         return providers.isEmpty
             ? String(localized: "No external providers") : providers.joined(separator: ", ")
@@ -1382,6 +1513,86 @@ struct ModelLibrarySettingsView: View {
     }
 }
 
+private struct LibraryPipelineSegment: View {
+    let eyebrow: String
+    let value: String
+    let meta: String
+    let dotColor: Color
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(dotColor)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    Text(eyebrow)
+                        .dashboardFont(size: 9.5, weight: .bold)
+                        .tracking(0.8)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+
+                Text(value)
+                    .dashboardFont(size: 13.5, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+
+                Text(meta)
+                    .dashboardFont(size: 11)
+                    .foregroundStyle(DashboardPalette.muted)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(isHovered ? DashboardPalette.surfaceSoft : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel("\(eyebrow): \(value), \(meta)")
+    }
+}
+
+private struct LibraryRowContainer<Content: View>: View {
+    let isActive: Bool
+    @ViewBuilder let content: () -> Content
+
+    @State private var isHovered = false
+
+    var body: some View {
+        content()
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(rowBackground)
+            .overlay(alignment: .leading) {
+                if isActive {
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .fill(DashboardPalette.rausch)
+                        .frame(width: 3)
+                        .padding(.vertical, 10)
+                        .padding(.leading, 3)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+    }
+
+    private var rowBackground: Color {
+        if isActive { return DashboardPalette.rauschSoft.opacity(0.45) }
+        return isHovered ? DashboardPalette.surfaceSoft.opacity(0.7) : .clear
+    }
+}
+
 private extension DictationModel {
     var superwhisperSpeedBadge: String {
         switch self {
@@ -1389,14 +1600,6 @@ private extension DictationModel {
         case .redux: "~118×"
         case .ctcSmall: "~160×"
         case .qwenSmall: "Fast"
-        }
-    }
-}
-
-private extension DictationTextModel {
-    var capabilityDots: Int {
-        switch self {
-        case .s1Mini: 3
         }
     }
 }

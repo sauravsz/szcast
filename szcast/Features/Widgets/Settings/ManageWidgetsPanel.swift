@@ -65,9 +65,9 @@ struct ManageWidgetsPanel: View {
             HStack {
                 ExtensionSettingsEditorHeader(
                     title: String(localized: "Manage Widgets"),
-                    subtitle: store.slots.isEmpty
-                        ? String(localized: "Pick up to \(WidgetRowLayoutEngine.maxSlots) widgets below to display above Root Search.")
-                        : String(localized: "\(store.slots.count) of \(WidgetRowLayoutEngine.maxSlots) slots filled — reorder or resize below.")
+                    subtitle: String(
+                        localized: "\(store.slots.count) of \(WidgetRowLayoutEngine.maxSlots) slots"
+                    )
                 )
                 Spacer()
                 Button(String(localized: "Done")) {
@@ -401,9 +401,6 @@ struct ManageWidgetsPanel: View {
                     Text(String(localized: "City override"))
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(String(localized: "Leave blank to use your Default City in General Settings."))
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     TextField(
                         "",
@@ -422,6 +419,7 @@ struct ManageWidgetsPanel: View {
                         _ = WeatherService.shared.resolveWidgetWeather(defaultCity: effective)
                     }
                 }
+                .help(String(localized: "Leave blank to use your Default City."))
                 DashboardDivider()
                 DashboardLabeledRow {
                     Text(String(localized: "Use Fahrenheit"))
@@ -447,9 +445,6 @@ struct ManageWidgetsPanel: View {
                     Text(String(localized: "Flight number"))
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(String(localized: "Airline code + flight number, e.g. AA100 or BA178."))
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     TextField("", text: $localFlightCode, prompt: Text(String(localized: "e.g. UA1")))
                         .textFieldStyle(.roundedBorder)
@@ -461,6 +456,7 @@ struct ManageWidgetsPanel: View {
                             _ = FlightTrackerService.shared.resolveWidgetFlight(code: clean)
                         }
                 }
+                .help(String(localized: "Airline code and number, e.g. AA100."))
                 if !settings.flightTrackerEnabled {
                     DashboardDivider()
                     DashboardLabeledRow {

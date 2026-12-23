@@ -40,9 +40,9 @@ struct BackupSettingsView: View {
             set: { enabled in Task { await BackupActions.setSettingsFileEnabled(enabled, core: core) } })
     }
 
-    private var raycastFileSubtitle: String {
+    private var raycastFileSubtitle: String? {
         guard let name = raycastFile?.lastPathComponent else {
-            return String(localized: "A .rayconfig file from Raycast 2.0 or later.")
+            return nil
         }
         return isRaycastExport
             ? String(localized: "\(name) — Raycast export")
@@ -51,19 +51,13 @@ struct BackupSettingsView: View {
 
     var body: some View {
         DashboardSettingsPage(tab: .backup) {
-            DashboardPageHeader(
-                "Backup & Import",
-                subtitle: "Export .szcast archives, restore backups, or import Raycast preferences."
-            )
+            DashboardPageHeader("Backup & Import")
 
             DashboardSettingsCard(anchor: .backupExport) {
                 DashboardLabeledRow {
                     SettingsRowTitle(.backupExport, "Export Backup")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("The ticked items, as one .szcast file.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     if exporting {
                         ProgressView().controlSize(.small)
@@ -89,13 +83,16 @@ struct BackupSettingsView: View {
                     SettingsRowTitle(.backupImport, "Backup File")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(backupFileSubtitle)
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
+                    if let backupFileSubtitle {
+                        Text(backupFileSubtitle)
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                    }
                 } control: {
                     Button("Choose…") { chooseBackupFile() }
                         .buttonStyle(.brandSecondary(compact: true))
                         .disabled(openingBackup || importingBackup)
+                        .help("Choose a .szcast file exported from szcast.")
                 }
 
                 if let manifest = openedManifest {
@@ -125,13 +122,16 @@ struct BackupSettingsView: View {
                     SettingsRowTitle(.backupImportFromRaycast, "Raycast Export")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(raycastFileSubtitle)
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
+                    if let raycastFileSubtitle {
+                        Text(raycastFileSubtitle)
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                    }
                 } control: {
                     Button("Choose…") { chooseRaycastFile() }
                         .buttonStyle(.brandSecondary(compact: true))
                         .disabled(importing)
+                        .help("Choose a .rayconfig file from Raycast 2.0 or later.")
                 }
 
                 DashboardDivider()
@@ -200,12 +200,13 @@ struct BackupSettingsView: View {
                 if core.settings.settingsFileEnabled {
                     DashboardDivider()
                     DashboardLabeledRow {
-                        Text("Settings changed here are written to the file, and edits to it apply here.")
+                        Text("Edits sync both ways.")
                             .dashboardFont(size: 12)
                             .foregroundStyle(DashboardPalette.muted)
                     } control: {
                         Button("Show in Finder", action: BackupActions.revealSettingsFile)
                             .buttonStyle(.brandSecondary(compact: true))
+                            .help("Settings changed here write to the file, and file edits apply here.")
                     }
                 }
             }
@@ -255,9 +256,9 @@ struct BackupSettingsView: View {
         }
     }
 
-    private var backupFileSubtitle: String {
+    private var backupFileSubtitle: String? {
         guard let name = backupFile?.lastPathComponent else {
-            return String(localized: "A .szcast file exported from szcast.")
+            return nil
         }
         return openedManifest == nil ? String(localized: "\(name) — couldn't be read") : name
     }

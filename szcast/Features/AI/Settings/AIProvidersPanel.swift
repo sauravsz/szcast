@@ -155,10 +155,7 @@ struct AIProvidersPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsEditorHeader(
-                title: "AI Providers",
-                subtitle: "Installed tools, API connections, and the models each one offers."
-            )
+            SettingsEditorHeader(title: "AI Providers")
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)
             .padding(.top, 22)
@@ -441,7 +438,7 @@ struct AIProvidersPanel: View {
                     Text("Local Ollama Server")
                         .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Connect localhost:11434 to run open-weight LLMs privately with zero API keys.")
+                    Text("localhost:11434 · No API key.")
                         .dashboardFont(size: 12)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
@@ -477,13 +474,7 @@ struct AIProvidersPanel: View {
                 models: installed.map { ProviderModel(id: $0.rawValue, name: $0.title) }
             )
         } else {
-            DashboardSettingsCard(
-                title: "S1-mini 1.0 (GGUF)",
-                footer: """
-                    S1-mini 1.0 downloaded under Model Library → Models serves Dictation \
-                    cleanup and szcast AI (Chat, Quick Actions).
-                    """
-            ) {
+            DashboardSettingsCard(title: "S1-mini 1.0 (GGUF)") {
                 LabeledContent("Engine") {
                     Text(DictationLlamaServerManager.isBinaryAvailable ? "llama-server ready" : "Binary missing")
                         .foregroundStyle(DashboardPalette.muted)
@@ -507,10 +498,7 @@ struct AIProvidersPanel: View {
     private var appleIntelligenceSections: some View {
         let available = settings.isAppleIntelligenceAvailable()
         if !settings.isRouteEnabled(.appleIntelligence) { turnedOffSection() }
-        DashboardSettingsCard(
-            title: "Status",
-            footer: "Choose the default model on the AI pane."
-        ) {
+        DashboardSettingsCard(title: "Status") {
             DashboardLabeledRow {
                 Text(AppleIntelligence.title)
                     .dashboardFont(size: 13, weight: .medium)
@@ -570,14 +558,9 @@ struct AIProvidersPanel: View {
     private func turnedOffSection(footer: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             DashboardSettingsCard {
-                VStack(alignment: .leading, spacing: 4) {
-                    Label("Turned off", systemImage: "pause.circle")
-                        .dashboardFont(size: 13, weight: .semibold)
-                        .foregroundStyle(DashboardPalette.ink)
-                    Text("szcast leaves it alone, and its models stay out of every model picker.")
-                        .dashboardFont(size: 12)
-                        .foregroundStyle(DashboardPalette.muted)
-                }
+                Label("Turned off", systemImage: "pause.circle")
+                    .dashboardFont(size: 13, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
             }
             if let footer {
                 Text(footer)
@@ -857,7 +840,7 @@ struct AIProvidersPanel: View {
     private func connectionSection(_ connection: AIConnection) -> some View {
         DashboardSettingsCard(
             title: "Connection",
-            footer: "Keys stay in your login Keychain, tied to the endpoint they were saved for."
+            footer: "Keys stay in Keychain per endpoint."
         ) {
             LabeledContent("Provider", value: connection.provider.title)
             DashboardDivider()
@@ -905,12 +888,7 @@ struct AIProvidersPanel: View {
             let shownSet = settings.shownModels[source.storageKey].map(Set.init)
             let shownCount = shownSet.map { set in models.count { set.contains($0.id) } } ?? models.count
             let matches = filtered(models)
-            DashboardSettingsCard(
-                footer: """
-                    Ticked models appear in the model picker. The default model always does; \
-                    choose it on the AI pane.
-                    """
-            ) {
+            DashboardSettingsCard {
                 LabeledContent {
                     HStack(spacing: Theme.Spacing.sm) {
                         Button("Show All") { settings.showAllModels(in: source) }

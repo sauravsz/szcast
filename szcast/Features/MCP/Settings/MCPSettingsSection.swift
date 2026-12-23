@@ -19,12 +19,10 @@ struct MCPSettingsSection: View {
             )
 
             VStack(alignment: .leading, spacing: 14) {
-                DashboardToggleRow(
-                    isOn: $appSettings.mcpEnabled,
-                    subtitle: String(localized: "Type @slug to address one server. A chat asks before its first tool call.")
-                ) {
+                DashboardToggleRow(isOn: $appSettings.mcpEnabled) {
                     SettingsRowTitle(.aiMCPServers, "Enable MCP servers")
                 }
+                .help("Type @slug to address one server. Asks before first tool call.")
 
                 Group {
                     Divider().overlay(DashboardPalette.hairline)

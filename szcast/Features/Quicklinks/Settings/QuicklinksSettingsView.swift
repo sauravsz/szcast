@@ -9,10 +9,7 @@ struct QuicklinksSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .quicklinks) {
-            DashboardPageHeader(
-                "Quicklinks",
-                subtitle: "Open saved web links, deep searches, and parameterized URLs from the launcher."
-            ) {
+            DashboardPageHeader("Quicklinks") {
                 Button {
                     coordinator.editQuicklink(nil)
                 } label: {
@@ -25,7 +22,6 @@ struct QuicklinksSettingsView: View {
             DashboardFeatureSwitchCard(
                 anchor: .quicklinksQuicklinks,
                 enableTitle: "Enable quicklinks",
-                enableSubtitle: "Open saved links and searches from the launcher.",
                 isEnabled: $settings.quicklinksEnabled,
                 showsInLauncher: $settings.quicklinksShowInLauncher,
                 showsIcon: true,
@@ -117,15 +113,13 @@ struct QuicklinksSettingsView: View {
                 SettingsRowTitle(.quicklinksBehaviour, "Open in a new window")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Where the app supports it.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $settings.quicklinkOpensNewWindow)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
             }
+            .help("Where the app supports it.")
 
             DashboardDivider()
 
@@ -133,15 +127,13 @@ struct QuicklinksSettingsView: View {
                 SettingsRowTitle(.quicklinksBehaviour, "Pass selected text as argument")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Fills the first argument when a shortcut opens the quicklink.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $settings.quicklinkPassesSelectedText)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
             }
+            .help("Fills the first argument when a shortcut opens the quicklink.")
 
             DashboardDivider()
 
@@ -149,15 +141,13 @@ struct QuicklinksSettingsView: View {
                 SettingsRowTitle(.quicklinksBehaviour, "Confirm before deleting")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("From the launcher's Actions menu.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $settings.quicklinkConfirmsBeforeDelete)
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
             }
+            .help("From the launcher's Actions menu.")
 
             DashboardDivider()
 
@@ -165,9 +155,6 @@ struct QuicklinksSettingsView: View {
                 SettingsRowTitle(.quicklinksBehaviour, "Automatically fetch favicons")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Download website icons for web quicklinks.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Toggle("", isOn: $settings.quicklinkAutoFetchFavicons)
                     .labelsHidden()
@@ -183,13 +170,11 @@ struct QuicklinksSettingsView: View {
                 SettingsRowTitle(.quicklinksImportExport, "Import quicklinks")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("From a JSON file; duplicates are skipped.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Import…") { Task { await coordinator.importQuicklinks() } }
                     .buttonStyle(.brandSecondary(compact: true))
             }
+            .help("From a JSON file; duplicates are skipped.")
 
             DashboardDivider()
 
@@ -197,14 +182,12 @@ struct QuicklinksSettingsView: View {
                 SettingsRowTitle(.quicklinksImportExport, "Export quicklinks")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("To a JSON file.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Export…") { Task { await coordinator.exportQuicklinks() } }
                     .buttonStyle(.brandSecondary(compact: true))
                     .disabled(store.quicklinks.isEmpty)
             }
+            .help("To a JSON file.")
 
             DashboardDivider()
 
@@ -212,9 +195,6 @@ struct QuicklinksSettingsView: View {
                 SettingsRowTitle(.quicklinksImportExport, "Fetch all favicons")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Download website icons for all saved web quicklinks.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
             } control: {
                 Button("Fetch All Favicons") { coordinator.fetchAllFavicons() }
                     .buttonStyle(.brandSecondary(compact: true))

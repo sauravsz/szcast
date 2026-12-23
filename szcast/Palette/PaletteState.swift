@@ -242,10 +242,23 @@ final class PaletteState {
         return true
     }
 
+    /// Pops nested sub-screens, or lands on blank root search (the compact bar in compact mode).
+    @discardableResult
+    func goBackOrReturnToRoot() -> Bool {
+        if let parent = backStack.last, parent.mode != .launcher {
+            return pop()
+        }
+        guard mode != .launcher else { return false }
+        prepare(mode: .launcher)
+        return true
+    }
+
     /// Tab's step deeper into the ring: the screen crossed from is the step back, query and all.
     func pushCarryingQuery(mode: PaletteMode) {
         backStack.append(currentFrame)
         self.mode = mode
+        isComposing = false
+        isControlListOpen = false
         focusToken = UUID()
     }
 
@@ -267,6 +280,8 @@ final class PaletteState {
     /// Tab closing the ring on the launcher, which is its root: nothing is left behind it.
     func resetNavigation() {
         backStack.removeAll()
+        isComposing = false
+        isControlListOpen = false
         focusToken = UUID()
     }
 
@@ -487,6 +502,10 @@ final class PaletteState {
 
     func dismissControlList() {
         guard isControlListOpen else { return }
+        if mode != .extensionCommand {
+            isControlListOpen = false
+            return
+        }
         controlListDismissToken = UUID()
     }
 

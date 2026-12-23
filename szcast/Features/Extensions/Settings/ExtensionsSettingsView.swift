@@ -44,15 +44,11 @@ struct ExtensionsSettingsView: View {
     var body: some View {
         @Bindable var settings = core.settings
         DashboardSettingsPage(tab: .extensions) {
-            DashboardPageHeader(
-                "Extensions",
-                subtitle: "Run Raycast extensions natively from the Store, GitHub, or local folders."
-            )
+            DashboardPageHeader("Extensions")
 
             DashboardFeatureSwitchCard(
                 anchor: .extensionsExtensions,
                 enableTitle: "Enable extensions",
-                enableSubtitle: "Run Raycast extensions natively.",
                 // Enabling is consent to run third-party code, so the setter confirms.
                 isEnabled: Binding(
                     get: { settings.extensionsEnabled },
@@ -207,22 +203,17 @@ struct ExtensionsSettingsView: View {
         DashboardSettingsCard(anchor: .extensionsCompatibility) {
             SettingsRow(
                 title: String(localized: "What works"),
-                subtitle: String(
-                    localized: """
-                        List, detail, form, grid, no-view and menu-bar commands, preferences, storage \
-                        and OAuth.
-                        """),
-                subtitleLineLimit: 2
+                subtitle: String(localized: "Commands, preferences, storage, OAuth.")
             ) {
                 ExtensionSettingsIcon(systemName: "checkmark.circle")
             } trailing: {
                 DashboardStatusBadge(text: String(localized: "Supported"), style: .greenSoft)
             }
+            .help("List, detail, form, grid, no-view and menu-bar commands, preferences, storage and OAuth.")
             DashboardDivider()
             SettingsRow(
                 title: String(localized: "What doesn't, yet"),
-                subtitle: String(localized: "Raycast's AI, browser and window services."),
-                subtitleLineLimit: 2
+                subtitle: String(localized: "AI, browser, and window services.")
             ) {
                 ExtensionSettingsIcon(systemName: "xmark.circle")
             } trailing: {
@@ -364,7 +355,6 @@ struct ExtensionsSettingsView: View {
         ) {
             SettingsRow(
                 title: "Search extensions",
-                subtitle: String(localized: "Ready-built from the Raycast Store."),
                 anchor: .extensionsInstall
             ) {
                 ExtensionSettingsIcon(systemName: "magnifyingglass")
@@ -372,12 +362,12 @@ struct ExtensionsSettingsView: View {
                 Button("Search…") { browsingStore = true }
                     .buttonStyle(.brandPrimary(compact: true))
             }
+            .help("Ready-built from the Raycast Store.")
 
             DashboardDivider()
 
             SettingsRow(
                 title: "Install from GitHub",
-                subtitle: String(localized: "Builds from source with your package manager."),
                 anchor: .extensionsInstall
             ) {
                 ExtensionSettingsIcon(systemName: "hammer")
@@ -386,6 +376,7 @@ struct ExtensionsSettingsView: View {
                     .buttonStyle(.brandSecondary(compact: true))
                     .disabled(storeOnly)
             }
+            .help("Builds from source with your package manager.")
 
             DashboardDivider()
 
@@ -415,7 +406,6 @@ struct ExtensionsSettingsView: View {
 
             SettingsRow(
                 title: "Add from folder",
-                subtitle: String(localized: "A folder with package.json and built commands."),
                 anchor: .extensionsInstall
             ) {
                 ExtensionSettingsIcon(systemName: "folder")
@@ -424,18 +414,14 @@ struct ExtensionsSettingsView: View {
                     .buttonStyle(.brandSecondary(compact: true))
                     .disabled(storeOnly)
             }
+            .help("A folder with package.json and built commands.")
 
             DashboardDivider()
 
             // Visible rather than hidden, so it is clear the limit is a choice and where to undo it.
             SettingsRow(
                 title: "Install from the store only",
-                subtitle: String(
-                    localized: """
-                        Refuses folders, links and Raycast imports. Reviewed store extensions still \
-                        run without a sandbox — this limits where code comes from, not what it can \
-                        reach.
-                        """),
+                subtitle: String(localized: "Blocks local/GitHub; store runs unsandboxed."),
                 anchor: .extensionsInstall
             ) {
                 ExtensionSettingsIcon(systemName: "checkmark.shield")
@@ -445,6 +431,12 @@ struct ExtensionsSettingsView: View {
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
             }
+            .help(
+                """
+                Refuses folders, links and Raycast imports. Reviewed store extensions still \
+                run without a sandbox — this limits where code comes from, not what it can reach.
+                """
+            )
         }
     }
 
@@ -484,7 +476,7 @@ struct ExtensionsSettingsView: View {
         }.value
     }
 
-    private var importSubtitle: String {
+    private var importSubtitle: String? {
         if let importProgress {
             return String(localized: "Importing \(importProgress.done) of \(importProgress.total)…")
         }
@@ -492,9 +484,7 @@ struct ExtensionsSettingsView: View {
         guard raycastAvailable else {
             return String(localized: "No Raycast install found in ~/.config.")
         }
-        guard !pending.isEmpty else {
-            return String(localized: "Copies what Raycast has already built.")
-        }
+        guard !pending.isEmpty else { return nil }
         let names = listed(pending.map(\.installed.title))
         return String(localized: "\(pending.count) not here yet — \(names).")
     }
@@ -901,10 +891,7 @@ private struct ExtensionIconRow: View {
     }
 
     var body: some View {
-        SettingsCardRow(
-            title: String(localized: "Launcher icon"),
-            detail: appearance == nil ? nil : String(localized: "Custom icon.")
-        ) {
+        SettingsCardRow(title: String(localized: "Launcher icon")) {
             HStack(spacing: Theme.Spacing.md) {
                 preview
                 Button("Change…") { picking = true }
@@ -1149,22 +1136,15 @@ private struct ExtensionImportPanel: View {
             return String(localized: "No built extensions found in ~/.config/raycast/extensions.")
         }
         guard !fresh.isEmpty else {
-            return String(
-                localized: """
-                    Everything Raycast has built is already here. Import one again to update it.
-                    """)
+            return String(localized: "All built extensions imported. Re-check to update.")
         }
-        return String(
-            localized: """
-                The \(fresh.count) you don't have yet are already ticked. Ticking one you have \
-                updates it.
-                """)
+        return String(localized: "\(fresh.count) new selected. Re-check installed to update.")
     }
 
     private func detail(for candidate: RaycastImportCandidate) -> String {
         let count = candidate.installed.manifest.commands.count
         return candidate.isInstalled
-            ? String(localized: "\(count) commands · installed — tick to update")
+            ? String(localized: "\(count) commands · installed")
             : String(localized: "\(count) commands")
     }
 

@@ -13,7 +13,6 @@ struct LauncherCategorySwitchSection: View {
         DashboardFeatureSwitchCard(
             anchor: anchor,
             enableTitle: title,
-            enableSubtitle: "Disables the feature and its associated shortcuts.",
             isEnabled: Binding(
                 get: { visibility.isKindEnabled(kind) },
                 set: { visibility.setKindEnabled($0, for: kind) }

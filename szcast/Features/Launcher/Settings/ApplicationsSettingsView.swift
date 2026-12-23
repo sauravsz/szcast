@@ -3,10 +3,7 @@ import SwiftUI
 struct ApplicationsSettingsView: View {
     var body: some View {
         DashboardSettingsPage(tab: .applications) {
-            DashboardPageHeader(
-                "Applications",
-                subtitle: "Choose search folders and assign aliases or hotkeys to installed apps."
-            )
+            DashboardPageHeader("Applications")
 
             LauncherCategorySwitchSection(
                 kind: .application, anchor: .applicationsApplications,

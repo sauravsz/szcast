@@ -16,27 +16,16 @@ struct ExtensionGitHubPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            ExtensionSettingsEditorHeader(
-                title: String(localized: "Install from GitHub"),
-                subtitle: String(
-                    localized: """
-                        Builds an extension from source on this Mac. Only the build is kept — the source \
-                        and its dependencies are deleted once it installs.
-                        """))
+            ExtensionSettingsEditorHeader(title: String(localized: "Install from GitHub"))
 
             repositoryField
             ExtensionToolchainFields()
                 .disabled(isInstalling)
 
-            Text(
-                """
-                Installing runs your package manager and the extension's own build script. Install \
-                only from someone you trust.
-                """
-            )
-            .font(.caption)
-            .foregroundStyle(DashboardPalette.muted)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("Runs build scripts. Only install trusted repos.")
+                .font(.caption)
+                .foregroundStyle(DashboardPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
 
             status
 
@@ -168,16 +157,16 @@ private struct ExtensionToolchainFields: View {
                     .onChange(of: searchPathsText) { _, value in
                         settings.extensionCustomSearchPaths = Self.parseSearchPaths(value)
                     }
-                Text(
-                    """
-                    Colon-separated, like PATH — checked before Homebrew and the rest. For mise: \
-                    ~/.local/share/mise/shims. For Nix (Home Manager): \
-                    /etc/profiles/per-user/<you>/home-path/bin.
-                    """
-                )
-                .font(.caption)
-                .foregroundStyle(DashboardPalette.muted)
-                .fixedSize(horizontal: false, vertical: true)
+                    .help(
+                        """
+                        Colon-separated, like PATH — checked before Homebrew and the rest. For mise: \
+                        ~/.local/share/mise/shims. For Nix (Home Manager): \
+                        /etc/profiles/per-user/<you>/home-path/bin.
+                        """
+                    )
+                Text("Colon-separated paths, checked first.")
+                    .font(.caption)
+                    .foregroundStyle(DashboardPalette.muted)
             }
         }
         .onAppear {

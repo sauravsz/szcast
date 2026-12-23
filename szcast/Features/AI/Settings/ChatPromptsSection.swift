@@ -37,10 +37,7 @@ struct ChatPromptsSection: View {
                         SettingsRowTitle(.aiChatPrompts, "Add Prompt")
                     }
                 }
-                Text("Type /slug or pick Prompts in AI Chat. Supports @{{variable}}, @{{variable|default}}, and @{{TODAY}}.")
-                    .dashboardFont(size: 11)
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(2)
+                .help("Type /slug in AI Chat. Supports @{{var}}, @{{var|default}}, @{{TODAY}}.")
                 Spacer(minLength: 0)
             }
         }

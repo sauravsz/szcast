@@ -17,14 +17,9 @@ struct ChatPresetsSection: View {
 
             if store.presets.isEmpty {
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("No chat presets yet")
-                            .dashboardFont(size: 13, weight: .semibold)
-                            .foregroundStyle(DashboardPalette.ink)
-                        Text("A preset's instructions replace the system prompt in the chats it starts.")
-                            .dashboardFont(size: 11)
-                            .foregroundStyle(DashboardPalette.muted)
-                    }
+                    Text("No chat presets yet")
+                        .dashboardFont(size: 13, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.ink)
                     Spacer()
                     addPresetButton
                 }
@@ -41,10 +36,6 @@ struct ChatPresetsSection: View {
 
                 HStack(spacing: 12) {
                     addPresetButton
-                    Text("A preset's instructions replace the system prompt in the chats it starts.")
-                        .dashboardFont(size: 11)
-                        .foregroundStyle(DashboardPalette.muted)
-                        .lineLimit(2)
                     Spacer(minLength: 0)
                 }
             }

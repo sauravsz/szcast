@@ -772,7 +772,7 @@ struct RootPaletteView: View {
                 compactSelection.reconcile(commands: compactCommands)
             }
             // A preserved screen re-summons as it was left, so a menu must end with the palette.
-            .modifier(PaletteHideObserver { if menuOpen { closeMenus() } })
+            .modifier(PaletteHideObserver { if menuOpen || vm.menuOpen { closeMenus() } })
             .onChange(of: vm.query) {
                 resetCompactSelection()
                 if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty,
@@ -921,7 +921,7 @@ struct RootPaletteView: View {
                 (hostWindow as? PalettePanel)?.onHeaderFieldBoundaryArrow = nil
             }
             .onChange(of: hostWindow == nil) { _, detached in
-                if detached, menuOpen { closeMenus() }
+                if detached, menuOpen || vm.menuOpen { closeMenus() }
             }
             // The first show builds this view after `prepare`, so no handler saw that reset.
             .onAppear {
@@ -1098,10 +1098,19 @@ struct RootPaletteView: View {
             .onKeyPress(.escape) {
                 // If an open control list failed to claim Escape, dismiss it instead of trapping focus.
                 if vm.isControlListOpen {
-                    vm.dismissControlList()
-                    return .handled
+                    if vm.mode == .extensionCommand {
+                        vm.dismissControlList()
+                        return .handled
+                    }
+                    vm.noteControlListOpen(false)
                 }
-                if vm.isComposing, !menuOpen { return .ignored }
+                if hasMarkedText {
+                    vm.isComposing = true
+                    if !menuOpen { return .ignored }
+                } else if vm.isComposing {
+                    vm.isComposing = false
+                }
+                if !menuOpen, vm.menuOpen { closeMenus() }
                 let effectiveQuery =
                     (vm.mode == .bitwarden && !core.bitwardenService.isUnlocked)
                     || vm.mode.isNativeEditor
@@ -1886,7 +1895,7 @@ struct RootPaletteView: View {
 
     private func syncMenuPanel(presenting: Bool) {
         guard vm.isVisible, vm.menuOpen, let content = menuContent, let corner = menuCorner else {
-            if menuOpen { closeMenus() } else { menuPanel.hide() }
+            if menuOpen || vm.menuOpen { closeMenus() } else { menuPanel.hide() }
             return
         }
         let view = content.view(corner)
@@ -2259,7 +2268,24 @@ struct RootPaletteView: View {
         installedEscapePanelID = ObjectIdentifier(panel)
         let controllerEscape = panel.onEscape
         panel.onEscape = {
-            if !menuOpen, !vm.isControlListOpen, !vm.isComposing, argumentFocused != nil {
+            if panel.hasMarkedText {
+                vm.isComposing = true
+                return false
+            }
+            if vm.isComposing { vm.isComposing = false }
+            if menuOpen {
+                escapeMenu()
+                return true
+            }
+            if vm.menuOpen { closeMenus() }
+            if vm.isControlListOpen {
+                if vm.mode == .extensionCommand {
+                    vm.dismissControlList()
+                    return true
+                }
+                vm.noteControlListOpen(false)
+            }
+            if argumentFocused != nil {
                 returnFocusToSearchField()
                 return true
             }
@@ -2321,6 +2347,7 @@ struct RootPaletteView: View {
     /// An extension keeps its own stack, so it can have a step back the palette cannot see.
     private var hasBackStep: Bool {
         vm.canGoBack
+            || (vm.mode != .launcher && !vm.mode.isNativeEditor)
             || (vm.mode == .snippets && vm.snippetFolderPath != nil)
             || (vm.mode == .totp && core.totpStore.isFormActive)
             || (vm.mode == .extensionCommand && extensions.navigationDepth > 1)
@@ -2360,6 +2387,16 @@ struct RootPaletteView: View {
             }
             return
         }
+        if vm.mode == .keesz {
+            if core.keeSZService.isFormActive {
+                core.keeSZService.cancelFormFlow()
+                return
+            }
+            if core.keeSZService.resumedEntry != nil {
+                core.keeSZService.clearResumedEntry()
+                return
+            }
+        }
         if vm.mode == .bitwarden {
             if core.bitwardenService.pendingReprompt != nil {
                 core.bitwardenService.cancelReprompt()
@@ -2382,7 +2419,7 @@ struct RootPaletteView: View {
             core.extensionCoordinator.exitExtensionScreen()
             return
         }
-        if !vm.pop() { core.paletteCoordinator.hidePalette() }
+        if !vm.goBackOrReturnToRoot() { core.paletteCoordinator.hidePalette() }
     }
 
     private func activateSelection() {

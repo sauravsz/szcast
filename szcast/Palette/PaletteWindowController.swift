@@ -558,10 +558,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             if core.palette.mode == .snippets, core.palette.popSnippetFolder() {
                 return true
             }
-            if core.palette.pop() { return true }
-            guard core.palette.mode != .launcher else { return false }
-            core.palette.prepare(mode: .launcher)
-            return true
+            return core.palette.goBackOrReturnToRoot()
         }
         installPasteMonitor()
         panel.onEscape = { [weak self] in
@@ -676,8 +673,21 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// Handles bare Escape before AppKit responders can swallow it, matching `RootPaletteView`.
     private func handleEscape() -> Bool {
-        guard !core.palette.menuOpen, !core.palette.isControlListOpen, !core.palette.isComposing
-        else { return false }
+        if panel?.hasMarkedText == true {
+            core.palette.isComposing = true
+            return false
+        }
+        if core.palette.isComposing {
+            core.palette.isComposing = false
+        }
+        guard !core.palette.menuOpen else { return false }
+        if core.palette.isControlListOpen {
+            if core.palette.mode == .extensionCommand {
+                core.palette.dismissControlList()
+                return true
+            }
+            core.palette.noteControlListOpen(false)
+        }
 
         switch core.palette.mode {
         case .customCommandEditor:
@@ -756,7 +766,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             if core.palette.mode == .snippets, core.palette.popSnippetFolder() {
                 return true
             }
-            if !core.palette.pop() {
+            if !core.palette.goBackOrReturnToRoot() {
                 core.paletteCoordinator.hidePalette()
             }
             return true

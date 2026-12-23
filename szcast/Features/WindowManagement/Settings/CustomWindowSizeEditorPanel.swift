@@ -25,9 +25,7 @@ struct CustomWindowSizeEditorPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
-            SettingsEditorHeader(
-                title: isNew ? "New Custom Size" : "Edit Custom Size",
-                subtitle: "Resizes the window you were last in, on the display it is already on.")
+            SettingsEditorHeader(title: isNew ? "New Custom Size" : "Edit Custom Size")
 
             field("Name") {
                 TextField("Wide Center", text: $size.name)

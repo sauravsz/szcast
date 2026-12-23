@@ -76,10 +76,7 @@ struct AISettingsView: View {
 
     private var headerAndBentoStrip: some View {
         VStack(alignment: .leading, spacing: 14) {
-            DashboardPageHeader(
-                "AI",
-                subtitle: "Model routing, chat workspace, presets, prompts & MCP tools."
-            )
+            DashboardPageHeader("AI")
 
             HStack(spacing: 12) {
                 DashboardBentoStatCard(
@@ -154,7 +151,7 @@ struct AISettingsView: View {
                 HStack(spacing: 12) {
                     SettingsFeatureToggleLabel(
                         anchor: .aiAI, title: "Enable AI",
-                        subtitle: "Nothing is loaded or sent while it is off."
+                        subtitle: "Nothing loads or sends while off."
                     )
                     Spacer(minLength: 12)
                     DashboardStatusBadge(
@@ -244,10 +241,7 @@ struct AISettingsView: View {
             )
 
             VStack(alignment: .leading, spacing: 14) {
-                DashboardToggleRow(
-                    isOn: settings.webSearchEnabled,
-                    subtitle: String(localized: "Prompts query the web for real-time citations and context.")
-                ) {
+                DashboardToggleRow(isOn: settings.webSearchEnabled) {
                     SettingsRowTitle(.aiChat, "Web search")
                 }
 
@@ -270,10 +264,6 @@ struct AISettingsView: View {
 
                         if self.settings.webSearchProvider.requiresAPIKey {
                             WebSearchAPIKeyRow(provider: self.settings.webSearchProvider)
-                        } else {
-                            Text("Uses free DuckDuckGo web search with no API key required.")
-                                .dashboardFont(size: 11)
-                                .foregroundStyle(DashboardPalette.muted)
                         }
                     }
                     .padding(12)
@@ -283,19 +273,13 @@ struct AISettingsView: View {
 
                 Divider().overlay(DashboardPalette.hairline)
 
-                DashboardToggleRow(
-                    isOn: settings.choicesEnabled,
-                    subtitle: String(localized: "Next steps the model offers as buttons after a reply.")
-                ) {
+                DashboardToggleRow(isOn: settings.choicesEnabled) {
                     SettingsRowTitle(.aiChat, "Suggested replies")
                 }
 
                 Divider().overlay(DashboardPalette.hairline)
 
-                DashboardToggleRow(
-                    isOn: settings.expandsReasoning,
-                    subtitle: String(localized: "Thinking blocks start expanded instead of collapsed.")
-                ) {
+                DashboardToggleRow(isOn: settings.expandsReasoning) {
                     SettingsRowTitle(.aiChat, "Expand thinking")
                 }
 
@@ -305,7 +289,7 @@ struct AISettingsView: View {
                     SettingsRowTitle(.aiChat, "Response length")
                         .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Applied to Quick AI and AI Chat.")
+                    Text("Quick AI & AI Chat")
                         .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
@@ -323,9 +307,6 @@ struct AISettingsView: View {
                     SettingsRowTitle(.aiChat, "Tool call rounds")
                         .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("A reply stops after this many; Unlimited runs until Stop. API connections, Codex and Claude.")
-                        .dashboardFont(size: 11)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: settings.toolRounds) {
                         ForEach(AIToolRounds.allCases) { Text($0.title).tag($0) }
@@ -334,15 +315,14 @@ struct AISettingsView: View {
                     .pickerStyle(.menu)
                     .controlSize(.small)
                 }
+                .help("Stops after this many rounds. API connections, Codex & Claude.")
 
                 Divider().overlay(DashboardPalette.hairline)
 
-                DashboardToggleRow(
-                    isOn: settings.agentMemoryEnabled,
-                    subtitle: String(localized: "Loads first 200 lines of <workdir>/memory/MEMORY.md in Agent Mode.")
-                ) {
+                DashboardToggleRow(isOn: settings.agentMemoryEnabled) {
                     SettingsRowTitle(.aiChat, "Agent memory")
                 }
+                .help("Loads first 200 lines of <workdir>/memory/MEMORY.md in Agent Mode.")
             }
             .dashboardSurfaceCard(padding: 16, alignment: .leading)
 
@@ -418,9 +398,6 @@ struct AISettingsView: View {
                     SettingsRowTitle(.aiConversations, "Opens to")
                         .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("What Quick AI and the AI Chat window show when you open them.")
-                        .dashboardFont(size: 11)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: settings.opensTo) {
                         ForEach(AIOpensTo.allCases) { Text($0.title).tag($0) }
@@ -453,7 +430,7 @@ struct AISettingsView: View {
                     SettingsRowTitle(.aiConversations, "Keep conversations")
                         .dashboardFont(size: 13, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Older ones are deleted, except pinned chats. Conversations stay on this Mac.")
+                    Text("Deletes older unpinned chats. Stored locally.")
                         .dashboardFont(size: 11)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
@@ -478,12 +455,10 @@ struct AISettingsView: View {
             )
 
             VStack(alignment: .leading, spacing: 14) {
-                DashboardToggleRow(
-                    isOn: settings.systemPromptEnabled,
-                    subtitle: String(localized: "Off also skips szcast's own prompt. Sent before every message.")
-                ) {
+                DashboardToggleRow(isOn: settings.systemPromptEnabled) {
                     SettingsRowTitle(.aiSystemPrompt, "Send a system prompt")
                 }
+                .help("Off also skips szcast's default prompt.")
 
                 Divider().overlay(DashboardPalette.hairline)
 

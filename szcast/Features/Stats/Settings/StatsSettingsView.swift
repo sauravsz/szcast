@@ -11,54 +11,33 @@ struct StatsSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .stats) {
-            DashboardPageHeader(
-                "System Stats",
-                subtitle: "Real-time macOS hardware telemetry for CPU, Memory, Disk, Battery & Network."
-            )
+            DashboardPageHeader("System Stats")
 
             DashboardFeatureSwitchCard(
                 anchor: .stats,
                 enableTitle: "Enable System Stats",
-                enableSubtitle: "Real-time native macOS hardware and resource telemetry (inspired by Stats).",
                 isEnabled: $settings.statsEnabled
             )
 
             if settings.statsEnabled {
                 DashboardSettingsCard(anchor: .statsModules, spacing: 12) {
                     LazyVGrid(columns: moduleColumns, spacing: 12) {
-                        sensorTile(
-                            subtitle: "Overall load, user/system breakdown & cores.",
-                            systemImage: "cpu",
-                            isOn: $settings.statsCPUEnabled
-                        ) {
+                        sensorTile(systemImage: "cpu", isOn: $settings.statsCPUEnabled) {
                             SettingsRowTitle(.statsModules, "CPU Monitoring")
                         }
-                        sensorTile(
-                            subtitle: "Active, wired, compressed & swap allocations.",
-                            systemImage: "memorychip",
-                            isOn: $settings.statsRAMEnabled
-                        ) {
+                        sensorTile(systemImage: "memorychip", isOn: $settings.statsRAMEnabled) {
                             SettingsRowTitle(.statsModules, "Memory Monitoring")
                         }
-                        sensorTile(
-                            subtitle: "Free space & capacity on root and mounted volumes.",
-                            systemImage: "internaldrive",
-                            isOn: $settings.statsDiskEnabled
-                        ) {
+                        sensorTile(systemImage: "internaldrive", isOn: $settings.statsDiskEnabled) {
                             SettingsRowTitle(.statsModules, "Disk Monitoring")
                         }
                         sensorTile(
-                            subtitle: "Charge level, AC status, health & time remaining.",
                             systemImage: "battery.100percent",
                             isOn: $settings.statsBatteryEnabled
                         ) {
                             SettingsRowTitle(.statsModules, "Battery & Power")
                         }
-                        sensorTile(
-                            subtitle: "Live download/upload throughput & local IP.",
-                            systemImage: "network",
-                            isOn: $settings.statsNetworkEnabled
-                        ) {
+                        sensorTile(systemImage: "network", isOn: $settings.statsNetworkEnabled) {
                             SettingsRowTitle(.statsModules, "Network Monitoring")
                         }
                     }
@@ -93,14 +72,9 @@ struct StatsSettingsView: View {
                     DashboardDivider()
 
                     HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            SettingsRowTitle(.statsMenuBar, "Menu bar spacing")
-                                .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                                .foregroundStyle(DashboardPalette.ink)
-                            Text("Side padding around each item in points.")
-                                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                                .foregroundStyle(DashboardPalette.muted)
-                        }
+                        SettingsRowTitle(.statsMenuBar, "Menu bar spacing")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
                         Spacer()
                         Slider(value: $settings.statsMenuBarSpacing, in: 0...12, step: 1)
                             .frame(width: 110)
@@ -122,9 +96,6 @@ struct StatsSettingsView: View {
                         SettingsRowTitle(.statsPerformance, "Refresh Cadence")
                             .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
-                        Text("How often background hardware telemetry is sampled.")
-                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                            .foregroundStyle(DashboardPalette.muted)
                     } control: {
                         HStack(spacing: 6) {
                             ForEach([1.0, 2.0, 3.0, 5.0], id: \.self) { interval in
@@ -191,32 +162,25 @@ struct StatsSettingsView: View {
 
     @ViewBuilder
     private func sensorTile<Title: View>(
-        subtitle: LocalizedStringResource,
         systemImage: String,
         isOn: Binding<Bool>,
         @ViewBuilder title: () -> Title
     ) -> some View {
         let titleView = title()
         SettingsInteractiveCard(isActive: isOn.wrappedValue) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: systemImage)
-                        .dashboardFont(size: 13, weight: .semibold)
-                        .foregroundStyle(isOn.wrappedValue ? DashboardPalette.rausch : DashboardPalette.muted)
-                    titleView
-                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
-                        .foregroundStyle(DashboardPalette.ink)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Toggle("", isOn: isOn)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .tint(DashboardPalette.switchTint)
-                }
-                Text(subtitle)
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(2)
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .dashboardFont(size: 13, weight: .semibold)
+                    .foregroundStyle(isOn.wrappedValue ? DashboardPalette.rausch : DashboardPalette.muted)
+                titleView
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
+                    .foregroundStyle(DashboardPalette.ink)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Toggle("", isOn: isOn)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(DashboardPalette.switchTint)
             }
         }
     }

@@ -533,6 +533,70 @@ struct PaletteNavigationTests {
             hopped.pop() && hopped.mode == .launcher && hopped.query == "clipboard",
             "and the screen it crossed from is the step back")
 
+        // Direct-entry and launcher-opened sub-modes both land on blank root search;
+        // nested sub-screens still pop to their parent sub-screen first.
+        for directMode: PaletteMode in [.fileSearch, .snippets, .clipboard] {
+            let direct = PaletteState()
+            direct.prepare(mode: directMode)
+            direct.query = ""
+            expect(
+                !direct.canGoBack && direct.goBackOrReturnToRoot() && direct.mode == .launcher
+                    && direct.query.isEmpty && !direct.forceExpanded,
+                "direct-entry \(directMode) falls back to blank launcher on empty back/escape")
+            expect(
+                !direct.goBackOrReturnToRoot() && direct.mode == .launcher,
+                "launcher itself reports false when there is nowhere further back")
+
+            let fromLauncher = searchingLauncher()
+            fromLauncher.forceExpanded = true
+            fromLauncher.push(mode: directMode)
+            expect(
+                fromLauncher.goBackOrReturnToRoot() && fromLauncher.mode == .launcher
+                    && fromLauncher.query.isEmpty && !fromLauncher.forceExpanded
+                    && !fromLauncher.canGoBack,
+                "leaving \(directMode) opened from launcher drops the old query and collapses")
+        }
+
+        let nestedBack = searchingLauncher()
+        nestedBack.push(mode: .ai)
+        nestedBack.query = "draft"
+        nestedBack.push(mode: .aiHistory)
+        expect(
+            nestedBack.goBackOrReturnToRoot() && nestedBack.mode == .ai
+                && nestedBack.query == "draft",
+            "nested sub-screen still pops back to its parent sub-screen first")
+        expect(
+            nestedBack.goBackOrReturnToRoot() && nestedBack.mode == .launcher
+                && nestedBack.query.isEmpty && !nestedBack.forceExpanded && !nestedBack.canGoBack,
+            "leaving the top-level sub-screen then lands on blank root search")
+
+        let stale = PaletteState()
+        stale.prepare(mode: .fileSearch)
+        stale.isComposing = true
+        stale.noteControlListOpen(true)
+        stale.dismissControlList()
+        expect(
+            !stale.isControlListOpen,
+            "dismissControlList clears a stale flag immediately outside extension commands")
+        stale.noteControlListOpen(true)
+        stale.pushCarryingQuery(mode: .snippets)
+        expect(
+            !stale.isComposing && !stale.isControlListOpen,
+            "pushCarryingQuery clears stale composition and control-list flags")
+        stale.isComposing = true
+        stale.noteControlListOpen(true)
+        stale.resetNavigation()
+        expect(
+            !stale.isComposing && !stale.isControlListOpen,
+            "resetNavigation clears stale composition and control-list flags")
+        stale.prepare(mode: .extensionCommand)
+        stale.noteControlListOpen(true)
+        let beforeDismiss = stale.controlListDismissToken
+        stale.dismissControlList()
+        expect(
+            stale.isControlListOpen && stale.controlListDismissToken != beforeDismiss,
+            "extension commands still signal mounted pickers via controlListDismissToken")
+
         let chatted = searchingLauncher()
         chatted.push(mode: .ai)
         chatted.query = "why is the sky blue"

@@ -40,8 +40,7 @@ struct CustomQuickActionEditorPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
             SettingsEditorHeader(
-                title: existing == nil ? "New Quick Action" : "Edit \(existing?.name ?? "")",
-                subtitle: "szcast sends your selected text to the model with these instructions."
+                title: existing == nil ? "New Quick Action" : "Edit \(existing?.name ?? "")"
             )
 
             HStack(alignment: .bottom, spacing: Theme.Spacing.lg) {
@@ -130,6 +129,12 @@ struct CustomQuickActionEditorPanel: View {
             TextEditor(text: $instructions)
                 .font(.body)
                 .settingsEditorTextArea(height: Theme.Size.editorTextHeight * 2)
+                .help(
+                    """
+                    szcast tells the model to return only the transformed text. You can use dynamic \
+                    placeholders like {selection}, {clipboard}, {date}, and {argument}.
+                    """
+                )
                 .overlay(alignment: .topLeading) {
                     if instructions.isEmpty {
                         Text(Self.placeholder)
@@ -138,14 +143,9 @@ struct CustomQuickActionEditorPanel: View {
                             .allowsHitTesting(false)
                     }
                 }
-            Text(
-                """
-                szcast tells the model to return only the transformed text. You can use dynamic \
-                placeholders like {selection}, {clipboard}, {date}, and {argument}.
-                """
-            )
-            .font(.caption)
-            .foregroundStyle(DashboardPalette.muted)
+            Text("Placeholders: {selection}, {clipboard}, {date}, {argument}.")
+                .font(.caption)
+                .foregroundStyle(DashboardPalette.muted)
         }
     }
 

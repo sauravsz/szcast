@@ -10,10 +10,7 @@ struct WidgetsSettingsView: View {
     var body: some View {
         let _ = settings.appThemePreset
         DashboardSettingsPage(tab: .widgets) {
-            DashboardPageHeader(
-                "Widgets",
-                subtitle: "Pin up to four live cards above Root Search when the search bar is empty."
-            )
+            DashboardPageHeader("Widgets")
 
             DashboardSettingsCard(
                 anchor: .widgetsWidgets,
@@ -25,13 +22,6 @@ struct WidgetsSettingsView: View {
                     SettingsRowTitle(.widgetsWidgets, "Show widgets")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(
-                        store.slots.isEmpty
-                            ? "Add a widget below to show it in Root Search. Your layout stays saved when hidden."
-                            : "Display your widgets above Root Search results. Turning this off keeps your layout saved."
-                    )
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle(
                         "",
@@ -45,6 +35,7 @@ struct WidgetsSettingsView: View {
                     .tint(DashboardPalette.switchTint)
                     .disabled(store.slots.isEmpty)
                 }
+                .help("Layout stays saved when turned off.")
                 .settingsEnabled(!store.slots.isEmpty)
 
                 DashboardDivider()
@@ -53,13 +44,11 @@ struct WidgetsSettingsView: View {
                     SettingsRowTitle(.widgetsWidgets, "Manage Widgets")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(
-                        store.slots.isEmpty
-                            ? "Add built-in or extension widgets, resize cards, and configure preferences."
-                            : activeSummary
-                    )
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
+                    if !store.slots.isEmpty {
+                        Text(activeSummary)
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                    }
                 } control: {
                     Button("Manage…") {
                         initialConfigureWidgetID = nil

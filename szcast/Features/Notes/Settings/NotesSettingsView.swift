@@ -7,15 +7,11 @@ struct NotesSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         DashboardSettingsPage(tab: .notes) {
-            DashboardPageHeader(
-                "Notes",
-                subtitle: "Plain Markdown scratchpad in a floating panel."
-            )
+            DashboardPageHeader("Notes")
 
             DashboardFeatureSwitchCard(
                 anchor: .notesNotes,
                 enableTitle: "Enable Notes",
-                enableSubtitle: "Plain Markdown in a floating editor.",
                 isEnabled: $settings.notesEnabled
             )
 
@@ -24,12 +20,13 @@ struct NotesSettingsView: View {
                     SettingsRowTitle(.notesOptions, "Font Size")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("\(Int(settings.notesFontSize)) pt (default: 15 pt)")
+                    Text("\(Int(settings.notesFontSize)) pt")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Stepper("", value: $settings.notesFontSize, in: 11...28, step: 1)
                         .labelsHidden()
+                        .help("Default: 15 pt")
                 }
                 .settingsEnabled(settings.notesEnabled)
 
@@ -53,14 +50,12 @@ struct NotesSettingsView: View {
                     SettingsRowTitle(.notesOptions, "Show in Menu Bar")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Right-click the icon to create or search notes.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $settings.notesShowsInMenuBar)
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
+                        .help("Right-click the icon to create or search notes.")
                 }
                 .settingsEnabled(settings.notesEnabled)
 

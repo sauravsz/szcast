@@ -396,7 +396,6 @@ struct NotetakerPreferencesForm: View {
             DashboardFeatureSwitchCard(
                 anchor: .notetakerNotetaker,
                 enableTitle: "Enable Notetaker",
-                enableSubtitle: "Record meetings locally without bots, capture system audio, and generate notes.",
                 isEnabled: $bSettings.notetakerEnabled
             )
 
@@ -433,14 +432,10 @@ struct NotetakerPreferencesForm: View {
                     DashboardDivider()
 
                     HStack(spacing: Theme.Spacing.md) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Groq API key (Primary)")
-                                .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                                .foregroundStyle(DashboardPalette.ink)
-                            Text("Stored securely in macOS Keychain.")
-                                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                                .foregroundStyle(DashboardPalette.muted)
-                        }
+                        Text("Groq API key (Primary)")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
+                            .help("Stored securely in macOS Keychain.")
                         Spacer()
                         SecureField("gsk_...", text: $bSettings.groqAPIKey)
                             .dashboardTextInput(compact: true)
@@ -454,9 +449,7 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerAI, "Use fallback AI providers")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Uses Groq as primary and falls back to enabled szcast AI providers if Groq is unset or fails.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
+                        .help("Falls back to enabled szcast AI providers when Groq is unset or fails.")
                 } control: {
                     Toggle("", isOn: $bSettings.notetakerUseFallbackProviders)
                         .labelsHidden()
@@ -470,9 +463,6 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerAI, "Default template")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Template applied automatically after recording stops.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $bSettings.notetakerDefaultTemplateID) {
                         ForEach(meetingNotetaker.templateStore.allTemplates) { template in
@@ -489,9 +479,7 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerAI, "Summary synthesis style")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text(settings.notetakerAutonomy.summary)
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
+                        .help(settings.notetakerAutonomy.summary)
                 } control: {
                     Picker("", selection: $bSettings.notetakerAutonomy) {
                         ForEach(MeetingAIAutonomy.allCases) { mode in
@@ -508,9 +496,7 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerDetection, "Automatically detect calls")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Detects active mic usage in Zoom, Meet, Teams, Slack, FaceTime, Discord, and browsers.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
+                        .help("Zoom, Meet, Teams, Slack, FaceTime, Discord, and browsers.")
                 } control: {
                     Toggle("", isOn: $bSettings.notetakerDetectCalls)
                         .labelsHidden()
@@ -524,9 +510,6 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerDetection, "Start Notetaker automatically")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Begins recording automatically as soon as an eligible call is detected.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $bSettings.notetakerAutoStartOnCall)
                         .labelsHidden()
@@ -541,9 +524,6 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerDetection, "Stop Notetaker when call ends")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Automatically stops recording and summarizes when the external call closes.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $bSettings.notetakerStopWhenCallEnds)
                         .labelsHidden()
@@ -558,9 +538,6 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerDetection, "Maximum recording length")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Caps forgotten background recordings automatically.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Picker("", selection: $bSettings.notetakerMaxDuration) {
                         ForEach(NotetakerMaxDuration.allCases) { duration in
@@ -578,9 +555,7 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerRecording, "Capture system audio")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Uses macOS CoreAudio Process Tap (no Screen Recording permission) for remote \"Others\" track.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
+                        .help("No Screen Recording permission needed.")
                 } control: {
                     Toggle("", isOn: $bSettings.dictationMeetingCapturesSystemAudio)
                         .labelsHidden()
@@ -594,9 +569,6 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerRecording, "Start meetings muted")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Starts recording with microphone muted until you unmute.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
                 } control: {
                     Toggle("", isOn: $bSettings.dictationMeetingStartMuted)
                         .labelsHidden()
@@ -611,9 +583,7 @@ struct NotetakerPreferencesForm: View {
                     SettingsRowTitle(.notetakerImport, "Import transcripts & media")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Import Markdown, TXT, SRT/VTT, audio/video files, or install szcast-cli.")
-                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                        .foregroundStyle(DashboardPalette.muted)
+                        .help("Markdown, TXT, SRT/VTT, audio/video files.")
                 } control: {
                     HStack(spacing: 8) {
                         Button("Import Transcript…") {

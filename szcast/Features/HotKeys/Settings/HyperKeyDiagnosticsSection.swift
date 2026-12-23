@@ -51,35 +51,26 @@ struct HyperKeyDiagnosticsSection: View {
                     }
                 }
                 DashboardDivider()
-                SettingsRow(
-                    title: String(localized: "Conflicting Apps"),
-                    subtitle: String(localized: "Apps running now that also remap keys."),
-                    alignment: .top
-                ) {
+                SettingsRow(title: String(localized: "Conflicting Apps"), alignment: .top) {
                     DiagnosticList(items: conflictItems, empty: (String(localized: "None"), DiagnosticTone.valid))
                 }
+                .help(String(localized: "Running apps that also remap keys."))
                 if let takeover = diagnostics.takeover {
                     DashboardDivider()
                     SettingsRow(
                         title: String(localized: "Remapped by Another App"),
-                        subtitle: String(
-                            localized:
-                                "Caps Lock goes elsewhere on these keyboards, so another app's Hyper Key runs."),
+                        subtitle: String(localized: "Another app remaps Caps Lock here."),
                         subtitleLineLimit: 2, alignment: .top
                     ) {
                         DiagnosticList(items: takeover.keyboards.map { ($0, DiagnosticTone.invalid) }, empty: nil)
                     }
                 }
                 DashboardDivider()
-                SettingsRow(
-                    title: String(localized: "Apps Changing Keys"),
-                    subtitle: String(
-                        localized: "Other apps that rewrite keystrokes. A slow one delays all typing."),
-                    subtitleLineLimit: 2, alignment: .top
-                ) {
+                SettingsRow(title: String(localized: "Apps Changing Keys"), alignment: .top) {
                     DiagnosticList(
                         items: keyboardTapItems, empty: (String(localized: "None"), DiagnosticTone.valid))
                 }
+                .help(String(localized: "Other apps rewriting keystrokes; slow ones delay typing."))
                 DashboardDivider()
                 SettingsRow(
                     title: String(localized: "Karabiner Conflict"), subtitle: karabinerDetail,
@@ -94,10 +85,7 @@ struct HyperKeyDiagnosticsSection: View {
                     DashboardDivider()
                     SettingsRow(
                         title: String(localized: "Caps Lock Mapping Conflicts"),
-                        subtitle: String(
-                            localized: """
-                                Modifier Keys in System Settings remaps Caps Lock, which blocks the Hyper Key.
-                                """),
+                        subtitle: String(localized: "Modifier Keys remaps Caps Lock."),
                         subtitleLineLimit: 2, alignment: .top
                     ) {
                         VStack(alignment: .trailing, spacing: Theme.Spacing.xs) {
@@ -114,10 +102,10 @@ struct HyperKeyDiagnosticsSection: View {
         }
     }
 
-    private var karabinerDetail: String {
+    private var karabinerDetail: String? {
         let keyboards = diagnostics.karabinerVirtualKeyboards
         return keyboards.isEmpty
-            ? String(localized: "No Karabiner keyboard found.")
+            ? nil
             : String(localized: "Karabiner keyboards: \(keyboards.joined(separator: ", "))")
     }
 
