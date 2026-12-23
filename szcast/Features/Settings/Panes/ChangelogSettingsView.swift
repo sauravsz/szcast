@@ -41,10 +41,68 @@ struct ChangelogRelease: Identifiable, Sendable {
 enum ChangelogData {
     static let releases: [ChangelogRelease] = [
         ChangelogRelease(
+            id: "2.0.5",
+            version: "2.0.5",
+            date: "December 23, 2026",
+            isLatest: true,
+            bannerImageName: nil,
+            summary:
+                "Wrapped 2026 recap and wallpapers, snippet imports from macOS and Alfred, "
+                + "Suggested Hotkeys, instant push-to-talk, a revamped Model Library, "
+                + "and calmer Settings with steadier dictation and paste handling.",
+            categories: [
+                ChangelogCategory(
+                    name: "New Features",
+                    icon: "sparkles",
+                    items: [
+                        "szcast Wrapped 2026 summarizes your year on this Mac and exports "
+                            + "2880x1800 Dark or Light wallpapers you can set directly on your desktop.",
+                        "Import macOS Text Replacements and Alfred snippets straight into Snippets, "
+                            + "skipping duplicates before you confirm.",
+                        "Suggested Hotkeys in Settings highlights your most-used unbound apps "
+                            + "and commands based on real local usage.",
+                        "Cmd+click a parent task in Notes to toggle all nested subtasks in one undoable step.",
+                        "Added an optional compact-mode Widgets view, 32 new Quicklink/Command icons, "
+                            + "and fractional custom window sizes."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Design, Settings & Shortcuts",
+                    icon: "slider.horizontal.3",
+                    items: [
+                        "Added a full Light theme for the fun us preset and refreshed Model Library "
+                            + "into clean grouped voice, text, and API key lists.",
+                        "Trimmed redundant helper text across Settings for faster scanning.",
+                        "Push-to-talk on Fn starts immediately on press while keeping Fn chords "
+                            + "and double-tap-to-lock safe.",
+                        "Pressing Escape in File Search, Snippet Search, or other top-level screens "
+                            + "clears search first and returns cleanly to the blank Command+Space bar.",
+                        "Expanded VoiceOver labels across 19 Dictation and Notetaker text fields."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Dictation, Reliability & AI",
+                    icon: "waveform.and.mic",
+                    items: [
+                        "Removed SraVaani 1.0, Hinglish Apex, Banglish Apex, and Indic Romanization; "
+                            + "8 GB Macs default to Parakeet Redux while keeping existing selections.",
+                        "Shared AI Response length (Concise, Balanced, Detailed) across Quick AI "
+                            + "and AI Chat, defaulting to Concise.",
+                        "Redesigned the Dictation Dashboard around Total Words Spoken with earlier "
+                            + "Voice Profile milestones and steadier archetype switching.",
+                        "Kept dictated word lists intact across updates, preserved case after dash "
+                            + "list markers, kept case-twin CSV aliases, and guarded warm-ups during model removal.",
+                        "Waited briefly for held Shift/Cmd/Option/Control keys before pasting dictated text "
+                            + "and moved running-app matching off the main thread."
+                    ]
+                )
+            ]
+        ),
+        ChangelogRelease(
             id: "2.0.4",
             version: "2.0.4",
             date: "December 23, 2026",
-            isLatest: true,
+            isLatest: false,
             bannerImageName: nil,
             summary:
                 "Faster palette and emoji switching, safer note and clipboard handling, "

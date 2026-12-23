@@ -242,8 +242,8 @@ enum CustomWordsCSV {
             }
             for alias in row.aliases {
                 let clean = alias.trimmingCharacters(in: .whitespacesAndNewlines)
-                let aKey = clean.lowercased()
-                if !clean.isEmpty, aKey != key, entry.aliasKeys.insert(aKey).inserted {
+                // Keep case twins (e.g. "twist" and "Twist"); drop only exact trimmed repeats.
+                if !clean.isEmpty, clean != entry.canonical, entry.aliasKeys.insert(clean).inserted {
                     entry.aliases.append(clean)
                 }
             }

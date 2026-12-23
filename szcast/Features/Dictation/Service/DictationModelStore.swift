@@ -305,6 +305,13 @@ final class DictationModelStore {
         removing = model
         defer { removing = nil }
         if loadedModel == model || isPrewarming { await release() }
+        // Cancel any pending prewarm targeting this model before deleting files from disk.
+        if prewarmTask != nil {
+            prewarmID = UUID()
+            prewarmTask?.cancel()
+            prewarmTask = nil
+            isPrewarming = false
+        }
         if customDirectories[model] != nil {
             setCustomDirectory(nil, for: model)
         }
@@ -542,7 +549,7 @@ final class DictationModelStore {
 
     func prewarm(_ model: DictationModel) {
         invalidateReleaseSchedule()
-        guard !isTerminated, isInstalled(model), !transcribing else { return }
+        guard !isTerminated, removing != model, isInstalled(model), !transcribing else { return }
         if loadedModel == model, let worker = self.worker, worker.isRunning {
             isPrewarming = false
             scheduleRelease()
@@ -567,6 +574,8 @@ final class DictationModelStore {
             guard let self,
                 self.prewarmID == id,
                 !self.isTerminated,
+                self.removing != model,
+                self.isInstalled(model),
                 !self.transcribing,
                 !Task.isCancelled
             else {
@@ -586,7 +595,13 @@ final class DictationModelStore {
                 if let activeStop = self.releasingTask {
                     await activeStop.value
                 }
-                guard self.prewarmID == id, !self.isTerminated, !self.transcribing, !Task.isCancelled else {
+                guard self.prewarmID == id,
+                    !self.isTerminated,
+                    self.removing != model,
+                    self.isInstalled(model),
+                    !self.transcribing,
+                    !Task.isCancelled
+                else {
                     return
                 }
                 let worker = try self.getOrMakeWorker()
@@ -603,11 +618,16 @@ final class DictationModelStore {
                         guard let self,
                             self.prewarmID == id,
                             !self.isTerminated,
+                            self.removing != model,
+                            self.isInstalled(model),
                             self.worker === worker
                         else { return }
                         self.loadedModel = model
                     }
-                    if self.prewarmID == id, !self.isTerminated, self.worker === worker {
+                    if self.prewarmID == id, !self.isTerminated,
+                        self.removing != model, self.isInstalled(model),
+                        self.worker === worker
+                    {
                         self.loadedModel = model
                     }
                 }

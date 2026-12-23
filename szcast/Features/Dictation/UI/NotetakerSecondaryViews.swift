@@ -197,6 +197,7 @@ struct NotetakerAskAllView: View {
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Ask anything across your meeting history…", text: $query)
                     .dashboardTextInput()
+                    .accessibilityLabel("Ask anything across your meeting history…")
                     .onSubmit {
                         let q = query
                         query = ""
@@ -341,12 +342,16 @@ struct CustomTemplateEditorSheet: View {
 
             TextField("Template name (e.g. Weekly Product Sync)", text: $name)
                 .dashboardTextInput()
+                .accessibilityLabel("Template name (e.g. Weekly Product Sync)")
             TextField("Short description", text: $summary)
                 .dashboardTextInput()
+                .accessibilityLabel("Short description")
             TextField("Sections (comma-separated)", text: $sectionsText)
                 .dashboardTextInput()
+                .accessibilityLabel("Sections (comma-separated)")
             TextField("AI formatting instructions", text: $guidance)
                 .dashboardTextInput()
+                .accessibilityLabel("AI formatting instructions")
 
             HStack {
                 Spacer()

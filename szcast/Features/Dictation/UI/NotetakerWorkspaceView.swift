@@ -614,6 +614,7 @@ struct NotetakerDetailWorkspaceView: View {
                 TextField("Title", text: $editableTitle, onCommit: {
                     coordinator.updateTitle(editableTitle, for: record)
                 })
+                .accessibilityLabel("Title")
                 .font(.title3.weight(.semibold))
                 .textFieldStyle(.plain)
 
@@ -760,9 +761,11 @@ struct NotetakerDetailWorkspaceView: View {
         HStack(spacing: Theme.Spacing.md) {
             TextField("Find…", text: $coordinator.findQuery)
                 .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Find…")
                 .frame(maxWidth: 160)
             TextField("Replace with…", text: $coordinator.replaceQuery)
                 .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Replace with…")
                 .frame(maxWidth: 160)
             Toggle("Aa", isOn: $coordinator.findCaseSensitive)
                 .toggleStyle(.button)
@@ -1180,6 +1183,7 @@ struct NotetakerDetailWorkspaceView: View {
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Ask anything about this meeting…", text: $questionInput)
                     .textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Ask anything about this meeting…")
                     .onSubmit {
                         let q = questionInput
                         questionInput = ""

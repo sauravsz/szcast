@@ -492,6 +492,24 @@ enum Paster {
                 completion(.fallback(.standard))
                 return
             }
+            let modifiersClear = await waitForModifiersReleased(isValid: {
+                canContinue() && !Task.isCancelled
+                    && NSPasteboard.general.changeCount == stamp.expectedChangeCount
+            })
+            guard canContinue(), !Task.isCancelled else {
+                restorePendingPaste(stamp)
+                return
+            }
+            guard NSPasteboard.general.changeCount == stamp.expectedChangeCount else {
+                discardPendingRestore(stamp)
+                completion(.fallback(.suppressedByNewerWrite))
+                return
+            }
+            guard modifiersClear else {
+                discardPendingRestore(stamp)
+                completion(.fallback(.standard))
+                return
+            }
             postCommandV(toPid: app.processIdentifier)
             let delay = max(pasteboardRestoreDelay(for: bundleID), pressReturnAfter ? 0.24 : 0.0)
             await finishPostedPaste(stamp: stamp, delay: delay) {
@@ -519,6 +537,22 @@ enum Paster {
                 completion(.pasted)
             }
         }
+    }
+
+    /// Waits briefly for held Shift/Cmd/Option/Control keys to release so automatic paste never fires a modified chord.
+    @MainActor
+    private static func waitForModifiersReleased(
+        maxWait: Duration = .milliseconds(1_200),
+        isValid: @MainActor () -> Bool
+    ) async -> Bool {
+        let heldMask: CGEventFlags = [.maskShift, .maskCommand, .maskAlternate, .maskControl]
+        let clock = ContinuousClock()
+        let deadline = clock.now + maxWait
+        while !CGEventSource.flagsState(.combinedSessionState).intersection(heldMask).isEmpty {
+            guard isValid(), clock.now < deadline else { return false }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return isValid()
     }
 
     /// String counterpart of `paste`, marker-stamped so transient pastes do not enter clipboard managers.

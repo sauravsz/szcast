@@ -888,9 +888,11 @@ struct DictationSettingsView: View {
 
             TextField("Canonical Word (e.g. AngularJS)", text: $newWordCanonical)
                 .dashboardTextInput()
+                .accessibilityLabel("Canonical Word (e.g. AngularJS)")
 
             TextField("Aliases comma-separated (e.g. angularge, ingiolarge)", text: $newWordAliases)
                 .dashboardTextInput()
+                .accessibilityLabel("Aliases comma-separated (e.g. angularge, ingiolarge)")
 
             Picker("Category", selection: $newWordCategory) {
                 Text("General").tag("general")
@@ -978,6 +980,7 @@ struct DictationSettingsView: View {
 
             TextField("Spoken Keyword (e.g. my email)", text: $newSnippetKeyword)
                 .dashboardTextInput()
+                .accessibilityLabel("Spoken Keyword (e.g. my email)")
 
             TextEditor(text: $newSnippetExpansion)
                 .font(.body)
@@ -1052,6 +1055,7 @@ struct DictationSettingsView: View {
 
             TextField("Search blocked words…", text: $blockedSearchQuery)
                 .dashboardTextInput()
+                .accessibilityLabel("Search blocked words…")
 
             if filtered.isEmpty {
                 VStack(spacing: 6) {

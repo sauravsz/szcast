@@ -198,6 +198,7 @@ struct WordAtlasSection: View {
 
                 if learned.count > 6 {
                     TextField("Filter auto-learned words…", text: $autoLearnedSearchQuery)
+                        .accessibilityLabel("Filter auto-learned words…")
                         .dashboardTextInput()
                 }
 
@@ -313,6 +314,7 @@ struct WordAtlasSection: View {
 
                 TextField("Filter discovered words…", text: $repoSearchQuery)
                     .dashboardTextInput()
+                    .accessibilityLabel("Filter discovered words…")
                     .onChange(of: repoSearchQuery) { _, _ in
                         repositoryDisplayLimit = 100
                     }

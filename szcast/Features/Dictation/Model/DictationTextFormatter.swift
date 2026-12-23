@@ -1333,8 +1333,10 @@ enum DictationTextFormatter {
             }
         }
 
-        let lowercasedMidSentence = adaptCapitalization && shouldLowercaseMidSentence(text: text, context: context)
-        if let first = text.firstIndex(where: \.isLetter) {
+        let afterDashListMarker = context.map { Self.isAfterDashListMarker($0.currentLinePrefix) } ?? false
+        let lowercasedMidSentence = adaptCapitalization && !afterDashListMarker
+            && shouldLowercaseMidSentence(text: text, context: context)
+        if !afterDashListMarker, let first = text.firstIndex(where: \.isLetter) {
             let word = text[first...].prefix { $0.isLetter }
             // Keep the recovered spelling of iOS, GitHub and acronyms even at a caret after a comma.
             if !word.dropFirst().contains(where: \.isUppercase) {
@@ -1380,6 +1382,27 @@ enum DictationTextFormatter {
         if ".!?\n".contains(last) { return false }
         // Only lowercase after mid-clause separators (comma/semicolon) so existing caret word/paren insertion keeps expected casing.
         return last == "," || last == ";"
+    }
+
+    /// True when the current line ends with a typed dash list marker (`- ` or indented `- `).
+    static func isAfterDashListMarker(_ currentLinePrefix: String) -> Bool {
+        let isGap: (Character) -> Bool = { $0 == " " || $0 == "\t" }
+        var index = currentLinePrefix.endIndex
+        var sawGap = false
+        while index > currentLinePrefix.startIndex,
+              isGap(currentLinePrefix[currentLinePrefix.index(before: index)])
+        {
+            index = currentLinePrefix.index(before: index)
+            sawGap = true
+        }
+        guard sawGap, index > currentLinePrefix.startIndex else { return false }
+        index = currentLinePrefix.index(before: index)
+        guard currentLinePrefix[index] == "-" else { return false }
+        while index > currentLinePrefix.startIndex {
+            index = currentLinePrefix.index(before: index)
+            guard isGap(currentLinePrefix[index]) else { return false }
+        }
+        return true
     }
 
     // MARK: - Code, Obsidian Markdown & Standalone Voice Meta-Commands

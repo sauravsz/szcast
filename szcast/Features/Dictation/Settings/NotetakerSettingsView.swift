@@ -339,6 +339,7 @@ struct NotetakerSettingsView: View {
             HStack(spacing: Theme.Spacing.md) {
                 TextField("https://youtube.com/... or https://podcasts.apple.com/...", text: $urlInput)
                     .dashboardTextInput(compact: true)
+                    .accessibilityLabel("https://youtube.com/... or https://podcasts.apple.com/...")
                     .onSubmit {
                         coordinator.ingestURLString(urlInput)
                         urlInput = ""
@@ -360,6 +361,7 @@ struct NotetakerSettingsView: View {
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Search shows or episodes…", text: $coordinator.podcastQuery)
                     .dashboardTextInput(compact: true)
+                    .accessibilityLabel("Search shows or episodes…")
                     .onSubmit { coordinator.runPodcastSearch() }
                 Button("Search") { coordinator.runPodcastSearch() }
                     .buttonStyle(.brandSecondary(compact: true))
@@ -403,6 +405,7 @@ struct NotetakerSettingsView: View {
             SettingsEditorHeader(title: "Rename Speaker \"\(oldName)\"")
             TextField("Speaker name", text: $speakerNewName)
                 .dashboardTextInput(compact: true)
+                .accessibilityLabel("Speaker name")
             DashboardDivider()
             HStack {
                 Spacer()
@@ -610,6 +613,7 @@ private struct FlowUnderlineTabBar: View {
                         .foregroundStyle(.secondary)
                     TextField("Search notes…", text: $searchQuery)
                         .textFieldStyle(.plain)
+                        .accessibilityLabel("Search notes…")
                         .dashboardFont(size: 12.5)
                         .frame(width: 170)
                         .focused($searchFocused)

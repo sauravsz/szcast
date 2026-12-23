@@ -643,6 +643,10 @@ struct DictationTest {
         )
         check(
             DictationTextFormatter.format("- first item", context: Context(before: "- existing\n- ", after: "")),
+            "first item"
+        )
+        check(
+            DictationTextFormatter.format("- First item", context: Context(before: "- existing\n- ", after: "")),
             "First item"
         )
         check(
@@ -1330,6 +1334,11 @@ struct DictationTest {
         assertTrue(
             parsedBack?.first(where: { $0.canonical == "Kubernetes, Inc." })?.category == "brand",
             "CustomWordsCSV preserves quoted canonical with comma and category"
+        )
+        let twinParsed = try? CustomWordsCSV.parse("word,replacement\ntwist,Target\nTwist,Target\ntwist,Target\n")
+        assertTrue(
+            twinParsed?.first?.aliases == ["twist", "Twist"],
+            "CustomWordsCSV keeps case-twin aliases and drops exact repeats"
         )
         let semiParsed = try? CustomWordsCSV.parse("word;replacement;category\npg;PostgreSQL;tech\n")
         assertTrue(
