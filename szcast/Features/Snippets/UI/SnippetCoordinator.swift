@@ -162,20 +162,63 @@ final class SnippetCoordinator {
 
     /// A link's batch, written only once the reader agrees; copies already here are skipped.
     func importSnippets(offered incoming: [Snippet]) async {
+        await importExternalSnippets(incoming, sourceLabel: String(localized: "a link"))
+    }
+
+    func importSystemTextReplacements() async {
+        guard settings.snippetsEnabled else { return }
+        let items = TextReplacementSnippetImport.loadFromSystem()
+        guard !items.isEmpty else {
+            core.showMessage(String(localized: "No macOS Text Replacements found"), tone: .neutral)
+            return
+        }
+        await importExternalSnippets(items, sourceLabel: String(localized: "macOS Text Replacements"))
+    }
+
+    func importAlfredSnippets() async {
+        guard settings.snippetsEnabled else { return }
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Import Alfred Snippets")
+        panel.prompt = String(localized: "Import")
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let items: [Snippet]
+        do {
+            items = try await Task.detached(priority: .userInitiated) {
+                try AlfredSnippetImport.parseURL(url)
+            }.value
+        } catch {
+            await core.showNotice(
+                title: String(localized: "Import Failed"), message: error.localizedDescription,
+                symbol: "curlybraces", tone: .danger)
+            return
+        }
+        guard !items.isEmpty else {
+            core.showMessage(String(localized: "No Alfred snippets found"), tone: .neutral)
+            return
+        }
+        await importExternalSnippets(items, sourceLabel: String(localized: "Alfred"))
+    }
+
+    private func importExternalSnippets(_ incoming: [Snippet], sourceLabel: String) async {
         guard settings.snippetsEnabled, !incoming.isEmpty else { return }
-        guard
-            await core.confirm(
-                title: String(localized: "Add \(incoming.count) snippets from a link?"),
-                message: ListFormatter.localizedString(byJoining: incoming.map(\.name)),
-                symbol: "curlybraces", confirmTitle: String(localized: "Add"), tone: .neutral,
-                confirmRole: .standard)
-        else { return }
-        // Matched as a backup import matches, so the same link twice leaves no second copy.
+        // Matched as a backup import matches, so the same source twice leaves no second copy.
         let existing = Set(store.snippets.map { [$0.snippet.name, $0.snippet.text] })
         let fresh = incoming.filter { !existing.contains([$0.name, $0.text]) }
         guard !fresh.isEmpty else {
-            return core.showMessage(String(localized: "Nothing to Import"), tone: .neutral)
+            return core.showMessage(String(localized: "Nothing new to import"), tone: .neutral)
         }
+        let sample = ListFormatter.localizedString(byJoining: fresh.prefix(8).map(\.name))
+        guard
+            await core.confirm(
+                title: String(localized: "Add \(fresh.count) snippets from \(sourceLabel)?"),
+                message: sample,
+                symbol: "curlybraces", confirmTitle: String(localized: "Add"), tone: .neutral,
+                confirmRole: .standard)
+        else { return }
         do {
             let created = try await store.importSnippets(fresh)
             core.showMessage(String(localized: "Imported \(created.count) snippets."))

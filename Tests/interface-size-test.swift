@@ -90,6 +90,7 @@ struct InterfaceSizeTests {
             m.size.searchFieldMinWidth, Theme.Size.searchFieldMinWidth, "size.searchFieldMinWidth")
         expect(m.size.headerPadding, Theme.Size.headerPadding, "size.headerPadding")
         expect(m.size.compactHeight, Theme.Size.compactHeight, "size.compactHeight")
+        expect(m.size.widgetRowHeight, Theme.Size.widgetRowHeight, "size.widgetRowHeight")
         expect(m.size.bottomBarHeight, Theme.Size.bottomBarHeight, "size.bottomBarHeight")
         expect(m.size.textAreaUnit, Theme.Size.textAreaUnit, "size.textAreaUnit")
         expect(m.size.barButtonHeight, Theme.Size.barButtonHeight, "size.barButtonHeight")
@@ -319,6 +320,7 @@ struct InterfaceSizeTests {
             ("size.searchFieldMinWidth", m.size.searchFieldMinWidth),
             ("size.headerPadding", m.size.headerPadding),
             ("size.compactHeight", m.size.compactHeight),
+            ("size.widgetRowHeight", m.size.widgetRowHeight),
             ("size.bottomBarHeight", m.size.bottomBarHeight),
             ("size.textAreaUnit", m.size.textAreaUnit),
             ("size.barButtonHeight", m.size.barButtonHeight), ("size.rowIcon", m.size.rowIcon),

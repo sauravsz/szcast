@@ -4,6 +4,7 @@ struct WidgetsSettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
     @Environment(RootWidgetStore.self) private var store
+    @Environment(SettingsNavigationState.self) private var navigation
     @State private var managingWidgets = false
     @State private var initialConfigureWidgetID: String?
 
@@ -37,6 +38,10 @@ struct WidgetsSettingsView: View {
                 }
                 .help("Layout stays saved when turned off.")
                 .settingsEnabled(!store.slots.isEmpty)
+
+                DashboardDivider()
+
+                compactWidgetsRow
 
                 DashboardDivider()
 
@@ -80,6 +85,34 @@ struct WidgetsSettingsView: View {
             core.pendingConfigureWidgetID = nil
             managingWidgets = true
         }
+    }
+
+    private var compactWidgetsRow: some View {
+        @Bindable var settings = settings
+        return DashboardLabeledRow {
+            VStack(alignment: .leading, spacing: 2) {
+                SettingsRowTitle(.widgetsWidgets, "Show Widgets in Compact Mode")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                    .opacity(settings.compactMode ? 1 : 0.45)
+                if !settings.compactMode {
+                    Button("Enable Compact in Appearance") {
+                        navigation.select(
+                            .appearance,
+                            revealing: .row(.appearanceAppearance, String(localized: "Window mode")))
+                    }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                }
+            }
+        } control: {
+            Toggle("", isOn: $settings.showWidgetsInCompactMode)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .tint(DashboardPalette.switchTint)
+                .settingsEnabled(settings.compactMode)
+        }
+        .help("Replaces shortcut buttons while search is empty.")
     }
 
     private var activeSummary: String {

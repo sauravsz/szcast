@@ -18,6 +18,8 @@ struct BuiltInWidgetCardView: View {
     let isSelected: Bool
     let showSlotBadge: Bool
     let showItemBadges: Bool
+    var bottomLeadingRadius: CGFloat? = nil
+    var bottomTrailingRadius: CGFloat? = nil
     let onSetPage: (Int) -> Void
     let onConfigure: () -> Void
     let onActivateBuiltIn: () -> Void
@@ -59,12 +61,14 @@ struct BuiltInWidgetCardView: View {
             slotIndex: slotIndex,
             isSelected: isSelected,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onHeaderTap: onActivateBuiltIn
         ) { widthClass in
             if missing {
-                emptyActionPrompt(
-                    title: String(localized: "Set a default city"),
-                    buttonTitle: String(localized: "Configure"),
+                WidgetPlaceholder(
+                    status: .chooseCity,
+                    buttonTitle: String(localized: "Choose City"),
                     action: onConfigure)
             } else if let weather {
                 HStack(alignment: .center, spacing: metrics.spacing.md) {
@@ -111,10 +115,12 @@ struct BuiltInWidgetCardView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onActivateBuiltIn)
             } else {
-                emptyActionPrompt(
-                    title: String(localized: "Loading forecast…"),
-                    buttonTitle: String(localized: "Open Calculator"),
-                    action: onActivateBuiltIn)
+                WidgetPlaceholder(
+                    status: .loading(String(localized: "Weather")),
+                    buttonTitle: String(localized: "Refresh"),
+                    action: {
+                        _ = WeatherService.shared.resolveWidgetWeather(defaultCity: effectiveCity)
+                    })
             }
         }
     }
@@ -143,17 +149,19 @@ struct BuiltInWidgetCardView: View {
             currentPage: clampedPage,
             isSelected: isSelected,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onSelectPage: onSetPage,
             onHeaderTap: { core.calendarCoordinator.showSchedule() }
         ) { _ in
             if calendarStore.access != .granted {
-                emptyActionPrompt(
-                    title: String(localized: "Calendar access needed"),
+                WidgetPlaceholder(
+                    status: .calendarAccess,
                     buttonTitle: String(localized: "Enable"),
                     action: { core.calendarCoordinator.setCalendarEnabled(true) })
             } else if pageItems.isEmpty {
-                emptyActionPrompt(
-                    title: String(localized: "No upcoming events"),
+                WidgetPlaceholder(
+                    status: .noEvents,
                     buttonTitle: String(localized: "Open Schedule"),
                     action: { core.calendarCoordinator.showSchedule() })
             } else {
@@ -199,11 +207,13 @@ struct BuiltInWidgetCardView: View {
             slotIndex: slotIndex,
             isSelected: isSelected,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onHeaderTap: onActivateBuiltIn
         ) { widthClass in
             if calendarStore.access != .granted {
-                emptyActionPrompt(
-                    title: String(localized: "Calendar access needed"),
+                WidgetPlaceholder(
+                    status: .calendarAccess,
                     buttonTitle: String(localized: "Enable"),
                     action: { core.calendarCoordinator.setCalendarEnabled(true) })
             } else if let event = next {
@@ -248,9 +258,9 @@ struct BuiltInWidgetCardView: View {
                     core.calendarCoordinator.activateMeeting(id: event.id)
                 }
             } else {
-                emptyActionPrompt(
-                    title: String(localized: "Clear schedule ahead"),
-                    buttonTitle: String(localized: "Schedule"),
+                WidgetPlaceholder(
+                    status: .noEvents,
+                    buttonTitle: String(localized: "Open Schedule"),
                     action: { core.calendarCoordinator.showSchedule() })
             }
         }
@@ -267,6 +277,8 @@ struct BuiltInWidgetCardView: View {
             slotIndex: slotIndex,
             isSelected: isSelected,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onHeaderTap: { nowPlaying.openPlayerApp() }
         ) { widthClass in
             if let track {
@@ -320,8 +332,8 @@ struct BuiltInWidgetCardView: View {
                     }
                 }
             } else {
-                emptyActionPrompt(
-                    title: String(localized: "Nothing playing"),
+                WidgetPlaceholder(
+                    status: .idlePlayback,
                     buttonTitle: String(localized: "Open Music"),
                     action: { nowPlaying.openPlayerApp() })
             }
@@ -368,6 +380,8 @@ struct BuiltInWidgetCardView: View {
             slotIndex: slotIndex,
             isSelected: isSelected,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onHeaderTap: onActivateBuiltIn
         ) { _ in
             VStack(alignment: .leading, spacing: metrics.scaled(6)) {
@@ -431,6 +445,8 @@ struct BuiltInWidgetCardView: View {
             isSelected: isSelected,
             isDisabled: disabled,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onHeaderTap: disabled
                 ? {
                     core.settingsCoordinator.showSettings(
@@ -440,8 +456,8 @@ struct BuiltInWidgetCardView: View {
                 : onConfigure
         ) { widthClass in
             if disabled {
-                emptyActionPrompt(
-                    title: String(localized: "Turned off in Settings"),
+                WidgetPlaceholder(
+                    status: .flightOff,
                     buttonTitle: String(localized: "Enable"),
                     action: {
                         core.settingsCoordinator.showSettings(
@@ -449,9 +465,9 @@ struct BuiltInWidgetCardView: View {
                             revealing: .row(.generalCalculator, "Enable Flight Tracker"))
                     })
             } else if code.isEmpty {
-                emptyActionPrompt(
-                    title: String(localized: "No flight number set"),
-                    buttonTitle: String(localized: "Set Flight"),
+                WidgetPlaceholder(
+                    status: .noFlight,
+                    buttonTitle: String(localized: "Add Flight"),
                     action: onConfigure)
             } else if let flight {
                 VStack(alignment: .leading, spacing: metrics.scaled(5)) {
@@ -487,8 +503,8 @@ struct BuiltInWidgetCardView: View {
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onActivateBuiltIn)
             } else {
-                emptyActionPrompt(
-                    title: String(localized: "Tracking \(code)…"),
+                WidgetPlaceholder(
+                    status: .loading(String(localized: "Looking up flight…"), detail: code),
                     buttonTitle: String(localized: "Change"),
                     action: onConfigure)
             }
@@ -523,14 +539,16 @@ struct BuiltInWidgetCardView: View {
             currentPage: clampedPage,
             isSelected: isSelected,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onSelectPage: onSetPage,
             onHeaderTap: {
                 core.aiChatCoordinator.showWindow(captureSelection: false)
             }
         ) { _ in
             if pageItems.isEmpty {
-                emptyActionPrompt(
-                    title: String(localized: "No chats yet"),
+                WidgetPlaceholder(
+                    status: .noChats,
                     buttonTitle: String(localized: "New Chat"),
                     action: {
                         core.aiChatCoordinator.newChat()
@@ -629,12 +647,14 @@ struct BuiltInWidgetCardView: View {
             currentPage: clampedPage,
             isSelected: isSelected,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onSelectPage: onSetPage,
             onHeaderTap: { core.notesCoordinator.toggle() }
         ) { _ in
             if pageItems.isEmpty {
-                emptyActionPrompt(
-                    title: String(localized: "No notes yet"),
+                WidgetPlaceholder(
+                    status: .noNotes,
                     buttonTitle: String(localized: "New Note"),
                     action: { core.notesCoordinator.createNote() })
             } else {
@@ -666,25 +686,6 @@ struct BuiltInWidgetCardView: View {
         }
     }
 
-    // MARK: - Shared Empty Prompt
-
-    private func emptyActionPrompt(
-        title: String,
-        buttonTitle: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
-            Spacer(minLength: 0)
-            Text(title)
-                .font(.system(size: metrics.scaled(11.5)))
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .lineLimit(2)
-            Button(buttonTitle, action: action)
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-            Spacer(minLength: 0)
-        }
-    }
 }
 
 /// Leaf-isolated `TimelineView` so Now Playing updates only its progress bar every second while playing.

@@ -23,6 +23,7 @@ struct WidgetsTests {
         reorderingAndMovingPreservePreferences()
         visibleSlotsHideUnavailableWithoutMutatingStoredOrder()
         slotCodingRoundTrip()
+        widgetStatusIconsAndHelpText()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -139,5 +140,22 @@ struct WidgetsTests {
             return
         }
         expect(decoded == input, "Encoded and decoded WidgetSlot arrays match")
+    }
+
+    static func widgetStatusIconsAndHelpText() {
+        expect(WidgetStatus.idlePlayback.icon == .play, "Idle playback uses leading play symbol")
+        expect(WidgetStatus.loading("Weather").icon == .none, "Loading omits corner/play icon")
+        let cornerStatuses: [WidgetStatus] = [
+            .chooseCity, .noFlight, .flightOff, .calendarAccess, .noEvents,
+            .noNotes, .noChats, .noExtensionContent, .missingPreferences,
+            .retry("Weather unavailable")
+        ]
+        for status in cornerStatuses {
+            expect(status.icon == .corner, "\(status.title) uses corner icon semantics")
+        }
+        expect(
+            WidgetStatus.chooseCity.helpText == "Weather unavailable · Choose a city",
+            "Help text joins title and detail")
+        expect(WidgetStatus.noNotes.helpText == "No notes yet", "Help text omits nil detail")
     }
 }

@@ -5,7 +5,7 @@ import SwiftUI
 struct PermissionsSectionContent: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
-    @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted()
+    @State private var appControl = Permissions.appControlAccess()
     @State private var fullDiskAccess = Permissions.hasFullDiskAccess()
     @State private var calendarAccess = Permissions.calendarAccess()
     @State private var microphoneAccess = Permissions.microphoneAccess()
@@ -23,18 +23,24 @@ struct PermissionsSectionContent: View {
             DashboardAnchorHeader(anchor: .generalPermissions, trailingText: nil)
 
             LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
-                let isStuck = accessibilityTrusted && core.hotKeys.accessibilityStuck
+                let isAppControlGranted = appControl == .granted
+                let isStuck = appControl != .notGranted && core.hotKeys.accessibilityStuck
                 PermissionCard(
                     anchor: .generalPermissionsAccessibility,
                     title: "Accessibility",
+                    displayTitle: PrivacySettings.current.appControl,
                     subtitle: isStuck
                         ? "Shortcuts stopped responding even though Accessibility looks allowed. Tap Repair or toggle szcast off and on."
-                        : "Pasting & window management.",
-                    statusText: isStuck ? String(localized: "Needs repair") : accessibilityStatus.title,
-                    statusStyle: isStuck ? .amberSoft : (accessibilityTrusted ? .greenSoft : .amberSoft),
-                    isGranted: accessibilityTrusted && !isStuck,
-                    actionTitle: isStuck ? "Repair Access…" : (accessibilityTrusted ? "Open…" : "Grant Access…"),
-                    helpText: "Opens Privacy & Security › Accessibility.",
+                        : (appControl == .limited
+                            ? "Controls only selected apps."
+                            : "Pasting & window management."),
+                    statusText: isStuck ? String(localized: "Needs repair") : appControl.title.resolved(),
+                    statusStyle: isStuck ? .amberSoft : (isAppControlGranted ? .greenSoft : .amberSoft),
+                    isGranted: isAppControlGranted && !isStuck,
+                    actionTitle: isStuck
+                        ? "Repair Access…"
+                        : (appControl == .notGranted ? "Grant Access…" : "Open…"),
+                    helpText: "Opens Privacy & Security › \(Permissions.appControlName).",
                     action: {
                         if isStuck {
                             if !core.hotKeys.repairStuckHotKeyListener() {
@@ -58,8 +64,9 @@ struct PermissionsSectionContent: View {
                     statusText: fullDiskAccessStatus.title,
                     statusStyle: fullDiskAccess ? .greenSoft : .amberSoft,
                     isGranted: fullDiskAccess,
-                    actionTitle: fullDiskAccess ? "Open…" : "Grant Access…",
-                    helpText: "Opens Privacy & Security › Full Disk Access.",
+                    actionTitle: fullDiskAccess ? "Open…" : "Open Privacy Settings…",
+                    helpText: "Open Privacy & Security and select Full Disk Access.",
+                    footer: fullDiskAccessFooter,
                     action: { Permissions.openFullDiskAccessSettings() }
                 ) {
                     Image(systemName: "internaldrive.fill")
@@ -135,18 +142,17 @@ struct PermissionsSectionContent: View {
 
     private var calendarNeedsPrompt: Bool { calendarAccess == .notDetermined }
 
-    private var accessibilityStatus: (title: String, symbol: String, tint: Color) {
-        grantStatus(accessibilityTrusted)
-    }
-
     private var fullDiskAccessStatus: (title: String, symbol: String, tint: Color) {
-        grantStatus(fullDiskAccess)
-    }
-
-    private func grantStatus(_ granted: Bool) -> (title: String, symbol: String, tint: Color) {
-        granted
+        fullDiskAccess
             ? (String(localized: "Granted"), "checkmark.circle.fill", .green)
             : (String(localized: "Not granted"), "exclamationmark.triangle.fill", .orange)
+    }
+
+    private var fullDiskAccessFooter: LocalizedStringResource? {
+        if #available(macOS 27.3, *) {
+            return "Open Privacy & Security and select Full Disk Access."
+        }
+        return nil
     }
 
     private var calendarStatus: (title: String, symbol: String, tint: Color) {
@@ -172,16 +178,16 @@ struct PermissionsSectionContent: View {
         isRefreshing = true
         Task {
             defer { isRefreshing = false }
-            async let trustedTask = Permissions.checkAccessibilityTrustedAsync()
+            async let accessTask = Permissions.checkAppControlAccessAsync()
             async let diskTask = Permissions.checkFullDiskAccessAsync()
-            let (trusted, diskAccess) = await (trustedTask, diskTask)
-            if trusted != accessibilityTrusted { accessibilityTrusted = trusted }
+            let (access, diskAccess) = await (accessTask, diskTask)
+            if access != appControl { appControl = access }
             if diskAccess != fullDiskAccess {
                 fullDiskAccess = diskAccess
                 core.fileIndexer.refreshAccess()
             }
-            let access = Permissions.calendarAccess()
-            if access != calendarAccess { calendarAccess = access }
+            let calendar = Permissions.calendarAccess()
+            if calendar != calendarAccess { calendarAccess = calendar }
             let microphone = Permissions.microphoneAccess()
             if microphone != microphoneAccess { microphoneAccess = microphone }
         }
@@ -191,19 +197,21 @@ struct PermissionsSectionContent: View {
 private struct PermissionCard<Icon: View>: View {
     let anchor: SettingsAnchor
     let title: LocalizedStringResource
+    var displayTitle: LocalizedStringResource?
     var subtitle: LocalizedStringResource?
     let statusText: String
     let statusStyle: DashboardStatusBadge.Style
     let isGranted: Bool
     let actionTitle: LocalizedStringResource
     let helpText: LocalizedStringResource
+    var footer: LocalizedStringResource?
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
 
     @Environment(AppSettings.self) private var settings
 
     var body: some View {
-        DashboardSettingsCard(anchor: anchor, padding: 16, spacing: 14) {
+        DashboardSettingsCard(anchor: anchor, footer: footer, padding: 16, spacing: 14) {
             HStack(alignment: subtitle == nil ? .center : .top, spacing: 12) {
                 icon()
                     .padding(6)
@@ -212,7 +220,7 @@ private struct PermissionCard<Icon: View>: View {
                             .fill(DashboardPalette.surfaceSoft)
                     )
                 VStack(alignment: .leading, spacing: 3) {
-                    SettingsRowTitle(anchor, title)
+                    SettingsRowTitle(anchor, displayTitle ?? title)
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                     if let subtitle {

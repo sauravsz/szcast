@@ -69,13 +69,23 @@ final class FileSearchSession {
     }
 
     /// Re-runs the published request; Recent's kept rows follow even behind a typed query.
-    func refresh() {
-        if let request { enqueue(request) }
-        if request != .recent { refreshRecent() }
+    @discardableResult
+    func refresh(clearResults: Bool = false) -> Task<Void, Never> {
+        if clearResults {
+            recentStamp &+= 1
+            recent = nil
+            results = []
+        }
+        guard let request else { return refreshRecent() }
+        let search = enqueue(request)
+        guard request != .recent else { return search }
+        refreshRecent()
+        return search
     }
 
     /// Only the kept rows move, so a list on screen never shifts under the pointer.
-    func refreshRecent() {
+    @discardableResult
+    func refreshRecent() -> Task<Void, Never> {
         Task { [weak self] in await self?.run(.recent) }
     }
 
@@ -96,15 +106,18 @@ final class FileSearchSession {
         recent?.removeAll { $0.id == result.id }
     }
 
-    private func enqueue(_ request: Request) {
+    @discardableResult
+    private func enqueue(_ request: Request) -> Task<Void, Never> {
         revision &+= 1
         self.request = request
         state = .searching
         pending = (request, revision)
-        guard workerTask == nil else { return }
-        workerTask = Task { [weak self] in
+        if let workerTask { return workerTask }
+        let task = Task<Void, Never> { [weak self] in
             await self?.runWorker()
         }
+        workerTask = task
+        return task
     }
 
     private func runWorker() async {

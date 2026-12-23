@@ -20,6 +20,7 @@ enum NoteEditAction: Sendable, Equatable {
     case insertMathBlock
     case insertDivider
     case toggleTask(lineIndex: Int)
+    case toggleTaskWithChildren(lineIndex: Int)
     /// The `[] ` input rule.
     case typedSpace
     case pasteURL(String)

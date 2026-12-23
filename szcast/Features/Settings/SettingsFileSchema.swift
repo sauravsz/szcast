@@ -42,6 +42,7 @@ enum SettingsFileSchema {
         case .iconStyle: return bind(settings, \.iconStyle)
         case .interfaceSize: return bind(settings, \.interfaceSize)
         case .compactMode: return bind(settings, \.compactMode)
+        case .showWidgetsInCompactMode: return bind(settings, \.showWidgetsInCompactMode)
         case .compactBarCommands:
             return bind(settings, \.compactBarCommands) {
                 CommandID.validCompactBarCommands($0) ? $0 : nil

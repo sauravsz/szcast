@@ -79,6 +79,7 @@ struct MenuSearchTests {
         shortcutDecoding()
         await sessionWalk()
         await sessionWalkSuperseded()
+        await sessionWalkDropsRevokedAccess()
 
         print(failures == 0 ? "Menu search tests passed" : "\(failures) menu search tests failed")
         exit(failures == 0 ? 0 : 1)
@@ -521,5 +522,15 @@ struct MenuSearchTests {
             session.target == .searchable(name: "B")
                 && session.snapshot.map(\.title) == ["Walk 2"],
             "a superseded walk never publishes")
+    }
+
+    static func sessionWalkDropsRevokedAccess() async {
+        let probe = WalkProbe()
+        let session = MenuSearchSession(walkOperation: probe.walk)
+        session.startWalk(
+            target: .searchable(name: "TextEdit"), pid: 42, showsAppleMenu: true
+        ) { false }
+        await waitForReady(session)
+        expect(session.snapshot.isEmpty && session.filtered.isEmpty, "revoked walk drops snapshot")
     }
 }

@@ -3,14 +3,13 @@ import CoreAudio
 import Darwin
 import Synchronization
 
-struct SystemActionFeedback: Sendable {
-    let title: String
-    /// Set when there was nothing to do, so it reads as information, not a change.
-    let isNoOp: Bool
+enum SystemActionFeedback: Sendable {
+    case message(String, isNoOp: Bool = false)
+    case audio(Audio)
 
-    init(_ title: String, isNoOp: Bool = false) {
-        self.title = title
-        self.isNoOp = isNoOp
+    enum Audio: Equatable, Sendable {
+        case output(level: Double, muted: Bool)
+        case microphone(muted: Bool)
     }
 }
 
@@ -72,8 +71,7 @@ enum SystemActionRunner {
             let muted = try await Task.detached {
                 try await toggleMicrophoneMute()
             }.value
-            return SystemActionFeedback(
-                muted ? String(localized: "Microphone Muted") : String(localized: "Microphone Unmuted"))
+            return .audio(.microphone(muted: muted))
         case .volumeUp:
             try stepVolume(up: true)
         case .volumeDown:
@@ -108,12 +106,12 @@ enum SystemActionRunner {
                 """
             )
             let dark = result.flag
-            return SystemActionFeedback(
+            return .message(
                 dark ? String(localized: "Dark Appearance") : String(localized: "Light Appearance"))
         case .toggleStageManager:
             let on = try await toggleDefault(
                 domain: "com.apple.WindowManager", key: "GloballyEnabled")
-            return SystemActionFeedback(
+            return .message(
                 on ? String(localized: "Stage Manager On") : String(localized: "Stage Manager Off"))
         case .openTrash:
             let trash = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
@@ -126,16 +124,16 @@ enum SystemActionRunner {
                 try await runAppleScript("tell application \"Finder\" to count items of trash")
                 .number
             guard items > 0 else {
-                return SystemActionFeedback(String(localized: "Trash Is Already Empty"), isNoOp: true)
+                return .message(String(localized: "Trash Is Already Empty"), isNoOp: true)
             }
             try await runAppleScript("tell application \"Finder\" to empty trash")
-            return SystemActionFeedback(String(localized: "Trash Emptied"))
+            return .message(String(localized: "Trash Emptied"))
         case .ejectAllDisks:
             let ejected = try ejectAllDisks()
             guard ejected > 0 else {
-                return SystemActionFeedback(String(localized: "No Disks to Eject"), isNoOp: true)
+                return .message(String(localized: "No Disks to Eject"), isNoOp: true)
             }
-            return SystemActionFeedback(String(localized: "\(ejected) Disks Ejected"))
+            return .message(String(localized: "\(ejected) Disks Ejected"))
         case .toggleHiddenFiles:
             let shown = try await toggleDefault(
                 domain: "com.apple.finder", key: "AppleShowAllFiles")
@@ -143,7 +141,7 @@ enum SystemActionRunner {
             if output.status != 0 && output.status != 1 {
                 throw processFailure(output, executable: "killall")
             }
-            return SystemActionFeedback(
+            return .message(
                 shown ? String(localized: "Hidden Files Shown") : String(localized: "Hidden Files Hidden"))
         case .hideOtherApps:
             hideOtherApps(except: previousApp)
@@ -151,49 +149,49 @@ enum SystemActionRunner {
             let hidden = NSWorkspace.shared.runningApplications.filter(\.isHidden)
             for app in hidden { app.unhide() }
             guard !hidden.isEmpty else {
-                return SystemActionFeedback(String(localized: "Nothing Was Hidden"), isNoOp: true)
+                return .message(String(localized: "Nothing Was Hidden"), isNoOp: true)
             }
-            return SystemActionFeedback(String(localized: "All Apps Unhidden"))
+            return .message(String(localized: "All Apps Unhidden"))
         case .quitAllApps:
             for app in AppLauncher.quitAllTargets() { app.terminate() }
         case .dismissNotifications:
             let dismissed = try await dismissNotifications()
             guard dismissed > 0 else {
-                return SystemActionFeedback(String(localized: "No Notifications"), isNoOp: true)
+                return .message(String(localized: "No Notifications"), isNoOp: true)
             }
-            return SystemActionFeedback(String(localized: "Notifications Dismissed"))
+            return .message(String(localized: "Notifications Dismissed"))
         case .toggleBluetooth:
             let on = try await toggleBluetooth()
-            return SystemActionFeedback(
+            return .message(
                 on ? String(localized: "Bluetooth On") : String(localized: "Bluetooth Off"))
         case .switchAudioOutput:
             if let next = AudioDeviceService.shared.cycleNextOutputDevice() {
-                return SystemActionFeedback(String(localized: "Audio Output: \(next.name)"))
+                return .message(String(localized: "Audio Output: \(next.name)"))
             }
         case .switchAudioInput:
             if let next = AudioDeviceService.shared.cycleNextInputDevice() {
-                return SystemActionFeedback(String(localized: "Audio Input: \(next.name)"))
+                return .message(String(localized: "Audio Input: \(next.name)"))
             }
         case .brightnessUp:
             if let b = DisplayBrightnessService.shared.stepBrightness(by: 0.1) {
-                return SystemActionFeedback(String(localized: "Brightness: \(Int(b * 100))%"))
+                return .message(String(localized: "Brightness: \(Int(b * 100))%"))
             }
         case .brightnessDown:
             if let b = DisplayBrightnessService.shared.stepBrightness(by: -0.1) {
-                return SystemActionFeedback(String(localized: "Brightness: \(Int(b * 100))%"))
+                return .message(String(localized: "Brightness: \(Int(b * 100))%"))
             }
         case .brightness50:
             if DisplayBrightnessService.shared.setBrightness(0.5) {
-                return SystemActionFeedback(String(localized: "Brightness: 50%"))
+                return .message(String(localized: "Brightness: 50%"))
             }
         case .brightness100:
             if DisplayBrightnessService.shared.setBrightness(1.0) {
-                return SystemActionFeedback(String(localized: "Brightness: 100%"))
+                return .message(String(localized: "Brightness: 100%"))
             }
         case .cleanClipboardURL:
             guard let text = NSPasteboard.general.string(forType: .string),
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return SystemActionFeedback(String(localized: "Clipboard Is Empty"), isNoOp: true)
+                return .message(String(localized: "Clipboard Is Empty"), isNoOp: true)
             }
             let result = URLSanitizer.sanitize(text)
             if result.hasModifications {
@@ -201,33 +199,33 @@ enum SystemActionRunner {
                 NSPasteboard.general.setString(result.cleanURL, forType: .string)
                 let count = result.removedParameters.count
                 if result.wasUnwrapped {
-                    return SystemActionFeedback(String(localized: "URL Unwrapped & Cleaned"))
+                    return .message(String(localized: "URL Unwrapped & Cleaned"))
                 } else {
-                    return SystemActionFeedback(String(localized: "Cleaned \(count) Tracking Param\(count == 1 ? "" : "s")"))
+                    return .message(String(localized: "Cleaned \(count) Tracking Param\(count == 1 ? "" : "s")"))
                 }
             } else if URLSanitizer.containsURL(text) {
-                return SystemActionFeedback(String(localized: "URL Already Clean"), isNoOp: true)
+                return .message(String(localized: "URL Already Clean"), isNoOp: true)
             } else {
-                return SystemActionFeedback(String(localized: "No URL in Clipboard"), isNoOp: true)
+                return .message(String(localized: "No URL in Clipboard"), isNoOp: true)
             }
         case .displayTweaks:
             if let url = URL(string: "\(AppURLScheme.current)://settings/display-tweaks") {
                 NSWorkspace.shared.open(url)
             }
-            return SystemActionFeedback(String(localized: "Display Tweaks Opened"))
+            return .message(String(localized: "Display Tweaks Opened"))
         case .resetDisplayGamma:
             DisplayTweaksService.shared.restoreGamma()
             AppCore.shared.settings.displayTweaksEnabled = false
-            return SystemActionFeedback(String(localized: "Display Gamma Reset to Default"))
+            return .message(String(localized: "Display Gamma Reset to Default"))
         case .toggleDisplayMirroring:
             let mirrored = try toggleDisplayMirroring()
-            return SystemActionFeedback(
+            return .message(
                 mirrored ? String(localized: "Display Mirroring On") : String(localized: "Display Mirroring Off"))
         case .cleanKeyboard:
             guard AppCore.shared.settings.cleanKeyboardEnabled else { return nil }
             let stored = UserDefaults.standard.integer(forKey: "cleanKeyboard.defaultDuration")
             CleanKeyboardService.shared.startCleaning(duration: stored > 0 ? stored : 60)
-            return SystemActionFeedback(String(localized: "Clean Keyboard Activated"))
+            return .message(String(localized: "Clean Keyboard Activated"))
         }
         return nil
     }
@@ -260,8 +258,8 @@ enum SystemActionRunner {
     }
 
     /// What the HUD renders; without a mute control, zero level reads as muted.
-    static func outputState() throws -> (level: Float32, muted: Bool) {
-        let level = try currentVolume()
+    static func outputState() throws -> SystemActionFeedback.Audio {
+        let level = Double(try currentVolume())
         let device = try defaultOutputDevice()
         var address = muteAddress
         var muted: UInt32 = 0
@@ -269,9 +267,9 @@ enum SystemActionRunner {
         guard AudioObjectHasProperty(device, &address),
             AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muted) == noErr
         else {
-            return (level, level == 0)
+            return .output(level: level, muted: level == 0)
         }
-        return (level, muted != 0)
+        return .output(level: level, muted: muted != 0)
     }
 
     static func setVolume(_ requested: Float32) throws {

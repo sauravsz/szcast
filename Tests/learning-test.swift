@@ -212,8 +212,9 @@ struct LearningTests {
 
         let policy = FileSearchPolicy(
             scopes: [dir.path], ignorePatterns: [], includesHiddenFiles: false, homeDirectory: dir)
-        let roots = FileIndexCrawler.roots(of: policy)
-        let listings = FileIndexCrawler.Crawl(roots: roots, policy: policy).run(workers: 4)
+        guard let (roots, listings) = FileIndexCrawler.Crawl(policy: policy).run(workers: 4) else {
+            return check("crawl runs", false)
+        }
         let snapURL = scratch.appendingPathComponent("index.bin")
         try FileIndexSnapshot.write(
             listings, roots: roots, eventID: 1, fingerprint: policy.fingerprint, to: snapURL)

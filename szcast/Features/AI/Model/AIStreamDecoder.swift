@@ -49,12 +49,20 @@ struct SSEParser: Sendable {
 }
 
 struct AIStreamDecoder: Sendable {
-    /// A call arrives in fragments keyed by index, with its id and name only on the first one.
     private struct PartialToolCall {
         var id = ""
         var name = ""
         var arguments = ""
         var thoughtSignature: String?
+
+        mutating func append(_ fragment: OpenAIChunk.Choice.Delta.ToolCall) {
+            if let id = fragment.id, !id.isEmpty { self.id = id }
+            if let name = fragment.function?.name, !name.isEmpty { self.name = name }
+            if let arguments = fragment.function?.arguments { self.arguments += arguments }
+            if let signature = fragment.extraContent?.google?.thoughtSignature {
+                thoughtSignature = signature
+            }
+        }
     }
 
     private let shape: AIHTTPConfiguration.APIShape
@@ -65,6 +73,7 @@ struct AIStreamDecoder: Sendable {
     private var responses: AIResponsesDecoder
     private var usage = AIUsage()
     private var partialToolCalls: [Int: PartialToolCall] = [:]
+    private var toolCallIndices: [String: Int] = [:]
     private var sawStopReason = false
     private var sawToolStopReason = false
     private(set) var hasDecodedPayload = false
@@ -81,6 +90,7 @@ struct AIStreamDecoder: Sendable {
         guard !partialToolCalls.isEmpty else { return [] }
         let calls = partialToolCalls.sorted { $0.key < $1.key }.map(\.value)
         partialToolCalls.removeAll()
+        toolCallIndices.removeAll()
         return calls.compactMap { call in
             guard !call.name.isEmpty else { return nil }
             return .toolCallRequested(
@@ -161,7 +171,7 @@ struct AIStreamDecoder: Sendable {
             if let content = choice.delta?.content, !content.isEmpty {
                 events += thinkTags.feed(content)
             }
-            for fragment in choice.delta?.toolCalls ?? [] { absorb(fragment) }
+            for fragment in choice.delta?.toolCalls ?? [] { try absorb(fragment) }
             if let finishReason = choice.finishReason, !finishReason.isEmpty {
                 sawStopReason = true
                 if finishReason == "tool_calls" {
@@ -181,16 +191,32 @@ struct AIStreamDecoder: Sendable {
         return events
     }
 
-    /// A fragment's index is the only stable handle; a gateway may omit it when there is one call.
-    private mutating func absorb(_ fragment: OpenAIChunk.Choice.Delta.ToolCall) {
-        var partial = partialToolCalls[fragment.index ?? 0] ?? PartialToolCall()
-        if let id = fragment.id, !id.isEmpty { partial.id = id }
-        if let name = fragment.function?.name, !name.isEmpty { partial.name = name }
-        partial.arguments += fragment.function?.arguments ?? ""
-        if let signature = fragment.extraContent?.google?.thoughtSignature {
-            partial.thoughtSignature = signature
+    /// Some gateways omit indices even for parallel calls to the same function.
+    private func toolCallIndex(_ supplied: Int?, id: String) -> Int? {
+        if let index = toolCallIndices[id] {
+            if let supplied, supplied != index { return nil }
+            return index
         }
-        partialToolCalls[fragment.index ?? 0] = partial
+        if let supplied {
+            if !id.isEmpty, let call = partialToolCalls[supplied], !call.id.isEmpty { return nil }
+            return supplied
+        }
+        guard let first = partialToolCalls.first else { return 0 }
+        if partialToolCalls.count == 1, id.isEmpty || first.value.id.isEmpty { return first.key }
+        guard !id.isEmpty else { return nil }
+        var index = partialToolCalls.count
+        while partialToolCalls[index] != nil { index += 1 }
+        return index
+    }
+
+    private mutating func absorb(_ fragment: OpenAIChunk.Choice.Delta.ToolCall) throws {
+        let id = fragment.id ?? ""
+        guard let index = toolCallIndex(fragment.index, id: id) else {
+            isTerminal = true
+            throw AIProviderError.malformedResponse
+        }
+        if !id.isEmpty { toolCallIndices[id] = index }
+        partialToolCalls[index, default: PartialToolCall()].append(fragment)
     }
 
     private mutating func decodeAnthropic(_ payload: String) throws -> [AIStreamEvent] {

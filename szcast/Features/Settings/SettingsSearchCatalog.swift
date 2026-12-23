@@ -328,6 +328,9 @@ enum SettingsSearchCatalog {
             .commandsLaunchShortcut, "Launch szcast",
             keywords: ["show launcher", "global shortcut", "hotkey", "shortcut", "summon", "palette"]),
         .init(
+            group: .commandsSuggestedShortcuts, "Suggested Shortcuts",
+            keywords: ["suggested", "recommended", "frequent", "hotkey", "shortcut"]),
+        .init(
             .commandsCommands, "Enable Commands",
             keywords: ["hide", "visibility"]),
         .init(
@@ -613,6 +616,9 @@ enum SettingsSearchCatalog {
         .init(
             .widgetsWidgets, "Show widgets",
             keywords: ["hide", "show", "toggle", "root search", "row"]),
+        .init(
+            .widgetsWidgets, "Show Widgets in Compact Mode",
+            keywords: ["compact mode", "widgets", "shortcuts", "bar"]),
         .init(
             .widgetsWidgets, "Manage Widgets",
             keywords: ["add", "remove", "resize", "reorder", "configure"]),

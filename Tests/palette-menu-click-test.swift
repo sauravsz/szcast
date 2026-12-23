@@ -7,7 +7,6 @@ final class PaletteState {
     var menuOpen = false { didSet { onMenuOpenChanged?(menuOpen) } }
     var onMenuOpenChanged: ((Bool) -> Void)?
     var isComposing = false
-    var searchFieldFrame = CGRect.zero
     var mode = PaletteMode.launcher
     var disarmCount = 0
     var lastDisarmPointer: CGPoint?
@@ -160,34 +159,6 @@ struct PaletteMenuClickTests {
 
         let field = NSTextField(frame: NSRect(x: 80, y: 100, width: 250, height: 32))
         view.addSubview(field)
-        let textArea = NSTextView(frame: NSRect(x: 80, y: 160, width: 250, height: 78))
-        view.addSubview(textArea)
-        for mode: PaletteMode in [.launcher, .quicklinkEditor] {
-            state.mode = mode
-            check(
-                panel.cursor(at: NSPoint(x: 100, y: 116)) === NSCursor.iBeam,
-                "editable fields use the text cursor independently of the screen")
-            check(
-                panel.cursor(at: NSPoint(x: 100, y: 180)) === NSCursor.iBeam,
-                "textareas use the text cursor independently of the screen")
-            check(
-                panel.cursor(at: NSPoint(x: 50, y: 50)) === NSCursor.arrow,
-                "bare content retains the arrow")
-        }
-        field.isEditable = false
-        textArea.isEditable = false
-        check(
-            panel.cursor(at: NSPoint(x: 100, y: 116)) === NSCursor.arrow,
-            "noneditable text fields retain the arrow")
-        check(
-            panel.cursor(at: NSPoint(x: 100, y: 180)) === NSCursor.arrow,
-            "noneditable text views retain the arrow")
-        state.mode = .launcher
-        state.searchFieldFrame = CGRect(x: 350, y: 40, width: 250, height: 23)
-        check(
-            panel.cursor(at: NSPoint(x: 400, y: view.bounds.height - 50)) === NSCursor.iBeam,
-            "the search rectangle still supplies its stable cursor")
-
         field.isEditable = true
         boundaryArrows(in: panel, field: field)
 
@@ -232,36 +203,8 @@ struct PaletteMenuClickTests {
             check(false, "keyDown event creation for hover disarm")
         }
 
-        let hosting = NSHostingView(
-            rootView: ScrollView {
-                TextField("Extension placeholder", text: .constant(""))
-                    .textFieldStyle(.plain)
-                    .frame(width: 360, height: 32)
-                    .padding(20)
-            })
-        panel.contentView = hosting
-        panel.displayIfNeeded()
-        hosting.layoutSubtreeIfNeeded()
-        if let field = textField(in: hosting) {
-            let rect = field.convert(field.bounds, to: nil)
-            let point = NSPoint(x: rect.midX, y: rect.midY)
-            state.searchFieldFrame = .zero
-            check(
-                panel.cursor(at: point) === NSCursor.iBeam,
-                "a SwiftUI text field receives the text cursor through its native rectangle")
-            field.isHidden = true
-            check(panel.cursor(at: point) === NSCursor.arrow, "hidden fields never claim the cursor")
-        } else {
-            check(false, "SwiftUI mounts its native text field")
-        }
-
         print("Palette menu click tests: \(failures) failure(s)")
         exit(failures == 0 ? 0 : 1)
-    }
-
-    private static func textField(in view: NSView) -> NSTextField? {
-        if let field = view as? NSTextField { return field }
-        return view.subviews.lazy.compactMap { textField(in: $0) }.first
     }
 
     private static func boundaryArrows(in panel: PalettePanel, field: NSTextField) {

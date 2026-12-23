@@ -244,6 +244,8 @@ struct AIProviderTests {
         conversationSettingsPersistAndDecide()
         toolCatalogsAndTurnsEncodePerProvider()
         toolArgumentsSurviveArrivingInFragments()
+        parallelCallsWithoutIndicesKeepTheirOwnArgumentsAndSignatures()
+        ambiguousToolCallFragmentsEndTheStream()
         geminiThoughtSignaturesRoundTrip()
         toolCapabilitiesFollowTheRoute()
         codexLaunchNamesServersAndKeepsSecretsOffArgv()
@@ -345,27 +347,29 @@ struct AIProviderTests {
 
     /// Both providers stream a call's arguments in pieces; a half-parsed call would be uncallable.
     static func toolArgumentsSurviveArrivingInFragments() {
-        var openAI = AIStreamDecoder(shape: .openAICompatible)
-        let openAIData = Data(
-            """
-            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1",\
-            "function":{"name":"fs__read","arguments":"{\\"pa"}}]}}]}
+        for index in [#""index":0,"#, ""] {
+            var openAI = AIStreamDecoder(shape: .openAICompatible)
+            let openAIData = Data(
+                """
+                data: {"choices":[{"delta":{"tool_calls":[{\(index)"id":"call_1",\
+                "function":{"name":"fs__read","arguments":"{\\"pa"}}]}}]}
 
-            data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\\":\\"/tmp\\"}"}}]}}]}
+                data: {"choices":[{"delta":{"tool_calls":[{\(index)"function":{"arguments":"th\\":\\"/tmp\\"}"}}]}}]}
 
-            data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
+                data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
 
-            data: [DONE]
+                data: [DONE]
 
-            """.utf8)
-        var events = (try? openAI.feed(openAIData)) ?? []
-        events += (try? openAI.finish()) ?? []
-        expect(
-            events.contains(
-                .toolCallRequested(
-                    AIToolCall(id: "call_1", name: "fs__read", arguments: #"{"path":"/tmp"}"#))),
-            "OpenAI fragments reassemble into one whole call before it leaves the decoder")
-        expect(events.last == .finished, "and the stream still terminates")
+                """.utf8)
+            var events = (try? openAI.feed(openAIData)) ?? []
+            events += (try? openAI.finish()) ?? []
+            expect(
+                events.contains(
+                    .toolCallRequested(
+                        AIToolCall(id: "call_1", name: "fs__read", arguments: #"{"path":"/tmp"}"#))),
+                "OpenAI fragments reassemble into one whole call before it leaves the decoder (index: \(index))")
+            expect(events.last == .finished, "and the stream still terminates (index: \(index))")
+        }
 
         var anthropic = AIStreamDecoder(shape: .anthropic)
         let anthropicData = Data(
@@ -395,6 +399,63 @@ struct AIProviderTests {
         expect(
             none == [.finished],
             "a turn that called nothing emits no tool event at all")
+    }
+
+    static func parallelCallsWithoutIndicesKeepTheirOwnArgumentsAndSignatures() {
+        var decoder = AIStreamDecoder(shape: .openAICompatible)
+        let stream = Data(
+            """
+            data: {"choices":[{"delta":{"tool_calls":[{"id":"c1",\
+            "function":{"name":"web__fetch","arguments":"{\\"url\\":"},\
+            "extra_content":{"google":{"thought_signature":"sig=="}}},\
+            {"id":"c2","function":{"name":"web__fetch","arguments":"{\\"url\\":\\"two\\"}"}}]}}]}
+
+            data: {"choices":[{"delta":{"tool_calls":[{"id":"c3",\
+            "function":{"name":"web__search","arguments":"{\\"query\\":\\"today\\"}"}}]}}]}
+
+            data: {"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"arguments":"\\"one\\"}"}}]}}]}
+
+            data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}
+
+            data: [DONE]
+
+            """.utf8)
+        var events = (try? decoder.feed(stream)) ?? []
+        events += (try? decoder.finish()) ?? []
+        let calls = [
+            AIToolCall(id: "c1", name: "web__fetch", arguments: #"{"url":"one"}"#, thoughtSignature: "sig=="),
+            AIToolCall(id: "c2", name: "web__fetch", arguments: #"{"url":"two"}"#),
+            AIToolCall(id: "c3", name: "web__search", arguments: #"{"query":"today"}"#)
+        ]
+        expect(
+            events == calls.map(AIStreamEvent.toolCallRequested) + [.finished],
+            "parallel calls without indices keep their own arguments and signatures")
+    }
+
+    static func ambiguousToolCallFragmentsEndTheStream() {
+        let fragments = [
+            #"{"function":{"arguments":"{}"}}"#,
+            #"{"index":0,"id":"c2","function":{"arguments":"{}"}}"#,
+            #"{"index":1,"id":"c3","function":{"arguments":"{}"}}"#
+        ]
+        for fragment in fragments {
+            var decoder = AIStreamDecoder(shape: .openAICompatible)
+            let stream = Data(
+                """
+                data: {"choices":[{"delta":{"tool_calls":[{"id":"c1","function":{"name":"web__fetch"}},\
+                {"id":"c2","function":{"name":"web__fetch"}}]}}]}
+
+                data: {"choices":[{"delta":{"tool_calls":[\(fragment)]}}]}
+
+                data: [DONE]
+
+                """.utf8)
+            var thrown: Error?
+            do { _ = try decoder.feed(stream) } catch { thrown = error }
+            expect(
+                thrown as? AIProviderError == .malformedResponse && decoder.isTerminal,
+                "ambiguous tool call fragment ends the stream: \(fragment)")
+        }
     }
 
     /// Gemini 3 400s on the follow-up turn if a call's signature doesn't come back unchanged.
@@ -1010,8 +1071,10 @@ struct AIProviderTests {
         let gemini = Data(
             """
             {"models":[
+                {"name":"models/genie-4"},
                 {"name":"models/gemini-chat","displayName":"Gemini Chat",\
                  "supportedGenerationMethods":["generateContent"]},
+                {"name":"models/unknown","supportedGenerationMethods":null},
                 {"name":"models/gemini-embed","displayName":"Gemini Embed",\
                  "supportedGenerationMethods":["embedContent"]}
             ]}
@@ -1041,22 +1104,68 @@ struct AIProviderTests {
             AIModelDiscovery.Model(id: "openai/gpt-large", name: "GPT Large"),
             AIModelDiscovery.Model(id: "google/gemini", name: "Gemini")
         ]
+        let loaded = ModelDiscoveryState.loaded(models)
+        let selected: Set<String> = ["openai/gpt-small", "manual-id"]
         expect(
-            AIModelDiscovery.search(models, query: "").isEmpty,
-            "an empty search never renders the complete provider catalog")
+            loaded.presentation(query: "  ", excluding: selected).footer == .available(3),
+            "model footer tracks available count when browsing")
         expect(
-            AIModelDiscovery.search(models, query: "openai").map(\.id)
+            loaded.presentation(query: "gpt", excluding: selected).footer == .filtered(1, of: 3),
+            "model footer tracks filtered match count against available count")
+        expect(
+            loaded.presentation(query: "other", excluding: selected).footer == .filtered(0, of: 3),
+            "model footer shows zero matches when nothing fits")
+        let all = Set(models.map(\.id))
+        expect(
+            loaded.presentation(query: "", excluding: all).footer == .allAdded
+                && loaded.presentation(query: "alias", excluding: all).footer == .allAdded
+                && !loaded.allowsManualEntry,
+            "model footer reports all added even when filtering a non-empty catalog")
+        expect(
+            loaded.presentation(query: "", excluding: all.subtracting(["google/gemini"])).footer
+                == .available(1),
+            "model footer updates when one catalog model remains unselected")
+
+        let manualCases: [(ModelDiscoveryState, Bool)] = [
+            (.waitingForKey, false),
+            (.loading, false),
+            (.failed("Rejected", allowsManualEntry: false), false),
+            (.failed("Unsupported", allowsManualEntry: true), true),
+            (.loaded([]), true)
+        ]
+        for (state, allowed) in manualCases {
+            let presentation = state.presentation(query: "gpt", excluding: [])
+            expect(
+                state.allowsManualEntry == allowed
+                    && presentation.results == nil
+                    && presentation.footer == (allowed ? .manualEntry : nil),
+                "manual entry hint appears only with the manual entry field")
+        }
+
+        let catalog = (0..<53).map { AIModelDiscovery.Model(id: "gemini-\($0)", name: "Gemini") }
+        for query in ["", "  ", "gemini"] {
+            let results = AIModelDiscovery.search(catalog, query: query, excluding: ["gemini-1"])
+            expect(
+                results.availableCount == 52
+                    && results.matches == catalog.filter { $0.id != "gemini-1" },
+                "browsing and search include every unselected match for \(query.debugDescription)")
+        }
+
+        expect(
+            AIModelDiscovery.search(models, query: "openai").matches.map(\.id)
                 == ["openai/gpt-small", "openai/gpt-large"],
             "a provider name finds its models in provider order")
         expect(
-            AIModelDiscovery.search(models, query: "GPT Large").first?.id
+            AIModelDiscovery.search(models, query: "GPT Large").matches.first?.id
                 == "openai/gpt-large",
             "an exact display-name match ranks first")
+        let found = AIModelDiscovery.search(
+            models, query: " gpt ", excluding: ["openai/gpt-small", "manual-id"])
         expect(
-            AIModelDiscovery.search(
-                models, query: "gpt", excluding: ["openai/gpt-small"], limit: 1
-            ).map(\.id) == ["openai/gpt-large"],
-            "search excludes selected models and caps visible results")
+            found.availableCount == 3
+                && found.query == "gpt"
+                && found.matches.map(\.id) == ["openai/gpt-large"],
+            "search counts only unselected catalog entries before filtering")
     }
 
     static func exactMatchNamesOnlyAWholeModel() {

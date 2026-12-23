@@ -25,6 +25,8 @@ struct PasteSequenceTests {
         clearedHistoryEndsTheWalk()
         ownPasteKeepsTheWalkGoing()
         newCopyEndsTheWalk()
+        blockedPostRetriesOnlyStagedEntry()
+        lateFailureCannotRewindNewerPaste()
         pauseUnderTheTimeoutKeepsTheWalkGoing()
         pauseOfTheFullTimeoutEndsTheWalk()
         eachPasteRestartsTheTimeout()
@@ -96,6 +98,32 @@ struct PasteSequenceTests {
         var sequence = freshSequence()
         sequence.recordPaste(changeCount: 4, at: start)
         expect(!sequence.continues(changeCount: 5, at: start), "a copy since the last paste ends the walk")
+    }
+
+    static func blockedPostRetriesOnlyStagedEntry() {
+        var sequence = freshSequence()
+        _ = sequence.next(in: history)
+        sequence.recordPaste(changeCount: 2, at: start)
+        let live = [newest, middle, oldest]
+        expect(sequence.next(in: live)?.id == middle.id, "walk advances to the next entry")
+        sequence.recordPaste(changeCount: 3, at: start)
+        sequence.retryLastPaste(changeCount: 3)
+        expect(sequence.isSettling(at: start), "retry preserves settle window")
+        expect(
+            sequence.continues(changeCount: 3, at: start.addingTimeInterval(1)),
+            "retry keeps the staged change count")
+        expect(sequence.next(in: live)?.id == middle.id, "retry repeats only the blocked entry")
+        expect(sequence.next(in: live)?.id == oldest.id, "walk resumes after the retried entry")
+    }
+
+    static func lateFailureCannotRewindNewerPaste() {
+        var sequence = freshSequence()
+        _ = sequence.next(in: history)
+        sequence.recordPaste(changeCount: 2, at: start)
+        _ = sequence.next(in: history)
+        sequence.recordPaste(changeCount: 3, at: start.addingTimeInterval(1))
+        sequence.retryLastPaste(changeCount: 2)
+        expect(sequence.next(in: history)?.id == middle.id, "late failure cannot rewind a newer paste")
     }
 
     static func pauseUnderTheTimeoutKeepsTheWalkGoing() {

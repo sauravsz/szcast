@@ -12,10 +12,10 @@ struct FileSearchPerformance {
         let url = FileManager.default.temporaryDirectory.appending(path: "file-search-performance.bin")
         defer { try? FileManager.default.removeItem(at: url) }
 
-        let roots = FileIndexCrawler.roots(of: policy)
         var start = ContinuousClock.now
-        let listings = FileIndexCrawler.Crawl(roots: roots, policy: policy)
+        guard let (roots, listings) = FileIndexCrawler.Crawl(policy: policy)
             .run(workers: min(ProcessInfo.processInfo.activeProcessorCount, 8))
+        else { fatalError("unreadable roots") }
         let crawled = milliseconds(start.duration(to: .now))
         start = .now
         try FileIndexSnapshot.write(

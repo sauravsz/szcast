@@ -13,6 +13,7 @@ struct WidgetRowView: View {
     @Environment(\.metrics) private var metrics
 
     let slots: [WidgetSlot]
+    var compact: Bool = false
     let selectedIndex: Int?
     let pagesByID: [String: Int]
     let showSlotBadges: Bool
@@ -92,6 +93,12 @@ struct WidgetRowView: View {
         let isSelected = selectedIndex == index
         let page = pagesByID[slot.id] ?? 0
         let showItems = isSelected && showItemBadgesForSelected
+        let outerRadius = compact ? max(
+            WidgetCardMetrics.cornerRadius(metrics: metrics),
+            metrics.radius.panel - metrics.spacing.md
+        ) : nil
+        let bottomLeading = index == 0 ? outerRadius : nil
+        let bottomTrailing = index == slots.count - 1 ? outerRadius : nil
 
         Group {
             switch slot.descriptor {
@@ -104,6 +111,8 @@ struct WidgetRowView: View {
                     isSelected: isSelected,
                     showSlotBadge: showSlotBadges,
                     showItemBadges: showItems,
+                    bottomLeadingRadius: bottomLeading,
+                    bottomTrailingRadius: bottomTrailing,
                     onSetPage: { onSetPage(slot.id, $0) },
                     onConfigure: { onConfigureSlot(slot) },
                     onActivateBuiltIn: {
@@ -128,6 +137,8 @@ struct WidgetRowView: View {
                     isSelected: isSelected,
                     showSlotBadge: showSlotBadges,
                     showItemBadges: showItems,
+                    bottomLeadingRadius: bottomLeading,
+                    bottomTrailingRadius: bottomTrailing,
                     onSetPage: { onSetPage(slot.id, $0) },
                     onConfigure: { onConfigureSlot(slot) },
                     onShowError: { message in onShowError(slotTitle(slot), message) },

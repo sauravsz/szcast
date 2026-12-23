@@ -39,14 +39,17 @@ struct FileIndexTests {
         try live(index, root: root, policy: policy)
         try folders(in: scratch)
         try corruptionAndVanishedFolderChecks(in: scratch)
+        try accessAndPartialRoots(in: scratch)
 
         print(failures == 0 ? "File index tests passed" : "\(failures) file index tests failed")
         exit(failures == 0 ? 0 : 1)
     }
 
     static func build(_ policy: FileSearchPolicy, at url: URL) throws -> FileIndexSnapshot {
-        let roots = FileIndexCrawler.roots(of: policy)
-        let listings = FileIndexCrawler.Crawl(roots: roots, policy: policy).run(workers: 4)
+        guard let (roots, listings) = FileIndexCrawler.Crawl(policy: policy).run(workers: 4) else {
+            expect(false, "the crawl produces readable roots")
+            exit(1)
+        }
         try FileIndexSnapshot.write(
             listings, roots: roots, eventID: 42, fingerprint: policy.fingerprint, to: url)
         guard let snapshot = FileIndexSnapshot(contentsOf: url) else {
@@ -320,6 +323,98 @@ struct FileIndexTests {
         expect(
             names(index, "later").isEmpty && names(index, "OverlayDir").isEmpty,
             "vanished overlay folder removes itself and its children on direct folder event")
+    }
+
+    static func accessAndPartialRoots(in scratch: URL) throws {
+        let fm = FileManager.default
+        let home = URL(filePath: realPath(scratch.path), directoryHint: .isDirectory)
+            .appending(path: "access")
+        try fm.createDirectory(at: home, withIntermediateDirectories: true)
+
+        let emptyRoot = home.appending(path: "empty")
+        try fm.createDirectory(at: emptyRoot, withIntermediateDirectories: false)
+        let emptyPolicy = FileSearchPolicy(
+            scopes: [emptyRoot.path], ignorePatterns: [], includesHiddenFiles: false,
+            homeDirectory: home)
+        let empty = FileIndexCrawler.Crawl(policy: emptyPolicy).run(workers: 4)
+        expect(empty != nil, "an empty readable folder crawls")
+        if let (roots, listings) = empty {
+            let out = home.appending(path: "empty.bin")
+            try FileIndexSnapshot.write(
+                listings, roots: roots, eventID: 1, fingerprint: emptyPolicy.fingerprint, to: out)
+            let snap = FileIndexSnapshot(contentsOf: out)
+            expect(
+                snap != nil && snap?.entryCount == snap?.rootCount,
+                "an empty folder snapshot contains only the root")
+        }
+
+        let fileRoot = home.appending(path: "not-a-folder")
+        try Data().write(to: fileRoot)
+        let filePolicy = FileSearchPolicy(
+            scopes: [fileRoot.path], ignorePatterns: [], includesHiddenFiles: false,
+            homeDirectory: home)
+        expect(
+            FileIndexCrawler.Crawl(policy: filePolicy).run(workers: 4) == nil,
+            "a regular file fails listing as unavailable")
+
+        let missingRoot = home.appending(path: "missing")
+        let missingPolicy = FileSearchPolicy(
+            scopes: [missingRoot.path], ignorePatterns: [], includesHiddenFiles: false,
+            homeDirectory: home)
+        expect(
+            FileIndexCrawler.Crawl(policy: missingPolicy).run(workers: 4) == nil,
+            "a missing folder fails listing as unavailable")
+
+        let blocked = home.appending(path: "blocked")
+        let first = home.appending(path: "first")
+        let second = home.appending(path: "second")
+        try write(blocked.appending(path: "private.txt"))
+        try write(first.appending(path: "folder/nested.txt"))
+        try write(second.appending(path: "report.txt"))
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: blocked.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path) }
+
+        let blockedPolicy = FileSearchPolicy(
+            scopes: [blocked.path], ignorePatterns: [], includesHiddenFiles: false,
+            homeDirectory: home)
+        expect(
+            FileIndexCrawler.Crawl(policy: blockedPolicy).run(workers: 4) == nil,
+            "an unreadable root fails listing")
+
+        let partialPolicy = FileSearchPolicy(
+            scopes: [blocked.path, first.path, second.path], ignorePatterns: [],
+            includesHiddenFiles: false, homeDirectory: home)
+        guard let (partialRoots, partialListings) =
+            FileIndexCrawler.Crawl(policy: partialPolicy).run(workers: 4)
+        else {
+            expect(false, "readable roots survive alongside a blocked root")
+            return
+        }
+        expect(
+            partialRoots.map(\.path) == [first.path, second.path],
+            "only readable roots remain in the snapshot")
+        let partialOut = home.appending(path: "partial.bin")
+        try FileIndexSnapshot.write(
+            partialListings, roots: partialRoots, eventID: 2,
+            fingerprint: partialPolicy.fingerprint, to: partialOut)
+        guard let partialSnap = FileIndexSnapshot(contentsOf: partialOut) else {
+            expect(false, "partial snapshot maps back")
+            return
+        }
+        let partialIndex = FileIndex()
+        partialIndex.replace(with: partialSnap, policy: partialPolicy)
+        expect(
+            paths(partialIndex, "nested") == ["~/first/folder/nested.txt"],
+            "nested entry in first readable root stays indexed")
+        expect(
+            paths(partialIndex, "report") == ["~/second/report.txt"],
+            "entry in second readable root stays indexed")
+
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: blocked.path)
+        let retried = FileIndexCrawler.Crawl(policy: blockedPolicy).run(workers: 4)
+        expect(
+            retried?.listings.first?.entries.count == 1,
+            "a previously blocked root crawls once readable again")
     }
 
     static func paths(_ index: FileIndex, _ query: String) -> [String] {

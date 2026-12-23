@@ -30,6 +30,8 @@ struct PasteboardTests {
         await mutationDuringDeliveryAndCapture()
         overlappingTransientPastes()
         await restorationDuringPreparation()
+        anEditorBehindThePaletteReceivesPasteInsteadOfTheFrontmostApp()
+        await aDirectPostRechecksBoardAndTarget()
 
         print("\(passes)/\(passes + failures) passed")
         if failures > 0 { exit(1) }
@@ -445,7 +447,8 @@ struct PasteboardTests {
         expect(
             Paster.pasteboardRestoreDelay(for: "md.obsidian") >= 0.35
                 && Paster.pasteboardRestoreDelay(for: "com.microsoft.VSCode") >= 0.35
-                && Paster.pasteboardRestoreDelay(for: "com.apple.TextEdit") < 0.20,
+                && Paster.pasteboardRestoreDelay(for: "com.apple.TextEdit") < 0.35
+                && Paster.pasteboardRestoreDelay(for: "com.apple.TextEdit") >= 0.25,
             "Electron and Chromium bundles receive calibrated longer pasteboard restore delays"
         )
         let vKey = Paster.commandVirtualKeyCode(for: "v", fallback: 9)
@@ -713,6 +716,79 @@ struct PasteboardTests {
             "remote Screen Sharing delay preserved")
     }
 
+    static func anEditorBehindThePaletteReceivesPasteInsteadOfTheFrontmostApp() {
+        for delivery in [Paster.Delivery.activate(), .inPlace] {
+            let pb = board()
+            pb.clearContents()
+            pb.setString("staged", forType: .string)
+            let window = PasteWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 120),
+                styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let editor = PasteEditor()
+            window.contentView = editor
+            expect(window.makeFirstResponder(editor), "editor becomes first responder")
+            let target = InjectionTarget.behindPalette(ownWindow: window, app: .current)
+            var results: [Bool] = []
+            func paste() {
+                Paster.pasteContents(
+                    into: target, delivery: delivery, on: pb,
+                    post: { _ in
+                        fail("paste for own editor must never post to another process")
+                        return false
+                    },
+                    completion: { delivered, count in
+                        expect(count == pb.changeCount, "completion reports board count")
+                        results.append(delivered)
+                    })
+            }
+            paste()
+            expect(editor.pastes == 1 && results == [true], "own editor receives native paste")
+            expect(window.makeFirstResponder(nil), "editor loses first responder")
+            paste()
+            expect(editor.pastes == 1 && results == [true, false], "unfocused editor rejects paste")
+        }
+    }
+
+    static func aDirectPostRechecksBoardAndTarget() async {
+        for hasTarget in [true, false] {
+            let pb = board()
+            pb.clearContents()
+            pb.setString("staged", forType: .string)
+            let count = pb.changeCount
+            let target = hasTarget ? InjectionTarget.external(.current) : nil
+            let result = await withCheckedContinuation { (continuation: CheckedContinuation<(Bool, Int), Never>) in
+                Paster.pasteContents(
+                    into: target, delivery: .inPlace, on: pb,
+                    post: { _ in
+                        fail("blocked direct post must not invoke post")
+                        return true
+                    },
+                    completion: { continuation.resume(returning: ($0, $1)) })
+                if hasTarget {
+                    pb.clearContents()
+                    pb.setString("new copy", forType: .string)
+                }
+            }
+            expect(!result.0, "blocked direct post reports failure")
+            expect(result.1 == count, "blocked direct post reports staged count")
+            expect((pb.changeCount != count) == hasTarget, "board changed only when mutated")
+            expect(
+                pb.string(forType: .string) == (hasTarget ? "new copy" : "staged"),
+                "board retains expected content")
+        }
+    }
+
+    private final class PasteWindow: NSWindow {
+        override var isVisible: Bool { true }
+    }
+
+    private final class PasteEditor: NSTextView, InjectableTextView {
+        var pastes = 0
+        override func paste(_ sender: Any?) { pastes += 1 }
+    }
+
     // MARK: - Harness
 
     static func board() -> NSPasteboard { NSPasteboard.withUniqueName() }
@@ -749,6 +825,34 @@ final class AppSettings {
 
 enum Permissions {
     static func ensureAccessibility() -> Bool { false }
+}
+
+@MainActor
+protocol InjectableTextView where Self: NSTextView {}
+
+enum InjectionTarget {
+    case external(NSRunningApplication)
+    case ownEditor(any InjectableTextView)
+
+    @MainActor
+    static func behindPalette(
+        ownWindow: NSWindow?, app: NSRunningApplication?
+    ) -> InjectionTarget? {
+        if let editor = ownWindow?.firstResponder as? any InjectableTextView {
+            return .ownEditor(editor)
+        }
+        return app.map(InjectionTarget.external)
+    }
+
+    var externalApp: NSRunningApplication? {
+        guard case .external(let app) = self else { return nil }
+        return app
+    }
+
+    var ownEditor: (any InjectableTextView)? {
+        guard case .ownEditor(let editor) = self else { return nil }
+        return editor
+    }
 }
 
 final class NotificationToken {

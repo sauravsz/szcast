@@ -254,6 +254,7 @@ private struct ExtensionTextField: View {
         }
         .textFieldStyle(.plain)
         .font(metrics.typography.rowTitle)
+        .clipped()
         .focused($focus, equals: index)
         .extensionFieldChrome(focused: focus == index)
         .modifier(ExtensionFormKeys(field: .text, onActivate: {}, onSubmit: onSubmit))

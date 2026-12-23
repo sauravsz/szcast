@@ -78,8 +78,8 @@ struct ShortcutRecorder: View {
                         .foregroundStyle(.orange)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Open Accessibility settings")
-                .help("Modifier-only hotkeys need Accessibility access. Click to grant it.")
+                .accessibilityLabel(String(localized: "Open “\(Permissions.appControlName)” settings"))
+                .help(String(localized: "Check “\(Permissions.appControlName)” for modifier-only shortcuts."))
             } else if hotKeys.failedRegistrations[action] != nil {
                 let chord = binding.keycaps.joined()
                 Image(systemName: "exclamationmark.triangle.fill")

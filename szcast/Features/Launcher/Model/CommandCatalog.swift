@@ -96,7 +96,7 @@ extension SettingsTab {
         ]
         case .keesz: [.keesz]
         case .bitwarden: [.bitwarden]
-        case .stats: [.systemStats]
+        case .stats: [.systemStats, .wrapped2026]
         default: []
         }
     }

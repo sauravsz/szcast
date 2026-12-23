@@ -60,6 +60,9 @@ struct SettingsBackupTest {
             "compact shortcuts ride the settings backup",
             mirrored["compactBarCommands"] == .compactBarCommands)
         check(
+            "compact widgets preference rides the settings backup",
+            mirrored["showWidgetsInCompactMode"] == .showWidgetsInCompactMode)
+        check(
             "Markdown rendering rides the settings backup",
             mirrored["notesRendersMarkdown"] == .notesRendersMarkdown)
         check(

@@ -1873,6 +1873,20 @@ struct NotesTests {
             "a task toggles off without moving the selection",
             edit(.toggleTask(lineIndex: 1), "- [ ] a|\n- [x] b") == "- [ ] a|\n- [ ] b")
         check("only a task line toggles", plan(.toggleTask(lineIndex: 0), "- a", caret: 0) == nil)
+        let nestedTasks = "- [ ] p|\n    - [ ] c1\n        - [x] g1\n    - [x] c2\n- [ ] sibling"
+        check(
+            "Cmd+click parent task checks all nested child tasks and skips siblings",
+            edit(.toggleTaskWithChildren(lineIndex: 0), nestedTasks)
+                == "- [x] p|\n    - [x] c1\n        - [x] g1\n    - [x] c2\n- [ ] sibling")
+        let checkedParent = "- [x] p|\n    - [x] c1\n    - [ ] c2\nHeading\n    - [x] outside"
+        check(
+            "Cmd+click checked parent unchecks nested children and stops at non-list lines",
+            edit(.toggleTaskWithChildren(lineIndex: 0), checkedParent)
+                == "- [ ] p|\n    - [ ] c1\n    - [ ] c2\nHeading\n    - [x] outside")
+        check(
+            "Cmd+click leaf task toggles only itself",
+            edit(.toggleTaskWithChildren(lineIndex: 0), "- [ ] leaf|\n- [ ] next")
+                == "- [x] leaf|\n- [ ] next")
 
         check("[] and a space make a task", edit(.typedSpace, "[]|") == "- [ ] |")
         check("[ ] and a space make a task", edit(.typedSpace, "  [ ]|") == "  - [ ] |")

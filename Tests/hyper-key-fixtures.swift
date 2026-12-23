@@ -11,6 +11,7 @@ final class HIDEventSystem {
 
     static var available = true
     static var rejectedKeyboards: Set<UInt64> = []
+    static var ignored: Set<UInt64> = []
     static var devices = [Keyboard(registryID: 1, name: "Built-in")]
     static var mappings: [UInt64: [HIDKeyMapping]] = [:]
     static var writeCount = 0
@@ -31,6 +32,7 @@ final class HIDEventSystem {
         Self.beforeWrite?()
         Self.writeCount += 1
         guard !Self.rejectedKeyboards.contains(keyboard.registryID) else { return false }
+        guard !Self.ignored.contains(keyboard.registryID) else { return true }
         Self.mappings[keyboard.registryID] = mappings
         return true
     }
@@ -38,6 +40,7 @@ final class HIDEventSystem {
     static func reset() {
         available = true
         rejectedKeyboards = []
+        ignored = []
         devices = [Keyboard(registryID: 1, name: "Built-in")]
         mappings = [:]
         writeCount = 0

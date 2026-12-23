@@ -42,6 +42,7 @@ extension SettingsAnchor {
     static let systemActionsSystemActions = Self(tab: .systemActions, title: "System Actions")
 
     static let commandsLaunchShortcut = Self(tab: .commands, title: "Launch szcast")
+    static let commandsSuggestedShortcuts = Self(tab: .commands, title: "Suggested Shortcuts")
     static let commandsCommands = Self(tab: .commands, title: "Commands")
     static let commandsCustomCommands = Self(tab: .commands, title: "Custom Commands")
 

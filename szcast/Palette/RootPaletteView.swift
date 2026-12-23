@@ -52,26 +52,36 @@ struct RootPaletteView: View {
     @State private var compactSelection = CompactBarSelection()
     @State private var snapshotCoordinator = PaletteSnapshotCoordinator()
 
-    /// Compact vs. full; the source of truth is on `AppCore`, so the two can't disagree.
-    private var isCollapsed: Bool { core.paletteCoordinator.paletteIsCollapsed }
+    private var presentation: PalettePresentation { core.paletteCoordinator.presentation }
+    private var isCollapsed: Bool { presentation != .expanded }
+    private var bareWindow: Bool { presentation == .compactBar }
+
+    private var canActOnSelection: Bool {
+        switch presentation {
+        case .expanded: true
+        case .compactBar: false
+        case .compactWidgets: selectedWidgetSlot != nil
+        }
+    }
 
     private var isLauncherEmptyQuery: Bool {
         vm.mode == .launcher && vm.query.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     private var visibleWidgetSlots: [WidgetSlot] {
-        guard !isCollapsed, isLauncherEmptyQuery else { return [] }
+        guard !bareWindow, isLauncherEmptyQuery else { return [] }
         return widgetStore.visibleSlots()
     }
 
     private var selectedWidgetSlot: (index: Int, slot: WidgetSlot)? {
-        guard let idx = vm.selectedWidgetIndex else { return nil }
         let slots = visibleWidgetSlots
-        guard slots.indices.contains(idx) else { return nil }
+        guard let idx = presentation.selectedWidgetIndex(vm.selectedWidgetIndex, count: slots.count) else {
+            return nil
+        }
         return (idx, slots[idx])
     }
 
-    private var renderingOutset: CGFloat { isCollapsed ? Theme.Size.paletteGlassOutset : 0 }
+    private var renderingOutset: CGFloat { presentation.renderingOutset }
 
     private var screen: any PaletteScreen {
         switch vm.mode {
@@ -588,8 +598,10 @@ struct RootPaletteView: View {
         return keyHandlers(
             stateObservers(
                 Group {
-                    if isCollapsed {
+                    if bareWindow {
                         Color.clear
+                    } else if presentation == .compactWidgets {
+                        compactWidgetsBody
                     } else {
                         screen.body(selection: sel, scroll: scroll)
                     }
@@ -621,11 +633,11 @@ struct RootPaletteView: View {
                 // The window's frame is the size source, so the glass and clip stay matched.
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(
-                    isCollapsed ? .clear : Theme.Colors.panelOpaqueBackground
+                    bareWindow ? .clear : Theme.Colors.panelOpaqueBackground
                 )
                 .overlay {
                     Theme.Colors.dialogDimming
-                        .opacity(core.isDimmingPaletteForDialog && !isCollapsed ? 1 : 0)
+                        .opacity(core.isDimmingPaletteForDialog && !bareWindow ? 1 : 0)
                         .allowsHitTesting(false)
                 }
                 .animation(
@@ -638,7 +650,7 @@ struct RootPaletteView: View {
                 )
                 // Also the window's shape: without it, macOS shadows the default window outline.
                 .overlay {
-                    if !isCollapsed, settings.appThemePreset.isFunUs {
+                    if !bareWindow, settings.appThemePreset.isFunUs {
                         RoundedRectangle(cornerRadius: metrics.radius.panel, style: .continuous)
                             .inset(by: -renderingOutset)
                             .strokeBorder(Theme.Colors.border, lineWidth: 1)
@@ -647,7 +659,7 @@ struct RootPaletteView: View {
                 }
                 .clipShape(
                     RoundedRectangle(
-                        cornerRadius: isCollapsed ? 0 : metrics.radius.panel, style: .continuous
+                        cornerRadius: bareWindow ? 0 : metrics.radius.panel, style: .continuous
                     )
                     .inset(by: -renderingOutset)),
                 snapshotInput: snapshotInput,
@@ -875,21 +887,7 @@ struct RootPaletteView: View {
             }
             // ⌘. arrives as a token rather than a key press. See `PaletteState.pinChordToken`.
             .onChange(of: vm.pinChordToken) { performShortcut(.pin) }
-            .onChange(of: vm.queryRewriteToken) {
-                if menuOpen { closeMenus() }
-                searchFocused = true
-                // Next turn, past the refocus that selects all, so typing extends the answer.
-                let token = vm.focusToken
-                let rewrite = vm.queryRewriteToken
-                let query = vm.query
-                Task { @MainActor in
-                    guard vm.acceptsFocus(token), vm.queryRewriteToken == rewrite, vm.query == query,
-                        searchFocused, argumentFocused == nil, keyOwner == .palette,
-                        let panel = hostWindow as? PalettePanel, panel.isKeyWindow
-                    else { return }
-                    panel.moveFieldEditorCaretToEnd()
-                }
-            }
+            .onChange(of: vm.queryRewriteToken) { handleQueryRewriteTokenChange() }
             .onChange(of: vm.favoriteSlotToken) {
                 if let index = vm.favoriteSlotIndex {
                     if isCollapsed {
@@ -937,16 +935,34 @@ struct RootPaletteView: View {
                 if vm.mode == .emoji { scheduleEmojiAISearch() }
             }
             .modifier(SearchFieldHiding(hidden: hidesSearchField, apply: applySearchFieldHiding))
-            // Several paths flip `paletteIsCollapsed`, so resize the window to match.
-            .onChange(of: core.paletteCoordinator.paletteIsCollapsed) {
-                resetCompactSelection()
-                vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
-                core.paletteCoordinator.syncPaletteSize()
-                let current = snapshotCoordinator.tracker.current
-                if current.mode != snapshotMode || current.query != vm.query || current.filter != activeFilter {
-                    reconcileSnapshot(screen: screen, forceLanding: true)
-                }
-            }
+            .onChange(of: presentation) { handlePresentationChange() }
+    }
+
+    private func handleQueryRewriteTokenChange() {
+        if menuOpen { closeMenus() }
+        searchFocused = true
+        // Next turn, past the refocus that selects all, so typing extends the answer.
+        let token = vm.focusToken
+        let rewrite = vm.queryRewriteToken
+        let query = vm.query
+        Task { @MainActor in
+            guard vm.acceptsFocus(token), vm.queryRewriteToken == rewrite, vm.query == query,
+                searchFocused, argumentFocused == nil, keyOwner == .palette,
+                let panel = hostWindow as? PalettePanel, panel.isKeyWindow
+            else { return }
+            panel.moveFieldEditorCaretToEnd()
+        }
+    }
+
+    private func handlePresentationChange() {
+        if openMenu == .actions, selectedWidgetSlot != nil { closeMenus() }
+        resetCompactSelection()
+        vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
+        core.paletteCoordinator.syncPaletteSize()
+        let current = snapshotCoordinator.tracker.current
+        if current.mode != snapshotMode || current.query != vm.query || current.filter != activeFilter {
+            reconcileSnapshot(screen: screen, forceLanding: true)
+        }
     }
 
     /// Split from `body`: one chain of this length is past what the type-checker will infer.
@@ -964,12 +980,13 @@ struct RootPaletteView: View {
                 // Marked text owns these keys: an IME drives its candidate window with them.
                 if vm.isComposing { return .ignored }
                 if isCollapsed {
-                    if compactSelection.command != nil {
+                    if bareWindow, compactSelection.command != nil {
                         activateCompactSelection()
                         return .handled
                     }
-                    // The compact bar shows no selection, so Down reveals the list's first row.
-                    vm.selection = 0
+                    vm.selectedWidgetIndex = nil
+                    vm.selection = bareWindow ? 0 : screen.landingSelection
+                    scroll = ScrollIntent(kind: .top)
                     core.paletteCoordinator.expandFromCompact()
                     return .handled
                 }
@@ -984,6 +1001,17 @@ struct RootPaletteView: View {
             .onKeyPress(keys: [.upArrow], phases: [.down, .repeat]) { press in
                 if let reorder = movePinnedOrFavorite(-1, modifiers: press.modifiers) { return reorder }
                 if vm.isControlListOpen { return .ignored }
+                if menuOpen {
+                    moveMenu(-1)
+                    return .handled
+                }
+                if vm.isComposing { return .ignored }
+                if presentation == .compactWidgets {
+                    let slots = visibleWidgetSlots
+                    guard !slots.isEmpty else { return .ignored }
+                    vm.selectedWidgetIndex = min(vm.selectedWidgetIndex ?? 0, slots.count - 1)
+                    return .handled
+                }
                 if isCollapsed {
                     if press.modifiers.contains([.command, .shift]),
                         !widgetStore.visibleSlots().isEmpty
@@ -995,11 +1023,6 @@ struct RootPaletteView: View {
                     }
                     return .ignored
                 }
-                if menuOpen {
-                    moveMenu(-1)
-                    return .handled
-                }
-                if vm.isComposing { return .ignored }
                 if !visibleWidgetSlots.isEmpty,
                     press.modifiers.contains([.command, .shift]) || vm.selectedWidgetIndex != nil
                         || sel <= 0
@@ -1045,7 +1068,7 @@ struct RootPaletteView: View {
                 return moveHorizontally(1, modifiers: press.modifiers) ? .handled : .ignored
             }
             .onKeyPress(keys: [.space], phases: .down) { press in
-                guard !isCollapsed, !menuOpen, !vm.isComposing, !vm.isControlListOpen,
+                guard !bareWindow, !menuOpen, !vm.isComposing, !vm.isControlListOpen,
                     press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
                     let (_, slot) = selectedWidgetSlot
                 else { return .ignored }
@@ -1063,9 +1086,12 @@ struct RootPaletteView: View {
                     return .handled
                 case .palette: break
                 }
-                if isCollapsed, !command, !option {
+                if bareWindow, !command, !option {
                     activateCompactSelection()
                     return .handled
+                }
+                if presentation == .compactWidgets, !canActOnSelection {
+                    return vm.isComposing ? .ignored : .handled
                 }
                 if vm.mode.isNativeEditor { return .ignored }
                 if isExtensionForm { return handleFormReturn(press) }
@@ -1120,7 +1146,8 @@ struct RootPaletteView: View {
                     argumentFocused: argumentFocused != nil, query: effectiveQuery, mode: vm.mode,
                     canGoBack: vm.canGoBack || (vm.mode == .snippets && vm.snippetFolderPath != nil),
                     behavior: settings.escapeKeyBehavior,
-                    compactRootExpanded: settings.compactMode && vm.mode == .launcher && !isCollapsed)
+                    compactRootExpanded: settings.compactMode && vm.mode == .launcher
+                        && presentation == .expanded)
                 {
                 case .clearMenuQuery, .closeMenu:
                     escapeMenu()
@@ -1162,8 +1189,7 @@ struct RootPaletteView: View {
                 else { return .ignored }
                 // A control's open list owns the screen, so a second panel may never open over it.
                 guard !vm.isControlListOpen else { return .handled }
-                // The Actions menu has no anchor in the compact bar, so swallow ⌘K there.
-                guard !isCollapsed else { return .handled }
+                guard canActOnSelection else { return .handled }
                 let (currentScreen, resolution) = resolvedScreenWithReconcile()
                 if !isWidgetSelectionActive(screen: currentScreen) {
                     guard !resolution.snapshot.rowIDs.isEmpty || currentScreen.actsWithoutRows else {
@@ -1182,7 +1208,7 @@ struct RootPaletteView: View {
                 return .handled
             }
             .onKeyPress(phases: .down) { press in
-                guard !isCollapsed, !menuOpen, !vm.isComposing,
+                guard !bareWindow, !menuOpen, !vm.isComposing,
                     press.modifiers.intersection([.command, .control, .option, .shift]) == .control,
                     ASCIIKeyboardLayout.matches(press.key, character: "x"),
                     selectedWidgetSlot != nil
@@ -1254,7 +1280,7 @@ struct RootPaletteView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Behind the row, which a glass container would otherwise paint over.
                 .background(alignment: .topLeading) {
-                    if isCollapsed {
+                    if bareWindow {
                         CompactBar(
                             commands: compactCommands, selection: compactSelection.command,
                             onRun: runCompactCommand, onSettled: { hostWindow?.invalidateShadow() })
@@ -1276,12 +1302,51 @@ struct RootPaletteView: View {
         settings.compactBarCommands.filter(appIndex.isCommandEnabled)
     }
 
+    private var compactWidgetsBody: some View {
+        let slots = visibleWidgetSlots
+        return WidgetRowView(
+            slots: slots,
+            compact: true,
+            selectedIndex: selectedWidgetSlot?.index,
+            pagesByID: vm.widgetPageByID,
+            showSlotBadges: vm.optionCommandHeld && selectedWidgetSlot == nil,
+            showItemBadgesForSelected: vm.commandHeld || vm.optionCommandHeld,
+            onSelectSlot: { idx in
+                vm.selectedWidgetIndex = idx
+            },
+            onSetPage: { widgetID, page in
+                vm.widgetPageByID[widgetID] = page
+            },
+            onConfigureSlot: { slot in
+                configureWidgetSlot(slot)
+            },
+            onShowError: { title, message in
+                Task {
+                    _ = await core.reportFailure(
+                        title: title, message: message,
+                        symbol: "exclamationmark.triangle",
+                        recovery: nil)
+                }
+            },
+            onRightClickSlot: { idx in
+                vm.selectedWidgetIndex = idx
+                vm.noteWidgetAction(.openActions)
+            }
+        )
+        .padding(.horizontal, metrics.spacing.md)
+        .padding(.top, metrics.size.compactHeight + metrics.spacing.md)
+        .padding(.bottom, metrics.spacing.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
     private func resetCompactSelection() {
         compactSelection.command = nil
+        if isCollapsed { vm.selectedWidgetIndex = nil }
     }
 
     private func moveCompactSelection(_ step: Int, modifiers: EventModifiers = []) -> Bool {
-        guard isCollapsed, vm.query.isEmpty, !vm.isComposing, !menuOpen,
+        guard bareWindow, vm.query.isEmpty, !vm.isComposing, !menuOpen,
             !vm.isControlListOpen,
             modifiers.isDisjoint(with: [.command, .control, .option, .shift])
         else { return false }
@@ -1295,15 +1360,15 @@ struct RootPaletteView: View {
     }
 
     private func runCompactCommand(_ command: CommandID) {
-        guard isCollapsed, vm.isVisible, compactCommands.contains(command) else { return }
+        guard bareWindow, vm.isVisible, compactCommands.contains(command) else { return }
         withTransaction(\.disablesAnimations, true) {
             core.launcherCoordinator.runCommand(command)
         }
     }
 
-    /// Where the compact capsule ends beside its buttons; nil while expanded.
+    /// Where the compact capsule ends beside its buttons; nil outside the shortcut bar.
     private var compactCapsuleWidth: CGFloat? {
-        guard isCollapsed else { return nil }
+        guard bareWindow else { return nil }
         return CompactBarGeometry(metrics: metrics, count: compactCommands.count)
             .capsuleWidth(revealed: true)
     }
@@ -1430,7 +1495,8 @@ struct RootPaletteView: View {
                 UpdatePill()
             }
             // The slack above and below, so the pill stays concentric with the capsule.
-            headerGutter(width: isCollapsed ? metrics.size.headerPadding : metrics.spacing.md * 2)
+            headerGutter(
+                width: bareWindow ? metrics.size.headerPadding : metrics.spacing.md * 2)
         }
         // Identical metrics in both states, so typing can't move the search bar.
         .frame(height: metrics.size.headerHeight)
@@ -1501,10 +1567,6 @@ struct RootPaletteView: View {
             .opacity(hidden ? 0 : 1)
             .allowsHitTesting(!hidden)
             .accessibilityHidden(hidden)
-            // The frame it publishes is where the panel puts an I-beam; hidden, it owns nowhere.
-            .onChange(of: hidden) { _, isHidden in
-                if isHidden { vm.searchFieldFrame = .zero }
-            }
     }
 
     /// Fixed only where something shares the row: the accessory strip, or a screen's own title.
@@ -1537,27 +1599,8 @@ struct RootPaletteView: View {
 
     /// The one search field — empty it's a drag handle, and any text hands every press to editing.
     private func searchField(prompt: String) -> some View {
-        @Bindable var vm = vm
-        return TextField("", text: $vm.query)
-            .textFieldStyle(.plain)
-            .font(metrics.typography.searchField)
-            .tint(Theme.Colors.textPrimary)
+        PaletteSearchField(prompt: prompt)
             .focused($searchFocused)
-            // Fills the row's height, so there's no gap above it for topDragStrip to meet.
-            .frame(maxHeight: .infinity)
-            .background(alignment: .leading) {
-                // An IME's marked text leaves `query` empty, so the placeholder would overlap it.
-                if vm.query.isEmpty, !vm.isComposing {
-                    Text(prompt)
-                        .font(metrics.typography.searchField)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .lineLimit(1)
-                        // Never a click target: tapping the placeholder must still land the caret.
-                        .allowsHitTesting(false)
-                }
-            }
-            // The prompt used to carry this; without it the field would be unlabelled.
-            .accessibilityLabel(Text(prompt.isEmpty ? vm.mode.placeholder : prompt))
             // Never branches on query — that tore down the field editor mid-keystroke once.
             .overlay {
                 if settings.paletteDraggable {
@@ -1568,13 +1611,6 @@ struct RootPaletteView: View {
                         // A press that never moved was aimed at the field the handle covers.
                         onClick: { searchFocused = true })
                 }
-            }
-            // The panel resolves the pointer against this rather than hit-testing for the field.
-            .onGeometryChange(for: CGRect.self) {
-                $0.frame(in: .global)
-            } action: {
-                // A hidden field takes no caret, so it claims no I-beam region either.
-                vm.searchFieldFrame = hidesSearchField ? .zero : $0
             }
     }
 
@@ -2051,6 +2087,11 @@ struct RootPaletteView: View {
     private var menuCorner: MenuPanelCorner? {
         switch openMenu {
         case .app: .bottomLeading
+        case .actions where presentation == .compactWidgets:
+            .belowControl(
+                CGRect(
+                    x: 0, y: 0, width: metrics.size.panelWidth - metrics.spacing.md,
+                    height: presentation.height(in: metrics)))
         case .actions, .openWith: .bottomTrailing
         case .argumentOptions: .belowHeaderTrailing
         case .inputOptions(let corner): corner
@@ -2242,7 +2283,7 @@ struct RootPaletteView: View {
     private func installHeaderArrowHandler(in window: NSWindow?) {
         guard let panel = window as? PalettePanel else { return }
         panel.onHeaderFieldBoundaryArrow = { boundary in
-            if isCollapsed {
+            if bareWindow {
                 return moveCompactSelection(boundary == .leading ? -1 : 1)
             }
             guard !menuOpen, !vm.isControlListOpen, !isCollapsed,
@@ -2290,7 +2331,7 @@ struct RootPaletteView: View {
                 return true
             }
             let wasExpandedCompactRoot =
-                settings.compactMode && vm.mode == .launcher && !isCollapsed
+                settings.compactMode && vm.mode == .launcher && presentation == .expanded
             let handled = controllerEscape?() ?? false
             if handled, wasExpandedCompactRoot, isCollapsed {
                 resetCompactSelection()
@@ -2423,11 +2464,11 @@ struct RootPaletteView: View {
     }
 
     private func activateSelection() {
-        guard !isCollapsed else { return }
         if let (_, slot) = selectedWidgetSlot {
             activateWidgetSlot(slot)
             return
         }
+        guard !isCollapsed else { return }
         // An unfilled field blocks the launch; focus it instead of acting on a half-typed row.
         if let incomplete = headerAccessory?.firstIncompleteField {
             argumentFocused = incomplete
@@ -2593,6 +2634,9 @@ struct RootPaletteView: View {
             if index < 0 {
                 vm.selectedWidgetIndex = nil
                 vm.selection = screen.landingSelection
+                if presentation == .compactWidgets {
+                    core.paletteCoordinator.expandFromCompact()
+                }
             } else if visibleWidgetSlots.indices.contains(index) {
                 vm.selectedWidgetIndex = index
             }

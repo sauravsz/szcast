@@ -84,6 +84,7 @@ enum CommandID: String, CaseIterable, Sendable {
     case keesz = "command:keesz"
     case bitwarden = "command:bitwarden"
     case systemStats = "command:system-stats"
+    case wrapped2026 = "command:wrapped-2026"
     case dictationInsights = "command:dictation-insights"
     case switchTranscriptionModel = "command:switch-transcription-model"
     case transcriptStudio = "command:transcript-studio"
@@ -201,6 +202,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .keesz: return "KeeSZ"
         case .bitwarden: return "Bitwarden"
         case .systemStats: return "System Stats"
+        case .wrapped2026: return "Wrapped 2026"
         case .dictationInsights: return "Dictation Insights"
         case .switchTranscriptionModel: return "Switch Transcription Model"
         case .transcriptStudio: return "Open Notetaker"
@@ -293,6 +295,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .keesz: return "lock.fill"
         case .bitwarden: return "shield.lefthalf.filled"
         case .systemStats: return "gauge.with.needle"
+        case .wrapped2026: return "sparkles.rectangle.stack"
         case .dictationInsights: return "chart.bar.xaxis"
         case .switchTranscriptionModel: return "cpu"
         case .transcriptStudio: return "text.bubble.rtl"
@@ -372,6 +375,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .keesz: ["keesz", "kdbx", "kdb", "password", "passwords", "credentials", "vault"]
         case .bitwarden: ["bitwarden", "vaultwarden", "bw", "password", "passwords", "credentials", "vault", "2fa"]
         case .systemStats: ["stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"]
+        case .wrapped2026: ["wrapped", "wrapped 2026", "year in review", "recap", "annual", "wallpaper", "summary"]
         case .dictationInsights: ["insights", "wpm", "words per minute", "dictation insights", "dictation dashboard", "streak"]
         case .switchTranscriptionModel: [
             "switch model", "transcription model", "dictation model", "parakeet",

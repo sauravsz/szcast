@@ -65,7 +65,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     private func handleScreenParametersDidChange() {
         anchor = nil
         guard isVisible, let panel else { return }
-        positionPanel(panel, collapsed: core.paletteCoordinator.paletteIsCollapsed)
+        positionPanel(panel)
     }
 
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
@@ -120,7 +120,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             anchor = nil
             // Size and place before ordering front, so a compact summon never flashes.
             let wasVisible = panel.isVisible
-            positionPanel(panel, collapsed: core.paletteCoordinator.paletteIsCollapsed)
+            positionPanel(panel)
             // Flush first-mount layout off-screen, so the safe-area settle isn't visible.
             if !wasVisible {
                 panel.contentView?.layoutSubtreeIfNeeded()
@@ -645,7 +645,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             }
             if self.core.palette.mode == .launcher,
                 self.core.palette.query.trimmingCharacters(in: .whitespaces).isEmpty,
-                !self.core.paletteCoordinator.paletteIsCollapsed,
+                self.core.paletteCoordinator.presentation != .compactBar,
                 self.handleLauncherWidgetShortcut(event: event)
             {
                 return true
@@ -742,7 +742,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             || (core.palette.mode == .snippets && core.palette.snippetFolderPath != nil)
         let compactRootExpanded = core.settings.compactMode
             && core.palette.mode == .launcher
-            && !core.paletteCoordinator.paletteIsCollapsed
+            && core.paletteCoordinator.presentation == .expanded
 
         switch PaletteEscapeAction.resolve(
             menuOpen: false,
@@ -784,16 +784,15 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Resize to the given state, top edge anchored; applied even while hidden.
-    func applyCollapsed(_ collapsed: Bool) {
+    func syncPaletteSize() {
         guard let panel else { return }
-        positionPanel(panel, collapsed: collapsed)
+        positionPanel(panel)
     }
 
     /// A new width invalidates the placement the cached anchor encoded, so re-resolve it.
     func applyInterfaceSize() {
-        guard let panel else { return }
         anchor = nil
-        positionPanel(panel, collapsed: core.paletteCoordinator.paletteIsCollapsed)
+        syncPaletteSize()
     }
 
     /// Re-apply forced dark appearance for dark-only presets like `Studio Dark`.
@@ -802,13 +801,14 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Size to height and place against the session anchor, so the list grows downward.
-    private func positionPanel(_ panel: NSPanel, collapsed: Bool) {
+    private func positionPanel(_ panel: NSPanel) {
         let wasFresh = anchor == nil
         guard let sessionAnchor = resolveAnchor() else { return }
+        let presentation = core.paletteCoordinator.presentation
         let size = metrics.size
-        let height = collapsed ? size.compactHeight : size.panelHeight
+        let height = presentation.height(in: metrics)
         let placementAnchor: CGPoint
-        if !collapsed,
+        if presentation == .expanded,
             let screen = (!wasFresh && panel.isVisible ? panel.screen : nil) ?? targetScreen()
         {
             placementAnchor = PalettePlacement.clampedExpandedAnchor(
@@ -816,7 +816,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         } else {
             placementAnchor = sessionAnchor
         }
-        renderingOutset = collapsed ? Theme.Size.paletteGlassOutset : 0
+        renderingOutset = presentation.renderingOutset
         let frame = PalettePlacement.frame(
             at: placementAnchor, size: CGSize(width: size.panelWidth, height: height),
             outset: renderingOutset)

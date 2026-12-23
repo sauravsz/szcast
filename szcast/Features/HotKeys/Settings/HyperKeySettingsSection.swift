@@ -164,7 +164,7 @@ struct HyperKeySettingsSection: View {
             switch status {
             case .off: return String(localized: "Off")
             case .active: return String(localized: "Active")
-            case .needsAccessibility: return String(localized: "Needs Accessibility")
+            case .needsAccessibility: return Permissions.appControlRequired
             case .blocked: return String(localized: "Blocked")
             case .remapUnavailable: return String(localized: "Unavailable")
             case .paused: return String(localized: "Paused")
@@ -176,7 +176,8 @@ struct HyperKeySettingsSection: View {
             switch status {
             case .blocked(let appName):
                 return String(localized: "\(appName) runs its own Hyper Key. Quit it to use this one.")
-            case .remapUnavailable: return String(localized: "macOS refused to remap the keyboard.")
+            case .remapUnavailable:
+                return String(localized: "szcast couldn’t confirm the Caps Lock mapping.")
             case .paused:
                 return String(
                     localized: "The key works normally during sleep, screen lock or user switching.")

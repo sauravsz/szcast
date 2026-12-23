@@ -789,6 +789,9 @@ struct WindowLayoutTests {
             customSize(height: .init(60, .percent)).summary == "1200 pt × 60% · Center",
             "the summary names both lengths and the position")
         expect(
+            customSize(width: .init(33.3333, .percent)).summary == "33.3333% × 800 pt · Center",
+            "the summary prints fractional percentages without trailing zeros")
+        expect(
             customSize(offset: .init(x: 20, y: -10)).summary
                 == "1200 pt × 800 pt · Center · Offset 20, -10 pt",
             "a non-zero offset joins the summary")
@@ -812,10 +815,26 @@ struct WindowLayoutTests {
 
     static func customSizeDimensions() {
         typealias Dimension = CustomWindowSize.Dimension
+        for text in ["33.3333", "33,3333"] {
+            expect(
+                Dimension.Unit.percent.inputValue(text) == 33.3333,
+                "percent accepts decimal input \(text)")
+            expect(
+                Dimension.Unit.points.inputValue(text) == nil,
+                "points refuses decimal input \(text)")
+        }
+        for text in ["33.3.3", "33,3.3", "NaN", "inf", "1e2", "33%"] {
+            expect(
+                Dimension.Unit.percent.inputValue(text) == nil,
+                "malformed percentage \(text) is refused")
+        }
         expect(Dimension(0, .percent).value == 1, "a zero percent clamps up")
         expect(Dimension(250, .percent).value == 100, "an over-range percent clamps down")
         expect(Dimension(99_999, .points).value == 16_000, "an absurd point size clamps")
         expect(Dimension(-5, .points).value == 1, "a negative point size clamps up")
+        expect(Dimension(500.5, .points).value == 501, "fractional points round to whole points")
+        expect(Dimension(100.1, .percent).value == 100, "over-range fractional percent clamps")
+        expect(Dimension(0.9, .percent).value == 1, "under-range fractional percent clamps")
 
         expect(Dimension(1200, .points).length(in: 1000) == 1000, "points never exceed the box")
         expect(Dimension(1, .percent).length(in: 50) == 1, "a length never falls below 1 pt")
@@ -827,6 +846,14 @@ struct WindowLayoutTests {
         expect(
             Dimension(720, .points).converted(to: .percent, in: 1440) == Dimension(50, .percent),
             "points convert to percent against the reference")
+        expect(
+            Dimension(480, .points).converted(to: .percent, in: 1440)
+                == Dimension(33.3333, .percent),
+            "points convert to four-decimal percent")
+        expect(
+            Dimension(33.3333, .percent).converted(to: .points, in: 1440)
+                == Dimension(480, .points),
+            "fractional percent converts back to exact points")
         expect(
             Dimension(3000, .points).converted(to: .percent, in: 1440) == Dimension(100, .percent),
             "a conversion past the display clamps")
@@ -843,6 +870,21 @@ struct WindowLayoutTests {
         expectRect(
             customSize().frame(in: visible, gap: 0),
             CGRect(x: 120, y: 50, width: 1200, height: 800), "a point size centres exactly")
+        let thirds: [(WindowLayoutAnchor, WindowCommand.ID)] = [
+            (.left, .firstThird), (.center, .centerThird), (.right, .lastThird)
+        ]
+        for (anchor, command) in thirds {
+            for screen in [mainScreen, rightScreen, leftScreen] {
+                let size = customSize(
+                    width: .init(33.3333, .percent), height: .init(100, .percent), anchor: anchor)
+                let input = WindowPlacementEngine.Input(
+                    command: command, windowFrame: screen.visibleFrame, screens: [screen])
+                let third = WindowPlacementEngine.placement(for: input)
+                expectRect(
+                    size.frame(in: screen.visibleFrame, gap: 0), third?.frame ?? .null,
+                    "33.3333% \(anchor.rawValue) matches \(command.rawValue)")
+            }
+        }
         expectRect(
             customSize(width: .init(50, .percent), height: .init(50, .percent), anchor: .topLeft)
                 .frame(in: visible, gap: 0),
@@ -984,7 +1026,9 @@ struct WindowLayoutTests {
             do {
                 let store = CustomWindowSizeStore(defaults: defaults)
                 stored = try? store.add(
-                    customSize(width: .init(70, .percent), anchor: .bottomLeft))
+                    customSize(
+                        width: .init(33.3333, .percent), height: .init(66.6667, .percent),
+                        anchor: .bottomLeft))
             }
             let reopened = CustomWindowSizeStore(defaults: defaults)
             expect(reopened.sizes.count == 1, "a reopened store finds its custom sizes")

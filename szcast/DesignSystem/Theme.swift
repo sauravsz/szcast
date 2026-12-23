@@ -108,6 +108,7 @@ enum Theme {
         /// Room above the search row, constant so typing never shifts the bar.
         static let headerPadding: CGFloat = 10
         static let compactHeight: CGFloat = headerHeight + headerPadding * 2
+        static let widgetRowHeight: CGFloat = 124
         /// Native glass contours and interaction effects draw outside their layout bounds.
         static let paletteGlassOutset: CGFloat = 4
         /// How close a dragged palette must be to the invisible vertical centre line.
@@ -381,9 +382,7 @@ enum Theme {
     }
 
     enum Typography {
-        /// One size, two frameworks: `TextTrailingDragHandle` measures what the field renders.
         static let searchFieldSize: CGFloat = 20
-        static let searchField = Font.system(size: searchFieldSize, weight: .regular)
         /// `NSFont` is not `Sendable`, hence the isolation; every reader is a view anyway.
         @MainActor static let searchFieldNSFont = NSFont.systemFont(
             ofSize: searchFieldSize, weight: .regular)

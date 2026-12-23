@@ -375,8 +375,10 @@ final class LauncherCoordinator {
             dismissPalette()
             Task {
                 do {
-                    if let feedback = try await SystemActionRunner.run(.cleanClipboardURL, previousApp: nil) {
-                        core.showMessage(feedback.title)
+                    if case .message(let text, _) = try await SystemActionRunner.run(
+                        .cleanClipboardURL, previousApp: nil
+                    ) {
+                        core.showMessage(text)
                     }
                 } catch {
                     core.showMessage(error.localizedDescription)
@@ -461,6 +463,9 @@ final class LauncherCoordinator {
         case .systemStats:
             guard core.settings.statsEnabled else { return }
             paletteCoordinator.togglePalette(mode: .systemStats)
+        case .wrapped2026:
+            dismissPalette()
+            WrappedWindowController.shared.show(core: core)
         case .dictationInsights:
             dismissPalette()
             core.dictationCoordinator.revealInsightsSection()

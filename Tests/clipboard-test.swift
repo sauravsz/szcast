@@ -401,6 +401,7 @@ struct ClipboardTests {
     static func colorParsing() {
         let cases: [(String, ColorValue)] = [
             ("#FF5733", ColorValue(red: 1, green: 87 / 255, blue: 51 / 255)),
+            ("#645075", ColorValue(red: 100 / 255, green: 80 / 255, blue: 117 / 255)),
             // Shorthand doubles each digit rather than padding it with a zero.
             ("#0f0", ColorValue(red: 0, green: 1, blue: 0)),
             ("#0f08", ColorValue(red: 0, green: 1, blue: 0, alpha: 136 / 255)),
@@ -423,8 +424,31 @@ struct ClipboardTests {
             expect(near(parsed, expected), "\(text) resolves to its components")
         }
 
+        for (text, hex) in [
+            ("FF5733", "#FF5733"), ("abcdef", "#ABCDEF"), ("12345a", "#12345A"), (" \t0aBcD0\n", "#0ABCD0")
+        ] {
+            let item = ClipboardItem(text: text, sourceBundleID: nil)
+            let parsed = item.colorValue
+            expect(
+                parsed.map { ColorFormat.hex.string(for: $0) } == hex,
+                "\(text.debugDescription) parses as bare hex \(hex)")
+            expect(ClipboardFilter.color.matches(item), "\(text.debugDescription) matches color filter")
+            expect(item.plainText == text, "\(text.debugDescription) preserves plain text")
+        }
+
+        for text in ["645075", "127606", "859367", "123456", "000000", " \t012345\n"] {
+            let item = ClipboardItem(text: text, sourceBundleID: nil)
+            expect(item.colorValue == nil, "\(text.debugDescription) stays non-color")
+            expect(ClipboardFilter.text.matches(item), "\(text.debugDescription) matches text filter")
+            expect(!ClipboardFilter.color.matches(item), "\(text.debugDescription) avoids color filter")
+            expect(item.plainText == text, "\(text.debugDescription) preserves plain text")
+        }
+
         // The byte-level reject runs before any trimming, so its shapes are pinned here too.
-        for text in ["#FF5733 and more", "rgb(255, 87, 51) plus", "(255, 87, 51)", "#", "rgb"] {
+        for text in [
+            "#FF5733 and more", "rgb(255, 87, 51) plus", "(255, 87, 51)", "#", "rgb",
+            "abc", "abcd", "abcde", "abcdef0", "FF573380", "FF5G33", "FF 733", "FF5733 and more"
+        ] {
             expect(ColorValue.parse(text) == nil, "\(text) is not a colour")
         }
 

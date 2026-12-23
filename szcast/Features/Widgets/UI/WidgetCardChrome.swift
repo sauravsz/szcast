@@ -20,7 +20,7 @@ enum WidgetWidthClass: Sendable {
 /// Shared layout geometry for every card inside the Root Search widget row.
 enum WidgetCardMetrics {
     static func cardHeight(metrics: InterfaceMetrics) -> CGFloat {
-        metrics.scaled(124)
+        metrics.size.widgetRowHeight
     }
 
     static func gutterWidth(metrics: InterfaceMetrics) -> CGFloat {
@@ -48,6 +48,7 @@ struct WidgetCardChrome<Content: View>: View {
     let errorMessage: String?
     let showSlotBadge: Bool
     let showPageControls: Bool
+    let cornerRadii: (bottomLeading: CGFloat?, bottomTrailing: CGFloat?)
     let onSelectPage: ((Int) -> Void)?
     let onHeaderTap: (() -> Void)?
     @ViewBuilder let content: (WidgetWidthClass) -> Content
@@ -68,6 +69,8 @@ struct WidgetCardChrome<Content: View>: View {
         errorMessage: String? = nil,
         showSlotBadge: Bool = false,
         showPageControls: Bool = true,
+        bottomLeadingRadius: CGFloat? = nil,
+        bottomTrailingRadius: CGFloat? = nil,
         onSelectPage: ((Int) -> Void)? = nil,
         onHeaderTap: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (WidgetWidthClass) -> Content
@@ -85,6 +88,7 @@ struct WidgetCardChrome<Content: View>: View {
         self.errorMessage = errorMessage
         self.showSlotBadge = showSlotBadge
         self.showPageControls = showPageControls
+        self.cornerRadii = (bottomLeadingRadius, bottomTrailingRadius)
         self.onSelectPage = onSelectPage
         self.onHeaderTap = onHeaderTap
         self.content = content
@@ -111,7 +115,7 @@ struct WidgetCardChrome<Content: View>: View {
             }
         }
         .opacity(isDisabled ? 0.65 : 1)
-        .contentShape(RoundedRectangle(cornerRadius: WidgetCardMetrics.cornerRadius(metrics: metrics), style: .continuous))
+        .contentShape(cardShape)
         .onHover { hovering in
             isHovering = hovering
         }
@@ -158,16 +162,72 @@ struct WidgetCardChrome<Content: View>: View {
         }
     }
 
+    private var cardShape: UnevenRoundedRectangle {
+        let base = WidgetCardMetrics.cornerRadius(metrics: metrics)
+        return UnevenRoundedRectangle(
+            topLeadingRadius: base,
+            bottomLeadingRadius: cornerRadii.bottomLeading ?? base,
+            bottomTrailingRadius: cornerRadii.bottomTrailing ?? base,
+            topTrailingRadius: base,
+            style: .continuous)
+    }
+
     private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: WidgetCardMetrics.cornerRadius(metrics: metrics), style: .continuous)
-            .fill(isSelected ? Theme.Colors.selection : (isHovering ? Theme.Colors.rowHover : Theme.Colors.cardFill))
+        cardShape.fill(
+            isSelected ? Theme.Colors.selection : (isHovering ? Theme.Colors.rowHover : Theme.Colors.cardFill))
     }
 
     private var cardBorder: some View {
-        RoundedRectangle(cornerRadius: WidgetCardMetrics.cornerRadius(metrics: metrics), style: .continuous)
-            .strokeBorder(
-                isSelected ? Color.accentColor.opacity(0.75) : (isHovering ? Theme.Colors.border : Theme.Colors.cardStroke),
-                lineWidth: isSelected ? 1.5 : 1)
+        cardShape.strokeBorder(
+            isSelected ? Color.accentColor.opacity(0.75) : (isHovering ? Theme.Colors.border : Theme.Colors.cardStroke),
+            lineWidth: isSelected ? 1.5 : 1)
+    }
+}
+
+/// Shared empty, loading, disabled, or failed prompt inside a launcher widget card.
+struct WidgetPlaceholder: View {
+    @Environment(\.metrics) private var metrics
+    let status: WidgetStatus
+    var buttonTitle: String?
+    var action: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: metrics.spacing.xs) {
+            Spacer(minLength: 0)
+            HStack(alignment: .center, spacing: metrics.spacing.sm) {
+                if status.icon == .play {
+                    Image(systemName: "play.circle.fill")
+                        .font(.system(size: metrics.scaled(18)))
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityHidden(true)
+                } else if status.icon == .none {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
+                    Text(status.title)
+                        .font(.system(size: metrics.scaled(12), weight: .medium))
+                        .foregroundStyle(Theme.Colors.textPrimary)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.9)
+                    if let detail = status.detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: metrics.scaled(11)))
+                            .foregroundStyle(Theme.Colors.textSecondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            if let buttonTitle, let action {
+                Button(buttonTitle, action: action)
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .padding(.top, metrics.spacing.xxs)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(status.helpText)
     }
 }
 

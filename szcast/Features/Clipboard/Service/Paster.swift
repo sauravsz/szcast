@@ -117,6 +117,11 @@ enum Paster {
     /// Shorter: no activation to wait on, only the pasteboard write reaching the target's process.
     private static let directPostDelay: TimeInterval = 0.05
 
+    enum Delivery: Equatable, Sendable {
+        case activate(delay: TimeInterval = activationDelay)
+        case inPlace
+    }
+
     /// Write the item and paste it into `previousApp`, activating it so ⌘V lands there.
     @MainActor @discardableResult
     static func paste(
@@ -139,6 +144,15 @@ enum Paster {
         return true
     }
 
+    @MainActor @discardableResult
+    static func paste(
+        _ item: ClipboardItem, store: ClipboardStore, into target: InjectionTarget?
+    ) -> Bool {
+        guard copy(item, store: store) else { return false }
+        pasteContents(into: target)
+        return true
+    }
+
     /// Paste only the item's text, so a file arrives as its path and the receiver's style applies.
     @MainActor @discardableResult
     static func pastePlainText(
@@ -146,6 +160,16 @@ enum Paster {
     ) -> Bool {
         guard let text = item.plainText else { return false }
         pasteString(text, previousApp: previousApp)
+        store.promote(item)
+        return true
+    }
+
+    @MainActor @discardableResult
+    static func pastePlainText(
+        _ item: ClipboardItem, store: ClipboardStore, into target: InjectionTarget?
+    ) -> Bool {
+        guard let text = item.plainText else { return false }
+        pasteString(text, into: target)
         store.promote(item)
         return true
     }
@@ -699,6 +723,74 @@ enum Paster {
     }
 
     @MainActor
+    static func pasteString(
+        _ text: String, into target: InjectionTarget?, delivery: Delivery = .activate(),
+        concealed: Bool = false, plainTextOnly: Bool = false
+    ) {
+        beginDelivery()
+        guard writeString(text, concealed: concealed, plainTextOnly: plainTextOnly) != nil else { return }
+        pasteContents(into: target, delivery: delivery)
+    }
+
+    @MainActor
+    static func pasteFile(_ url: URL, into target: InjectionTarget?) {
+        beginDelivery()
+        let pb = NSPasteboard.general
+        guard publish(
+            [(.fileURL, url.dataRepresentation), (.string, Data(url.path.utf8))],
+            to: pb, replacing: pb.changeCount
+        ) != nil else { return }
+        pasteContents(into: target)
+    }
+
+    /// A nonactivating editor can own the caret while another app is frontmost.
+    @MainActor
+    static func pasteContents(
+        into target: InjectionTarget?, delivery: Delivery = .activate(),
+        on board: NSPasteboard = .general,
+        post: @escaping @MainActor (pid_t) -> Bool = { postCommandV(toPid: $0) },
+        completion: (@MainActor (Bool, Int) -> Void)? = nil
+    ) {
+        let requestID = beginDelivery()
+        let count = board.changeCount
+        if let editor = target?.ownEditor {
+            let ready =
+                editor.isEditable && editor.window?.isVisible == true
+                && editor.window?.firstResponder === editor
+            if ready { editor.paste(nil) }
+            completion?(ready, count)
+            return
+        }
+        guard let app = target?.externalApp, !app.isTerminated else {
+            completion?(false, count)
+            return
+        }
+        let pid = app.processIdentifier
+        let delay: TimeInterval
+        switch delivery {
+        case .activate(let interval):
+            app.activate()
+            delay = interval
+        case .inPlace:
+            delay = directPostDelay
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            guard isDeliveryCurrent(requestID), board.changeCount == count, !app.isTerminated,
+                NSRunningApplication(processIdentifier: pid) == app
+            else {
+                completion?(false, count)
+                return
+            }
+            if case .activate = delivery, NSWorkspace.shared.frontmostApplication != app {
+                completion?(false, count)
+                return
+            }
+            let posted = post(pid)
+            completion?(posted, count)
+        }
+    }
+
+    @MainActor
     static func copyString(_ text: String) {
         beginDelivery()
         writeString(text)
@@ -867,8 +959,8 @@ enum Paster {
         }
     }
 
-    @MainActor
-    static func postCommandV(toPid pid: pid_t? = nil) {
+    @MainActor @discardableResult
+    static func postCommandV(toPid pid: pid_t? = nil) -> Bool {
         postCommand(key: commandVirtualKeyCode(for: "v", fallback: CGKeyCode(kVK_ANSI_V)), toPid: pid)
     }
 
@@ -889,28 +981,28 @@ enum Paster {
     /// Synthesize ⌘C, for reading a selection an app will not surface over Accessibility.
     @MainActor
     static func postCommandC(toPid pid: pid_t? = nil) {
-        postCommand(key: commandVirtualKeyCode(for: "c", fallback: CGKeyCode(kVK_ANSI_C)), toPid: pid)
+        _ = postCommand(key: commandVirtualKeyCode(for: "c", fallback: CGKeyCode(kVK_ANSI_C)), toPid: pid)
     }
 
     /// Synthesizes any layout-agnostic ⌘+<character> command shortcut (e.g. ⌘Z, ⌘A, ⌘T).
     @MainActor
     static func postCommandCharacter(_ character: Character, fallback: CGKeyCode, toPid pid: pid_t? = nil) {
-        postCommand(key: commandVirtualKeyCode(for: character, fallback: fallback), toPid: pid)
+        _ = postCommand(key: commandVirtualKeyCode(for: character, fallback: fallback), toPid: pid)
     }
 
-    @MainActor
-    private static func postCommand(key: CGKeyCode, toPid pid: pid_t?) {
+    @MainActor @discardableResult
+    private static func postCommand(key: CGKeyCode, toPid pid: pid_t?) -> Bool {
         postModifiedKey(key: key, flags: .maskCommand, toPid: pid)
     }
 
-    @MainActor
-    private static func postModifiedKey(key: CGKeyCode, flags: CGEventFlags, toPid pid: pid_t?) {
-        guard Permissions.ensureAccessibility() else { return }
+    @MainActor @discardableResult
+    private static func postModifiedKey(key: CGKeyCode, flags: CGEventFlags, toPid pid: pid_t?) -> Bool {
+        guard Permissions.ensureAccessibility() else { return false }
         let source = CGEventSource(stateID: .combinedSessionState)
 
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
             let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false)
-        else { return }
+        else { return false }
 
         down.flags = flags
         up.flags = flags
@@ -924,5 +1016,6 @@ enum Paster {
             down.post(tap: .cgAnnotatedSessionEventTap)
             up.post(tap: .cgAnnotatedSessionEventTap)
         }
+        return true
     }
 }

@@ -31,6 +31,8 @@ enum NoteMarkdownEditing {
         case .insertDivider:
             return document.insertBlockSnippet("---\n", caretDelta: nil, at: selection)
         case .toggleTask(let lineIndex): return document.toggleTask(lineIndex, keeping: selection)
+        case .toggleTaskWithChildren(let lineIndex):
+            return document.toggleTaskWithChildren(lineIndex, keeping: selection)
         case .typedSpace: return document.typedSpace(at: selection)
         case .pasteURL(let string): return document.pasteURL(string, over: selection)
         }
@@ -196,6 +198,46 @@ enum NoteMarkdownEditing {
             return NoteEditPlan(
                 range: NSRange(location: box.location + 1, length: 1),
                 replacement: checked ? " " : "x", selection: selection)
+        }
+
+        func toggleTaskWithChildren(_ lineIndex: Int, keeping selection: NSRange) -> NoteEditPlan? {
+            guard markdown.lines.indices.contains(lineIndex) else { return nil }
+            let parent = markdown.lines[lineIndex]
+            guard case .task(let checked) = parent.kind, let parentBox = parent.checkboxRange else {
+                return nil
+            }
+            let targetChecked = !checked
+            let mark = targetChecked ? "x" : " "
+            var edits = [
+                Edit(range: NSRange(location: parentBox.location + 1, length: 1), replacement: mark)
+            ]
+            var next = lineIndex + 1
+            while markdown.lines.indices.contains(next) {
+                let line = markdown.lines[next]
+                if line.kind == .blank {
+                    next += 1
+                    continue
+                }
+                let isListItem: Bool
+                switch line.kind {
+                case .task, .bullet, .ordered: isListItem = true
+                default: isListItem = false
+                }
+                guard isListItem, line.level > parent.level else { break }
+                if case .task(let childChecked) = line.kind, childChecked != targetChecked,
+                    let childBox = line.checkboxRange
+                {
+                    edits.append(
+                        Edit(
+                            range: NSRange(location: childBox.location + 1, length: 1),
+                            replacement: mark))
+                }
+                next += 1
+            }
+            if edits.count == 1 {
+                return NoteEditPlan(range: edits[0].range, replacement: mark, selection: selection)
+            }
+            return plan(edits, selection: selection)
         }
 
         func typedSpace(at selection: NSRange) -> NoteEditPlan? {

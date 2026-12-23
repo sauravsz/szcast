@@ -327,8 +327,14 @@ struct DeepLinkTests {
         let fields: [String: String] = ["width": "800", "height": "600"]
         let plain = CustomWindowSize(linkFields: fields)
         expect(plain?.anchor == .center && plain?.offset == .zero, "anchor and offset default")
+        let fractional = CustomWindowSize(linkFields: ["width": "33.3333%", "height": "66.6667%"])
+        expect(
+            fractional?.width == .init(33.3333, .percent)
+                && fractional?.height == .init(66.6667, .percent),
+            "a window-size link keeps fractional percentages")
         for (field, value) in [
-            ("width", "0"), ("width", "101%"), ("height", "big"), ("anchor", "middle"), ("x", "5000")
+            ("width", "0"), ("width", "101%"), ("width", "100.01%"), ("height", "0.99%"),
+            ("width", "800.5"), ("height", "big"), ("anchor", "middle"), ("x", "5000")
         ] {
             var bad = fields
             bad[field] = value

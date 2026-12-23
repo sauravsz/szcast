@@ -71,6 +71,7 @@ struct FileSearchSessionTests {
         await cancellationPreventsPendingWork()
         await idleCancellationKeepsTheSessionUsable()
         await refreshRerunsThePublishedQuery()
+        await accessChangeClearsVisibleAndCachedRows()
         await blankScreenOpensOnKeptRecents()
         await recentRefreshLeavesTheOpenListAlone()
         await blankQueryLoadsRecents()
@@ -206,6 +207,36 @@ struct FileSearchSessionTests {
         expect(
             snapshot.calls == ["", "report", "report", ""],
             "an idle session prepares recents, and an open one re-asks its query and refreshes them")
+    }
+
+    static func accessChangeClearsVisibleAndCachedRows() async {
+        actor RecentLog {
+            var count = 0
+            func next() -> [FileSearchResult] {
+                count += 1
+                let home = URL(fileURLWithPath: "/Users/test")
+                return [
+                    FileSearchResult(
+                        url: home.appending(path: "recent \(count)"),
+                        isDirectory: false, homeDirectory: home)
+                ]
+            }
+        }
+        let log = RecentLog()
+        let session = FileSearchSession { _, _ in await log.next() }
+        session.search("")
+        await waitUntil { session.state == .ready }
+        expect(!session.results.isEmpty, "initial recents populate results")
+        let refresh = session.refresh(clearResults: true)
+        expect(session.results.isEmpty, "clearResults immediately drops visible rows")
+        session.cancel()
+        session.search("")
+        expect(session.results.isEmpty, "clearResults also drops cached recents")
+        await waitUntil { session.state == .ready }
+        await refresh.value
+        expect(
+            session.results.first?.name == "recent 2",
+            "the post-clear recent search populates fresh rows")
     }
 
     static func blankScreenOpensOnKeptRecents() async {

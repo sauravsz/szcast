@@ -16,6 +16,8 @@ struct ExtensionWidgetCardView: View {
     let isSelected: Bool
     let showSlotBadge: Bool
     let showItemBadges: Bool
+    var bottomLeadingRadius: CGFloat? = nil
+    var bottomTrailingRadius: CGFloat? = nil
     let onSetPage: (Int) -> Void
     let onConfigure: () -> Void
     let onShowError: (String) -> Void
@@ -45,6 +47,8 @@ struct ExtensionWidgetCardView: View {
             isLoading: isLoading,
             errorMessage: status.errorMessage,
             showSlotBadge: showSlotBadge,
+            bottomLeadingRadius: bottomLeadingRadius,
+            bottomTrailingRadius: bottomTrailingRadius,
             onSelectPage: onSetPage,
             onHeaderTap: { dispatchFirstHandler(in: root) }
         ) { widthClass in
@@ -55,28 +59,22 @@ struct ExtensionWidgetCardView: View {
     @ViewBuilder
     private func cardBody(root: RenderNode?, widthClass: WidgetWidthClass) -> some View {
         if case .missingRequiredPreferences = status {
-            statusPrompt(
-                message: String(localized: "Preferences required"),
+            WidgetPlaceholder(
+                status: .missingPreferences,
                 buttonTitle: String(localized: "Configure"),
                 action: onConfigure)
         } else if let root, let kind = ExtensionWidgetTemplateKind(nodeType: root.type) {
             templateBody(kind: kind, root: root, widthClass: widthClass)
         } else if case .failed(let message) = status {
-            statusPrompt(
-                message: message,
+            WidgetPlaceholder(
+                status: WidgetStatus(title: title, detail: message),
                 buttonTitle: String(localized: "Show Widget Error"),
                 action: { onShowError(message) })
         } else if isLoading {
-            HStack(spacing: metrics.spacing.sm) {
-                ProgressView().controlSize(.small)
-                Text(String(localized: "Updating…"))
-                    .font(metrics.typography.rowTrailing)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            WidgetPlaceholder(status: .loading(title, detail: String(localized: "Updating…")))
         } else {
-            statusPrompt(
-                message: String(localized: "Waiting for content"),
+            WidgetPlaceholder(
+                status: .noExtensionContent,
                 buttonTitle: String(localized: "Refresh"),
                 action: { widgetManager.refresh(widgetID: slot.id, forceRestart: true) })
         }
@@ -411,24 +409,6 @@ struct ExtensionWidgetCardView: View {
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(2)
             }
-            Spacer(minLength: 0)
-        }
-    }
-
-    private func statusPrompt(
-        message: String,
-        buttonTitle: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
-            Spacer(minLength: 0)
-            Text(message)
-                .font(.system(size: metrics.scaled(11.5)))
-                .foregroundStyle(Theme.Colors.textSecondary)
-                .lineLimit(2)
-            Button(buttonTitle, action: action)
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
             Spacer(minLength: 0)
         }
     }

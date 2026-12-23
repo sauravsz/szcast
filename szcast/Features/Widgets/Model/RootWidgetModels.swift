@@ -305,3 +305,54 @@ enum WidgetRowLayoutEngine {
         }
     }
 }
+
+/// Concise status copy shown inside empty, loading, disabled, or failed launcher widgets.
+struct WidgetStatus: Equatable, Sendable {
+    enum Icon: Equatable, Sendable { case corner, play, none }
+
+    let title: String
+    let detail: String?
+    var icon: Icon = .corner
+
+    var helpText: String {
+        guard let detail, !detail.isEmpty else { return title }
+        return "\(title) · \(detail)"
+    }
+
+    static func loading(
+        _ title: String, detail: String? = String(localized: "Loading…")
+    ) -> Self {
+        Self(title: title, detail: detail, icon: .none)
+    }
+
+    static func retry(_ title: String) -> Self {
+        Self(title: title, detail: String(localized: "Refresh to retry"))
+    }
+
+    static func disabled(_ title: String) -> Self {
+        Self(title: title, detail: String(localized: "Turn on in Settings"))
+    }
+
+    static let chooseCity = Self(
+        title: String(localized: "Weather unavailable"),
+        detail: String(localized: "Choose a city"))
+
+    static let noFlight = Self(title: String(localized: "No flight added"), detail: nil)
+    static let flightOff = disabled(String(localized: "Flight Tracker off"))
+
+    static let calendarAccess = Self(
+        title: String(localized: "Calendar access needed"),
+        detail: String(localized: "Allow access in Settings"))
+
+    static let noEvents = Self(title: String(localized: "No upcoming events"), detail: nil)
+
+    static let idlePlayback = Self(
+        title: String(localized: "Nothing playing"),
+        detail: String(localized: "Play in any app"),
+        icon: .play)
+
+    static let noNotes = Self(title: String(localized: "No notes yet"), detail: nil)
+    static let noChats = Self(title: String(localized: "No chats yet"), detail: nil)
+    static let noExtensionContent = Self(title: String(localized: "Nothing here yet"), detail: nil)
+    static let missingPreferences = Self(title: String(localized: "Preferences required"), detail: nil)
+}

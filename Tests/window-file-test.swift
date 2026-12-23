@@ -70,6 +70,22 @@ struct WindowFileTest {
         check("with its shortcut", decoded?.shortcuts == [size.id: "hyper+r"])
         check("and its alias", decoded?.aliases == [size.id: "rd"])
 
+        let fractionalJSON: SettingsFileJSON = .array([
+            .object(["name": "Third", "width": "33.3333%", "height": "66.6667%"])
+        ])
+        let fractional = WindowManagementFileFormat.customSizes(from: fractionalJSON)
+        let third = fractional?.records.first
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        check(
+            "a custom size keeps fractional percentages on both axes",
+            third?.frame(in: visible, gap: 0) == CGRect(x: 480, y: 150, width: 480, height: 600))
+        if let third {
+            let written = WindowManagementFileFormat.json(third, shortcut: nil, alias: nil)
+            check(
+                "fractional percentages serialize verbatim",
+                written["width"] == "33.3333%" && written["height"] == "66.6667%")
+        }
+
         let handWritten: SettingsFileJSON = .array([
             .object(["name": "Tall", "width": "50 %", "height": 800]),
             .object(["name": "Wide", "width": "wide", "height": "50%"]),

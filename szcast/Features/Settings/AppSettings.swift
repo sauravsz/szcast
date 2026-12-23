@@ -431,6 +431,10 @@ final class AppSettings {
         didSet { defaults.set(compactMode, forKey: Key.compactMode.rawValue) }
     }
 
+    var showWidgetsInCompactMode: Bool {
+        didSet { defaults.set(showWidgetsInCompactMode, forKey: Key.showWidgetsInCompactMode.rawValue) }
+    }
+
     var compactBarCommands: [CommandID] {
         didSet { defaults.set(compactBarCommands.map(\.rawValue), forKey: Key.compactBarCommands.rawValue) }
     }
@@ -1470,6 +1474,7 @@ final class AppSettings {
         compactMode =
             defaults.object(forKey: Key.compactMode.rawValue) == nil
             || defaults.bool(forKey: Key.compactMode.rawValue)
+        showWidgetsInCompactMode = defaults.bool(forKey: Key.showWidgetsInCompactMode.rawValue)
         compactBarCommands =
             defaults.stringArray(forKey: Key.compactBarCommands.rawValue)
             .flatMap(CommandID.compactBarCommands(from:)) ?? CommandID.defaultCompactBarCommands

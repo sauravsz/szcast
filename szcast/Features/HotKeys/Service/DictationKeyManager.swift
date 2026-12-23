@@ -54,7 +54,7 @@ final class DictationKeyManager: HealthCheckable {
         }
         healthTicker?.unsubscribe(self)
         let isChange = wanted != remapper.mapping
-        if !remapper.apply(wanted), wanted != nil, isChange, hotKeys.bindsDictationKey {
+        if remapper.apply(wanted) == .failed, wanted != nil, isChange, hotKeys.bindsDictationKey {
             onProblem?(String(localized: "macOS refused to remap the Dictation key"))
         }
         if wanted == nil { instanceLock.release() }

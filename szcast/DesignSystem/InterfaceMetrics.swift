@@ -89,6 +89,7 @@ struct InterfaceMetrics: Equatable, Sendable {
         var headerPadding: CGFloat { scaledPoints(Theme.Size.headerPadding, scale) }
         /// Derived, not scaled: the compact bar must stay exactly the header in symmetric slack.
         var compactHeight: CGFloat { headerHeight + headerPadding * 2 }
+        var widgetRowHeight: CGFloat { scaledPoints(Theme.Size.widgetRowHeight, scale) }
         var bottomBarHeight: CGFloat { scaledPoints(Theme.Size.bottomBarHeight, scale) }
         var textAreaUnit: CGFloat { scaledPoints(Theme.Size.textAreaUnit, scale) }
         var barButtonHeight: CGFloat { scaledPoints(Theme.Size.barButtonHeight, scale) }
@@ -183,14 +184,6 @@ struct InterfaceMetrics: Equatable, Sendable {
         }
 
         var searchFieldSize: CGFloat { scaledPoints(Theme.Typography.searchFieldSize, scale) }
-        var searchField: Font {
-            if let fontFamily, !fontFamily.isEmpty {
-                return .custom(fontFamily, size: searchFieldSize)
-            }
-            return scale == 1
-                ? Theme.Typography.searchField
-                : .system(size: searchFieldSize, weight: .regular)
-        }
         /// Isolated because `Theme`'s twin is, not because resolving a font needs main.
         @MainActor var searchFieldNSFont: NSFont {
             if let fontFamily, !fontFamily.isEmpty,

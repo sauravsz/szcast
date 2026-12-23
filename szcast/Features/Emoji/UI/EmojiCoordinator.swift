@@ -27,9 +27,9 @@ final class EmojiCoordinator {
         recordAndAutoKeyword(entry, query: query)
         let resolvedTone = tone ?? settings.emojiSkinTone
         let text = entry.display(tone: resolvedTone)
-        let previous = windowController.previousApp
-        paletteCoordinator.hidePalette(restoreFocus: false)
-        Paster.pasteString(text, previousApp: previous)
+        let target = windowController.previousTarget
+        paletteCoordinator.hidePalette(restoreFocus: target?.ownEditor != nil)
+        Paster.pasteString(text, into: target)
     }
 
     func copyEmoji(_ entry: EmojiEntry, tone: EmojiSkinTone? = nil, query: String? = nil) {
@@ -44,7 +44,7 @@ final class EmojiCoordinator {
         recordAndAutoKeyword(entry, query: query)
         let resolvedTone = tone ?? settings.emojiSkinTone
         let text = entry.display(tone: resolvedTone)
-        windowController.pasteStringKeepingWindowOpen(text)
+        Paster.pasteString(text, into: windowController.previousTarget, delivery: .inPlace)
     }
 
     func copyUnicode(_ entry: EmojiEntry) {

@@ -296,8 +296,19 @@ final class ClipboardManager {
 }
 
 @MainActor
+enum InjectionTarget {
+    case external(NSRunningApplication)
+    case ownEditor(AnyObject)
+
+    static func current() -> InjectionTarget? { nil }
+    var externalApp: NSRunningApplication? { nil }
+    var ownEditor: AnyObject? { nil }
+}
+
+@MainActor
 final class PaletteWindowController {
     var previousApp: NSRunningApplication? { nil }
+    var previousTarget: InjectionTarget? { nil }
     func pasteKeepingWindowOpen(_ item: ClipboardItem, store: ClipboardStore) -> Bool { true }
 }
 
@@ -319,6 +330,11 @@ enum ClipboardTextWorker {
 
 @MainActor
 enum Paster {
+    enum Delivery {
+        case activate(delay: TimeInterval = 0.08)
+        case inPlace
+    }
+
     static var copies: [ClipboardItem] = []
     static var plainCopies: [String] = []
     @discardableResult
@@ -328,14 +344,17 @@ enum Paster {
         return true
     }
     @discardableResult
+    static func write(_ item: ClipboardItem, store: ClipboardStore) -> Bool { true }
+    @discardableResult
     static func copyPlainText(_ text: String) -> Bool { plainCopies.append(text); return true }
     static func paste(
-        _ item: ClipboardItem, store: ClipboardStore, previousApp: NSRunningApplication?
+        _ item: ClipboardItem, store: ClipboardStore, into target: InjectionTarget?
     ) -> Bool { true }
     static func pastePlainText(
-        _ item: ClipboardItem, store: ClipboardStore, previousApp: NSRunningApplication?
+        _ item: ClipboardItem, store: ClipboardStore, into target: InjectionTarget?
     ) -> Bool { true }
-    static func pasteInPlace(
-        _ item: ClipboardItem, store: ClipboardStore, into app: NSRunningApplication?
-    ) -> Bool { true }
+    static func pasteContents(
+        into target: InjectionTarget?, delivery: Delivery = .activate(),
+        completion: (@MainActor (Bool, Int) -> Void)? = nil
+    ) {}
 }

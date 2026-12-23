@@ -43,6 +43,7 @@ struct SettingsBackup: Codable {
         var calcNumberStyle: String?
         var interfaceSize: String?
         var compactMode: Bool?
+        var showWidgetsInCompactMode: Bool?
         var compactBarCommands: [String]?
         var searchScopes: [String]?
         var launcherShowsSuggestions: Bool?
@@ -170,6 +171,7 @@ extension SettingsBackup {
             calcNumberStyle: s.calcNumberStyle.rawValue,
             interfaceSize: s.interfaceSize.rawValue,
             compactMode: s.compactMode,
+            showWidgetsInCompactMode: s.showWidgetsInCompactMode,
             compactBarCommands: s.compactBarCommands.map(\.rawValue),
             searchScopes: s.searchScopes,
             launcherShowsSuggestions: s.launcherShowsSuggestions,
@@ -424,6 +426,10 @@ extension SettingsBackup {
         }
         if let flag = s.compactMode {
             settings.compactMode = flag
+            count += 1
+        }
+        if let flag = s.showWidgetsInCompactMode {
+            settings.showWidgetsInCompactMode = flag
             count += 1
         }
         if let identifiers = s.compactBarCommands,

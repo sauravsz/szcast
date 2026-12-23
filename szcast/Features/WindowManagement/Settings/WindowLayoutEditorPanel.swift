@@ -122,7 +122,7 @@ struct WindowLayoutEditorPanel: View {
             }
             dismiss()
         } catch {
-            errorMessage = error.errorDescription
+            errorMessage = error.localizedDescription
         }
     }
 }

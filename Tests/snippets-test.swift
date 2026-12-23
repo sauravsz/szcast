@@ -158,6 +158,36 @@ struct SnippetsTests {
             imported.map(\.name) == ["Email", "Multiline 雪", "Blank Keyword"])
         // The assertions index the result, so a wrong count must fail rather than trap.
         guard imported.count == 3 else { return }
+
+        let replacements = TextReplacementSnippetImport.parse([
+            ["shortcut": " omw ", "phrase": "On my way!", "on": true],
+            ["shortcut": "off", "phrase": "Disabled", "on": false],
+            ["shortcut": "  ", "phrase": "Ignored"],
+            ["shortcut": "zero", "phrase": "Ignored", "on": 0]
+        ])
+        check(
+            "macOS Text Replacements import keeps enabled entries and trims shortcut",
+            replacements.count == 1
+                && replacements[0].name == "omw"
+                && replacements[0].keyword == "omw"
+                && replacements[0].text == "On my way!"
+                && replacements[0].folder == "Text Replacements")
+
+        let alfredPayload = Data(
+            #"{"alfredsnippet":{"name":"Sig","snippet":"Best,\nMe","keyword":"!sig","dontautoexpand":false}}"#
+                .utf8)
+        let alfredSnippet = AlfredSnippetImport.parseJSON(alfredPayload, fallbackFolder: "Work")
+        check(
+            "Alfred JSON import extracts name, text, keyword, and fallback folder",
+            alfredSnippet == Snippet(name: "Sig", text: "Best,\nMe", keyword: "!sig", folder: "Work"))
+
+        let alfredNoExpand = Data(
+            #"{"alfredsnippet":{"name":"Manual","snippet":"Body","keyword":"!m","dontautoexpand":true}}"#
+                .utf8)
+        let manualSnippet = AlfredSnippetImport.parseJSON(alfredNoExpand)
+        check(
+            "Alfred JSON import drops keyword when dontautoexpand is true",
+            manualSnippet?.name == "Manual" && manualSnippet?.keyword == nil)
         check("Raycast import preserves text and Unicode", imported[1].text == "First\nSecond")
         check(
             "Raycast import trims keywords and normalizes blanks",
@@ -3192,6 +3222,26 @@ struct SnippetsTests {
         check(
             "real listener rapid on and off leaves no tap",
             listener.status == .off && tap.state == .absent)
+
+        permissions.accessibility = false
+        listener.start(onUserActivity: { activityCount += 1 }, onMatch: { _, _, _, _ in matches += 1 })
+        typeKeyword()
+        permissions.accessibility = true
+        listener.healthCheck()
+        typeKeyword()
+        await listener.matchTask?.value
+        let afterGrant = matches
+        typeKeyword()
+        let pendingMatch = listener.matchTask
+        permissions.accessibility = false
+        listener.healthCheck()
+        permissions.accessibility = true
+        listener.healthCheck()
+        await pendingMatch?.value
+        check(
+            "only fresh keywords expand after grant and regrant",
+            afterGrant == 2 && matches == 2)
+        listener.stop()
     }
 
     private static func record(_ path: String, _ snippet: Snippet) -> StoredSnippet {

@@ -406,7 +406,10 @@ final class NoteTextView: NSTextView, InjectableTextView {
             editing?.copyCodeBlock(startingAtLine: copyLine)
             return
         }
-        guard !toggleTask(atContainerPoint: point) else { return }
+        guard !toggleTask(
+            atContainerPoint: point,
+            cascade: event.modifierFlags.contains(.command))
+        else { return }
         if let target = clickedWikilink(atContainerPoint: point, event: event) {
             editing?.openWikilink(named: target)
             return
@@ -447,10 +450,10 @@ final class NoteTextView: NSTextView, InjectableTextView {
         }
     }
 
-    /// Toggles the task whose drawn box is under the point, leaving the caret where it was.
-    func toggleTask(atContainerPoint point: CGPoint) -> Bool {
+    /// Toggles the task under the point; holding ⌘ cascades the new state to nested child tasks.
+    func toggleTask(atContainerPoint point: CGPoint, cascade: Bool = false) -> Bool {
         guard let lineIndex = checkboxLine(atContainerPoint: point) else { return false }
-        return perform(.toggleTask(lineIndex: lineIndex))
+        return perform(cascade ? .toggleTaskWithChildren(lineIndex: lineIndex) : .toggleTask(lineIndex: lineIndex))
     }
 
     /// The source offset of the link edge a click landed on, when it is within a glyph's outer 30%.

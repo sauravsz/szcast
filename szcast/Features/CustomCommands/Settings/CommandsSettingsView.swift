@@ -16,6 +16,8 @@ struct CommandsSettingsView: View {
                 }
             }
 
+            SuggestedHotKeysSection()
+
             LauncherCategorySwitchSection(
                 kind: .command, anchor: .commandsCommands, title: "Enable Commands")
 
@@ -98,6 +100,55 @@ struct CommandsSettingsView: View {
     private var sortedCommands: [CustomCommand] {
         store.commands.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+}
+
+private struct SuggestedHotKeysSection: View {
+    @Environment(AppCore.self) private var core
+    @Environment(AppIndex.self) private var appIndex
+    @Environment(HotKeyManager.self) private var hotKeys
+
+    private var suggestions: [SuggestedHotKey] {
+        var candidates: [SuggestedHotKeyCandidate] = []
+        var boundActions = Set<HotKeyAction>()
+        for entry in appIndex.apps {
+            guard let action = entry.hotKeyAction else { continue }
+            if hotKeys.binding(for: action) != nil {
+                boundActions.insert(action)
+                continue
+            }
+            candidates.append(
+                SuggestedHotKeyCandidate(
+                    id: entry.id,
+                    title: entry.name,
+                    entryKey: entry.preferenceKey,
+                    action: action))
+        }
+        return SuggestedHotKeys.rank(
+            candidates: candidates,
+            visits: core.launcherRanking.visits,
+            boundActions: boundActions,
+            limit: 6)
+    }
+
+    var body: some View {
+        let items = suggestions
+        DashboardSettingsCard(anchor: .commandsSuggestedShortcuts) {
+            if items.isEmpty {
+                SettingsRowTitle(.commandsSuggestedShortcuts, "Use commands more to see suggestions.")
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
+            } else {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    if index > 0 {
+                        DashboardDivider()
+                    }
+                    SettingsRow(title: item.title) {
+                        ShortcutRecorder(action: item.action)
+                    }
+                }
+            }
         }
     }
 }

@@ -106,6 +106,18 @@ struct SnippetsSettingsView: View {
                     .foregroundStyle(DashboardPalette.ink)
             } control: {
                 HStack(spacing: 8) {
+                    Menu("Import…") {
+                        Button("macOS Text Replacements…") {
+                            Task { await coordinator.importSystemTextReplacements() }
+                        }
+                        Button("Alfred Snippets…") {
+                            Task { await coordinator.importAlfredSnippets() }
+                        }
+                    }
+                    .menuStyle(.borderedButton)
+                    .fixedSize()
+                    .help("Import from macOS Text Replacements or an Alfred snippet pack.")
+
                     Button("New Folder…") {
                         Task {
                             if let created = await coordinator.createFolder(parentPath: selection.folderPath) {

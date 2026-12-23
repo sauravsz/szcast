@@ -179,6 +179,7 @@ struct PopoverMenu: View {
             .tint(Theme.Colors.textPrimary)
             .focused($searchFocused)
             .lineLimit(1)
+            .clipped()
             .background(alignment: .leading) {
                 if palette.menuQuery.isEmpty {
                     Text(placeholder)

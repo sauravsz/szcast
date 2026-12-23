@@ -168,7 +168,7 @@ struct CustomQuickActionEditorPanel: View {
             }
             dismiss()
         } catch {
-            failure = error.errorDescription
+            failure = error.localizedDescription
         }
     }
 }

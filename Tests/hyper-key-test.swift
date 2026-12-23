@@ -135,12 +135,13 @@ struct HyperKeyTest {
         }
         fixture { remapper, defaults in
             HIDEventSystem.mappings[1] = [otherTool]
-            check("enable succeeds", remapper.apply(toF18))
+            check("enable succeeds", remapper.apply(toF18) == .changed)
             check("enable preserves unrelated mappings", HIDEventSystem.mappings[1] == [otherTool, toF18])
             check("enable journals recovery", defaults.data(forKey: recoveryKey) != nil)
             let writes = HIDEventSystem.writeCount
             check(
-                "idempotent apply avoids writes", remapper.apply(toF18) && HIDEventSystem.writeCount == writes
+                "idempotent apply avoids writes",
+                remapper.apply(toF18) == .unchanged && HIDEventSystem.writeCount == writes
             )
             var notifiedAfterRemapping = false
             remapper.onKeyboardConnected = { notifiedAfterRemapping = HIDEventSystem.mappings[2] == [toF18] }
@@ -155,15 +156,15 @@ struct HyperKeyTest {
             HIDEventSystem.mappings[2] = []
             check(
                 "repair restores a lost mapping",
-                remapper.repair().changed && HIDEventSystem.mappings[2] == [toF18])
-            check("repair avoids writes when correct", !remapper.repair().changed)
-            check("route switching succeeds", remapper.apply(toRightControl))
+                remapper.repair() == .changed && HIDEventSystem.mappings[2] == [toF18])
+            check("repair avoids writes when correct", remapper.repair() == .unchanged)
+            check("route switching succeeds", remapper.apply(toRightControl) == .changed)
             check(
                 "route switching reaches both keyboards",
                 HIDEventSystem.mappings.values.allSatisfy {
                     $0.contains(toRightControl) && !$0.contains(toF18)
                 })
-            check("cleanup succeeds", remapper.apply(nil))
+            check("cleanup succeeds", remapper.apply(nil) == .changed)
             check(
                 "cleanup preserves unrelated mappings",
                 HIDEventSystem.mappings[1] == [otherTool] && HIDEventSystem.mappings[2] == [])
@@ -173,34 +174,128 @@ struct HyperKeyTest {
             remapper.apply(toF18)
             HIDEventSystem.mappings[1] = []
             HIDEventSystem.rejectedKeyboards = [1]
-            check("a lost mapping that cannot be repaired reports failure", !remapper.repair().succeeded)
+            check("a lost mapping that cannot be repaired reports failure", remapper.repair() == .failed)
             HIDEventSystem.rejectedKeyboards = []
             check(
                 "a lost mapping can recover later",
-                remapper.repair().succeeded
+                remapper.repair() == .changed
                     && HIDEventSystem.mappings[1] == [toF18])
         }
         fixture { remapper, _ in
             HIDEventSystem.rejectedKeyboards = [1]
-            check("rejected writes report failure", !remapper.apply(toF18))
+            check("rejected writes report failure", remapper.apply(toF18) == .failed)
             HIDEventSystem.rejectedKeyboards = []
-            check("the same route retries after failure", remapper.apply(toF18))
+            check("the same route retries after failure", remapper.apply(toF18) == .changed)
+        }
+        fixture { remapper, defaults in
+            let otherCapsLock = HIDKeyMapping(source: HIDKeyMapping.capsLock, destination: 0x7_0000_0029)
+            HIDEventSystem.mappings[1] = [otherCapsLock]
+            HIDEventSystem.ignored = [1]
+            check("unconfirmed install reports unconfirmed", remapper.apply(toF18) == .unconfirmed)
+            check("unconfirmed install lists no remapped keyboards", remapper.remappedKeyboardNames == [])
+            check("unconfirmed install keeps recovery journal", defaults.data(forKey: recoveryKey) != nil)
+            check("unconfirmed repair stays unconfirmed", remapper.repair() == .unconfirmed)
+            HIDEventSystem.ignored = []
+            remapper.retryUnconfirmed()
+            check("delayed retry installs mapping", HIDEventSystem.mappings[1] == [toF18])
+            check("cleanup after delayed retry succeeds", remapper.apply(nil) == .changed)
+            check("cleanup restores original Caps Lock", HIDEventSystem.mappings[1] == [otherCapsLock])
+            check("cleanup clears journal", defaults.data(forKey: recoveryKey) == nil)
+        }
+        fixture { remapper, defaults in
+            let otherCapsLock = HIDKeyMapping(source: HIDKeyMapping.capsLock, destination: 0x7_0000_0029)
+            HIDEventSystem.mappings[1] = [otherCapsLock]
+            HIDEventSystem.ignored = [1]
+            remapper.apply(toF18)
+            HIDEventSystem.ignored = []
+            HIDEventSystem.mappings[1] = [toF18]
+            KeyboardRemapper(defaults: defaults).clearLeftovers()
+            check("late install recovers after relaunch", HIDEventSystem.mappings[1] == [otherCapsLock])
+            check("relaunch recovery clears journal", defaults.data(forKey: recoveryKey) == nil)
+        }
+        fixture { remapper, _ in
+            let otherCapsLock = HIDKeyMapping(source: HIDKeyMapping.capsLock, destination: 0x7_0000_0029)
+            HIDEventSystem.ignored = [1]
+            check("unconfirmed install before replacement", remapper.apply(toF18) == .unconfirmed)
+            HIDEventSystem.ignored = []
+            HIDEventSystem.mappings[1] = [otherCapsLock]
+            remapper.retryUnconfirmed()
+            check("delayed retry preserves another app replacement", HIDEventSystem.writeCount == 1)
+            check("replacement shows as takeover", remapper.overriddenKeyboardNames == ["Built-in"])
+            remapper.apply(nil)
+            check("cleanup preserves replacement", HIDEventSystem.mappings[1] == [otherCapsLock])
+        }
+        fixture { remapper, defaults in
+            let otherCapsLock = HIDKeyMapping(source: HIDKeyMapping.capsLock, destination: 0x7_0000_0029)
+            for eventual in [toF18, toRightControl] {
+                HIDEventSystem.reset()
+                HIDEventSystem.mappings[1] = [otherCapsLock, otherTool]
+                check("initial install succeeds", remapper.apply(toF18) == .changed)
+                HIDEventSystem.ignored = [1]
+                check("unconfirmed route change stays recoverable", remapper.apply(toRightControl) == .unconfirmed)
+                check("route change leaves old route live", HIDEventSystem.mappings[1] == [otherTool, toF18])
+                check("old owned route is not a takeover", remapper.overriddenKeyboardNames.isEmpty)
+                HIDEventSystem.ignored = []
+                HIDEventSystem.mappings[1] = [otherTool, eventual]
+                KeyboardRemapper(defaults: defaults).clearLeftovers()
+                check(
+                    "unconfirmed route change recovers \(eventual.destination)",
+                    Set(HIDEventSystem.mappings[1] ?? []) == [otherTool, otherCapsLock])
+                check("recovery clears journal", defaults.data(forKey: recoveryKey) == nil)
+            }
+        }
+        fixture { remapper, defaults in
+            let otherCapsLock = HIDKeyMapping(source: HIDKeyMapping.capsLock, destination: 0x7_0000_0029)
+            HIDEventSystem.mappings[1] = [otherCapsLock]
+            remapper.apply(toF18)
+            HIDEventSystem.ignored = [1]
+            check("acknowledged no-op cleanup fails", remapper.apply(nil) == .failed)
+            check("acknowledged no-op cleanup keeps journal", defaults.data(forKey: recoveryKey) != nil)
+            HIDEventSystem.ignored = []
+            KeyboardRemapper(defaults: defaults).clearLeftovers()
+            check("relaunch completes no-op cleanup", HIDEventSystem.mappings[1] == [otherCapsLock])
+        }
+        fixture { remapper, _ in
+            check("inactive remapper has nil remapped keyboards", remapper.remappedKeyboardNames == nil)
+            HIDEventSystem.devices = []
+            check("apply with no keyboard is unchanged", remapper.apply(toF18) == .unchanged)
+            check("no connected keyboard reports nil", remapper.remappedKeyboardNames == nil)
+            HIDEventSystem.ignored = [2]
+            HIDEventSystem.connect(2)
+            check("connected keyboard without remap reports empty", remapper.remappedKeyboardNames == [])
+            HIDEventSystem.ignored = []
+            check("repair restores connected keyboard", remapper.repair() == .changed)
+            check("repaired keyboard is listed", remapper.remappedKeyboardNames == ["External"])
+        }
+        fixture { remapper, _ in
+            HIDEventSystem.connect(2)
+            HIDEventSystem.ignored = [1]
+            HIDEventSystem.rejectedKeyboards = [2]
+            check("refusal does not cancel unconfirmed write", remapper.apply(toF18) == .unconfirmed)
+            check("unconfirmed keyboard reports empty list", remapper.remappedKeyboardNames == [])
+            HIDEventSystem.rejectedKeyboards = []
+            remapper.retryUnconfirmed()
+            check("retry targets only unconfirmed keyboard", HIDEventSystem.writeCount == 3)
+            check("repair then picks up previously refused keyboard", remapper.repair() == .changed)
+            check("second repair is unchanged", remapper.repair() == .unchanged)
+            check("repaired external keyboard is listed", remapper.remappedKeyboardNames == ["External"])
         }
         fixture { remapper, defaults in
             HIDEventSystem.connect(2)
             HIDEventSystem.rejectedKeyboards = [2]
-            check("a keyboard that rejects the remap is skipped", remapper.apply(toF18))
+            check("a keyboard that rejects the remap is skipped", remapper.apply(toF18) == .changed)
             check(
                 "only accepted writes change keyboards",
                 HIDEventSystem.mappings[1] == [toF18] && HIDEventSystem.mappings[2] == nil)
             check(
-                "partial success can be cleaned up", remapper.apply(nil) && HIDEventSystem.mappings[1] == [])
+                "partial success can be cleaned up",
+                remapper.apply(nil) == .changed && HIDEventSystem.mappings[1] == [])
             check("partial cleanup removes recovery", defaults.data(forKey: recoveryKey) == nil)
         }
         fixture { remapper, defaults in
             remapper.apply(toF18)
             HIDEventSystem.rejectedKeyboards = [1]
-            check("rejected cleanup reports failure", !remapper.apply(nil))
+            check("rejected cleanup reports failure", remapper.apply(nil) == .failed)
             check("rejected cleanup keeps recovery", defaults.data(forKey: recoveryKey) != nil)
             HIDEventSystem.rejectedKeyboards = []
             KeyboardRemapper(defaults: defaults).clearLeftovers()
@@ -214,7 +309,8 @@ struct HyperKeyTest {
             remapper.apply(toRightControl)
             check(
                 "disable restores displaced Caps Lock mapping",
-                remapper.apply(nil) && Set(HIDEventSystem.mappings[1] ?? []) == [original, otherTool])
+                remapper.apply(nil) == .changed
+                    && Set(HIDEventSystem.mappings[1] ?? []) == [original, otherTool])
             remapper.apply(toF18)
             KeyboardRemapper(defaults: defaults).clearLeftovers()
             check(
@@ -263,7 +359,7 @@ struct HyperKeyTest {
             HIDEventSystem.devices = []
             check(
                 "disconnected keyboard keeps recovery pending",
-                !remapper.apply(nil) && defaults.data(forKey: recoveryKey) != nil)
+                remapper.apply(nil) == .failed && defaults.data(forKey: recoveryKey) != nil)
             HIDEventSystem.connect(1)
             check(
                 "reconnection completes deferred cleanup",
@@ -290,7 +386,7 @@ struct HyperKeyTest {
         }
         fixture { remapper, _ in
             HIDEventSystem.available = false
-            check("missing HID SPI reports failure", !remapper.apply(toF18))
+            check("missing HID SPI reports failure", remapper.apply(toF18) == .failed)
         }
         fixture { remapper, defaults in
             let dictationKey = "dictationKeyKeyboardMappings"
@@ -312,7 +408,7 @@ struct HyperKeyTest {
         }
         fixture { remapper, _ in
             HIDEventSystem.devices = []
-            check("no keyboard yet still succeeds", remapper.apply(toF18))
+            check("no keyboard yet still succeeds", remapper.apply(toF18) == .unchanged)
             HIDEventSystem.connect(1)
             check("the first keyboard to connect gets the remap", HIDEventSystem.mappings[1] == [toF18])
         }
@@ -395,7 +491,7 @@ struct HyperKeyTest {
 
         fixture { owner, _, ownerLock, waitingLock, defaults in
             check("the live owner acquires its lock", ownerLock.acquire())
-            check("the live owner installs its mapping", owner.apply(toF18))
+            check("the live owner installs its mapping", owner.apply(toF18) == .changed)
             let waiting = KeyboardRemapper(defaults: defaults, instanceLock: waitingLock)
             let journal = defaults.data(forKey: recoveryKey)
             let writes = HIDEventSystem.writeCount
@@ -403,7 +499,7 @@ struct HyperKeyTest {
             check(
                 "startup cleanup leaves another owner's mapping alone", HIDEventSystem.mappings[1] == [toF18])
             check("the waiting process remains blocked", !waitingLock.acquire())
-            check("blocked teardown refuses to clean another owner's mapping", !waiting.apply(nil))
+            check("blocked teardown refuses to clean another owner's mapping", waiting.apply(nil) == .failed)
             check("blocked cleanup never writes HID", HIDEventSystem.writeCount == writes)
             check(
                 "blocked cleanup preserves the recovery journal",
@@ -435,7 +531,7 @@ struct HyperKeyTest {
             ownerLock.acquire()
             owner.apply(toF18)
             HIDEventSystem.devices = []
-            check("disconnected cleanup stays pending", !owner.apply(nil))
+            check("disconnected cleanup stays pending", owner.apply(nil) == .failed)
             ownerLock.release()
             check("another process can own Hyper during pending cleanup", waitingLock.acquire())
             let journal = defaults.data(forKey: recoveryKey)
@@ -461,7 +557,7 @@ struct HyperKeyTest {
             owner.apply(nil)
             ownerLock.release()
             check("the waiting process acquires ownership after clean teardown", waitingLock.acquire())
-            check("the next owner installs its own route", waiting.apply(toRightControl))
+            check("the next owner installs its own route", waiting.apply(toRightControl) == .changed)
             check("the next owner's route is active", HIDEventSystem.mappings[1] == [toRightControl])
             check("active remapping retains its caller's lock", waitingLock.isHeld && !ownerLock.acquire())
             waiting.apply(nil)
@@ -469,7 +565,9 @@ struct HyperKeyTest {
 
         fixture { _, idle, ownerLock, waitingLock, _ in
             ownerLock.acquire()
-            check("idle teardown with no journal skips the lock", idle.apply(nil) && !waitingLock.isHeld)
+            check(
+                "idle teardown with no journal skips the lock",
+                idle.apply(nil) == .unchanged && !waitingLock.isHeld)
         }
     }
 
