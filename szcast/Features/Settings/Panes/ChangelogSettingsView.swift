@@ -41,10 +41,58 @@ struct ChangelogRelease: Identifiable, Sendable {
 enum ChangelogData {
     static let releases: [ChangelogRelease] = [
         ChangelogRelease(
+            id: "2.0.4",
+            version: "2.0.4",
+            date: "December 23, 2026",
+            isLatest: true,
+            bannerImageName: nil,
+            summary:
+                "Faster palette and emoji switching, safer note and clipboard handling, "
+                + "steadier shortcuts and dictation, and sharper accessibility across macOS.",
+            categories: [
+                ChangelogCategory(
+                    name: "Speed & Everyday Polish",
+                    icon: "bolt.fill",
+                    items: [
+                        "Opening the launcher again and switching to Emoji search now feel noticeably snappier.",
+                        "Expanded and collapsed launcher sizing stays steady on shorter screens and adapts cleanly "
+                            + "when displays change.",
+                        "Refined keyboard focus, tooltips, text wrapping for Hindi and Bengali dictation previews, "
+                            + "and VoiceOver labels and actions across launcher lists, Emoji, and extensions."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Notes, Clipboard & Snippets",
+                    icon: "doc.text",
+                    items: [
+                        "Protected unsaved note drafts during saves, disk conflicts, deleting notes, "
+                            + "creating daily notes, and renaming folders.",
+                        "Preserved clipboard history if clearing fails, and kept newer copies safe when "
+                            + "pasting snippets or recovering after cancellations.",
+                        "Tightened shutdown handling so pending text pastes finish cleanly without losing your place."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Dictation, Shortcuts & Settings",
+                    icon: "waveform.and.mic",
+                    items: [
+                        "Fixed saved number preferences that could be ignored when stored as text, "
+                            + "including the dictation idle-release timer.",
+                        "Made streaming voice dictation fall back more reliably to a full audio retry "
+                            + "whenever sending fails or ends early.",
+                        "Clearer shortcut conflict warnings, safer handling in password fields, "
+                            + "and improved custom emoji keyword matching.",
+                        "Kept selection steady while live search results update, and improved extension "
+                            + "error details and reload controls."
+                    ]
+                )
+            ]
+        ),
+        ChangelogRelease(
             id: "2.0.3",
             version: "2.0.3",
             date: "December 19, 2026",
-            isLatest: true,
+            isLatest: false,
             bannerImageName: "Changelog203",
             summary:
                 "Home screen widgets, built-in Bitwarden and Vaultwarden support, Accurate and Instant "
