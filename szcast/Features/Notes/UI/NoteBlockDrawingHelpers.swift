@@ -89,7 +89,7 @@ enum NoteBlockDrawingHelpers {
 
     static func foldChevronContainerRect(fragmentFrame: CGRect, firstLine: CGRect) -> CGRect {
         let size: CGFloat = 14
-        let x = -size - 1
+        let x = -size - 5
         let y = fragmentFrame.minY + firstLine.midY - size / 2
         return CGRect(x: x, y: y, width: size, height: size)
     }
@@ -288,7 +288,7 @@ enum NoteBlockDrawingHelpers {
         ink: NSColor,
         in context: CGContext
     ) {
-        let centerX = left - 8
+        let centerX = left - 12
         let centerY = top + firstLine.midY
         let half = foldGlyphSize / 2
         context.saveGState()

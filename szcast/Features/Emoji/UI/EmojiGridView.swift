@@ -10,7 +10,7 @@ struct EmojiGridSection: Identifiable {
 }
 
 enum EmojiGrid {
-    private struct BrowseKey: Equatable {
+    struct BrowseKey: Equatable {
         let indexID: ObjectIdentifier
         let indexRevision: Int
         let pinnedID: ObjectIdentifier
@@ -22,6 +22,58 @@ enum EmojiGrid {
     }
 
     @MainActor private static var browseMemo = Memo<BrowseKey, [EmojiGridSection]>()
+    @MainActor private static var itemsMemo = Memo<BrowseKey, [EmojiGridItem]>()
+
+    @MainActor
+    static func browseKey(
+        index: EmojiIndex, pinned: PinnedEmojiStore, frequent: FrequentEmojiStore,
+        filter: EmojiCategoryFilter, columns: EmojiGridColumns
+    ) -> BrowseKey {
+        BrowseKey(
+            indexID: ObjectIdentifier(index),
+            indexRevision: index.revision,
+            pinnedID: ObjectIdentifier(pinned),
+            pinnedRevision: pinned.revision,
+            frequentID: ObjectIdentifier(frequent),
+            frequentRevision: frequent.revision,
+            filter: filter,
+            columns: columns)
+    }
+
+    @MainActor
+    fileprivate static func gridItems(
+        sections: [EmojiGridSection], columns: EmojiGridColumns, browseKey: BrowseKey?
+    ) -> [EmojiGridItem] {
+        func build() -> [EmojiGridItem] {
+            var items: [EmojiGridItem] = []
+            for section in sections {
+                items.append(
+                    .header(
+                        id: section.id + "-header", title: section.title,
+                        count: section.entries.count))
+                var offset = 0
+                var row = 0
+                while offset < section.entries.count {
+                    let end = min(offset + columns.rawValue, section.entries.count)
+                    let slice = section.entries[offset..<end]
+                    let signature = slice.map(\.glyph).joined(separator: "\u{1}")
+                    let rowID = "\(section.id)-c\(columns.rawValue)-row-\(row)-\(signature)"
+                    items.append(
+                        .row(
+                            EmojiGridRow(
+                                id: rowID,
+                                start: section.start + offset,
+                                entries: slice,
+                                isLastInSection: end == section.entries.count)))
+                    offset = end
+                    row += 1
+                }
+            }
+            return items
+        }
+        guard let browseKey else { return build() }
+        return itemsMemo.value(for: browseKey, build: build)
+    }
 
     /// Ranked results while searching, otherwise pinned, frequent and catalog sections in order.
     @MainActor
@@ -33,15 +85,8 @@ enum EmojiGrid {
     ) -> [EmojiGridSection] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            let key = BrowseKey(
-                indexID: ObjectIdentifier(index),
-                indexRevision: index.revision,
-                pinnedID: ObjectIdentifier(pinned),
-                pinnedRevision: pinned.revision,
-                frequentID: ObjectIdentifier(frequent),
-                frequentRevision: frequent.revision,
-                filter: filter,
-                columns: columns)
+            let key = browseKey(
+                index: index, pinned: pinned, frequent: frequent, filter: filter, columns: columns)
             return browseMemo.value(for: key) {
                 var sections: [EmojiGridSection] = []
                 var start = 0
@@ -166,43 +211,16 @@ struct EmojiGridView: View {
     let selection: Int
     let tone: EmojiSkinTone
     let columns: EmojiGridColumns
+    var browseKey: EmojiGrid.BrowseKey? = nil
     /// The pending scroll request; mouse selection leaves it untouched.
     let scroll: ScrollIntent
     let onSelect: (Int) -> Void
     let onActivate: () -> Void
     let onActions: (Int) -> Void
 
-    /// Includes column count and row glyph signature so relayouts never leak `@State hoveredColumn`.
-    private func rowID(sectionID: String, row: Int, entries: ArraySlice<EmojiEntry>) -> String {
-        let signature = entries.map(\.glyph).joined(separator: "\u{1}")
-        return "\(sectionID)-c\(columns.rawValue)-row-\(row)-\(signature)"
-    }
-
     /// Headers + rows in visible order; rows are the scroll targets. docs/features/emoji.md
     private var items: [EmojiGridItem] {
-        var items: [EmojiGridItem] = []
-        for section in sections {
-            items.append(
-                .header(
-                    id: section.id + "-header", title: section.title,
-                    count: section.entries.count))
-            var offset = 0
-            var row = 0
-            while offset < section.entries.count {
-                let end = min(offset + columns.rawValue, section.entries.count)
-                let slice = section.entries[offset..<end]
-                items.append(
-                    .row(
-                        EmojiGridRow(
-                            id: rowID(sectionID: section.id, row: row, entries: slice),
-                            start: section.start + offset,
-                            entries: slice,
-                            isLastInSection: end == section.entries.count)))
-                offset = end
-                row += 1
-            }
-        }
-        return items
+        EmojiGrid.gridItems(sections: sections, columns: columns, browseKey: browseKey)
     }
 
     private func rowIDs(from items: [EmojiGridItem]) -> (first: String?, selected: String?) {

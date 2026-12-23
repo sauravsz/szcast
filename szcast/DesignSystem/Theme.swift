@@ -79,7 +79,7 @@ enum Theme {
         /// Opening size on a first run and the floor: below it the title bar's own parts collide.
         static let noteWindow = CGSize(width: 440, height: 180)
         static let noteWindowMaxHeight: CGFloat = 860
-        static let noteEditorInset: CGFloat = 16
+        static let noteEditorInset: CGFloat = 24
         /// Shorter than the horizontal inset, so the first line sits close under the title bar.
         static let noteEditorTopInset: CGFloat = 12
         static let noteSearchHeight: CGFloat = 34

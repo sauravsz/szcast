@@ -59,6 +59,8 @@ final class DictationModelStore {
     @ObservationIgnored private var supportDownloadID: UUID?
     @ObservationIgnored private let tokenProvider: (@Sendable () -> String?)?
     @ObservationIgnored private let releaseDelayOverride: Duration?
+    @ObservationIgnored private let releaseNow: () -> ContinuousClock.Instant
+    @ObservationIgnored private let releaseSleep: ((Duration, Duration) async -> Void)?
     @ObservationIgnored private var memoryMonitor: MemoryPressureMonitor?
     private let root: URL
     private let makeWorker: () throws -> DictationWorker
@@ -86,11 +88,16 @@ final class DictationModelStore {
         root: URL = AppPaths.caches().appending(path: "Dictation"),
         releaseDelayOverride: Duration? = nil,
         makeWorker: @escaping () throws -> DictationWorker = { try DictationWorker() },
-        tokenProvider: (@Sendable () -> String?)? = nil
+        tokenProvider: (@Sendable () -> String?)? = nil,
+        releaseNow: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now },
+        releaseSleep: ((Duration, Duration) async -> Void)? = nil,
+        monitorsMemoryPressure: Bool = true
     ) {
         self.idleRelease = idleRelease
         self.root = root
         self.releaseDelayOverride = releaseDelayOverride
+        self.releaseNow = releaseNow
+        self.releaseSleep = releaseSleep
         self.makeWorker = makeWorker
         self.tokenProvider = tokenProvider
         if let saved = UserDefaults.standard.dictionary(forKey: Self.customFoldersDefaultsKey) as? [String: String] {
@@ -103,9 +110,11 @@ final class DictationModelStore {
             self.customDirectories = loaded
         }
         refreshInstalledModels()
-        self.memoryMonitor = MemoryPressureMonitor { [weak self] in
-            Task { @MainActor [weak self] in
-                await self?.handleMemoryPressure()
+        if monitorsMemoryPressure {
+            self.memoryMonitor = MemoryPressureMonitor { [weak self] in
+                Task { @MainActor [weak self] in
+                    await self?.handleMemoryPressure()
+                }
             }
         }
     }
@@ -125,23 +134,26 @@ final class DictationModelStore {
     }
 
     func handleWillSleep() {
+        let targetWorker = worker
         invalidateReleaseSchedule()
+        let expectedEpoch = releaseEpoch
         guard !isTerminated,
             !transcribing,
             !isPrewarming,
             downloading == nil,
             downloadingSupport == nil,
-            worker != nil
+            let targetWorker
         else { return }
         Task { @MainActor [weak self] in
             guard let self,
                 !self.isTerminated,
+                self.releaseEpoch == expectedEpoch,
                 !self.transcribing,
                 !self.isPrewarming,
                 self.downloading == nil,
                 self.downloadingSupport == nil
             else { return }
-            await self.release()
+            await self.release(ifMatching: targetWorker, expectedEpoch: expectedEpoch)
         }
     }
 
@@ -164,7 +176,7 @@ final class DictationModelStore {
             schedule.epoch == releaseEpoch,
             schedule.workerID == worker.id,
             schedule.preference == idleRelease,
-            schedule.deadline <= ContinuousClock.now
+            schedule.deadline <= releaseNow()
         {
             Task { @MainActor [weak self] in
                 await self?.release(ifMatching: worker, expectedEpoch: schedule.epoch)
@@ -732,11 +744,14 @@ final class DictationModelStore {
             epoch: releaseEpoch,
             workerID: worker.id,
             preference: idleRelease,
-            deadline: ContinuousClock.now + interval)
+            deadline: releaseNow() + interval)
         activeReleaseSchedule = schedule
         let tolerance: Duration = releaseDelayOverride == nil ? .seconds(1) : .milliseconds(5)
+        let sleeper = releaseSleep
         releaseTask = Task { [weak self] in
-            if interval > .zero {
+            if let sleeper {
+                await sleeper(interval, tolerance)
+            } else if interval > .zero {
                 try? await Task.sleep(for: interval, tolerance: tolerance)
             }
             guard !Task.isCancelled,

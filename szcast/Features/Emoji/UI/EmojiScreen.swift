@@ -52,13 +52,26 @@ struct EmojiScreen: PaletteScreen {
         "\(sectionID)\u{1}\(glyph)"
     }
 
+    @MainActor private static var rowsMemo = Memo<EmojiGrid.BrowseKey, [Row]>()
+
+    private var browseKey: EmojiGrid.BrowseKey? {
+        guard isBrowsing else { return nil }
+        return EmojiGrid.browseKey(
+            index: index, pinned: pinned, frequent: frequent,
+            filter: vm.emojiCategoryFilter, columns: columns)
+    }
+
     /// Flat grid order across sections — what the selection indexes.
     var rows: [Row] {
-        sections.flatMap { section in
-            section.entries.map { entry in
-                Row(id: Self.rowID(sectionID: section.id, glyph: entry.glyph), entry: entry)
+        func build() -> [Row] {
+            sections.flatMap { section in
+                section.entries.map { entry in
+                    Row(id: Self.rowID(sectionID: section.id, glyph: entry.glyph), entry: entry)
+                }
             }
         }
+        guard let browseKey else { return build() }
+        return Self.rowsMemo.value(for: browseKey, build: build)
     }
 
     var primaryActionTitle: String {
@@ -196,6 +209,7 @@ struct EmojiScreen: PaletteScreen {
                 selection: selection,
                 tone: tone,
                 columns: columns,
+                browseKey: browseKey,
                 scroll: scroll,
                 onSelect: { vm.selection = $0 },
                 onActivate: { activate(at: vm.selection) },

@@ -901,6 +901,7 @@ run dictation-worker-test  Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationWorker.swift \
                            Szcast/Features/Dictation/Service/DictationModelStore.swift \
                            Szcast/Features/Dictation/Service/DictationModelDownloader.swift \
+                           Szcast/Features/Settings/Model/StoredDefaults.swift \
                            Szcast/Platform/ProcessExit.swift Szcast/Platform/AppPaths.swift
 run transcript-store-test  Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
                            Szcast/Features/Dictation/Model/MeetingNote.swift \

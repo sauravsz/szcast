@@ -17,6 +17,10 @@ struct DictationWorkerTest {
                 fatalError("Another process acquired the same download root")
             } catch DictationWire.Failure.busy { return }
         }
+        if CommandLine.arguments.contains("--arg-domain-probe") {
+            try verifyArgumentDomainProbe()
+            return
+        }
         if CommandLine.arguments.contains("--fixture") { try fixture(); return }
         let executable = URL(fileURLWithPath: CommandLine.arguments[0])
         let worker = try DictationWorker(executable: executable, arguments: ["--fixture"])
@@ -111,6 +115,10 @@ struct DictationWorkerTest {
         await store.stop()
         try await testReleaseLifecycleAndGuards(
             executable: executable, root: root, testRoot: root.appending(path: "release-lifecycle"))
+        try testStoredDefaultsMatrix()
+        try verifyArgumentDomainSubprocess(executable: executable)
+        try await testDeterministicIdleReleaseSchedule(
+            executable: executable, testRoot: root.appending(path: "deterministic-release"))
         try await testDownload(root: root.appending(path: "downloads"))
         print("Dictation worker reuse, switching, removal, cancellation and broken pipes passed")
     }
@@ -227,6 +235,306 @@ struct DictationWorkerTest {
         }
         await epochStore.stop()
         _ = testRoot
+    }
+
+    private static func verifyArgumentDomainProbe() throws {
+        let d = UserDefaults.standard
+        let checks: [(String, Int?)] = [
+            ("dictationIdleReleaseMinutes", 1),
+            ("dictationS1IdleReleaseMinutes", 30),
+            ("notetakerMaxDurationMinutes", 60),
+            ("calendarLauncherLimit", 0),
+            // Bare "-1" starts with '-', so Foundation's NSArgumentDomain treats it as a flag and drops it.
+            ("hideCurrentEvent", nil),
+            ("invalidInt", nil),
+            ("boolArg", nil),
+            ("floatArg", nil)
+        ]
+        for (key, expected) in checks {
+            let actual = StoredDefaults.int(forKey: key, in: d)
+            guard actual == expected else {
+                fatalError("NSArgumentDomain \(key): expected \(String(describing: expected)), got \(String(describing: actual))")
+            }
+        }
+        guard StoredDefaults.int(forKey: "dictationIdleReleaseMinutes", in: d)
+            .flatMap(DictationIdleRelease.init(rawValue:)) == .oneMinute
+        else {
+            fatalError("NSArgumentDomain dictationIdleReleaseMinutes did not decode .oneMinute")
+        }
+        guard StoredDefaults.int(forKey: "dictationS1IdleReleaseMinutes", in: d)
+            .flatMap(DictationIdleRelease.init(rawValue:)) == .thirtyMinutes
+        else {
+            fatalError("NSArgumentDomain dictationS1IdleReleaseMinutes did not decode .thirtyMinutes")
+        }
+    }
+
+    private static func verifyArgumentDomainSubprocess(executable: URL) throws {
+        let proc = Process()
+        proc.executableURL = executable
+        proc.arguments = [
+            "--arg-domain-probe",
+            "-dictationIdleReleaseMinutes", "1",
+            "-dictationS1IdleReleaseMinutes", "30",
+            "-notetakerMaxDurationMinutes", "60",
+            "-calendarLauncherLimit", "0",
+            "-hideCurrentEvent", "-1",
+            "-invalidInt", "abc",
+            "-boolArg", "YES",
+            "-floatArg", "1.0"
+        ]
+        try proc.run()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0 else {
+            fatalError("NSArgumentDomain subprocess probe failed with status \(proc.terminationStatus)")
+        }
+    }
+
+    private static func testStoredDefaultsMatrix() throws {
+        let suite = "com.sauravsz.szcast.test.\(UUID().uuidString)"
+        guard let d = UserDefaults(suiteName: suite) else { fatalError("Failed to create test suite") }
+        defer { d.removePersistentDomain(forName: suite) }
+
+        for (k, v) in [("i0", 0), ("i1", 1), ("i30", 30), ("im1", -1), ("i120", 120)] {
+            d.set(v, forKey: k)
+            guard StoredDefaults.int(forKey: k, in: d) == v else { fatalError("Int mismatch for \(k)") }
+        }
+        d.set(NSNumber(value: Int32(5)), forKey: "i32")
+        d.set(NSNumber(value: Int64(60)), forKey: "i64")
+        guard StoredDefaults.int(forKey: "i32", in: d) == 5,
+            StoredDefaults.int(forKey: "i64", in: d) == 60
+        else { fatalError("NSNumber integer subtype failed") }
+
+        let rejected: [(String, Any)] = [
+            ("bTrue", true),
+            ("bFalse", false),
+            ("cfTrue", kCFBooleanTrue as Any),
+            ("cfFalse", kCFBooleanFalse as Any),
+            ("numTrue", NSNumber(value: true)),
+            ("numFalse", NSNumber(value: false)),
+            ("dblOne", Double(1.0)),
+            ("dblFrac", Double(1.5)),
+            ("fltThirty", Float(30.0)),
+            ("fltZero", Float(0.0)),
+            ("sEmpty", ""),
+            ("sSpaces", "   "),
+            ("sFloat", "1.0"),
+            ("sFrac", "1.5"),
+            ("sBool", "true"),
+            ("sWord", "five"),
+            ("sUnit", "1 min"),
+            ("sOverflow", "99999999999999999999999999"),
+            ("arr", [1]),
+            ("dict", ["v": 1]),
+            ("data", Data([1])),
+            ("date", Date())
+        ]
+        for (k, v) in rejected {
+            d.set(v, forKey: k)
+            guard StoredDefaults.int(forKey: k, in: d) == nil else {
+                fatalError("Expected nil for \(k)")
+            }
+        }
+        let strings: [(String, String, Int)] = [
+            ("s1", "1", 1), ("s30", "30", 30), ("sm1", "-1", -1),
+            ("sPad", " 10\n", 10), ("sPlus", "+5", 5), ("s0", "0", 0)
+        ]
+        for (k, raw, expected) in strings {
+            d.set(raw, forKey: k)
+            guard StoredDefaults.int(forKey: k, in: d) == expected else {
+                fatalError("String parse failed for \(k)")
+            }
+        }
+        guard StoredDefaults.int(forKey: "absent", in: d) == nil else {
+            fatalError("Missing key should return nil")
+        }
+    }
+
+    @MainActor
+    private final class FakeSleeper {
+        struct Waiter {
+            let interval: Duration
+            let tolerance: Duration
+            let continuation: CheckedContinuation<Void, Never>
+            var cancelled = false
+        }
+
+        private(set) var waiters: [Waiter] = []
+        private var resumed: Set<Int> = []
+
+        func sleep(interval: Duration, tolerance: Duration) async {
+            let idx = waiters.count
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+                    if Task.isCancelled {
+                        self.resumed.insert(idx)
+                        self.waiters.append(
+                            Waiter(interval: interval, tolerance: tolerance, continuation: cont, cancelled: true))
+                        cont.resume()
+                        return
+                    }
+                    self.waiters.append(Waiter(interval: interval, tolerance: tolerance, continuation: cont))
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.cancel(idx)
+                }
+            }
+        }
+
+        private func cancel(_ idx: Int) {
+            guard waiters.indices.contains(idx) else { return }
+            waiters[idx].cancelled = true
+            resume(idx)
+        }
+
+        func resume(_ idx: Int) {
+            guard waiters.indices.contains(idx), !resumed.contains(idx) else { return }
+            resumed.insert(idx)
+            waiters[idx].continuation.resume()
+        }
+
+        func waitUntilCount(_ expected: Int) async {
+            for _ in 0..<200 where waiters.count < expected {
+                await Task.yield()
+            }
+            guard waiters.count >= expected else {
+                fatalError("Timed out waiting for \(expected) FakeSleeper waiters (got \(waiters.count))")
+            }
+        }
+    }
+
+    @MainActor
+    private static func testDeterministicIdleReleaseSchedule(
+        executable: URL, testRoot: URL
+    ) async throws {
+        for model in DictationModel.allCases {
+            let directory = testRoot.appending(path: model.folderName)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            for name in model.requiredFiles {
+                let target = directory.appending(path: name)
+                try FileManager.default.createDirectory(
+                    at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data([0]).write(to: target)
+            }
+        }
+        var fakeNow = ContinuousClock.now
+        let sleeper = FakeSleeper()
+        let e2eSuite = "com.sauravsz.szcast.e2e.\(UUID().uuidString)"
+        guard let e2eDefaults = UserDefaults(suiteName: e2eSuite) else {
+            fatalError("Failed to create e2e test suite")
+        }
+        defer { e2eDefaults.removePersistentDomain(forName: e2eSuite) }
+        e2eDefaults.set("1", forKey: "k")
+        guard let parsed = StoredDefaults.int(forKey: "k", in: e2eDefaults)
+            .flatMap(DictationIdleRelease.init(rawValue:)),
+            parsed == .oneMinute
+        else { fatalError("Expected .oneMinute from string '1'") }
+
+        let store = DictationModelStore(
+            idleRelease: parsed,
+            root: testRoot,
+            releaseDelayOverride: nil,
+            makeWorker: {
+                try DictationWorker(executable: executable, arguments: ["--fixture"])
+            },
+            releaseNow: { fakeNow },
+            releaseSleep: { interval, tolerance in
+                await sleeper.sleep(interval: interval, tolerance: tolerance)
+            },
+            monitorsMemoryPressure: false
+        )
+        // 1. Real 60s interval + 1s tolerance and exact ReleaseSchedule state.
+        _ = try await store.transcribeTimed([0], model: .redux)
+        await sleeper.waitUntilCount(1)
+        let workerAID = store.activeWorkerIdentityForTesting
+        let schedA = store.activeReleaseScheduleForTesting
+        guard sleeper.waiters[0].interval == .seconds(60),
+            sleeper.waiters[0].tolerance == .seconds(1),
+            let schedA, schedA.workerID == workerAID,
+            schedA.preference == .oneMinute,
+            schedA.deadline == fakeNow + .seconds(60)
+        else { fatalError("Real 60s schedule mismatch") }
+
+        // 2. Switch model -> waiter 0 cancelled, worker B gets fresh 60s waiter 1; stale resume keeps B alive.
+        _ = try await store.transcribeTimed([0], model: .ultra)
+        await sleeper.waitUntilCount(2)
+        let workerBID = store.activeWorkerIdentityForTesting
+        guard workerBID != workerAID,
+            store.activeReleaseScheduleForTesting?.epoch ?? 0 > schedA.epoch,
+            sleeper.waiters[1].interval == .seconds(60)
+        else { fatalError("Model switch did not replace schedule") }
+        sleeper.resume(0)
+        await Task.yield()
+        guard store.isWorkerRunning, store.activeWorkerIdentityForTesting == workerBID else {
+            fatalError("Stale waiter 0 released worker B")
+        }
+
+        // 3. setIdleRelease(.thirtyMinutes) replaces deadline with 1800s.
+        store.setIdleRelease(.thirtyMinutes)
+        await sleeper.waitUntilCount(3)
+        guard sleeper.waiters[2].interval == .seconds(1800),
+            sleeper.waiters[2].tolerance == .seconds(1),
+            store.activeReleaseScheduleForTesting?.preference == .thirtyMinutes,
+            store.activeReleaseScheduleForTesting?.deadline == fakeNow + .seconds(1800)
+        else { fatalError("30m preference did not reschedule to 1800s") }
+
+        // 4. Resuming waiter 2 releases worker B cleanly.
+        sleeper.resume(2)
+        for _ in 0..<200 where store.isWorkerRunning {
+            await Task.yield()
+        }
+        guard !store.isWorkerRunning,
+            store.activeWorkerIdentityForTesting == nil,
+            store.activeReleaseScheduleForTesting == nil,
+            !store.hasPendingReleaseTimerForTesting
+        else { fatalError("Resuming waiter 2 did not release worker B") }
+
+        // 5. Overdue handleDidWake() releases immediately when fakeNow advances past deadline.
+        store.setIdleRelease(.oneMinute)
+        _ = try await store.transcribeTimed([0], model: .redux)
+        await sleeper.waitUntilCount(4)
+        fakeNow += .seconds(61)
+        store.handleDidWake()
+        for _ in 0..<200 where store.isWorkerRunning {
+            await Task.yield()
+        }
+        guard !store.isWorkerRunning, store.activeWorkerIdentityForTesting == nil else {
+            fatalError("Overdue handleDidWake() did not release worker")
+        }
+
+        // 6. handleWillSleep() releases idle worker using guarded epoch.
+        _ = try await store.transcribeTimed([0], model: .redux)
+        await sleeper.waitUntilCount(5)
+        store.handleWillSleep()
+        for _ in 0..<200 where store.isWorkerRunning {
+            await Task.yield()
+        }
+        guard !store.isWorkerRunning, store.activeWorkerIdentityForTesting == nil else {
+            fatalError("handleWillSleep() did not release worker")
+        }
+
+        // 7. prewarm() on already-loaded model re-arms a fresh waiter.
+        _ = try await store.transcribeTimed([0], model: .redux)
+        await sleeper.waitUntilCount(6)
+        let epochBeforePrewarm = store.releaseEpochForTesting
+        store.prewarm(.redux)
+        await sleeper.waitUntilCount(7)
+        guard store.releaseEpochForTesting > epochBeforePrewarm,
+            sleeper.waiters[6].interval == .seconds(60)
+        else { fatalError("prewarm() on loaded model did not re-arm timer") }
+
+        // 8. setIdleRelease(.never) cancels pending timer; handleDidWake() stays idle; handleMemoryPressure() releases.
+        store.setIdleRelease(.never)
+        store.handleDidWake()
+        await Task.yield()
+        guard store.isWorkerRunning, !store.hasPendingReleaseTimerForTesting else {
+            fatalError(".never + handleDidWake() altered worker or armed timer")
+        }
+        await store.handleMemoryPressure()
+        guard !store.isWorkerRunning, store.activeWorkerIdentityForTesting == nil else {
+            fatalError("Direct handleMemoryPressure() did not release idle worker")
+        }
+        await store.stop()
     }
 
     private static func testDownload(root: URL) async throws {

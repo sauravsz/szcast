@@ -22,7 +22,7 @@ final class NoteBlockLayoutFragment: NSTextLayoutFragment {
     override var renderingSurfaceBounds: CGRect {
         let bounds = super.renderingSurfaceBounds
         let frame = layoutFragmentFrame
-        let extraLeft = max(slot, decoration.isFoldable ? 16 : 0)
+        let extraLeft = max(slot, decoration.isFoldable ? 20 : 0)
         let chrome = CGRect(
             x: -frame.minX - extraLeft, y: 0, width: containerWidth + extraLeft, height: frame.height)
         return bounds.union(chrome)

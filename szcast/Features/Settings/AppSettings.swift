@@ -1347,17 +1347,7 @@ final class AppSettings {
 
     /// Parses integer defaults from plist `Int`, non-bool `NSNumber`, or `NSArgumentDomain` numeric strings.
     static func storedInt(forKey key: String, in defaults: UserDefaults) -> Int? {
-        guard let value = defaults.object(forKey: key) else { return nil }
-        if let number = value as? NSNumber {
-            guard CFGetTypeID(number) != CFBooleanGetTypeID(), !CFNumberIsFloatType(number) else {
-                return nil
-            }
-            return number.intValue
-        }
-        if let string = value as? String {
-            return Int(string.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-        return nil
+        StoredDefaults.int(forKey: key, in: defaults)
     }
 
     init() {

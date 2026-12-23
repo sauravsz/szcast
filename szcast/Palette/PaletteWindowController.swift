@@ -750,7 +750,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             at: placementAnchor, size: CGSize(width: size.panelWidth, height: height),
             outset: renderingOutset)
         if panel.frame != frame {
-            panel.setFrame(frame, display: true)
+            panel.setFrame(frame, display: !panel.isVisible)
         }
     }
 

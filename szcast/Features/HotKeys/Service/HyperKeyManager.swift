@@ -28,7 +28,6 @@ final class HyperKeyManager: HealthCheckable {
         url: .temporaryDirectory.appending(path: "com.sauravsz.szcast.hyper-key.lock"))
     @ObservationIgnored private var observers: [NotificationToken] = []
     @ObservationIgnored private var darwinObservers: [DarwinNotificationToken] = []
-    @ObservationIgnored private var runningAppsObservation: NSKeyValueObservation?
     @ObservationIgnored private var seenBlockingApps: Set<String> = []
     @ObservationIgnored private var permissionRetry: Task<Void, Never>?
     @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
@@ -239,7 +238,16 @@ final class HyperKeyManager: HealthCheckable {
         let workspace = NSWorkspace.shared.notificationCenter
         let distributed = DistributedNotificationCenter.default()
         observers = [
-            observe(workspace, NSWorkspace.didActivateApplicationNotification) { $0.updateForwarding() },
+            observe(workspace, NSWorkspace.didActivateApplicationNotification) {
+                $0.updateForwarding()
+                $0.reconcileBlockingApps()
+            },
+            observe(workspace, NSWorkspace.didLaunchApplicationNotification) {
+                $0.reconcileBlockingApps()
+            },
+            observe(workspace, NSWorkspace.didTerminateApplicationNotification) {
+                $0.reconcileBlockingApps()
+            },
             observe(workspace, NSWorkspace.willSleepNotification) { $0.pause(.asleep) },
             observe(workspace, NSWorkspace.didWakeNotification) { $0.resume(.asleep) },
             observe(workspace, NSWorkspace.sessionDidResignActiveNotification) {
@@ -264,7 +272,8 @@ final class HyperKeyManager: HealthCheckable {
                 self?.permissionsChanged()
             }
         ]
-        observeBlockingApps()
+        // Seed baseline without NSWorkspace.runningApplications KVO (macOS 27.3 concurrent-read crash).
+        seenBlockingApps = currentBlockingAppBundleIDs()
     }
 
     private func pause(_ reason: PauseReason) {
@@ -288,19 +297,6 @@ final class HyperKeyManager: HealthCheckable {
                     handler(self)
                 }
             }, center: center)
-    }
-
-    /// KVO, because launch notifications skip menu-bar apps such as the known blockers.
-    private func observeBlockingApps() {
-        seenBlockingApps = currentBlockingAppBundleIDs()
-        runningAppsObservation = NSWorkspace.shared.observe(
-            \.runningApplications, options: []
-        ) { [weak self] _, _ in
-            // Defer workspace inspection off the KVO callout onto the next main-queue turn.
-            DispatchQueue.main.async { [weak self] in
-                self?.reconcileBlockingApps()
-            }
-        }
     }
 
     private func reconcileBlockingApps() {

@@ -5,17 +5,24 @@ import AppKit
 final class RunningAppsMonitor {
     private(set) var runningBundleIDs: Set<String> = []
     private var runningAppPaths: Set<String> = []
-    @ObservationIgnored private var observation: NSKeyValueObservation?
+    @ObservationIgnored private var observers: [NotificationToken] = []
 
     init() {
         refresh()
-        observation = NSWorkspace.shared.observe(
-            \.runningApplications, options: []
-        ) { [weak self] _, _ in
-            // Read runningApplications on a later main-queue turn to avoid KVO removeApplication: races.
-            DispatchQueue.main.async { [weak self] in
-                self?.refresh()
-            }
+        // Avoid NSWorkspace.runningApplications KVO (crashes on macOS 27.3 under concurrent reads).
+        let center = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didLaunchApplicationNotification,
+            NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.didActivateApplicationNotification
+        ]
+        observers = names.map { name in
+            NotificationToken(
+                center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { [weak self] in
+                        self?.refresh()
+                    }
+                }, center: center)
         }
     }
 
