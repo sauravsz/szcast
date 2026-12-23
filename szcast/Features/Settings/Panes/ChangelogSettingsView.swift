@@ -54,9 +54,11 @@ enum ChangelogData {
                     name: "Speed & Everyday Polish",
                     icon: "bolt.fill",
                     items: [
-                        "Opening the launcher again and switching to Emoji search now feel noticeably snappier.",
+                        "Opening the launcher again and switching to Emoji search now feel noticeably snappier, "
+                            + "with smoother typing when expanded.",
                         "Expanded and collapsed launcher sizing stays steady on shorter screens and adapts cleanly "
                             + "when displays change.",
+                        "Rebalanced heading fold arrows in Notes so they sit cleanly beside titles.",
                         "Refined keyboard focus, tooltips, text wrapping for Hindi and Bengali dictation previews, "
                             + "and VoiceOver labels and actions across launcher lists, Emoji, and extensions."
                     ]
@@ -78,6 +80,10 @@ enum ChangelogData {
                     items: [
                         "Fixed saved number preferences that could be ignored when stored as text, "
                             + "including the dictation idle-release timer.",
+                        "Switched app-launch tracking to safer macOS notifications to avoid crashes when apps "
+                            + "open or quit on macOS 27.",
+                        "Hardened dictation cleanup during Mac sleep so the active model is only released "
+                            + "when expected.",
                         "Made streaming voice dictation fall back more reliably to a full audio retry "
                             + "whenever sending fails or ends early.",
                         "Clearer shortcut conflict warnings, safer handling in password fields, "

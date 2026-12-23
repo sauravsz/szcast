@@ -404,6 +404,7 @@ final class DictationDictionaryStore {
         let trieRoot: HotwordTrieNode
         let maxPhraseWords: Int
         let normalizeApostrophes: Bool
+        let allowPossessiveStem: Bool
         let regexFallback: [CompiledReplacementRule]
     }
 
@@ -515,9 +516,25 @@ final class DictationDictionaryStore {
         "wrong", "years", "yesterday", "young", "yours", "yourself"
     ]
 
+    private static let possessiveContractionHosts: Set<String> = [
+        "he", "she", "it", "that", "there", "here", "what", "when", "where", "who", "how", "why",
+        "let", "someone", "anyone", "everyone", "nobody", "something", "nothing", "everything"
+    ]
+
+    private static func possessiveStemKey(_ lowerToken: String) -> String? {
+        guard lowerToken.hasSuffix("'s") else { return nil }
+        let stem = String(lowerToken.dropLast(2))
+        guard stem.count >= 2,
+              !stem.contains("'"),
+              !possessiveContractionHosts.contains(stem)
+        else { return nil }
+        return stem
+    }
+
     private static func compileRules(
         _ rules: [ReplacementRule],
-        normalizeApostrophes: Bool
+        normalizeApostrophes: Bool,
+        allowPossessiveStem: Bool = false
     ) -> CompiledRuleSet {
         // Build O(n) longest-match prefix trie for word phrases + regex fallback for symbol/non-word phrases.
         let sorted = rules.sorted { $0.phrase.count > $1.phrase.count }
@@ -573,6 +590,7 @@ final class DictationDictionaryStore {
             trieRoot: root,
             maxPhraseWords: maxWords,
             normalizeApostrophes: normalizeApostrophes,
+            allowPossessiveStem: allowPossessiveStem,
             regexFallback: fallback
         )
     }
@@ -613,7 +631,7 @@ final class DictationDictionaryStore {
             var idx = 0
             while idx < tokens.count {
                 var node: HotwordTrieNode? = ruleSet.trieRoot
-                var bestMatch: (endIdx: Int, canonical: String)?
+                var bestMatch: (endIdx: Int, canonical: String, trimSuffix: Int)?
                 var probe = idx
                 while probe < tokens.count && (probe - idx) < ruleSet.maxPhraseWords {
                     // ASCII tokenization can skip an entire phrase in another script. Never erase that gap.
@@ -624,15 +642,33 @@ final class DictationDictionaryStore {
                     let key = ruleSet.normalizeApostrophes
                         ? rawTok.replacingOccurrences(of: "’", with: "'").lowercased()
                         : rawTok.lowercased()
-                    guard let next = node?.children[key] else { break }
-                    node = next
-                    if let canon = next.canonical {
-                        bestMatch = (probe, canon)
+                    if let next = node?.children[key] {
+                        node = next
+                        if let canon = next.canonical {
+                            bestMatch = (probe, canon, 0)
+                        }
+                        probe += 1
+                    } else if ruleSet.allowPossessiveStem,
+                              let stemKey = Self.possessiveStemKey(key),
+                              let stemNode = node?.children[stemKey],
+                              let canon = stemNode.canonical
+                    {
+                        // Match `"Quentin's"` / `"Quentin’s"` against `"Quentin"` while keeping `'s`/`’s`.
+                        bestMatch = (probe, canon, 2)
+                        break
+                    } else {
+                        break
                     }
-                    probe += 1
                 }
                 if let hit = bestMatch {
-                    let combined = NSUnionRange(tokens[idx].range, tokens[hit.endIdx].range)
+                    let rawCombined = NSUnionRange(tokens[idx].range, tokens[hit.endIdx].range)
+                    guard rawCombined.length > hit.trimSuffix else {
+                        idx += 1
+                        continue
+                    }
+                    let combined = NSRange(
+                        location: rawCombined.location,
+                        length: rawCombined.length - hit.trimSuffix)
                     let intersectsProtected = trackedProtected.contains {
                         NSIntersectionRange($0, combined).length > 0
                     }
@@ -729,7 +765,7 @@ final class DictationDictionaryStore {
             }
             rules.append(ReplacementRule(phrase: canon, canonical: canon))
         }
-        return compileRules(rules, normalizeApostrophes: true)
+        return compileRules(rules, normalizeApostrophes: true, allowPossessiveStem: true)
     }
 
     private func manualCustomRules() -> CompiledRuleSet {
@@ -763,7 +799,7 @@ final class DictationDictionaryStore {
                 rules.append(ReplacementRule(phrase: canon, canonical: canon))
             }
         }
-        let compiled = Self.compileRules(rules, normalizeApostrophes: true)
+        let compiled = Self.compileRules(rules, normalizeApostrophes: true, allowPossessiveStem: true)
         cachedPackRules = compiled
         return compiled
     }
@@ -791,7 +827,7 @@ final class DictationDictionaryStore {
             learnedCustomRules(),
             to: manualPass.text,
             protectedSpans: manualPass.protectedSpans,
-            recordWrittenSpans: false
+            recordWrittenSpans: true
         )
         let packPass = Self.applyCompiled(
             packRules(),
@@ -987,7 +1023,12 @@ final class DictationDictionaryStore {
                 let surface = source.substring(with: combinedNSRange)
                 let lowerSurface = surface.lowercased()
 
-                if span == 1 && (isProtectedEnglishWord(lowerSurface, knownKeys: known) || known.contains(lowerSurface)) {
+                let normalizedLower = lowerSurface.replacingOccurrences(of: "’", with: "'")
+                if span == 1 && (
+                    isProtectedEnglishWord(lowerSurface, knownKeys: known)
+                        || known.contains(lowerSurface)
+                        || Self.possessiveStemKey(normalizedLower).map(known.contains) == true
+                ) {
                     continue
                 }
                 if span > 1 {
@@ -1277,7 +1318,9 @@ final class DictationDictionaryStore {
                 }
             }
 
-            compiledAliases = aliasRules.isEmpty ? nil : Self.compileRules(aliasRules, normalizeApostrophes: true)
+            compiledAliases = aliasRules.isEmpty
+                ? nil
+                : Self.compileRules(aliasRules, normalizeApostrophes: true, allowPossessiveStem: true)
             targets = builtTargets
             acronym3Keys = builtAcronym3Keys
             minTargetNormLen = minLen

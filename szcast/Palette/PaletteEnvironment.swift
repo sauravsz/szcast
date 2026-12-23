@@ -11,7 +11,10 @@ private struct InterfaceMetricsScope: ViewModifier {
             rowSubtitleSize: settings.launcherRowSubtitleFontSize,
             fontFamily: settings.launcherFontFamily
         )
-        content.environment(\.metrics, metrics)
+        content
+            .environment(\.metrics, metrics)
+            .environment(\.paletteThemePreset, settings.appThemePreset)
+            .preferredColorScheme(settings.appThemePreset.forcedColorScheme)
     }
 }
 

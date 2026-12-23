@@ -76,6 +76,7 @@ final class MenuPanelController {
         onKeyDown: @escaping (NSEvent) -> Bool, onDismiss: @escaping () -> Void
     ) {
         let panel = ensurePanel(state: core.palette)
+        panel.appearance = core.settings.appThemePreset.forcedAppearance
         configureCallbacks(
             for: panel, core: core, onKeyDown: onKeyDown, onDismiss: onDismiss)
         setContent(AnyView(content.paletteEnvironment(core)), in: panel)
@@ -94,6 +95,7 @@ final class MenuPanelController {
     /// Rebuilds the hosted tree in place: the panel keeps its window, so nothing flickers.
     func update(_ content: AnyView, corner: MenuPanelCorner, core: AppCore) {
         guard let panel, panel.isVisible, let parent else { return }
+        panel.appearance = core.settings.appThemePreset.forcedAppearance
         setContent(AnyView(content.paletteEnvironment(core)), in: panel)
         layout(
             corner: corner, parent: parent, metrics: core.settings.interfaceSize.metrics,

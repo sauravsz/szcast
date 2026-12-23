@@ -775,7 +775,10 @@ enum DashboardPalette {
         dark: NSColor(srgbRed: 1.0, green: 0.47, blue: 0.35, alpha: 1.0),
         light: NSColor(srgbRed: 0.757, green: 0.208, blue: 0.082, alpha: 1.0)
     )
-    static let legalLink = Color(red: 0.259, green: 0.545, blue: 1.0)
+    static let legalLink = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 0.259, green: 0.545, blue: 1.0, alpha: 1.0),
+        light: NSColor(srgbRed: 0.114, green: 0.388, blue: 0.847, alpha: 1.0)
+    )
 
     static var ink: Color { resolved.ink }
     static var body: Color { resolved.body }
@@ -804,15 +807,15 @@ enum DashboardPalette {
     static var selectedSegmentInk: Color { resolved.selectedSegmentInk }
     static let activeFlame = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 1.0, green: 0.62, blue: 0.26, alpha: 1.0),
-        light: NSColor(srgbRed: 0.88, green: 0.44, blue: 0.06, alpha: 1.0)
+        light: NSColor(srgbRed: 0.710, green: 0.306, blue: 0.0, alpha: 1.0)
     )
     static let liveGreen = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 0.26, green: 0.84, blue: 0.50, alpha: 1.0),
-        light: NSColor(srgbRed: 0.08, green: 0.64, blue: 0.32, alpha: 1.0)
+        light: NSColor(srgbRed: 0.043, green: 0.478, blue: 0.231, alpha: 1.0)
     )
     static let rawAmber = Theme.Colors.adaptive(
         dark: NSColor(srgbRed: 1.0, green: 0.68, blue: 0.28, alpha: 1.0),
-        light: NSColor(srgbRed: 0.78, green: 0.42, blue: 0.04, alpha: 1.0)
+        light: NSColor(srgbRed: 0.620, green: 0.325, blue: 0.0, alpha: 1.0)
     )
 }
 

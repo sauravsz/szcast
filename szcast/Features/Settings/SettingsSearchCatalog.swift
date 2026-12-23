@@ -58,11 +58,17 @@ enum SettingsSearchCatalog {
         var isEmpty: Bool { terms.isEmpty }
     }
 
+    /// Bare "shortcut"/"shortcuts" should land on the Dictation shortcut row rather than the Apple Shortcuts pane.
+    private static let chosenFirst: [String: (anchor: SettingsAnchor, title: String)] = [
+        "shortcut": (.dictationCommands, "Shortcut"),
+        "shortcuts": (.dictationCommands, "Shortcut")
+    ]
+
     static func results(for raw: String, limit: Int = 50) -> [SettingsSearchEntry] {
         let query = Query(raw)
         guard !query.isEmpty else { return [] }
         // Catalog order is the tie-break, so results don't reshuffle between equal-scoring rows.
-        return
+        let ranked =
             entries
             .enumerated()
             .compactMap { item -> (entry: SettingsSearchEntry, score: Int, rank: Int)? in
@@ -70,8 +76,21 @@ enum SettingsSearchCatalog {
                 return (item.element, score, item.offset)
             }
             .sorted { $0.score != $1.score ? $0.score > $1.score : $0.rank < $1.rank }
-            .prefix(limit)
             .map(\.entry)
+        return Array(withChosenFirst(ranked, for: raw).prefix(limit))
+    }
+
+    private static func withChosenFirst(
+        _ results: [SettingsSearchEntry], for rawQuery: String
+    ) -> [SettingsSearchEntry] {
+        let folded = rawQuery
+            .split(whereSeparator: \Character.isWhitespace)
+            .map { FuzzyMatch.normalized(String($0)) }
+            .joined(separator: " ")
+        guard let target = chosenFirst[folded],
+              let chosen = entries.first(where: { $0.anchor == target.anchor && $0.title == target.title })
+        else { return results }
+        return [chosen] + results.filter { $0.id != chosen.id }
     }
 
     /// Every term must land somewhere; a term matched in the title outranks one found off it.

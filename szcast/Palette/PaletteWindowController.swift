@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import QuartzCore
 import QuickLookUI
 import SwiftUI
 
@@ -112,6 +113,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             let panel = ensurePanel()
             // Undo a sink a modal left behind, unless one is still up.
             if NSApp.modalWindow == nil { panel.level = .palette }
+            applyAppearance()
             // Open disarmed: a pointer already over a row must not highlight it.
             core.palette.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
             // Re-resolve the anchor now, then hold it so resizes never move the window.
@@ -536,6 +538,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         let panel = PalettePanel(rootView: root)
         panel.delegate = self
         panel.paletteState = core.palette
+        panel.appearance = core.settings.appThemePreset.forcedAppearance
         // The switch is scoped to the palette's own editing context, never applied globally.
         panel.onFieldEditorFocused = { [weak self] context in
             self?.core.inputSourceSwitcher.applySession(to: context)
@@ -730,6 +733,11 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         positionPanel(panel, collapsed: core.paletteCoordinator.paletteIsCollapsed)
     }
 
+    /// Re-apply forced dark appearance for presets like `fun us` and `Studio Dark`.
+    func applyAppearance() {
+        panel?.appearance = core.settings.appThemePreset.forcedAppearance
+    }
+
     /// Size to height and place against the session anchor, so the list grows downward.
     private func positionPanel(_ panel: NSPanel, collapsed: Bool) {
         let wasFresh = anchor == nil
@@ -750,7 +758,10 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             at: placementAnchor, size: CGSize(width: size.panelWidth, height: height),
             outset: renderingOutset)
         if panel.frame != frame {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
             panel.setFrame(frame, display: !panel.isVisible)
+            CATransaction.commit()
         }
     }
 

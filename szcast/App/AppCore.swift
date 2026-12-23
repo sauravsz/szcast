@@ -1300,6 +1300,7 @@ final class AppCore {
                 if $0.settings.appThemePreset == .funUs {
                     $0.aiSettings.chatFontFamily = BundledFontDefaults.family
                 }
+                $0.windowController.applyAppearance()
             })
         track(
             { _ = $0.dictationIdleRelease },
@@ -1509,6 +1510,7 @@ final class AppCore {
     /// `.system` resolves to `nil`, so AppKit follows macOS with nothing polling.
     private func applyAppearance() {
         NSApp.appearance = settings.appearance.nsAppearance
+        windowController.applyAppearance()
     }
 
     private func applyIconStyle() {

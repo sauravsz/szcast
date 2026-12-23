@@ -923,6 +923,44 @@ struct DictationTest {
             "Multi-word edit alignment captures multiple spelling fixes in one utterance"
         )
 
+        // Possessive proper-noun learning & matching (EnviousWispr 0cef9e2f)
+        let possessiveEdit = DictationDictionaryStore.detectEditedWordPairs(
+            original: "Ask Quentyn's team",
+            edited: "Ask Quentin's team"
+        )
+        assertTrue(
+            possessiveEdit.count == 1
+                && possessiveEdit[0].original == "Quentyn"
+                && possessiveEdit[0].corrected == "Quentin",
+            "Possessive proper-noun edit learns bare stem pair without 's"
+        )
+        assertTrue(
+            DictationVocabularyExtractor.possessiveStem("he's") == nil
+                && DictationVocabularyExtractor.possessiveStem("it’s") == nil
+                && DictationVocabularyExtractor.possessiveStem("That's") == nil
+                && DictationVocabularyExtractor.possessiveStem("Quentyn’s") == "Quentyn",
+            "Possessive stem ignores contractions and accepts straight/curly apostrophe"
+        )
+        let possDir = FileManager.default.temporaryDirectory
+            .appending(path: "szcast-possessive-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: possDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: possDir) }
+        let possSuite = "szcast.possessive.\(UUID().uuidString)"
+        let possDefaults = UserDefaults(suiteName: possSuite)!
+        defer { possDefaults.removePersistentDomain(forName: possSuite) }
+        let possStore = DictationDictionaryStore(
+            fileURL: possDir.appending(path: "words.json"),
+            snippetsFileURL: possDir.appending(path: "snippets.json"),
+            blockedWordsFileURL: possDir.appending(path: "blocked.json"),
+            defaults: possDefaults
+        )
+        possStore.addWord(canonical: "Quentin", aliases: ["Quentyn"], category: "learned", isAutoLearned: true)
+        possStore.addWord(canonical: "It", aliases: ["it"], category: "manual", isAutoLearned: false)
+        check(possStore.applyDictionaryAndPacks("Quentyn's and quentyn’s"), "Quentin's and Quentin’s")
+        check(possStore.applyDictionaryAndPacks("it's fine"), "it's fine")
+        possStore.addSnippet(keyword: "alpha", expansion: "expanded")
+        check(possStore.applySnippets("alpha's"), "alpha's")
+
         // Continuous Mac Word Repository & contextual phonetic recovery
         let repoURL = FileManager.default.temporaryDirectory
             .appending(path: "szcast-word-repo-\(UUID().uuidString).json")

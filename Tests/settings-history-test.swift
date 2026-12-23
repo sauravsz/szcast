@@ -160,12 +160,24 @@ struct SettingsHistoryTests {
             ("paste history", .clipboard),
             ("window manage", .windowManagement),
             ("skin tone", .emoji),
-            ("mcp", .ai)
+            ("mcp", .ai),
+            ("shortcut", .dictation),
+            ("shortcuts", .dictation),
+            ("apple shortcuts", .appleShortcuts)
         ]
         for (query, tab) in cases {
             let found = SettingsSearchCatalog.results(for: query).first
             expect(found?.tab == tab, "“\(query)” lands on \(tab.title)")
         }
+        let shortcutFirst = SettingsSearchCatalog.results(for: "shortcut").first
+        expect(
+            shortcutFirst?.tab == .dictation && shortcutFirst?.title == "Shortcut",
+            "“shortcut” ranks Dictation › Shortcut first")
+        let shortcutsResults = SettingsSearchCatalog.results(for: "shortcuts")
+        expect(
+            shortcutsResults.first?.tab == .dictation && shortcutsResults.first?.title == "Shortcut"
+                && shortcutsResults.contains(where: { $0.tab == .appleShortcuts && $0.anchor == nil }),
+            "“shortcuts” ranks Dictation › Shortcut first while keeping Apple Shortcuts")
     }
 
     /// The anchor carries the pane, so a row filed under the wrong one cannot be written.

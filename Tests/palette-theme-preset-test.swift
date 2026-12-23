@@ -149,6 +149,65 @@ struct PaletteThemePresetTest {
         assert(featured.contains("Plus Jakarta Sans"), "Bundled Plus Jakarta Sans must register")
         assert(!system.contains("Plus Jakarta Sans"), "Featured font must not duplicate in system list")
 
+        // WCAG 2.1 AA >= 4.5:1 checks for DashboardPalette text tokens across all 6 presets.
+        func srgbLuminance(_ color: NSColor) -> Double {
+            let rgb = color.usingColorSpace(.sRGB)!
+            func lin(_ c: Double) -> Double {
+                c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * lin(Double(rgb.redComponent))
+                + 0.7152 * lin(Double(rgb.greenComponent))
+                + 0.0722 * lin(Double(rgb.blueComponent))
+        }
+        func contrastRatio(_ a: NSColor, _ b: NSColor) -> Double {
+            let la = srgbLuminance(a)
+            let lb = srgbLuminance(b)
+            return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+        }
+        for preset in PaletteThemePreset.allCases {
+            let spec = preset.settingsSpec
+            for bg in [spec.darkCanvas, spec.darkCard, spec.darkSoft] {
+                for (name, fg) in [
+                    ("darkInk", spec.darkInk),
+                    ("darkBody", spec.darkBody),
+                    ("darkMuted", spec.darkMuted),
+                    ("darkMutedSoft", spec.darkMutedSoft)
+                ] {
+                    assert(
+                        contrastRatio(fg, bg) >= 4.5,
+                        "\(preset.rawValue).\(name) failed WCAG AA 4.5:1")
+                }
+            }
+            if !spec.forcesDark {
+                for bg in [spec.lightCanvas, spec.lightCard, spec.lightSoft] {
+                    for (name, fg) in [
+                        ("lightInk", spec.lightInk),
+                        ("lightBody", spec.lightBody),
+                        ("lightMuted", spec.lightMuted),
+                        ("lightMutedSoft", spec.lightMutedSoft)
+                    ] {
+                        assert(
+                            contrastRatio(fg, bg) >= 4.5,
+                            "\(preset.rawValue).\(name) failed WCAG AA 4.5:1")
+                    }
+                }
+            }
+        }
+        let lightAppearance = NSAppearance(named: .aqua)!
+        lightAppearance.performAsCurrentDrawingAppearance {
+            let white = NSColor.white
+            for (name, color) in [
+                ("legalLink", NSColor(DashboardPalette.legalLink)),
+                ("activeFlame", NSColor(DashboardPalette.activeFlame)),
+                ("liveGreen", NSColor(DashboardPalette.liveGreen)),
+                ("rawAmber", NSColor(DashboardPalette.rawAmber))
+            ] {
+                assert(
+                    contrastRatio(color, white) >= 4.5,
+                    "DashboardPalette.\(name) light failed WCAG AA 4.5:1")
+            }
+        }
+
         print("PaletteThemePresetTest passed successfully.")
     }
 }

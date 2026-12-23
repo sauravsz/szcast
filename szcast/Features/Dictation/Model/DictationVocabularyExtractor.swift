@@ -989,6 +989,26 @@ enum DictationVocabularyExtractor {
         return false
     }
 
+    private static let contractionHosts: Set<String> = [
+        "he", "she", "it", "that", "there", "here", "what", "when", "where", "who", "how", "why",
+        "let", "someone", "anyone", "everyone", "nobody", "something", "nothing", "everything"
+    ]
+
+    /// Returns the bare proper-noun stem for a possessive like `"Quentin's"` / `"Qwen’s"`, or `nil`.
+    static func possessiveStem(_ word: String) -> String? {
+        guard word.hasSuffix("'s") || word.hasSuffix("’s") else { return nil }
+        let stem = String(word.dropLast(2))
+        guard stem.count >= 2,
+              stem.first?.isUppercase == true,
+              !stem.contains(" "),
+              !stem.contains("'"),
+              !stem.contains("’"),
+              !contractionHosts.contains(stem.lowercased()),
+              stem.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.contains($0) || $0 == "-" })
+        else { return nil }
+        return stem
+    }
+
     /// `optional_data_string_conversion`-clean helper for `DictationDictionaryStore` + extractors.
     private static func validatedPair(
         original: String,
@@ -996,10 +1016,15 @@ enum DictationVocabularyExtractor {
         allowSpacesInOrig: Bool = false,
         allowSpacesInCorr: Bool = false
     ) -> LearnedWordCandidate? {
-        let oWord = stripControlCharacters(original, preserveNewlinesAndTabs: false)
+        var oWord = stripControlCharacters(original, preserveNewlinesAndTabs: false)
             .trimmingCharacters(in: trimCharset)
-        let nWord = stripControlCharacters(corrected, preserveNewlinesAndTabs: false)
+        var nWord = stripControlCharacters(corrected, preserveNewlinesAndTabs: false)
             .trimmingCharacters(in: trimCharset)
+        // Learn bare proper nouns when both sides carry possessive `'s`/`’s` (`"Quentin's"` -> `"Qwen's"`).
+        if let oStem = possessiveStem(oWord), let nStem = possessiveStem(nWord) {
+            oWord = oStem
+            nWord = nStem
+        }
         guard oWord != nWord,
               oWord.rangeOfCharacter(from: .letters) != nil,
               nWord.rangeOfCharacter(from: .letters) != nil,
