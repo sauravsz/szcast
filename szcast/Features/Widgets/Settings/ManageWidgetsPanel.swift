@@ -43,6 +43,9 @@ struct ManageWidgetsPanel: View {
             configuringID = initialConfiguringID
             syncPreferenceDrafts()
         }
+        .onChange(of: initialConfiguringID) { _, newValue in
+            configuringID = newValue
+        }
         .onChange(of: configuringID) { _, _ in
             syncPreferenceDrafts()
         }

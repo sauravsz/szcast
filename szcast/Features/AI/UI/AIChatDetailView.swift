@@ -400,7 +400,7 @@ private struct AIAddMenu: View {
                     )
                 )
             } else {
-                Button("Configure Web Search…", systemImage: "globe") { coordinator.showSettings() }
+                Button("Configure Web Search…", systemImage: "globe") { coordinator.showChatSettings() }
             }
             Toggle(
                 "Agent Mode",

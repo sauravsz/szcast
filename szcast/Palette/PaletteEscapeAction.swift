@@ -20,7 +20,7 @@ enum PaletteEscapeAction: Equatable {
         if argumentFocused { return .leaveArgumentField }
         // The bar is compact mode's resting state, so returning to it also empties the field.
         if compactRootExpanded { return .collapsePalette }
-        if !query.isEmpty { return .clearQuery }
+        if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .clearQuery }
         guard behavior == .navigateBackOrClose else { return .hidePalette }
         // An extension pops its own navigation stack before the command is left.
         if mode == .extensionCommand { return .exitExtensionScreen }

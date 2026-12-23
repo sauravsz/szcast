@@ -292,13 +292,15 @@ struct DictationInsightsDashboardView: View {
 
     private func copyShareSummary() {
         let m = cachedMetrics
+        let totalWordsLine = "\(DashboardFormatters.number(m.totalWords)) words across "
+            + "\(m.totalItems) takes (\(DashboardFormatters.duration(m.totalDuration)) spoken)"
         let summary = """
         # szcast Dictation Intelligence (\(selectedWindow.rawValue))
         - Pipeline: \(engineSummary)
-        - Speed: \(m.wordsPerMinute > 0 ? "\(m.wordsPerMinute) WPM (\(m.speedMultiplier)x typing pace)" : "Awaiting data")
+        - Total Words: \(totalWordsLine)
+        - Speaking Pace: \(m.wordsPerMinute > 0 ? "\(m.wordsPerMinute) WPM (\(m.speedMultiplier)x typing pace)" : "Awaiting data")
         - Time Saved: \(m.timeSavedFormatted) vs 45 WPM typing
-        - Volume: \(DashboardFormatters.number(m.totalWords)) words across \(m.totalItems) sessions (\(DashboardFormatters.duration(m.totalDuration)) speech)
-        - Neural Impact: \(m.fixesCount) normalizations (\(m.fillerWordsPurged) fillers purged, \(m.wordsCorrected) words polished)
+        - Cleanup Impact: \(m.fixesCount) takes polished (\(m.fillerWordsPurged) fillers purged, \(m.wordsCorrected) edits)
         - Streak: \(m.currentStreak)d active (Best: \(m.longestStreak)d)
         """
         NSPasteboard.general.clearContents()
@@ -312,22 +314,32 @@ struct DictationInsightsDashboardView: View {
         }
     }
 
-    // MARK: - Row 1: Bento Hero Row
+    // MARK: - Row 1: Total Words Hero + Pace & Cleanup Stack
 
     private var heroBentoRow: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VelocityHeroCard(metrics: cachedMetrics)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            NeuralCraftCard(
+        let vpStore = coordinator.voiceProfileStore
+        return HStack(alignment: .top, spacing: 14) {
+            TotalWordsHeroCard(
                 metrics: cachedMetrics,
-                s1Enabled: settings.dictationS1Enabled,
-                polishProvider: settings.dictationPolishProvider
+                lifetimeWords: vpStore.totalWords,
+                nextMilestoneTarget: vpStore.nextMilestoneTarget,
+                wordsRemaining: vpStore.wordsRemainingUntilNextUpdate,
+                progressFraction: vpStore.progressFraction
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            VolumeMomentumCard(metrics: cachedMetrics)
+            VStack(spacing: 12) {
+                SpeakingPaceTileCard(metrics: cachedMetrics)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                CleanupImpactTileCard(
+                    metrics: cachedMetrics,
+                    s1Enabled: settings.dictationS1Enabled,
+                    polishProvider: settings.dictationPolishProvider
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(minWidth: 280, idealWidth: 340, maxWidth: 390)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -568,9 +580,185 @@ private struct HoverableStatRow<Trailing: View>: View {
     }
 }
 
-// MARK: - Hero Card 1: Velocity Rating Showcase
+// MARK: - Hero Card 1: Total Words Spoken (Primary Hero)
 
-private struct VelocityHeroCard: View {
+private struct TotalWordsHeroCard: View {
+    let metrics: DictationIntelligenceMetrics
+    let lifetimeWords: Int
+    let nextMilestoneTarget: Int
+    let wordsRemaining: Int
+    let progressFraction: Double
+
+    private var milestoneLabel: String {
+        let remStr = DashboardFormatters.number(wordsRemaining)
+        if lifetimeWords < DictationVoiceMilestones.unlockWords {
+            return String(localized: "\(remStr) words to unlock Voice Profile")
+        }
+        let targetStr = DashboardFormatters.number(nextMilestoneTarget)
+        return String(localized: "\(remStr) words until \(targetStr) update")
+    }
+
+    var body: some View {
+        DashboardInteractiveCard(highlightBorderOnHover: true) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(String(localized: "TOTAL WORDS SPOKEN"))
+                        .dashboardJakartaFont(size: 10, weight: .bold)
+                        .tracking(0.8)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 6)
+
+                    HStack(spacing: 4) {
+                        Image(systemName: metrics.currentStreak > 0 ? "flame.fill" : "mic.fill")
+                            .dashboardJakartaFont(size: 9.5, weight: .semibold)
+                            .foregroundStyle(
+                                metrics.currentStreak > 0
+                                    ? DashboardPalette.activeFlame
+                                    : DashboardPalette.muted
+                            )
+                        Text(
+                            metrics.currentStreak > 0
+                                ? String(localized: "\(metrics.currentStreak)d streak")
+                                : String(localized: "Ready")
+                        )
+                        .dashboardJakartaFont(size: 10.5, weight: .semibold)
+                        .foregroundStyle(
+                            metrics.currentStreak > 0
+                                ? DashboardPalette.activeFlame
+                                : DashboardPalette.muted
+                        )
+                        .lineLimit(1)
+                        .fixedSize()
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 3.5)
+                    .background(DashboardPalette.surfaceSoft)
+                    .clipShape(Capsule())
+                    .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(DashboardFormatters.number(metrics.totalWords))
+                            .dashboardJakartaFont(size: 48, weight: .bold)
+                            .tracking(-1.6)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .foregroundStyle(DashboardPalette.ink)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.65)
+
+                        Text(String(localized: "words"))
+                            .dashboardJakartaFont(size: 15, weight: .medium)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .lineLimit(1)
+                    }
+
+                    let spokenText = DashboardFormatters.duration(metrics.totalDuration)
+                    Text(String(localized: "\(metrics.totalItems) takes · \(spokenText) spoken"))
+                    .dashboardJakartaFont(size: 12.5, weight: .medium)
+                    .foregroundStyle(DashboardPalette.body)
+                    .lineLimit(1)
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(DashboardPalette.surfaceSoft)
+                                .frame(height: 6)
+                            Capsule()
+                                .fill(DashboardPalette.rausch)
+                                .frame(
+                                    width: max(8, geo.size.width * CGFloat(progressFraction)),
+                                    height: 6
+                                )
+                        }
+                    }
+                    .frame(height: 6)
+
+                    HStack(spacing: 8) {
+                        Text(milestoneLabel)
+                            .dashboardJakartaFont(size: 11, weight: .medium)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .lineLimit(1)
+
+                        Spacer(minLength: 4)
+
+                        if DictationVoiceMilestones.isEarlyRead(totalWords: lifetimeWords) {
+                            DashboardStatusBadge(text: String(localized: "Early read"), style: .amberSoft)
+                        }
+                    }
+                }
+
+                Spacer(minLength: 2)
+
+                DashboardDivider()
+
+                HStack(spacing: 16) {
+                    HeroSubMetric(
+                        label: String(localized: "TIME SAVED"),
+                        value: metrics.timeSavedFormatted
+                    )
+
+                    Spacer(minLength: 0)
+
+                    HeroSubMetric(
+                        label: String(localized: "AVG TAKE"),
+                        value: "\(metrics.averageSessionDuration)s"
+                    )
+
+                    Spacer(minLength: 0)
+
+                    HeroSubMetric(
+                        label: String(localized: "DAILY AVG"),
+                        value: DashboardFormatters.number(metrics.dailyAverageWords)
+                    )
+
+                    Spacer(minLength: 0)
+
+                    HeroSubMetric(
+                        label: String(localized: "BEST STREAK"),
+                        value: "\(metrics.longestStreak)d"
+                    )
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "Total words spoken"))
+        .accessibilityValue(
+            String(
+                localized: "\(DashboardFormatters.number(metrics.totalWords)) words across \(metrics.totalItems) takes"
+            )
+        )
+    }
+}
+
+private struct HeroSubMetric: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label)
+                .dashboardJakartaFont(size: 9, weight: .bold)
+                .tracking(0.6)
+                .foregroundStyle(DashboardPalette.muted)
+                .lineLimit(1)
+            Text(value)
+                .dashboardJakartaFont(size: 15, weight: .semibold)
+                .monospacedDigit()
+                .foregroundStyle(DashboardPalette.ink)
+                .lineLimit(1)
+        }
+    }
+}
+
+// MARK: - Secondary Right Card 1: Speaking Pace
+
+private struct SpeakingPaceTileCard: View {
     let metrics: DictationIntelligenceMetrics
     @State private var isComparingHover = false
 
@@ -579,12 +767,12 @@ private struct VelocityHeroCard: View {
     }
 
     var body: some View {
-        DashboardInteractiveCard(highlightBorderOnHover: true) {
+        DashboardInteractiveCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center, spacing: 6) {
-                    Text("VOICE PACE")
-                        .dashboardJakartaFont(size: 10, weight: .bold)
-                        .tracking(0.5)
+                    Text(String(localized: "SPEAKING PACE"))
+                        .dashboardJakartaFont(size: 9.5, weight: .bold)
+                        .tracking(0.7)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(1)
 
@@ -607,92 +795,59 @@ private struct VelocityHeroCard: View {
                     .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
                 }
 
-                // Rating centerpiece flanked by laurel ornaments
-                HStack(alignment: .center, spacing: 5) {
-                    Image(systemName: "laurel.leading")
-                        .dashboardJakartaFont(size: 20, weight: .light)
-                        .foregroundStyle(
-                            metrics.wordsPerMinute > 0
-                                ? DashboardPalette.rausch.opacity(0.85)
-                                : DashboardPalette.muted.opacity(0.45)
-                        )
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(metrics.wordsPerMinute > 0 ? "\(metrics.wordsPerMinute)" : "—")
+                        .dashboardJakartaFont(size: 28, weight: .bold)
+                        .tracking(-0.7)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .foregroundStyle(DashboardPalette.ink)
 
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(metrics.wordsPerMinute > 0 ? "\(metrics.wordsPerMinute)" : "—")
-                            .dashboardJakartaFont(size: 36, weight: .bold)
-                            .tracking(-1.0)
-                            .contentTransition(.numericText())
-                            .foregroundStyle(DashboardPalette.ink)
+                    Text("WPM")
+                        .dashboardJakartaFont(size: 11, weight: .semibold)
+                        .foregroundStyle(DashboardPalette.muted)
 
-                        Text("WPM")
-                            .dashboardJakartaFont(size: 10.5, weight: .semibold)
-                            .foregroundStyle(DashboardPalette.muted)
-                    }
+                    Spacer(minLength: 4)
 
-                    Image(systemName: "laurel.trailing")
-                        .dashboardJakartaFont(size: 20, weight: .light)
-                        .foregroundStyle(
-                            metrics.wordsPerMinute > 0
-                                ? DashboardPalette.rausch.opacity(0.85)
-                                : DashboardPalette.muted.opacity(0.45)
-                        )
+                    Text(
+                        isComparingHover && wpmGain > 0
+                            ? "+\(wpmGain) WPM"
+                            : String(localized: "vs 45 typing")
+                    )
+                    .dashboardJakartaFont(size: 10.5, weight: .semibold)
+                    .foregroundStyle(isComparingHover ? DashboardPalette.rausch : DashboardPalette.muted)
+                    .lineLimit(1)
+                    .fixedSize()
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 2)
 
-                // Interactive speed comparison track
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text("vs 45 WPM")
-                            .dashboardJakartaFont(size: 10.5, weight: .medium)
-                            .foregroundStyle(DashboardPalette.muted)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(
-                            isComparingHover && wpmGain > 0
-                                ? "+\(wpmGain) WPM"
-                                : "Saved ~\(metrics.timeSavedFormatted)"
-                        )
-                            .dashboardJakartaFont(size: 10.5, weight: .semibold)
-                            .foregroundStyle(isComparingHover ? DashboardPalette.rausch : DashboardPalette.ink)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .contentTransition(.numericText())
-                    }
-
-                    VStack(spacing: 4) {
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(DashboardPalette.surfaceSoft).frame(height: isComparingHover ? 6 : 5)
-                                let ratio = CGFloat(min(metrics.wordsPerMinute, 240)) / 240.0
-                                let width = metrics.wordsPerMinute > 0 ? max(8, geo.size.width * ratio) : 8
-                                Capsule()
-                                    .fill(DashboardPalette.rausch)
-                                    .frame(width: width, height: isComparingHover ? 6 : 5)
-                            }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(DashboardPalette.surfaceSoft)
+                            .frame(height: 5)
+                        Capsule()
+                            .fill(DashboardPalette.muted.opacity(0.40))
+                            .frame(width: max(6, geo.size.width * (45.0 / 240.0)), height: 5)
+                        let ratio = CGFloat(min(metrics.wordsPerMinute, 240)) / 240.0
+                        if metrics.wordsPerMinute > 0 {
+                            Capsule()
+                                .fill(DashboardPalette.rausch)
+                                .frame(width: max(8, geo.size.width * ratio), height: 5)
                         }
-                        .frame(height: 6)
-
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(DashboardPalette.surfaceSoft).frame(height: 3.5)
-                                Capsule()
-                                    .fill(DashboardPalette.muted.opacity(0.45))
-                                    .frame(width: max(8, geo.size.width * (45.0 / 240.0)), height: 3.5)
-                            }
-                        }
-                        .frame(height: 4)
                     }
                 }
-                .padding(8)
-                .background(isComparingHover ? DashboardPalette.surfaceSoft : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .animation(DashboardMetricsMotion.pop, value: isComparingHover)
-                .onHover { isComparingHover = $0 }
-
-                Spacer(minLength: 0)
+                .frame(height: 5)
             }
         }
+        .animation(DashboardMetricsMotion.gentle, value: isComparingHover)
+        .onHover { isComparingHover = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "Speaking pace"))
+        .accessibilityValue(
+            metrics.wordsPerMinute > 0
+                ? String(localized: "\(metrics.wordsPerMinute) words per minute, \(metrics.speedMultiplier) times typing speed")
+                : String(localized: "No data yet")
+        )
     }
 }
 
@@ -841,6 +996,9 @@ private struct VoiceProfileSummaryCard: View {
     @ViewBuilder
     private var statusPill: some View {
         if profile != nil, isUnlocked {
+            if DictationVoiceMilestones.isEarlyRead(totalWords: totalWords) {
+                DashboardStatusBadge(text: String(localized: "Early read"), style: .amberSoft)
+            }
             let remStr = DashboardFormatters.number(wordsRemaining)
             DashboardStatusBadge(
                 text: String(localized: "Next update in \(remStr) more words"),
@@ -885,40 +1043,33 @@ private struct VoiceProfileSummaryCard: View {
     }
 }
 
-// MARK: - Hero Card 2: Neural Craft
+// MARK: - Secondary Right Card 2: Cleanup Impact
 
-private struct NeuralCraftCard: View {
+private struct CleanupImpactTileCard: View {
     let metrics: DictationIntelligenceMetrics
     let s1Enabled: Bool
     let polishProvider: DictationPolishProvider
 
     private var daemonLabel: String {
-        guard s1Enabled else { return "Raw" }
+        guard s1Enabled else { return String(localized: "Raw") }
         switch polishProvider {
-        case .localS1: return "Local GGUF"
-        case .aiDefault: return "szcast AI"
-        case .ollama: return "Ollama"
-        case .appleIntelligence: return "Apple AI"
-        case .groq: return "Groq"
+        case .localS1: return String(localized: "Local")
+        case .aiDefault: return String(localized: "szcast AI")
+        case .ollama: return String(localized: "Ollama")
+        case .appleIntelligence: return String(localized: "Apple AI")
+        case .groq: return String(localized: "Groq")
         }
     }
 
     var body: some View {
         DashboardInteractiveCard {
             VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(DashboardFormatters.number(metrics.fixesCount))
-                            .dashboardJakartaFont(size: 28, weight: .semibold)
-                            .tracking(-0.5)
-                            .contentTransition(.numericText())
-                            .foregroundStyle(DashboardPalette.ink)
-                        Text("NEURAL EDITS")
-                            .dashboardJakartaFont(size: 10, weight: .bold)
-                            .tracking(0.5)
-                            .foregroundStyle(DashboardPalette.muted)
-                            .lineLimit(1)
-                    }
+                HStack(alignment: .center, spacing: 6) {
+                    Text(String(localized: "CLEANUP IMPACT"))
+                        .dashboardJakartaFont(size: 9.5, weight: .bold)
+                        .tracking(0.7)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
 
                     Spacer(minLength: 4)
 
@@ -932,133 +1083,52 @@ private struct NeuralCraftCard: View {
                             .lineLimit(1)
                             .fixedSize()
                     }
-                    .padding(.horizontal, 7)
+                    .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(DashboardPalette.surfaceSoft)
                     .clipShape(Capsule())
+                    .overlay(Capsule().stroke(DashboardPalette.hairline, lineWidth: 1))
                 }
 
-                VStack(spacing: 3) {
-                    HoverableStatRow(
-                        icon: "waveform.badge.minus",
-                        iconColor: DashboardPalette.body,
-                        label: "Fillers purged"
-                    ) {
-                        Text(DashboardFormatters.number(metrics.fillerWordsPurged))
-                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .fixedSize()
-                            .foregroundStyle(DashboardPalette.ink)
-                    }
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(DashboardFormatters.number(metrics.fixesCount))
+                        .dashboardJakartaFont(size: 28, weight: .bold)
+                        .tracking(-0.7)
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .foregroundStyle(DashboardPalette.ink)
 
-                    HoverableStatRow(
-                        icon: "character.cursor.ibeam",
-                        iconColor: DashboardPalette.body,
-                        label: "Punctuation"
-                    ) {
-                        Text(DashboardFormatters.number(metrics.punctuationInserted))
-                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .fixedSize()
-                            .foregroundStyle(DashboardPalette.ink)
-                    }
-
-                    HoverableStatRow(
-                        icon: "sparkles",
-                        iconColor: Theme.Colors.brand,
-                        label: "Polished"
-                    ) {
-                        Text(DashboardFormatters.number(metrics.wordsCorrected))
-                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .fixedSize()
-                            .foregroundStyle(DashboardPalette.ink)
-                    }
+                    Text(String(localized: "polished"))
+                        .dashboardJakartaFont(size: 11, weight: .medium)
+                        .foregroundStyle(DashboardPalette.muted)
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, -6)
 
-                Spacer(minLength: 0)
+                HStack(spacing: 12) {
+                    HeroSubMetric(
+                        label: String(localized: "FILLERS"),
+                        value: DashboardFormatters.number(metrics.fillerWordsPurged)
+                    )
+                    Spacer(minLength: 0)
+                    HeroSubMetric(
+                        label: String(localized: "PUNCT"),
+                        value: DashboardFormatters.number(metrics.punctuationInserted)
+                    )
+                    Spacer(minLength: 0)
+                    HeroSubMetric(
+                        label: String(localized: "EDITS"),
+                        value: DashboardFormatters.number(metrics.wordsCorrected)
+                    )
+                }
             }
         }
-    }
-}
-
-// MARK: - Hero Card 3: Volume & Momentum
-
-private struct VolumeMomentumCard: View {
-    let metrics: DictationIntelligenceMetrics
-
-    var body: some View {
-        DashboardInteractiveCard {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 6) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(DashboardFormatters.number(metrics.totalWords))
-                            .dashboardJakartaFont(size: 28, weight: .semibold)
-                            .tracking(-0.5)
-                            .contentTransition(.numericText())
-                            .foregroundStyle(DashboardPalette.ink)
-                        Text("TOTAL WORDS")
-                            .dashboardJakartaFont(size: 10, weight: .bold)
-                            .tracking(0.5)
-                            .foregroundStyle(DashboardPalette.muted)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    HStack(spacing: 4) {
-                        Image(systemName: "flame.fill")
-                            .dashboardJakartaFont(size: 9)
-                            .foregroundStyle(metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted)
-                        Text("\(metrics.currentStreak)d")
-                            .dashboardJakartaFont(size: 10, weight: .semibold)
-                            .foregroundStyle(metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(DashboardPalette.surfaceSoft)
-                    .clipShape(Capsule())
-                }
-
-                VStack(spacing: 3) {
-                    HoverableStatRow(
-                        icon: "mic.fill",
-                        iconColor: DashboardPalette.body,
-                        label: "\(DashboardFormatters.duration(metrics.totalDuration))"
-                    ) {
-                        Text("\(metrics.totalItems) bursts")
-                            .dashboardJakartaFont(size: 11, weight: .semibold)
-                            .fixedSize()
-                            .foregroundStyle(DashboardPalette.muted)
-                    }
-
-                    HoverableStatRow(
-                        icon: "timer",
-                        iconColor: DashboardPalette.body,
-                        label: "Avg burst"
-                    ) {
-                        Text("\(metrics.averageSessionDuration)s")
-                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .fixedSize()
-                            .foregroundStyle(DashboardPalette.ink)
-                    }
-
-                    HoverableStatRow(
-                        icon: "flame.fill",
-                        iconColor: metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted,
-                        label: "Best streak"
-                    ) {
-                        Text("\(metrics.longestStreak)d")
-                            .dashboardJakartaFont(size: 11.5, weight: .semibold)
-                            .fixedSize()
-                            .foregroundStyle(metrics.currentStreak > 0 ? DashboardPalette.activeFlame : DashboardPalette.muted)
-                    }
-                }
-                .padding(.horizontal, -6)
-
-                Spacer(minLength: 0)
-            }
-        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(String(localized: "Cleanup impact"))
+        .accessibilityValue(
+            String(
+                localized: "\(metrics.fixesCount) takes polished, \(metrics.fillerWordsPurged) fillers purged, \(metrics.wordsCorrected) edits"
+            )
+        )
     }
 }
 

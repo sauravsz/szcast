@@ -42,7 +42,29 @@ struct AIProviderTests {
                     model: .appleIntelligence)
                     == nil,
                 "the on-device model gets no preamble, choices or user prompt")
+            expect(
+                AIInstructions.compose(
+                    userPrompt: prompt, isEnabled: false, offersChoices: true,
+                    responseLength: .concise, model: cloud)
+                    == AIResponseLength.concise.instruction,
+                "response length still rides when the system prompt is off")
+            expect(
+                AIInstructions.compose(
+                    userPrompt: prompt, isEnabled: true, offersChoices: true,
+                    responseLength: .detailed, model: .appleIntelligence)
+                    == nil,
+                "the on-device model ignores response length")
         }
+        expect(
+            AIInstructions.compose(
+                userPrompt: "  Answer only in haiku.  ", isEnabled: true, offersChoices: true,
+                responseLength: .balanced, model: cloud)
+                == AIPreamble.text + "\n\n" + AIPreamble.choices + "\n\n"
+                + AIResponseLength.balanced.instruction + "\n\nAnswer only in haiku.",
+            "response length sits after preamble and choices and before the user prompt")
+        expect(
+            AIResponseLength.allCases.allSatisfy { !$0.title.isEmpty && !$0.instruction.isEmpty },
+            "every response length defines a title and instruction")
         expect(
             (AIPreamble.text + AIPreamble.choices).count < 1_800,
             "the preamble stays within its per-turn budget")
@@ -58,14 +80,27 @@ struct AIProviderTests {
             "a preset's text follows the preamble in place of the user prompt")
         expect(
             AIInstructions.compose(
+                presetInstructions: " Review for SEO. ", preambleEnabled: true, offersChoices: false,
+                responseLength: .detailed, model: cloud)
+                == AIPreamble.text + "\n\n" + AIResponseLength.detailed.instruction
+                + "\n\nReview for SEO.",
+            "response length sits between the preamble and preset instructions")
+        expect(
+            AIInstructions.compose(
                 presetInstructions: "Review for SEO.", preambleEnabled: false, offersChoices: true,
                 model: cloud)
                 == "Review for SEO.",
             "with the system prompt off, the preset's text still rides, alone")
         expect(
             AIInstructions.compose(
+                presetInstructions: "Review for SEO.", preambleEnabled: false, offersChoices: true,
+                responseLength: .concise, model: cloud)
+                == AIResponseLength.concise.instruction + "\n\nReview for SEO.",
+            "with the system prompt off, response length precedes preset instructions")
+        expect(
+            AIInstructions.compose(
                 presetInstructions: "Review for SEO.", preambleEnabled: true, offersChoices: true,
-                model: .appleIntelligence)
+                responseLength: .concise, model: .appleIntelligence)
                 == nil,
             "the on-device model gets no preset")
     }
@@ -1911,14 +1946,21 @@ struct AIProviderTests {
         expect(fresh.newChatAfter == .fiveMinutes, "the idle window defaults to five minutes")
         expect(fresh.toolRounds == .twentyFive, "a reply's tool rounds default to 25")
         expect(!fresh.expandsReasoning, "thinking starts folded by default")
+        expect(fresh.responseLength == .concise, "response length defaults to Concise")
 
         fresh.retention = .week
         fresh.opensTo = .newConversation
         fresh.newChatAfter = .never
         fresh.toolRounds = .fifty
         fresh.expandsReasoning = true
+        fresh.responseLength = .detailed
         let reopened = AISettingsStore(defaults: defaults)
         expect(reopened.toolRounds == .fifty, "the tool round cap persists")
+        expect(reopened.responseLength == .detailed, "response length persists")
+        defaults.set("invalid", forKey: AppSettingsKey.aiResponseLength.rawValue)
+        expect(
+            AISettingsStore(defaults: defaults).responseLength == .concise,
+            "an unrecognized response length falls back to Concise")
         reopened.toolRounds = .unlimited
         expect(
             AISettingsStore(defaults: defaults).toolRounds == .unlimited,

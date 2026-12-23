@@ -582,9 +582,7 @@ final class DictationCoordinator {
             tone: settings.dictationS1Tone,
             structure: settings.dictationS1Structure,
             context: settings.dictationS1Context,
-            idleRelease: settings.dictationS1IdleRelease,
-            bengaliMode: settings.dictationBengaliMode,
-            hindiMode: settings.dictationHindiMode
+            idleRelease: settings.dictationS1IdleRelease
         )
     }
 
@@ -632,14 +630,7 @@ final class DictationCoordinator {
         let shouldReadSelection = settings.dictationCommandModeEnabled && !rawModeSession && !sensitiveApp
         let shouldReadCaret = settings.dictationPillPosition == .nearCaret && target?.ownEditor == nil
         let checkSecurity = field == nil
-        let wakeSnapshot = (checkSecurity || shouldReadSelection || shouldReadCaret)
-            ? readWakeSnapshot(
-                in: target,
-                includeSelectedText: shouldReadSelection,
-                includeCaretRect: shouldReadCaret
-            )
-            : DictationInsertionContext.WakeSnapshot(isSecure: false, selectedText: nil, caretRect: nil)
-        if checkSecurity, wakeSnapshot.isSecure {
+        if checkSecurity, environment.isSecureInput() {
             showMessage(String(localized: "Dictation is paused inside password fields"), .neutral)
             return
         }
@@ -662,17 +653,6 @@ final class DictationCoordinator {
                 return
             }
         }
-        if settings.dictationS1Enabled, !settings.dictationInstantInsertion,
-           DictationPolishProvider.resolved(
-               preferred: settings.dictationPolishProvider,
-               groqAPIKey: effectiveGroqAPIKey,
-               hasOllamaModel: !effectiveOllamaConfig.model.isEmpty
-           ) == .localS1 {
-            DictationLlamaServerManager.shared.startDaemon(
-                idleRelease: settings.dictationS1IdleRelease,
-                settings: currentS1Settings
-            )
-        }
         token = UUID()
         let current = token
         activeTargetToken = UUID()
@@ -686,13 +666,8 @@ final class DictationCoordinator {
         captureStartInstant = CFAbsoluteTimeGetCurrent()
         self.target = target
         publishContextGate(usedOCR: false, deadline: nil)
-        if let sel = wakeSnapshot.selectedText, !sel.isEmpty {
-            self.commandModeSelectedText = sel
-            panel.state.commandModeText = sel
-        } else {
-            self.commandModeSelectedText = nil
-            panel.state.commandModeText = nil
-        }
+        self.commandModeSelectedText = nil
+        panel.state.commandModeText = nil
         panel.state.isWhisperMode = settings.dictationWhisperMode
         panel.state.isLockedHandsFree = isHandsFreeLocked
         panel.state.isRawMode = rawModeSession
@@ -708,12 +683,48 @@ final class DictationCoordinator {
         panel.state.onSelectLanguage = { [weak self] newLanguage in
             self?.switchLanguageMidSession(to: newLanguage)
         }
+        // Surface the pill before synchronous AX IPC so hotkey press feels instant.
         panel.show(
             position: settings.dictationPillPosition,
             compact: settings.dictationCompactPill,
-            caretRect: wakeSnapshot.caretRect,
+            caretRect: nil,
             activeLanguage: settings.dictationLanguage
         )
+        let wakeSnapshot = (checkSecurity || shouldReadSelection || shouldReadCaret)
+            ? readWakeSnapshot(
+                in: target,
+                includeSelectedText: shouldReadSelection,
+                includeCaretRect: shouldReadCaret
+            )
+            : DictationInsertionContext.WakeSnapshot(isSecure: false, selectedText: nil, caretRect: nil)
+        if checkSecurity, wakeSnapshot.isSecure {
+            reset()
+            showMessage(String(localized: "Dictation is paused inside password fields"), .neutral)
+            return
+        }
+        if let sel = wakeSnapshot.selectedText, !sel.isEmpty {
+            self.commandModeSelectedText = sel
+            panel.state.commandModeText = sel
+        }
+        if let caretRect = wakeSnapshot.caretRect {
+            panel.show(
+                position: settings.dictationPillPosition,
+                compact: settings.dictationCompactPill,
+                caretRect: caretRect,
+                activeLanguage: settings.dictationLanguage
+            )
+        }
+        if settings.dictationS1Enabled, !settings.dictationInstantInsertion,
+           DictationPolishProvider.resolved(
+               preferred: settings.dictationPolishProvider,
+               groqAPIKey: effectiveGroqAPIKey,
+               hasOllamaModel: !effectiveOllamaConfig.model.isEmpty
+           ) == .localS1 {
+            DictationLlamaServerManager.shared.startDaemon(
+                idleRelease: settings.dictationS1IdleRelease,
+                settings: currentS1Settings
+            )
+        }
         environment.feedback(.alignment)
         pendingStartCue = settings.dictationPlaysSounds ? current : nil
         if pendingStartCue == nil { audioDucker.begin(mode: effectiveOtherAudioMode) }
@@ -905,7 +916,7 @@ final class DictationCoordinator {
             let current = token
             releaseGraceTask?.cancel()
             releaseGraceTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(120))
+                try? await Task.sleep(for: .milliseconds(220))
                 guard let self,
                       !Task.isCancelled,
                       token == current,
@@ -927,7 +938,7 @@ final class DictationCoordinator {
             let current = token
             releaseGraceTask?.cancel()
             releaseGraceTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(120))
+                try? await Task.sleep(for: .milliseconds(220))
                 guard let self,
                       !Task.isCancelled,
                       token == current,
@@ -973,10 +984,14 @@ final class DictationCoordinator {
             activeTranscriptionSamples = rawSamples
             let destination = field == nil ? settings.dictationDestination : .paste
             if rawSamples.count < 1_600 {
+                let wasPushToTalk = settings.dictationMode == .pushToTalk
                 reset(cancelTranscription: false)
-                if settings.dictationMode != .pushToTalk {
-                    showMessage(String(localized: "No speech was recorded"), .danger)
-                }
+                showMessage(
+                    wasPushToTalk
+                        ? String(localized: "Hold a little longer to dictate")
+                        : String(localized: "No speech was recorded"),
+                    wasPushToTalk ? .neutral : .danger
+                )
                 return
             }
 
@@ -1261,9 +1276,7 @@ final class DictationCoordinator {
                     tone: settings.dictationS1Tone,
                     structure: settings.dictationS1Structure,
                     context: settings.dictationS1Context,
-                    idleRelease: settings.dictationS1IdleRelease,
-                    bengaliMode: settings.dictationBengaliMode,
-                    hindiMode: settings.dictationHindiMode
+                    idleRelease: settings.dictationS1IdleRelease
                 )
                 if settings.dictationAutoAppRouting {
                     s1 = AppStyleRouter.resolvedS1Settings(
@@ -1423,12 +1436,6 @@ final class DictationCoordinator {
                     processed = dictionaryStore.applySnippets(processed)
                 }
                 processed = DictationInsertionContext.stripControlCharacters(processed)
-                processed = AvroPhoneticConverter.normalizeIfNeeded(
-                    processed,
-                    bengaliMode: settings.dictationBengaliMode,
-                    isCloud: settings.dictationTranscriptionProvider == .cloud,
-                    localModel: model
-                )
                 let contextBundleID = resolvedScreenContext.bundleID ?? frontApp?.bundleIdentifier
                 let sensitiveContext = DictationVocabularyExtractor.isSensitiveApp(
                     bundleID: contextBundleID, appName: frontApp?.localizedName)
@@ -1482,13 +1489,6 @@ final class DictationCoordinator {
                 }
                 Self.logStage("contextual correction", since: correctionStart)
                 let finalFormatStart = ContinuousClock.now
-                processed = HinglishPhoneticConverter.normalizeIfNeeded(
-                    processed,
-                    hindiMode: settings.dictationHindiMode,
-                    isCloud: settings.dictationTranscriptionProvider == .cloud,
-                    localModel: model
-                )
-
                 if !rawModeSession && appCategory != .code {
                     processed = DictationS1Settings.normalizeSentenceCapitalization(processed)
                 }
@@ -2289,18 +2289,6 @@ final class DictationCoordinator {
                 isNotesContext: appCategory == .notes
             )
         }
-        processed = AvroPhoneticConverter.normalizeIfNeeded(
-            processed,
-            bengaliMode: settings.dictationBengaliMode,
-            isCloud: false,
-            localModel: model
-        )
-        processed = HinglishPhoneticConverter.normalizeIfNeeded(
-            processed,
-            hindiMode: settings.dictationHindiMode,
-            isCloud: false,
-            localModel: model
-        )
         processed = DictationTextFormatter.formatSpokenEnumerations(processed)
         var text = DictationTextFormatter.format(
             processed, context: nil,
@@ -3064,9 +3052,7 @@ final class DictationCoordinator {
                     tone: settings.dictationS1Tone,
                     structure: settings.dictationS1Structure,
                     context: settings.dictationS1Context,
-                    idleRelease: settings.dictationS1IdleRelease,
-                    bengaliMode: settings.dictationBengaliMode,
-                    hindiMode: settings.dictationHindiMode
+                    idleRelease: settings.dictationS1IdleRelease
                 )
                 let ollamaConfig = effectiveOllamaConfig
                 let groqKey = effectiveGroqAPIKey
@@ -3112,19 +3098,6 @@ final class DictationCoordinator {
                 processed = dictionaryStore.applySnippets(processed)
             }
 
-            processed = AvroPhoneticConverter.normalizeIfNeeded(
-                processed,
-                bengaliMode: settings.dictationBengaliMode,
-                isCloud: settings.dictationTranscriptionProvider == .cloud,
-                localModel: resolved.model
-            )
-            processed = HinglishPhoneticConverter.normalizeIfNeeded(
-                processed,
-                hindiMode: settings.dictationHindiMode,
-                isCloud: settings.dictationTranscriptionProvider == .cloud,
-                localModel: resolved.model
-            )
-
             let text = DictationInsertionContext.stripControlCharacters(
                 DictationTextFormatter.format(
                     processed, context: nil,
@@ -3167,25 +3140,11 @@ final class DictationCoordinator {
         guard models.isInstalled(model) else { return }
         settings.dictationTranscriptionProvider = .local
         settings.dictationModel = model
-        if settings.dictationHindiMode == .whisperApex && model != .whisperApex {
-            settings.dictationHindiMode = .phoneticEngine
-        }
-        if settings.dictationBengaliMode == .indicFlex && model != .indicFlex {
-            settings.dictationBengaliMode = .avroPhonetic
-        }
         models.prewarm(model)
     }
 
     private func resolvedLocalModelAndLanguage() -> (model: DictationModel, language: String?) {
-        let model = settings.dictationModel
-        var language = settings.dictationLanguage
-        if model == .indicFlex {
-            let iso = DictationLanguage.isoCode(for: language)
-            if iso == nil || iso == "en" {
-                language = DictationLanguage.bengali.rawValue
-            }
-        }
-        return (model, language)
+        (settings.dictationModel, settings.dictationLanguage)
     }
 
     private func buildGroqPrompt(extraTerms terms: [String]) -> String? {

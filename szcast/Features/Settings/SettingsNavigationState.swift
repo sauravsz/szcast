@@ -19,10 +19,15 @@ final class SettingsNavigationState {
     private(set) var scrollRequest: SettingsScrollRequest?
     /// The section lit right now. One source for the whole window, so a pane swap can't lose it.
     private(set) var flashing: SettingsTarget?
+    /// Incremented on non-search navigation so the sidebar clears an active search filter.
+    private(set) var externalNavigationToken = 0
 
     /// A search result navigates and asks the pane to reveal one section; a sidebar row just navigates.
-    func select(_ tab: SettingsTab, revealing target: SettingsTarget? = nil) {
+    func select(_ tab: SettingsTab, revealing target: SettingsTarget? = nil, fromSearch: Bool = false) {
         history.select(tab)
+        if !fromSearch {
+            externalNavigationToken += 1
+        }
         // Any navigation puts the previous pulse out, so a stale light can't outlive its pane.
         flashing = nil
         guard let target else { return }

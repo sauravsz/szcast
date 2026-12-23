@@ -374,7 +374,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .systemStats: ["stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"]
         case .dictationInsights: ["insights", "wpm", "words per minute", "dictation insights", "dictation dashboard", "streak"]
         case .switchTranscriptionModel: [
-            "switch model", "transcription model", "dictation model", "parakeet", "sravaani",
+            "switch model", "transcription model", "dictation model", "parakeet",
             "groq", "deepgram", "whisper", "model"
         ]
         case .transcriptStudio: ["notetaker", "transcript", "transcript studio", "recordings", "diarization", "srt", "vtt", "dapt", "meeting notes"]

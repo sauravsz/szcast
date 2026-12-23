@@ -674,14 +674,6 @@ final class AppSettings {
         didSet { defaults.set(dictationOllamaPolishModel, forKey: Key.dictationOllamaPolishModel.rawValue) }
     }
 
-    var dictationBengaliMode: DictationBengaliMode {
-        didSet { defaults.set(dictationBengaliMode.rawValue, forKey: Key.dictationBengaliMode.rawValue) }
-    }
-
-    var dictationHindiMode: DictationHindiMode {
-        didSet { defaults.set(dictationHindiMode.rawValue, forKey: Key.dictationHindiMode.rawValue) }
-    }
-
     var dictationDoubleTapToLock: Bool {
         didSet { defaults.set(dictationDoubleTapToLock, forKey: Key.dictationDoubleTapToLock.rawValue) }
     }
@@ -1534,12 +1526,16 @@ final class AppSettings {
         dictationMode =
             defaults.string(forKey: Key.dictationMode.rawValue)
             .flatMap(DictationMode.init) ?? .toggle
+        let recommendedModel = DictationModel.recommended(forLanguage: nil)
         let rawModel = defaults.string(forKey: Key.dictationModel.rawValue)
-        if rawModel == "sravaani-0.5-live" {
-            dictationModel = .sravaani
-            defaults.set(DictationModel.sravaani.rawValue, forKey: Key.dictationModel.rawValue)
+        let removedModels: Set<String> = [
+            "sravaani-0.5-live", "sravaani-1.0", "whisper-apex", "indic-flex"
+        ]
+        if let rawModel, removedModels.contains(rawModel) {
+            dictationModel = recommendedModel
+            defaults.set(recommendedModel.rawValue, forKey: Key.dictationModel.rawValue)
         } else {
-            dictationModel = rawModel.flatMap(DictationModel.init) ?? .redux
+            dictationModel = rawModel.flatMap(DictationModel.init) ?? recommendedModel
         }
         dictationMicrophone = defaults.string(forKey: Key.dictationMicrophone.rawValue)
         dictationDestination =
@@ -1561,9 +1557,11 @@ final class AppSettings {
         dictationPlaysSounds =
             defaults.object(forKey: Key.dictationPlaysSounds.rawValue) == nil
             || defaults.bool(forKey: Key.dictationPlaysSounds.rawValue)
-        dictationIdleRelease =
-            Self.storedInt(forKey: Key.dictationIdleRelease.rawValue, in: defaults)
-            .flatMap(DictationIdleRelease.init(rawValue:)) ?? .never
+        let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
+        let defaultIdle: DictationIdleRelease = lowMemoryMac ? .fiveMinutes : .fifteenMinutes
+        let storedASRIdle = Self.storedInt(forKey: Key.dictationIdleRelease.rawValue, in: defaults)
+            .flatMap(DictationIdleRelease.init(rawValue:))
+        dictationIdleRelease = (storedASRIdle == nil || storedASRIdle == .never) ? defaultIdle : storedASRIdle!
         dictationLanguage =
             defaults.string(forKey: Key.dictationLanguage.rawValue)
             .flatMap(DictationLanguage.init(rawValue:))?.rawValue
@@ -1597,11 +1595,9 @@ final class AppSettings {
         dictationS1Context =
             defaults.string(forKey: Key.dictationS1Context.rawValue)
             .flatMap(S1Context.init(rawValue:)) ?? .general
-        let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
-        dictationS1IdleRelease =
-            Self.storedInt(forKey: Key.dictationS1IdleRelease.rawValue, in: defaults)
+        let storedS1Idle = Self.storedInt(forKey: Key.dictationS1IdleRelease.rawValue, in: defaults)
             .flatMap(DictationIdleRelease.init(rawValue:))
-            ?? (lowMemoryMac ? .fiveMinutes : .never)
+        dictationS1IdleRelease = (storedS1Idle == nil || storedS1Idle == .never) ? defaultIdle : storedS1Idle!
         dictationTranscriptionProvider = DictationTranscriptionProvider.fromStored(
             defaults.string(forKey: Key.dictationTranscriptionProvider.rawValue)
         )
@@ -1632,12 +1628,6 @@ final class AppSettings {
             dictationGroqPolishModel = "openai/gpt-oss-120b"
         }
         dictationOllamaPolishModel = defaults.string(forKey: Key.dictationOllamaPolishModel.rawValue) ?? ""
-        dictationBengaliMode =
-            defaults.string(forKey: Key.dictationBengaliMode.rawValue)
-            .flatMap(DictationBengaliMode.init(rawValue:)) ?? .off
-        dictationHindiMode =
-            defaults.string(forKey: Key.dictationHindiMode.rawValue)
-            .flatMap(DictationHindiMode.init(rawValue:)) ?? .off
         dictationDoubleTapToLock = defaults.object(forKey: Key.dictationDoubleTapToLock.rawValue) == nil
             || defaults.bool(forKey: Key.dictationDoubleTapToLock.rawValue)
         dictationCommandModeEnabled = defaults.object(forKey: Key.dictationCommandModeEnabled.rawValue) == nil
@@ -1694,7 +1684,10 @@ final class AppSettings {
         dictationMeetingCapturesSystemAudio = defaults.object(forKey: Key.dictationMeetingCapturesSystemAudio.rawValue) == nil
             || defaults.bool(forKey: Key.dictationMeetingCapturesSystemAudio.rawValue)
         dictationMeetingStartMuted = defaults.bool(forKey: Key.dictationMeetingStartMuted.rawValue)
-        dictationAutoStopSilenceSeconds = defaults.double(forKey: Key.dictationAutoStopSilenceSeconds.rawValue)
+        dictationAutoStopSilenceSeconds =
+            defaults.object(forKey: Key.dictationAutoStopSilenceSeconds.rawValue) == nil
+            ? 60.0
+            : defaults.double(forKey: Key.dictationAutoStopSilenceSeconds.rawValue)
         calendarSuggestsMeetingRecording = defaults.bool(forKey: Key.calendarSuggestsMeetingRecording.rawValue)
         notetakerEnabled = defaults.object(forKey: Key.notetakerEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.notetakerEnabled.rawValue)

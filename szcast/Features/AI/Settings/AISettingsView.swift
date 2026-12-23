@@ -57,7 +57,7 @@ struct AISettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .settingsScrollTarget(.ai)
-        .onChange(of: navigation.scrollRequest) { _, request in
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
             if request?.target.tab == .ai {
                 selectedCategory = .all
             }
@@ -297,6 +297,24 @@ struct AISettingsView: View {
                     subtitle: String(localized: "Thinking blocks start expanded instead of collapsed.")
                 ) {
                     SettingsRowTitle(.aiChat, "Expand thinking")
+                }
+
+                Divider().overlay(DashboardPalette.hairline)
+
+                DashboardLabeledRow {
+                    SettingsRowTitle(.aiChat, "Response length")
+                        .dashboardFont(size: 13, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text("Applied to Quick AI and AI Chat.")
+                        .dashboardFont(size: 11)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Picker("", selection: settings.responseLength) {
+                        ForEach(AIResponseLength.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .controlSize(.small)
                 }
 
                 Divider().overlay(DashboardPalette.hairline)

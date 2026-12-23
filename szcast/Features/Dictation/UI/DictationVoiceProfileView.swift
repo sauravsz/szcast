@@ -385,8 +385,8 @@ struct DictationVoiceProfileSection: View {
             Text(
                 String(
                     localized: """
-                    Your profile unlocks at 500 dictated words and refreshes automatically at 2,000, \
-                    12,000, 37,000, and every 100k words thereafter on this Mac.
+                    Your profile unlocks at 150 dictated words (Early read until 500) and refreshes \
+                    at 500, 1,500, 3,000, 6,000, 10,000, and every 10,000 words thereafter on this Mac.
                     """
                 )
             )
@@ -431,6 +431,7 @@ struct DictationVoiceProfileSection: View {
         VoiceProfileHeroCard(
             profile: profile,
             isGenerating: isGenerating,
+            isEarlyRead: DictationVoiceMilestones.isEarlyRead(totalWords: totalWords),
             maskPersonalWords: false
         )
 
@@ -547,6 +548,7 @@ struct DictationVoiceProfileSection: View {
 struct VoiceProfileHeroCard: View {
     let profile: DictationVoiceProfile
     var isGenerating: Bool = false
+    var isEarlyRead: Bool = false
     var maskPersonalWords: Bool = false
 
     private var sourceLabel: String {
@@ -581,6 +583,10 @@ struct VoiceProfileHeroCard: View {
                             .dashboardJakartaFont(size: 9.5, weight: .bold)
                             .tracking(0.8)
                             .foregroundStyle(DashboardPalette.muted)
+
+                        if isEarlyRead {
+                            DashboardStatusBadge(text: String(localized: "Early read"), style: .amberSoft)
+                        }
 
                         DashboardStatusBadge(text: sourceLabel, style: .neutral)
                     }

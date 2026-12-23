@@ -34,11 +34,10 @@ enum TranscriptAIService {
 
     /// Keep the automatic cleanup guard consistent across local and external providers.
     static func isSafePolishEdit(
-        original: String, candidate: String, structure: S1Structure,
-        bengaliMode: DictationBengaliMode = .off, hindiMode: DictationHindiMode = .off
+        original: String, candidate: String, structure: S1Structure
     ) -> Bool {
         DictationS1Settings.isSafePolishEdit(
-            original: original, candidate: candidate, structure: structure, bengaliMode: bengaliMode, hindiMode: hindiMode)
+            original: original, candidate: candidate, structure: structure)
     }
 
     typealias AICleanupHandler = @Sendable (_ system: String, _ user: String) async throws -> String
@@ -109,11 +108,17 @@ enum TranscriptAIService {
         vocabularyProvider: VocabularyConsentProvider?,
         ollamaTransport: HTTPTransport?
     ) async -> String {
+        // Skip the on-device S1-mini round-trip for short clean prose; cloud/BYOK providers
+        // still run so they can apply vocabulary hints and formatting rules.
+        if provider == .localS1,
+           !DictationS1Settings.needsLLMCleanup(chunk, s1Settings: s1Settings) {
+            return chunk
+        }
+
         func accepted(_ candidate: String?) -> String? {
             guard let candidate else { return nil }
             return Self.isSafePolishEdit(
-                original: chunk, candidate: candidate, structure: s1Settings.structure,
-                bengaliMode: s1Settings.bengaliMode, hindiMode: s1Settings.hindiMode
+                original: chunk, candidate: candidate, structure: s1Settings.structure
             ) ? candidate : nil
         }
 

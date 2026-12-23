@@ -55,12 +55,19 @@ struct PaletteThemePresetTest {
             Theme.activePreset.subtitle == "the always inspired theme",
             "funUs subtitle should be 'the always inspired theme'")
         assert(Theme.activePreset.isFunUs, "funUs preset should report isFunUs")
+        assert(!Theme.activePreset.forcesDark, "funUs must support light and dark appearance")
         assert(
-            Theme.activePreset.panelOpaqueBackground.light == Theme.activePreset.panelOpaqueBackground.dark,
-            "funUs must stay dark in both appearance variants")
+            Theme.activePreset.panelOpaqueBackground.light != Theme.activePreset.panelOpaqueBackground.dark,
+            "funUs panelOpaqueBackground must adapt between light and dark")
         assert(
             Theme.activePreset.panelOpaqueBackground.dark == NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0),
-            "funUs panelOpaqueBackground should be warm charcoal dark")
+            "funUs panelOpaqueBackground dark should stay warm charcoal dark")
+        assert(
+            Theme.activePreset.panelOpaqueBackground.light == NSColor(srgbRed: 0.976, green: 0.976, blue: 0.980, alpha: 1.0),
+            "funUs panelOpaqueBackground light should be crisp alabaster")
+        assert(
+            Theme.activePreset.settingsSpec.darkAccent == NSColor(srgbRed: 1.0, green: 0.30, blue: 0.43, alpha: 1.0),
+            "funUs darkAccent #FF4C6E must remain frozen")
 
         // Test Settings preset palettes, light-mode switching, and OLED/bright accent contrast
         for preset in PaletteThemePreset.allCases {
@@ -207,6 +214,32 @@ struct PaletteThemePresetTest {
                     "DashboardPalette.\(name) light failed WCAG AA 4.5:1")
             }
         }
+
+        // Verify fun us light accent meets WCAG 2.1 AA >= 4.5:1 on surfaces, onAccent, and accentSoft.
+        let funSpec = PaletteThemePreset.funUs.settingsSpec
+        for (name, bg) in [
+            ("lightCanvas", funSpec.lightCanvas),
+            ("lightCard", funSpec.lightCard),
+            ("lightSoft", funSpec.lightSoft),
+            ("lightStrong", funSpec.lightStrong),
+            ("lightOnAccent", funSpec.lightOnAccent)
+        ] {
+            assert(
+                contrastRatio(funSpec.lightAccent, bg) >= 4.5,
+                "fun-us.lightAccent vs \(name) failed WCAG AA 4.5:1")
+        }
+        let accentRGB = funSpec.lightAccent.usingColorSpace(.sRGB)!
+        let cardRGB = funSpec.lightCard.usingColorSpace(.sRGB)!
+        let softAlpha = accentRGB.alphaComponent * funSpec.lightAccentSoft.usingColorSpace(.sRGB)!.alphaComponent
+        let blendedSoft = NSColor(
+            srgbRed: accentRGB.redComponent * softAlpha + cardRGB.redComponent * (1 - softAlpha),
+            green: accentRGB.greenComponent * softAlpha + cardRGB.greenComponent * (1 - softAlpha),
+            blue: accentRGB.blueComponent * softAlpha + cardRGB.blueComponent * (1 - softAlpha),
+            alpha: 1.0
+        )
+        assert(
+            contrastRatio(funSpec.lightAccent, blendedSoft) >= 4.5,
+            "fun-us.lightAccent vs lightAccentSoft failed WCAG AA 4.5:1")
 
         print("PaletteThemePresetTest passed successfully.")
     }

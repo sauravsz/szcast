@@ -219,8 +219,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
             let bg = NSColor(srgbRed: 0.145, green: 0.150, blue: 0.165, alpha: 1.0)
             return (dark: bg, light: bg)
         case .funUs:
-            let bg = NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0)
-            return (dark: bg, light: bg)
+            return (
+                dark: NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0),
+                light: NSColor(srgbRed: 0.976, green: 0.976, blue: 0.980, alpha: 1.0)
+            )
         }
     }
 
@@ -237,8 +239,10 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .studioDark:
             return (dark: .srgbInk(0, alpha: 0.45), light: .srgbInk(0, alpha: 0.45))
         case .funUs:
-            let scrim = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 0.72)
-            return (dark: scrim, light: scrim)
+            return (
+                dark: NSColor(srgbRed: 0.05, green: 0.05, blue: 0.06, alpha: 0.72),
+                light: NSColor(srgbRed: 0.976, green: 0.976, blue: 0.980, alpha: 0.76)
+            )
         }
     }
 
@@ -255,7 +259,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .studioDark:
             return (dark: 0.13, light: 0.13)
         case .funUs:
-            return (dark: 0.11, light: 0.11)
+            return (dark: 0.11, light: 0.08)
         }
     }
 
@@ -272,7 +276,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .studioDark:
             return (dark: 0.07, light: 0.07)
         case .funUs:
-            return (dark: 0.06, light: 0.06)
+            return (dark: 0.06, light: 0.045)
         }
     }
 
@@ -289,7 +293,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .studioDark:
             return (dark: 0.24, light: 0.24)
         case .funUs:
-            return (dark: 0.20, light: 0.20)
+            return (dark: 0.20, light: 0.16)
         }
     }
 
@@ -323,7 +327,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .studioDark:
             return (dark: 0.07, light: 0.07)
         case .funUs:
-            return (dark: 0.07, light: 0.07)
+            return (dark: 0.07, light: 0.035)
         }
     }
 
@@ -340,7 +344,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .studioDark:
             return (dark: 0.12, light: 0.12)
         case .funUs:
-            return (dark: 0.12, light: 0.12)
+            return (dark: 0.12, light: 0.075)
         }
     }
 
@@ -369,7 +373,7 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
     var isFunUs: Bool { self == .funUs }
 
     var forcesDark: Bool {
-        self == .studioDark || self == .funUs
+        self == .studioDark
     }
 
     var forcedColorScheme: ColorScheme? {
@@ -500,20 +504,35 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
         case .funUs:
             return .make(
                 darkCanvas: SettingsPaletteSpec.srgb(0.078, 0.078, 0.086),
+                lightCanvas: SettingsPaletteSpec.srgb(0.976, 0.976, 0.980),
                 darkCard: SettingsPaletteSpec.srgb(0.110, 0.110, 0.122),
+                lightCard: SettingsPaletteSpec.srgb(1.0, 1.0, 1.0),
                 darkSoft: SettingsPaletteSpec.srgb(0.141, 0.141, 0.157),
+                lightSoft: SettingsPaletteSpec.srgb(0.957, 0.957, 0.965),
                 darkStrong: SettingsPaletteSpec.srgb(0.176, 0.176, 0.196),
+                lightStrong: SettingsPaletteSpec.srgb(0.925, 0.925, 0.937),
                 darkHairline: .srgbInk(1.0, alpha: 0.10),
+                lightHairline: SettingsPaletteSpec.srgb(0.078, 0.078, 0.098, 0.11),
                 darkHairlineSoft: .srgbInk(1.0, alpha: 0.06),
+                lightHairlineSoft: SettingsPaletteSpec.srgb(0.078, 0.078, 0.098, 0.06),
                 darkHairlineHover: .srgbInk(1.0, alpha: 0.24),
+                lightHairlineHover: SettingsPaletteSpec.srgb(0.078, 0.078, 0.098, 0.24),
                 darkAccent: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43),
-                lightAccent: SettingsPaletteSpec.srgb(1.0, 0.22, 0.36),
+                lightAccent: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212),
                 darkAccentPressed: SettingsPaletteSpec.srgb(0.90, 0.14, 0.29),
-                lightAccentPressed: SettingsPaletteSpec.srgb(0.878, 0.043, 0.255),
+                lightAccentPressed: SettingsPaletteSpec.srgb(0.678, 0.031, 0.176),
                 darkAccentDisabled: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43, 0.30),
+                lightAccentDisabled: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212, 0.30),
                 darkAccentSoft: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43, 0.15),
+                lightAccentSoft: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212, 0.08),
                 darkAccentGlowStroke: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43, 0.42),
-                forcesDark: true
+                lightAccentGlowStroke: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212, 0.36),
+                lightOnAccent: SettingsPaletteSpec.srgb(1.0, 1.0, 1.0),
+                lightSwitchTint: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212),
+                lightInk: SettingsPaletteSpec.srgb(0.098, 0.098, 0.114),
+                lightBody: SettingsPaletteSpec.srgb(0.220, 0.220, 0.243),
+                lightMuted: SettingsPaletteSpec.srgb(0.373, 0.373, 0.404),
+                lightMutedSoft: SettingsPaletteSpec.srgb(0.396, 0.396, 0.427)
             )
         }
     }

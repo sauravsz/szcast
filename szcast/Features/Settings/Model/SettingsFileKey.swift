@@ -47,6 +47,7 @@ enum SettingsFileKey: String, CaseIterable, Sendable {
     case aiWebSearch = "ai.webSearch"
     case aiChoices = "ai.choices"
     case aiExpandsReasoning = "ai.expandsReasoning"
+    case aiResponseLength = "ai.responseLength"
     case aiSystemPrompt = "ai.systemPrompt"
     case aiSystemPromptEnabled = "ai.systemPromptEnabled"
     case aiRetention = "ai.retentionDays"

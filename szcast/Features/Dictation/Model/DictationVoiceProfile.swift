@@ -99,16 +99,22 @@ struct DictationVoiceProfile: Codable, Sendable, Equatable {
 }
 
 enum DictationVoiceMilestones {
-    static let unlockWords = 500
-    private static let steppedThresholds = [500, 2_000, 12_000, 37_000, 87_000, 162_000, 262_000]
+    static let unlockWords = 150
+    static let stableWords = 500
+    static let hysteresisMargin = 0.15
+    private static let steppedThresholds = [150, 500, 1_500, 3_000, 6_000, 10_000]
+
+    static func isEarlyRead(totalWords: Int) -> Bool {
+        totalWords >= unlockWords && totalWords < stableWords
+    }
 
     static func nextTarget(afterWords totalWords: Int) -> Int {
         for threshold in steppedThresholds where threshold > totalWords {
             return threshold
         }
-        let beyond = totalWords - 262_000
-        let stepCount = max(0, beyond / 100_000) + 1
-        return 262_000 + stepCount * 100_000
+        let beyond = max(0, totalWords - 10_000)
+        let stepCount = (beyond / 10_000) + 1
+        return 10_000 + stepCount * 10_000
     }
 
     static func previousFloor(forTarget target: Int) -> Int {
@@ -116,8 +122,8 @@ enum DictationVoiceMilestones {
         if let idx = steppedThresholds.firstIndex(of: target), idx > 0 {
             return steppedThresholds[idx - 1]
         }
-        if target > 262_000 {
-            return max(262_000, target - 100_000)
+        if target > 10_000 {
+            return max(10_000, target - 10_000)
         }
         return unlockWords
     }

@@ -1185,20 +1185,6 @@ struct DashboardSettingsCard<Content: View>: View {
                     .foregroundStyle(DashboardPalette.muted)
             }
         }
-        .modifier(OptionalSettingsAnchor(anchor: anchor))
-    }
-}
-
-private struct OptionalSettingsAnchor: ViewModifier {
-    let anchor: SettingsAnchor?
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if let anchor {
-            content.settingsAnchor(anchor)
-        } else {
-            content
-        }
     }
 }
 
@@ -1216,6 +1202,14 @@ struct DashboardFeatureSwitchCard: View {
 
     var body: some View {
         let _ = themePreset
+        if showsHeader {
+            cardContent
+        } else {
+            cardContent.settingsAnchor(anchor)
+        }
+    }
+
+    private var cardContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             if showsHeader {
                 DashboardAnchorHeader(
@@ -1272,7 +1266,6 @@ struct DashboardFeatureSwitchCard: View {
                     .foregroundStyle(DashboardPalette.muted)
             }
         }
-        .settingsAnchor(anchor)
     }
 }
 

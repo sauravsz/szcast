@@ -1,36 +1,81 @@
 import Foundation
 import OSLog
+import Synchronization
 
 /// Silent background learner adapting formatting, spelling, and vocabulary priors from dictation history & edits.
 @MainActor
 final class DictationPatternStore {
     nonisolated private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationPatterns")
 
+    private nonisolated final class WeakQueue: @unchecked Sendable {
+        weak var queue: DispatchQueue?
+        init(_ queue: DispatchQueue) { self.queue = queue }
+    }
+    private nonisolated static let writeQueues = Mutex<[URL: WeakQueue]>([:])
+
+    private nonisolated static func sharedWriteQueue(for url: URL) -> DispatchQueue {
+        let key = url.standardizedFileURL
+        return writeQueues.withLock { map in
+            map = map.filter { $0.value.queue != nil }
+            if let existing = map[key]?.queue { return existing }
+            let created = DispatchQueue(label: "szcast.dictation.patterns", qos: .utility)
+            map[key] = WeakQueue(created)
+            return created
+        }
+    }
+
     private let fileURL: URL
+    private let writeQueue: DispatchQueue
     private var state: DictationPatternState
     private var runtimeSnapshot: DictationPatternRuntimeSnapshot
     private var workTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
+    private var pendingWriteObserver: Task<Void, Never>?
     private var pendingInputs: [DictationPatternInput] = []
     private var pendingEdits: [(pasted: String, edited: String, bundleID: String?, appName: String?, date: Date)] = []
-    private var hasDirtyState = false
+    private var saveGeneration: UInt64 = 0
+    private(set) var hasDirtyState = false
+    private(set) var canWrite = true
 
     init(fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-patterns.json")) {
         self.fileURL = fileURL
-        if FileManager.default.fileExists(atPath: fileURL.path),
-           let data = try? Data(contentsOf: fileURL),
-           let decoded = try? JSONDecoder().decode(DictationPatternState.self, from: data),
-           decoded.schemaVersion == DictationPatternState.currentSchemaVersion
-        {
-            let sanitized = Self.sanitizeLoadedState(decoded)
-            self.state = sanitized.state
-            self.runtimeSnapshot = DictationPatternAnalyzer.buildRuntimeSnapshot(from: sanitized.state)
-            if sanitized.changed {
-                Self.writeState(sanitized.state, to: fileURL)
-            }
-        } else {
+        let queue = Self.sharedWriteQueue(for: fileURL)
+        self.writeQueue = queue
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
             self.state = DictationPatternState()
             self.runtimeSnapshot = .empty
+            return
+        }
+        let readResult: Result<Data, Error> = queue.sync {
+            Result { try Data(contentsOf: fileURL) }
+        }
+        guard case .success(let data) = readResult else {
+            self.canWrite = false
+            self.state = DictationPatternState()
+            self.runtimeSnapshot = .empty
+            Self.logger.error("Failed to read dictation patterns; preserving existing file and disabling writes")
+            return
+        }
+        guard let decoded = try? JSONDecoder().decode(DictationPatternState.self, from: data),
+              decoded.schemaVersion == DictationPatternState.currentSchemaVersion
+        else {
+            _ = Self.backupCorruptFile(at: fileURL)
+            self.canWrite = false
+            self.state = DictationPatternState()
+            self.runtimeSnapshot = .empty
+            Self.logger.error("Unrecognized or corrupt dictation patterns; backed up file and disabled writes")
+            return
+        }
+        let sanitized = Self.sanitizeLoadedState(decoded)
+        self.state = sanitized.state
+        self.runtimeSnapshot = DictationPatternAnalyzer.buildRuntimeSnapshot(from: sanitized.state)
+        if sanitized.changed {
+            let saved = queue.sync {
+                Self.writeState(sanitized.state, to: fileURL)
+            }
+            if !saved {
+                self.hasDirtyState = true
+            }
         }
     }
 
@@ -164,11 +209,20 @@ final class DictationPatternStore {
         }
         if changed {
             runtimeSnapshot = DictationPatternAnalyzer.buildRuntimeSnapshot(from: state)
+            saveGeneration &+= 1
             hasDirtyState = true
         }
+        guard canWrite else { return }
         if hasDirtyState {
-            Self.writeState(state, to: fileURL)
-            hasDirtyState = false
+            let generation = saveGeneration
+            let snapshot = state
+            let destination = fileURL
+            let saved = writeQueue.sync {
+                Self.writeState(snapshot, to: destination)
+            }
+            if saved, generation == saveGeneration {
+                hasDirtyState = false
+            }
         }
     }
 
@@ -179,6 +233,11 @@ final class DictationPatternStore {
         saveTask?.cancel()
         saveTask = nil
         await processPendingOffMain(writeImmediately: true)
+        if hasDirtyState, canWrite {
+            await writeNow(snapshot: state, generation: saveGeneration)
+        } else {
+            await pendingWriteObserver?.value
+        }
     }
 
     private func enqueueInputs(_ inputs: [DictationPatternInput]) {
@@ -233,31 +292,54 @@ final class DictationPatternStore {
         guard result.changed else { return }
         state = result.updated
         runtimeSnapshot = result.snapshot
+        saveGeneration &+= 1
         hasDirtyState = true
 
         if writeImmediately {
-            let finalState = state
-            let destination = fileURL
-            await Task.detached(priority: .utility) {
-                Self.writeState(finalState, to: destination)
-            }.value
-            hasDirtyState = false
+            await writeNow(snapshot: state, generation: saveGeneration)
         } else {
             scheduleSave()
         }
     }
 
     private func scheduleSave() {
-        let snapshotToWrite = state
+        guard canWrite else { return }
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(900))
             guard let self, !Task.isCancelled else { return }
-            let destination = self.fileURL
-            await Task.detached(priority: .utility) {
-                Self.writeState(snapshotToWrite, to: destination)
-            }.value
-            self.hasDirtyState = false
+            self.enqueueWrite(snapshot: self.state, generation: self.saveGeneration)
+        }
+    }
+
+    private func enqueueWrite(snapshot: DictationPatternState, generation: UInt64) {
+        guard canWrite else { return }
+        let destination = fileURL
+        let result = AsyncStream<Bool>.makeStream()
+        writeQueue.async {
+            result.continuation.yield(Self.writeState(snapshot, to: destination))
+            result.continuation.finish()
+        }
+        pendingWriteObserver = Task { @MainActor [weak self] in
+            for await saved in result.stream {
+                guard let self else { return }
+                if saved, generation == self.saveGeneration {
+                    self.hasDirtyState = false
+                }
+            }
+        }
+    }
+
+    private func writeNow(snapshot: DictationPatternState, generation: UInt64) async {
+        guard canWrite else { return }
+        let destination = fileURL
+        let saved = await withCheckedContinuation { continuation in
+            writeQueue.async {
+                continuation.resume(returning: Self.writeState(snapshot, to: destination))
+            }
+        }
+        if saved, generation == saveGeneration {
+            hasDirtyState = false
         }
     }
 
@@ -395,7 +477,30 @@ final class DictationPatternStore {
         return (state, changed)
     }
 
-    nonisolated private static func writeState(_ state: DictationPatternState, to url: URL) {
+    @discardableResult
+    nonisolated private static func backupCorruptFile(at url: URL) -> URL? {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        let stem = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension.isEmpty ? "json" : url.pathExtension
+        let stamp = Int(Date().timeIntervalSince1970)
+        var candidate = dir.appendingPathComponent("\(stem).corrupt-\(stamp).\(ext)")
+        var suffix = 1
+        while fm.fileExists(atPath: candidate.path) {
+            candidate = dir.appendingPathComponent("\(stem).corrupt-\(stamp)-\(suffix).\(ext)")
+            suffix += 1
+        }
+        do {
+            try fm.copyItem(at: url, to: candidate)
+            return candidate
+        } catch {
+            logger.error("Failed to back up corrupt pattern store: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    @discardableResult
+    nonisolated private static func writeState(_ state: DictationPatternState, to url: URL) -> Bool {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
@@ -403,8 +508,10 @@ final class DictationPatternStore {
             )
             let data = try JSONEncoder().encode(state)
             try data.write(to: url, options: .atomic)
+            return true
         } catch {
             logger.debug("Pattern persistence skipped: \(error.localizedDescription)")
+            return false
         }
     }
 }

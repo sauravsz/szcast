@@ -72,10 +72,6 @@ SWIFT
         "$repo/szcast/Features/Dictation/Model/DictationTextFormatter.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationS1Settings.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationIdleRelease.swift" \
-        "$repo/szcast/Features/Dictation/Model/DictationBengaliMode.swift" \
-        "$repo/szcast/Features/Dictation/Model/DictationHindiMode.swift" \
-        "$repo/szcast/Features/Dictation/Model/AvroPhoneticConverter.swift" \
-        "$repo/szcast/Features/Dictation/Model/HinglishPhoneticConverter.swift" \
         "$repo/szcast/Features/Dictation/Model/CustomWord.swift" \
         "$repo/szcast/Features/Dictation/Model/CustomWordsCSV.swift" \
         "$repo/szcast/Features/Dictation/Model/DictationSnippet.swift" \

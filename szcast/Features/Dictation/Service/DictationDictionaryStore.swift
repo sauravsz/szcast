@@ -33,6 +33,29 @@ final class DictationDictionaryStore {
         var entries: [BlockedWordEntry]
     }
 
+    private struct FailableDecodable<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws {
+            value = try? T(from: decoder)
+        }
+    }
+
+    private struct SalvageBlockedWordsFile: Decodable {
+        let fileID: UUID?
+        let entries: [FailableDecodable<BlockedWordEntry>]
+
+        private enum CodingKeys: String, CodingKey {
+            case fileID
+            case entries
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.fileID = try? container.decode(UUID.self, forKey: .fileID)
+            self.entries = try container.decode([FailableDecodable<BlockedWordEntry>].self, forKey: .entries)
+        }
+    }
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationDictionary")
     private static let enabledPacksDefaultsKey = "dictationEnabledVocabularyPacks"
     private let fileURL: URL
@@ -40,6 +63,9 @@ final class DictationDictionaryStore {
     private let blockedWordsFileURL: URL
     private let defaults: UserDefaults
     private var blockedFileID = UUID()
+    private(set) var canSaveWords = true
+    private(set) var canSaveSnippets = true
+    private(set) var canSaveBlockedWords = true
 
     private(set) var words: [CustomWord] = [] {
         didSet { invalidateWordCaches() }
@@ -122,7 +148,11 @@ final class DictationDictionaryStore {
         if let stats = defaults.dictionary(forKey: Self.correctionStatsDefaultsKey) as? [String: Int] {
             var cleanedStats: [String: Int] = [:]
             var didMutateStats = false
-            for (rawKey, count) in stats where count > 0 {
+            for (rawKey, count) in stats {
+                guard count > 0 else {
+                    didMutateStats = true
+                    continue
+                }
                 let parts = rawKey.components(separatedBy: "→")
                 guard parts.count == 2 else {
                     didMutateStats = true
@@ -134,16 +164,20 @@ final class DictationDictionaryStore {
                 guard !rawHadControl,
                       !orig.isEmpty,
                       !corr.isEmpty,
-                      orig.caseInsensitiveCompare(corr) != .orderedSame,
-                      DictationVocabularyExtractor.isPlausibleLearnedCorrection(original: orig, corrected: corr)
+                      orig.caseInsensitiveCompare(corr) != .orderedSame
                 else {
                     didMutateStats = true
                     continue
                 }
-                cleanedStats["\(orig.lowercased())→\(corr)"] = count
+                let normalizedKey = "\(orig.lowercased())→\(corr)"
+                if normalizedKey != rawKey {
+                    didMutateStats = true
+                }
+                cleanedStats[normalizedKey, default: 0] += count
             }
             self.correctionHitCounts = cleanedStats
             if didMutateStats {
+                defaults.set(stats, forKey: Self.correctionStatsDefaultsKey + ".legacyBackup")
                 defaults.set(cleanedStats, forKey: Self.correctionStatsDefaultsKey)
             }
         }
@@ -372,6 +406,7 @@ final class DictationDictionaryStore {
     func clearBlockedWords() {
         blockedWords.removeAll()
         blockedFileID = UUID()
+        canSaveBlockedWords = true
         saveBlockedWords()
     }
 
@@ -1600,14 +1635,41 @@ final class DictationDictionaryStore {
     }
 
     private func loadSnippets() {
-        if FileManager.default.fileExists(atPath: snippetsFileURL.path),
-           let data = try? Data(contentsOf: snippetsFileURL),
-           let list = try? JSONDecoder().decode([DictationSnippet].self, from: data) {
-            snippets = list
+        guard FileManager.default.fileExists(atPath: snippetsFileURL.path) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: snippetsFileURL)
+        } catch {
+            canSaveSnippets = false
+            Self.logger.error("Failed to read dictation snippets; writes disabled: \(error.localizedDescription)")
+            return
         }
+        let decoder = JSONDecoder()
+        if let list = try? decoder.decode([DictationSnippet].self, from: data) {
+            snippets = list
+            return
+        }
+        if let failable = try? decoder.decode([FailableDecodable<DictationSnippet>].self, from: data) {
+            let salvaged = failable.compactMap(\.value)
+            let backedUp = Self.backupFile(at: snippetsFileURL, tag: "corrupt") != nil
+            if !salvaged.isEmpty {
+                snippets = salvaged
+                if backedUp {
+                    saveSnippets()
+                } else {
+                    canSaveSnippets = false
+                }
+                Self.logger.error("Salvaged \(salvaged.count)/\(failable.count) dictation snippets after partial decode failure")
+                return
+            }
+        }
+        _ = Self.backupFile(at: snippetsFileURL, tag: "corrupt")
+        canSaveSnippets = false
+        Self.logger.error("Failed to decode dictation snippets; preserving existing file and disabling writes")
     }
 
     private func saveSnippets() {
+        guard canSaveSnippets else { return }
         do {
             let dir = snippetsFileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1747,16 +1809,66 @@ final class DictationDictionaryStore {
 
     // MARK: - Persistence
 
+    @discardableResult
+    private static func backupFile(at url: URL, tag: String) -> URL? {
+        let fm = FileManager.default
+        let dir = url.deletingLastPathComponent()
+        let stem = url.deletingPathExtension().lastPathComponent
+        let ext = url.pathExtension.isEmpty ? "json" : url.pathExtension
+        let stamp = Int(Date().timeIntervalSince1970)
+        var candidate = dir.appendingPathComponent("\(stem).\(tag)-\(stamp).\(ext)")
+        var suffix = 1
+        while fm.fileExists(atPath: candidate.path) {
+            candidate = dir.appendingPathComponent("\(stem).\(tag)-\(stamp)-\(suffix).\(ext)")
+            suffix += 1
+        }
+        do {
+            try fm.copyItem(at: url, to: candidate)
+            return candidate
+        } catch {
+            logger.error("Failed to back up \(url.lastPathComponent): \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     private func loadBlockedWords() {
-        guard FileManager.default.fileExists(atPath: blockedWordsFileURL.path),
-              let data = try? Data(contentsOf: blockedWordsFileURL),
-              let file = try? JSONDecoder().decode(BlockedWordsFile.self, from: data)
-        else { return }
-        blockedFileID = file.fileID
-        blockedWords = file.entries.sorted { $0.blockedAt > $1.blockedAt }
+        guard FileManager.default.fileExists(atPath: blockedWordsFileURL.path) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: blockedWordsFileURL)
+        } catch {
+            canSaveBlockedWords = false
+            Self.logger.error("Failed to read blocked words; writes disabled: \(error.localizedDescription)")
+            return
+        }
+        let decoder = JSONDecoder()
+        if let file = try? decoder.decode(BlockedWordsFile.self, from: data) {
+            blockedFileID = file.fileID
+            blockedWords = file.entries.sorted { $0.blockedAt > $1.blockedAt }
+            return
+        }
+        if let partial = try? decoder.decode(SalvageBlockedWordsFile.self, from: data) {
+            let salvaged = partial.entries.compactMap(\.value)
+            let backedUp = Self.backupFile(at: blockedWordsFileURL, tag: "corrupt") != nil
+            if partial.entries.isEmpty || !salvaged.isEmpty {
+                blockedFileID = partial.fileID ?? UUID()
+                blockedWords = salvaged.sorted { $0.blockedAt > $1.blockedAt }
+                if backedUp {
+                    saveBlockedWords()
+                } else {
+                    canSaveBlockedWords = false
+                }
+                Self.logger.error("Salvaged \(salvaged.count)/\(partial.entries.count) blocked words after partial decode failure")
+                return
+            }
+        }
+        _ = Self.backupFile(at: blockedWordsFileURL, tag: "corrupt")
+        canSaveBlockedWords = false
+        Self.logger.error("Failed to decode blocked words; preserving existing file and disabling writes")
     }
 
     private func saveBlockedWords() {
+        guard canSaveBlockedWords else { return }
         do {
             let dir = blockedWordsFileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1770,80 +1882,108 @@ final class DictationDictionaryStore {
         }
     }
 
-    private func loadWords() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        do {
-            let data = try Data(contentsOf: fileURL)
-            let decoded = try JSONDecoder().decode([CustomWord].self, from: data)
-            var didMutate = false
-            var cleaned: [CustomWord] = []
-            cleaned.reserveCapacity(decoded.count)
+    private static func sanitizeLoadedWords(_ decoded: [CustomWord]) -> (words: [CustomWord], didMutate: Bool) {
+        var didMutate = false
+        var cleaned: [CustomWord] = []
+        cleaned.reserveCapacity(decoded.count)
 
-            for var word in decoded {
-                let cleanCanonical = Self.sanitizeTerm(word.canonical)
-                guard !cleanCanonical.isEmpty else {
+        for var word in decoded {
+            let cleanCanonical = sanitizeTerm(word.canonical)
+            guard !cleanCanonical.isEmpty else {
+                didMutate = true
+                continue
+            }
+
+            var seenAliases = Set<String>()
+            var cleanAliases: [String] = []
+            for alias in word.aliases {
+                let cleanAlias = sanitizeTerm(alias)
+                guard !cleanAlias.isEmpty else {
                     didMutate = true
                     continue
                 }
-
-                var seenAliases = Set<String>()
-                var cleanAliases: [String] = []
-                for alias in word.aliases {
-                    let cleanAlias = Self.sanitizeTerm(alias)
-                    guard !cleanAlias.isEmpty else {
-                        didMutate = true
-                        continue
-                    }
-                    if seenAliases.insert(cleanAlias.lowercased()).inserted {
-                        cleanAliases.append(cleanAlias)
-                    } else {
-                        didMutate = true
-                    }
-                }
-
-                if word.isAutoLearned {
-                    let canonicalLower = cleanCanonical.lowercased()
-                    let filteredAliases = cleanAliases.filter { alias in
-                        alias.lowercased() != canonicalLower
-                            && DictationVocabularyExtractor.isPlausibleLearnedCorrection(
-                                original: alias,
-                                corrected: cleanCanonical
-                            )
-                    }
-                    if filteredAliases.count != cleanAliases.count {
-                        cleanAliases = filteredAliases
-                        didMutate = true
-                    }
-                    if cleanAliases.isEmpty {
-                        didMutate = true
-                        continue
-                    }
-                }
-
-                let rawCategory = Self.sanitizeTerm(word.category)
-                let cleanCategory = rawCategory.isEmpty ? "general" : rawCategory
-                if cleanCanonical != word.canonical
-                    || cleanAliases != word.aliases
-                    || cleanCategory != word.category
-                {
+                if seenAliases.insert(cleanAlias.lowercased()).inserted {
+                    cleanAliases.append(cleanAlias)
+                } else {
                     didMutate = true
-                    word.canonical = cleanCanonical
-                    word.aliases = cleanAliases
-                    word.category = cleanCategory
                 }
-                cleaned.append(word)
             }
 
-            words = cleaned
-            if didMutate {
-                save()
+            if word.isAutoLearned {
+                // Only scrub case-only identity aliases; keep previously-saved pairs intact across heuristic updates.
+                let canonicalLower = cleanCanonical.lowercased()
+                let filteredAliases = cleanAliases.filter { $0.lowercased() != canonicalLower }
+                if filteredAliases.count != cleanAliases.count {
+                    cleanAliases = filteredAliases
+                    didMutate = true
+                }
+                if cleanAliases.isEmpty {
+                    didMutate = true
+                    continue
+                }
             }
-        } catch {
-            Self.logger.error("Failed to load custom words: \(error.localizedDescription)")
+
+            let rawCategory = sanitizeTerm(word.category)
+            let cleanCategory = rawCategory.isEmpty ? "general" : rawCategory
+            if cleanCanonical != word.canonical
+                || cleanAliases != word.aliases
+                || cleanCategory != word.category
+            {
+                didMutate = true
+                word.canonical = cleanCanonical
+                word.aliases = cleanAliases
+                word.category = cleanCategory
+            }
+            cleaned.append(word)
         }
+
+        return (cleaned, didMutate)
+    }
+
+    private func loadWords() {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch {
+            canSaveWords = false
+            Self.logger.error("Failed to read custom words; writes disabled: \(error.localizedDescription)")
+            return
+        }
+        let decoder = JSONDecoder()
+        if let decoded = try? decoder.decode([CustomWord].self, from: data) {
+            let sanitized = Self.sanitizeLoadedWords(decoded)
+            words = sanitized.words
+            if sanitized.didMutate {
+                if Self.backupFile(at: fileURL, tag: "legacy") != nil {
+                    save()
+                } else {
+                    canSaveWords = false
+                }
+            }
+            return
+        }
+        if let failable = try? decoder.decode([FailableDecodable<CustomWord>].self, from: data) {
+            let salvaged = failable.compactMap(\.value)
+            let backedUp = Self.backupFile(at: fileURL, tag: "corrupt") != nil
+            if !salvaged.isEmpty {
+                words = Self.sanitizeLoadedWords(salvaged).words
+                if backedUp {
+                    save()
+                } else {
+                    canSaveWords = false
+                }
+                Self.logger.error("Salvaged \(salvaged.count)/\(failable.count) custom words after partial decode failure")
+                return
+            }
+        }
+        _ = Self.backupFile(at: fileURL, tag: "corrupt")
+        canSaveWords = false
+        Self.logger.error("Failed to decode custom words; preserving existing file and disabling writes")
     }
 
     private func save() {
+        guard canSaveWords else { return }
         do {
             let dir = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

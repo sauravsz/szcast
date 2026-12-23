@@ -22,11 +22,26 @@ struct PlainTextSurface: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSScrollView {
         let scrollView = NSTextView.scrollableTextView()
-        guard let textView = scrollView.documentView as? NSTextView else { return scrollView }
+        guard let existing = scrollView.documentView as? NSTextView else { return scrollView }
+        let textView = PreviewTextView(frame: existing.frame)
+        textView.minSize = existing.minSize
+        textView.maxSize = existing.maxSize
+        textView.isVerticallyResizable = existing.isVerticallyResizable
+        textView.isHorizontallyResizable = existing.isHorizontallyResizable
+        textView.autoresizingMask = existing.autoresizingMask
+        textView.textContainer?.containerSize =
+            existing.textContainer?.containerSize ?? textView.bounds.size
+        textView.textContainer?.widthTracksTextView =
+            existing.textContainer?.widthTracksTextView ?? true
+        textView.backgroundColor = existing.backgroundColor
+        textView.drawsBackground = existing.drawsBackground
+        textView.isRichText = existing.isRichText
+        textView.allowsUndo = false
         // Unselectable, as QuickLook's is: a selectable view would take the search field's caret.
         textView.isEditable = false
         textView.isSelectable = false
         textView.textContainerInset = Self.inset
+        scrollView.documentView = textView
         return scrollView
     }
 
@@ -40,3 +55,6 @@ struct PlainTextSurface: NSViewRepresentable {
         textView.scroll(.zero)
     }
 }
+
+/// Clicking the preview must not move the keyboard off the search field.
+private final class PreviewTextView: NSTextView, KeyboardFocusRefusing {}

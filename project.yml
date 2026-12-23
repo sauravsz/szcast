@@ -186,8 +186,6 @@ targets:
       - Szcast/Features/Dictation/Helper/ParakeetRecognizer.swift
       - Szcast/Features/Dictation/Helper/QwenRecognizer.swift
       - Szcast/Features/Dictation/Helper/NemotronRecognizer.swift
-      - Szcast/Features/Dictation/Helper/WhisperApexRecognizer.swift
-      - Szcast/Features/Dictation/Helper/IndicFlexRecognizer.swift
       - Szcast/Features/Dictation/Helper/SileroVADProcessor.swift
       - Szcast/Features/Dictation/Helper/SpeakerDiarizer.swift
       - Szcast/Features/Dictation/Helper/DictationInferenceRunner.swift

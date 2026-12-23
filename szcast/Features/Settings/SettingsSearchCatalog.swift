@@ -394,6 +394,12 @@ enum SettingsSearchCatalog {
         .init(.aiChat, "Web search", keywords: ["browse", "internet"]),
         .init(.aiChat, "Suggested replies", keywords: ["choices", "chips", "follow-up", "buttons"]),
         .init(.aiChat, "Expand thinking", keywords: ["reasoning", "thoughts", "collapse", "fold", "unfold"]),
+        .init(
+            .aiChat, "Response length",
+            keywords: [
+                "concise", "balanced", "detailed", "brevity", "short", "verbose", "length",
+                "quick ai"
+            ]),
         .init(.aiChat, "Tool call rounds", keywords: ["mcp", "tools", "limit", "loop", "agent", "unlimited"]),
         .init(.aiChat, "Agent memory", keywords: ["agent", "memory", "workdir", "markdown", "MEMORY.md"]),
         .init(
@@ -454,17 +460,16 @@ enum SettingsSearchCatalog {
             pane: .dictation,
             keywords: [
                 "speech", "voice", "transcription", "microphone",
-                "models", "model library", "download", "sravaani", "parakeet", "whisper", "indic",
-                "banglish", "hinglish", "s1-mini", "groq", "providers", "llm", "vad", "diarization",
-                "word atlas", "dictionary", "auto-learned", "learned words"
+                "models", "model library", "download", "parakeet",
+                "s1-mini", "groq", "providers", "llm",
+                "vocabulary", "word atlas", "dictionary", "snippets", "auto-learned", "learned words"
             ]),
         .init(.dictationDictation, "Enable Dictation"),
         .init(.dictationCommands, "Recording mode"),
         .init(.dictationCommands, "Shortcut"),
         .init(.dictationCommands, "Play sounds", keywords: ["sound", "chime", "beep", "audio", "feedback"]),
         .init(.dictationOutput, "Input device", keywords: ["microphone", "audio", "input"]),
-        .init(.dictationOutput, "When finished"),
-        .init(.dictationOutput, "Remote desktop paste", keywords: ["remote desktop", "vm", "screen sharing", "ctrl+v", "windows", "linux"]),
+        .init(.dictationOutput, "Media during dictation", keywords: ["audio", "pause", "mute", "duck", "music"]),
         .init(.dictationOutput, "Self-Learning Dictionary", keywords: ["word atlas", "auto-learn", "learned", "corrections"]),
         .init(.dictationOutput, "Blocked words", keywords: ["blocked", "ignore", "never learn", "csv", "spreadsheet", "words", "word atlas"]),
         .init(.dictationOutput, "Enable AI Polish (S1-mini)", keywords: ["s1", "polish", "clean", "normalize"]),
@@ -475,21 +480,16 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Automatic Mac scan", keywords: ["automatic", "folders", "files", "mac", "word repository", "word atlas"]),
         .init(.dictationOutput, "Priority folders", keywords: ["focus", "folders", "include", "word repository", "vocabulary", "word atlas"]),
         .init(.dictationOutput, "Learn from Markdown files", keywords: ["markdown", "md", "obsidian", "vault", "notes", "word repository", "word atlas"]),
-        .init(.dictationCommands, "Secondary dictation (Raw mode)", keywords: ["shortcut", "raw", "verbatim", "hotkey"]),
-        .init(.dictationCommands, "Retain cancelled dictations", keywords: ["escape", "cancel", "history", "save"]),
-        .init(.dictationOutput, "Speaker diarization", keywords: ["speakers", "diarize", "meeting", "labels"]),
-        .init(.dictationOutput, "Auto-stop on prolonged silence", keywords: ["timeout", "idle", "stop"]),
-        .init(.dictationCommands, "Notetaker & CLI", keywords: ["szcast-cli", "terminal", "studio", "export", "notetaker"]),
-        .init(.dictationAudioTools, "Silero VAD v6", keywords: ["silero", "vad", "download"]),
-        .init(.dictationAudioTools, "Speaker Diarization", keywords: ["diarizer", "speakers", "download"])
+        .init(.dictationOutput, "Share spelling hints", keywords: ["vocabulary", "privacy", "cloud", "hints"]),
+        .init(.dictationOutput, "Audio archive retention", keywords: ["history", "recordings", "m4a", "retention", "days"])
     ]
 
     private static let modelLibrary: [SettingsSearchEntry] = [
         .init(
             pane: .modelLibrary,
             keywords: [
-                "models", "model library", "superwhisper", "download", "sravaani", "parakeet",
-                "whisper", "s1-mini", "gguf", "text models",
+                "models", "model library", "superwhisper", "download", "parakeet",
+                "s1-mini", "gguf", "text models",
                 "deepgram", "groq", "byok", "api key", "cloud", "offline"
             ]),
         .init(group: .modelLibrarySpeech, "Groq API key", keywords: ["cloud", "groq", "whisper", "byok", "api", "stt"]),

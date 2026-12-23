@@ -58,9 +58,13 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
         currentURL = nil
         currentTitle = nil
         // Restore key focus to Palette window if visible
-        if let paletteWindow = NSApp.windows.first(where: { $0.isVisible && !($0 is QLPreviewPanel) && $0.level.rawValue >= NSWindow.Level.modalPanel.rawValue }) {
+        if let paletteWindow = Self.visiblePalettePanel() {
             paletteWindow.makeKeyAndOrderFront(nil)
         }
+    }
+
+    private static func visiblePalettePanel() -> NSWindow? {
+        NSApp.windows.first { $0 is PalettePanel && $0.isVisible }
     }
 
     private func installCloseObserver(for panel: QLPreviewPanel) {
@@ -76,7 +80,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
                 self?.isOpenOrOpening = false
                 self?.currentURL = nil
                 self?.currentTitle = nil
-                if let paletteWindow = NSApp.windows.first(where: { $0.isVisible && !($0 is QLPreviewPanel) && $0.level.rawValue >= NSWindow.Level.modalPanel.rawValue }) {
+                if let paletteWindow = Self.visiblePalettePanel() {
                     paletteWindow.makeKeyAndOrderFront(nil)
                 }
             }
@@ -113,7 +117,7 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
         }
         // Down / Up arrow keys: forward to palette so selection navigates live
         if event.keyCode == 125 || event.keyCode == 126 {
-            if let paletteWindow = NSApp.windows.first(where: { $0.isVisible && !($0 is QLPreviewPanel) && $0.level.rawValue >= NSWindow.Level.modalPanel.rawValue }) {
+            if let paletteWindow = Self.visiblePalettePanel() {
                 paletteWindow.sendEvent(event)
                 return true
             }

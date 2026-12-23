@@ -82,16 +82,20 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
 @MainActor
 public final class DictationTransformStore {
     private let fileURL: URL
+    private let legacyFileURL: URL?
     public private(set) var customTransforms: [DictationTransform] = []
 
     public init(fileURL: URL? = nil) {
         if let fileURL {
             self.fileURL = fileURL
+            self.legacyFileURL = nil
         } else {
+            self.fileURL = AppPaths.applicationSupport().appending(path: "dictation-transforms.json")
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-            let dir = appSupport.appendingPathComponent("szcast", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            self.fileURL = dir.appendingPathComponent("dictation-transforms.json")
+            let legacy = appSupport
+                .appendingPathComponent("szcast", isDirectory: true)
+                .appendingPathComponent("dictation-transforms.json")
+            self.legacyFileURL = legacy.standardizedFileURL == self.fileURL.standardizedFileURL ? nil : legacy
         }
         load()
     }
@@ -123,13 +127,27 @@ public final class DictationTransformStore {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: fileURL) else { return }
-        if let decoded = try? JSONDecoder().decode([DictationTransform].self, from: data) {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: fileURL.path) {
+            guard let data = try? Data(contentsOf: fileURL),
+                  let decoded = try? JSONDecoder().decode([DictationTransform].self, from: data)
+            else { return }
             self.customTransforms = decoded
+            return
         }
+        guard let legacyFileURL, fm.fileExists(atPath: legacyFileURL.path),
+              let data = try? Data(contentsOf: legacyFileURL),
+              let decoded = try? JSONDecoder().decode([DictationTransform].self, from: data)
+        else { return }
+        self.customTransforms = decoded
+        save()
     }
 
     private func save() {
+        try? FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         if let encoded = try? JSONEncoder().encode(customTransforms) {
             try? encoded.write(to: fileURL, options: .atomic)
         }

@@ -58,7 +58,7 @@ struct WindowManagementSettingsView: View {
             }
             .settingsEnabled(settings.windowManagementEnabled)
         }
-        .onChange(of: navigation.scrollRequest) { _, request in
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
             guard let anchor = request?.target.anchor, anchor.tab == .windowManagement else { return }
             switch anchor {
             case .windowManagementOptions, .windowManagementLayoutCommands, .windowManagementWindowManagement:

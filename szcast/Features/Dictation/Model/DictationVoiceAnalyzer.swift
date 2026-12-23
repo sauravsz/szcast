@@ -56,6 +56,7 @@ enum DictationVoiceAnalyzer {
         totalWordCountOverride: Int? = nil,
         correctionHitCounts: [String: Int] = [:],
         learnedRepoEntries: [DictationWordEntry] = [],
+        currentArchetype: DictationVoiceArchetype? = nil,
         calendar: Calendar = .current
     ) -> DictationVoiceSignals {
         let safeSamples = samples.filter { sample in
@@ -81,6 +82,8 @@ enum DictationVoiceAnalyzer {
             samples: safeSamples,
             wpm: wpm,
             peakHour: peak.hour,
+            totalWords: totalWords,
+            currentArchetype: currentArchetype,
             calendar: calendar
         )
         let topics = extractSafeTopicPhrases(from: safeSamples, maxTopics: 4)
@@ -356,13 +359,15 @@ enum DictationVoiceAnalyzer {
         samples: [DictationAnalyticsSample],
         wpm: Int,
         peakHour: Int,
+        totalWords: Int,
+        currentArchetype: DictationVoiceArchetype?,
         calendar: Calendar
     ) -> DictationVoiceArchetype {
         guard !samples.isEmpty else { return .taskJuggler }
 
         var distinctApps = Set<String>()
         var categoryWords: [AppCategory: Int] = [:]
-        var totalWords = 0
+        var sampledWords = 0
         var sessionWordCounts: [Int] = []
         var editedSessions = 0
         var questionSessions = 0
@@ -374,7 +379,7 @@ enum DictationVoiceAnalyzer {
 
         for sample in samples {
             let wc = max(1, sample.wordCount)
-            totalWords += wc
+            sampledWords += wc
             sessionWordCounts.append(wc)
 
             let cat = appCategory(bundleID: sample.appBundleID, appName: sample.appName)
@@ -403,7 +408,7 @@ enum DictationVoiceAnalyzer {
 
         let sortedCounts = sessionWordCounts.sorted()
         let medianWords = sortedCounts[sortedCounts.count / 2]
-        let wordTotal = max(1, totalWords)
+        let wordTotal = max(1, sampledWords)
         let sessionTotal = Double(max(1, samples.count))
 
         let codeShare = Double(categoryWords[.codeTerminal] ?? 0) / Double(wordTotal)
@@ -426,10 +431,21 @@ enum DictationVoiceAnalyzer {
             (.earlyBird, earlyShare * 1.65 + (peakHour >= 5 && peakHour <= 8 ? 0.25 : 0.0))
         ]
 
-        return candidates.max { lhs, rhs in
+        guard let best = candidates.max(by: { lhs, rhs in
             if abs(lhs.1 - rhs.1) > 0.001 { return lhs.1 < rhs.1 }
             return lhs.0.rawValue > rhs.0.rawValue
-        }?.0 ?? .taskJuggler
+        }) else { return .taskJuggler }
+
+        // Prevent personality flip-flopping once past 500 words unless a challenger leads clearly.
+        if totalWords >= DictationVoiceMilestones.stableWords,
+           let currentArchetype,
+           currentArchetype != best.0,
+           let currentScore = candidates.first(where: { $0.0 == currentArchetype })?.1,
+           best.1 - currentScore < DictationVoiceMilestones.hysteresisMargin
+        {
+            return currentArchetype
+        }
+        return best.0
     }
 
     private static func appCategory(bundleID: String?, appName: String?) -> AppCategory {

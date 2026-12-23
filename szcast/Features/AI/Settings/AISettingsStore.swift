@@ -60,6 +60,12 @@ final class AISettingsStore {
             defaults.set(expandsReasoning, forKey: AppSettingsKey.aiExpandsReasoning.rawValue)
         }
     }
+    /// Applied to both Quick AI and AI Chat; Concise by default for fast launcher answers.
+    var responseLength: AIResponseLength {
+        didSet {
+            defaults.set(responseLength.rawValue, forKey: AppSettingsKey.aiResponseLength.rawValue)
+        }
+    }
     /// Appended to `AIInstructions.preamble` on every turn, so it is billed on every turn.
     var systemPrompt: String {
         didSet { defaults.set(systemPrompt, forKey: AppSettingsKey.aiSystemPrompt.rawValue) }
@@ -163,6 +169,9 @@ final class AISettingsStore {
             defaults.object(forKey: AppSettingsKey.aiChoices.rawValue) as? Bool ?? true
         expandsReasoning =
             defaults.object(forKey: AppSettingsKey.aiExpandsReasoning.rawValue) as? Bool ?? false
+        responseLength =
+            defaults.string(forKey: AppSettingsKey.aiResponseLength.rawValue)
+            .flatMap(AIResponseLength.init(rawValue:)) ?? .concise
         systemPrompt = defaults.string(forKey: AppSettingsKey.aiSystemPrompt.rawValue) ?? ""
         systemPromptEnabled =
             defaults.object(forKey: AppSettingsKey.aiSystemPromptEnabled.rawValue) as? Bool ?? true

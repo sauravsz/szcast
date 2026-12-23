@@ -229,14 +229,14 @@ struct DictationTest {
                 fatalError("Model installation metadata is incomplete")
             }
             if let configuration = model.parakeetConfiguration {
-                guard (model.family == .parakeet || model.family == .sravaani),
+                guard model.family == .parakeet,
                     configuration.blankToken == 8192,
                     configuration.encoderUsesGPU == (model == .redux),
                     model.components.contains(configuration.joint + ".mlmodelc")
                 else {
                     fatalError("Parakeet download and inference disagree")
                 }
-            } else if !model.isQwen && !model.isSraVaani && !model.isSpecialized && !model.isParakeetCTC {
+            } else if !model.isQwen && !model.isParakeetCTC {
                 fatalError("Missing Parakeet decoding configuration")
             }
         }
@@ -420,13 +420,12 @@ struct DictationTest {
             "32GB Mac recommends Parakeet Ultra"
         )
         assertTrue(
-            DictationModel.recommended(forLanguage: "Hinglish", physicalMemoryBytes: 8 * 1_073_741_824) == .whisperApex,
-            "Hinglish recommends Whisper Apex"
+            DictationModel.recommended(forLanguage: "English", physicalMemoryBytes: 8 * 1_073_741_824) == .redux,
+            "8GB Mac recommends Parakeet Redux"
         )
         assertTrue(
-            DictationModel.whisperApex.title == "Hinglish Apex"
-                && DictationModel.indicFlex.title == "Banglish Apex",
-            "Indic phonetic models use direct Hinglish Apex and Banglish Apex titles"
+            DictationModel.recommended(forLanguage: "Hinglish", physicalMemoryBytes: 8 * 1_073_741_824) == .redux,
+            "8GB Mac recommends Parakeet Redux regardless of language"
         )
 
         // Whisper hallucination & repetition loop suppression
@@ -437,61 +436,21 @@ struct DictationTest {
             "We shipped v2."
         )
 
-        // ISO language code resolution + unified code-switching prompt
+        // ISO language code resolution + S1 normalized user message
         assertTrue(DictationLanguage.isoCode(for: "English") == "en", "English maps to en")
         assertTrue(DictationLanguage.isoCode(for: "Hindi") == "hi", "Hindi maps to hi")
         assertTrue(DictationLanguage.isoCode(for: "auto") == nil, "auto omits explicit language")
-        let codeSwitchSettings = DictationS1Settings(
-            enabled: true, tone: .semiFormal, structure: .prose, context: .general, hindiMode: .s1MiniPrompt
+        let s1UserSettings = DictationS1Settings(
+            enabled: true, tone: .semiFormal, structure: .prose, context: .general
         )
-        let prompt = codeSwitchSettings.effectiveSystemPrompt(for: "meeting 5 बजे hai")
-        assertTrue(prompt.contains("Hinglish") && prompt.contains("restarts"), "Hindi S1 prompt preserves speech repair and code-switching")
         let userMsg = DictationS1Settings.normalizedUserMessage(
-            controlLine: codeSwitchSettings.controlLine,
+            controlLine: s1UserSettings.controlLine,
             transcript: "test",
             vocabularyTerms: ["Shubham"]
         )
         assertTrue(
             userMsg.contains("[Vocabulary: Shubham]") && !userMsg.contains("[Preceding text"),
             "Normalized user message embeds vocabulary hints without leaking surrounding text"
-        )
-
-        // Deterministic Hinglish & Banglish phonetic converters (schwa insertion + word-boundary protection)
-        check(HinglishPhoneticConverter.convert("नमस्ते कमल।"), "namaste kamal.")
-        check(HinglishPhoneticConverter.convert("यह काम करना है"), "yah kam karna hai")
-        check(HinglishPhoneticConverter.convert("sky John"), "sky John")
-        check(
-            HinglishPhoneticConverter.normalizeIfNeeded(
-                "आप कैसे हैं", hindiMode: .off, isCloud: false, localModel: .sravaani
-            ),
-            "aap kaise hain"
-        )
-        check(
-            HinglishPhoneticConverter.normalizeIfNeeded(
-                "आप कैसे हैं", hindiMode: .off, isCloud: false, localModel: .redux
-            ),
-            "आप कैसे हैं"
-        )
-        check(AvroPhoneticConverter.convert("আমি ভালো আছি, কেমন?"), "ami bhalo achhi, kemon?")
-        check(AvroPhoneticConverter.convert("কাজ করতে যাচ্ছি।"), "kaj korte jachchhi.")
-        check(AvroPhoneticConverter.convert("ধন্যবাদ, sky John"), "dhonyobad, sky John")
-        check(
-            AvroPhoneticConverter.normalizeIfNeeded(
-                "আমি ভালো আছি", bengaliMode: .off, isCloud: false, localModel: .sravaani
-            ),
-            "ami bhalo achhi"
-        )
-        check(
-            AvroPhoneticConverter.normalizeIfNeeded(
-                "আমি ভালো আছি", bengaliMode: .off, isCloud: false, localModel: .indicFlex
-            ),
-            "ami bhalo achhi"
-        )
-        check(
-            AvroPhoneticConverter.normalizeIfNeeded(
-                "আমি ভালো আছি", bengaliMode: .off, isCloud: false, localModel: .redux
-            ),
-            "আমি ভালো আছি"
         )
 
         // Wispr-style brackets, symbols, slashes, Roman numerals & structural formatting
@@ -560,12 +519,8 @@ struct DictationTest {
             "Mid-sentence repair triggers LLM cleanup"
         )
         assertTrue(
-            DictationS1Settings.needsLLMCleanup("Meeting at 5 बजे hai", s1Settings: codeSwitchSettings),
-            "Native Devanagari triggers Hinglish transliteration pass"
-        )
-        assertTrue(
-            !DictationS1Settings.needsLLMCleanup("Meeting at 5 pm today", s1Settings: codeSwitchSettings),
-            "Pure ASCII skips Indic LLM pass"
+            DictationS1Settings.needsLLMCleanup("Meeting at 5 pm today", s1Settings: cleanProseSettings) == false,
+            "Clean short ASCII prose skips LLM pass"
         )
         let nonS1Prompt = DictationS1Settings.normalizedUserMessage(
             controlLine: cleanProseSettings.controlLine,
@@ -1056,18 +1011,25 @@ struct DictationTest {
         )
 
         // Voice Profile Milestones
-        assertTrue(DictationVoiceMilestones.unlockWords == 500, "Voice Profile unlocks at 500 words")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 499) == 500, "Target before 500 is 500")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 500) == 2_000, "Target after 500 is 2,000")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 2_000) == 12_000, "Target after 2k is 12k")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 262_000) == 362_000, "Target scales +100k beyond 262k")
+        assertTrue(DictationVoiceMilestones.unlockWords == 150, "Voice Profile unlocks at 150 words")
+        assertTrue(DictationVoiceMilestones.stableWords == 500, "Voice Profile stabilizes at 500 words")
+        assertTrue(DictationVoiceMilestones.isEarlyRead(totalWords: 150), "150 words is marked Early read")
+        assertTrue(!DictationVoiceMilestones.isEarlyRead(totalWords: 500), "500 words exits Early read")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 149) == 150, "Target before 150 is 150")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 150) == 500, "Target after 150 is 500")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 500) == 1_500, "Target after 500 is 1,500")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 1_500) == 3_000, "Target after 1,500 is 3,000")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 3_000) == 6_000, "Target after 3,000 is 6,000")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 6_000) == 10_000, "Target after 6,000 is 10,000")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 10_000) == 20_000, "Target after 10,000 is 20,000")
+        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 45_000) == 50_000, "Target steps by +10,000 beyond 10k")
         assertTrue(
-            !DictationVoiceMilestones.shouldRefresh(totalWords: 499, existingProfile: nil),
-            "Should not unlock before 500 words"
+            !DictationVoiceMilestones.shouldRefresh(totalWords: 149, existingProfile: nil),
+            "Should not unlock before 150 words"
         )
         assertTrue(
-            DictationVoiceMilestones.shouldRefresh(totalWords: 500, existingProfile: nil),
-            "Should unlock at 500 words"
+            DictationVoiceMilestones.shouldRefresh(totalWords: 150, existingProfile: nil),
+            "Should unlock at 150 words"
         )
 
         // Voice Analyzer + KeeSZ / secret redaction + NLP topics + multi-day catchphrase
@@ -1218,7 +1180,7 @@ struct DictationTest {
             try? await Task.sleep(for: .milliseconds(25))
         }
         assertTrue(
-            vpStore.profile != nil && vpStore.profile?.nextMilestoneWords == 2_000,
+            vpStore.profile != nil && vpStore.profile?.nextMilestoneWords == 1_500,
             "VoiceProfileStore generates and advances milestone target after 500 words"
         )
         try? await Task.sleep(for: .milliseconds(60))
@@ -1227,6 +1189,60 @@ struct DictationTest {
             reloadedVPStore.profile?.archetype == vpStore.profile?.archetype
                 && reloadedVPStore.profile?.mostCorrectedWord == "Subramanian",
             "VoiceProfileStore persists and reloads generated profile from disk"
+        )
+        // Hysteresis keeps the current archetype past 500 words when the challenger margin is under +0.15.
+        // 2 Xcode (40%) + 3 Notes (60%), medianWords=12, noon, slow duration (10 WPM), unedited:
+        // architect = 0.40 * 1.45 + 0.1 = 0.68; taskJuggler = 0.20 + 0.60 * 0.7 = 0.62 (gap 0.06 < 0.15).
+        let noonComponents = DateComponents(year: 2024, month: 12, day: 11, hour: 12, minute: 0)
+        let noonAnchor = fixedCalendar.date(from: noonComponents) ?? wedBase
+        let closeSamples: [DictationAnalyticsSample] = (0..<5).map { idx in
+            let isXcode = idx < 2
+            return DictationAnalyticsSample(
+                id: UUID(),
+                createdAt: noonAnchor.addingTimeInterval(Double(idx) * 300),
+                duration: 100.0,
+                text: "Short neutral status update about the afternoon review meeting today here.",
+                rawText: "Short neutral status update about the afternoon review meeting today here.",
+                appName: isXcode ? "Xcode" : "Notes",
+                appBundleID: isXcode ? "com.apple.dt.Xcode" : "com.apple.Notes",
+                wordCount: 12
+            )
+        }
+        let baselineArch = DictationVoiceAnalyzer.analyze(
+            samples: closeSamples,
+            totalWordCountOverride: 600,
+            calendar: fixedCalendar
+        ).archetype
+        assertTrue(baselineArch == .architect, "Baseline archetype selects architect (0.68 vs 0.62)")
+        let heldArch = DictationVoiceAnalyzer.analyze(
+            samples: closeSamples,
+            totalWordCountOverride: 600,
+            currentArchetype: .taskJuggler,
+            calendar: fixedCalendar
+        ).archetype
+        assertTrue(
+            heldArch == .taskJuggler,
+            "Voice analyzer hysteresis resists flipping below +0.15 margin past 500 words"
+        )
+        let earlyArch = DictationVoiceAnalyzer.analyze(
+            samples: closeSamples,
+            totalWordCountOverride: 300,
+            currentArchetype: .taskJuggler,
+            calendar: fixedCalendar
+        ).archetype
+        assertTrue(
+            earlyArch == .architect,
+            "Voice analyzer allows switching before 500 words even with small margin"
+        )
+        let switchedArch = DictationVoiceAnalyzer.analyze(
+            samples: closeSamples,
+            totalWordCountOverride: 600,
+            currentArchetype: .earlyBird,
+            calendar: fixedCalendar
+        ).archetype
+        assertTrue(
+            switchedArch == .architect,
+            "Voice analyzer switches archetype once challenger clearly beats +0.15 margin"
         )
         vpStore.clear()
         assertTrue(vpStore.profile == nil && vpStore.totalWords == 0, "VoiceProfileStore clear resets profile and count")
@@ -1413,15 +1429,6 @@ struct DictationTest {
             blockedWordsFileURL: simpleWordTempDir.appending(path: "guard-blocks.json"), defaults: simpleDefaults)
         guardStore.enabledPacks = []
         DictationAccuracyCases.run(using: guardStore)
-        assertTrue(DictationS1Settings.isSafePolishEdit(
-            original: "আমি ভালো আছি", candidate: "Ami bhalo achhi", structure: .prose, bengaliMode: .s1MiniPrompt
-        ), "Requested Banglish remains available")
-        assertTrue(DictationS1Settings.isSafePolishEdit(
-            original: "कल काम करो", candidate: "Kal kaam karo", structure: .prose, hindiMode: .s1MiniPrompt
-        ), "Requested Hinglish remains available")
-        assertTrue(!DictationS1Settings.isSafePolishEdit(
-            original: "कल काम करो", candidate: "Kal kaam karo", structure: .prose, bengaliMode: .s1MiniPrompt
-        ), "Enabling Banglish must not implicitly convert Hindi")
         guardStore.blockWord(heard: "s d k", canonical: "SDK")
         check(guardStore.applyContextualPhoneticRecovery(to: "s d k", candidates: [("SDK", [])]), "s d k")
         guardStore.clearBlockedWords()
@@ -1981,18 +1988,25 @@ struct DictationTest {
         )
         healedAutoStore.enabledPacks = []
         assertTrue(
-            !healedAutoStore.words.contains(where: { $0.canonical == "2.Yes" })
-                && !healedAutoStore.words.contains(where: { $0.canonical == "AnthropicSansPrintinmymacos" })
+            healedAutoStore.words.contains(where: { $0.canonical == "2.Yes" })
+                && healedAutoStore.words.contains(where: { $0.canonical == "AnthropicSansPrintinmymacos" })
                 && healedAutoStore.words.contains(where: { $0.canonical == "Bishal Sir" }),
-            "Dictionary init purges invalid auto-learned entries while keeping legitimate phonetic fixes"
+            "Dictionary init preserves previously-saved auto-learned entries across heuristic updates without retroactive deletion"
         )
-        healedAutoStore.learnCorrection(original: "Yes", corrected: "2.Yes")
+        let freshIngestStore = DictationDictionaryStore(
+            fileURL: simpleWordTempDir.appendingPathComponent("fresh-ingest-words.json"),
+            snippetsFileURL: simpleWordTempDir.appendingPathComponent("fresh-ingest-snippets.json"),
+            blockedWordsFileURL: simpleWordTempDir.appendingPathComponent("fresh-ingest-blocked.json"),
+            defaults: crowdedDefaults
+        )
+        freshIngestStore.enabledPacks = []
+        freshIngestStore.learnCorrection(original: "Yes", corrected: "2.Yes")
         assertTrue(
-            !healedAutoStore.words.contains(where: { $0.canonical == "2.Yes" }),
-            "learnCorrection rejects digit-prefixed corruption on Yes"
+            !freshIngestStore.words.contains(where: { $0.canonical == "2.Yes" }),
+            "learnCorrection rejects digit-prefixed corruption on Yes at ingest time"
         )
         check(
-            healedAutoStore.applyDictionaryAndPacks("Yes, always do this"),
+            freshIngestStore.applyDictionaryAndPacks("Yes, always do this"),
             "Yes, always do this"
         )
 
@@ -2033,11 +2047,20 @@ struct DictationTest {
             try? encodedRepoPoison.write(to: poisonedRepoURL, options: .atomic)
         }
         let healedRepo = DictationWordRepository(fileURL: poisonedRepoURL, maxEntries: 50)
-        healedRepo.learnCorrection(original: "Yes", corrected: "2.Yes")
-        let repoRecovered = healedRepo.acousticRecoveryCandidates(for: nil, screenTerms: [], transcript: "Yes, do it")
+        assertTrue(
+            healedRepo.entries.contains(where: { $0.canonical == "2.Yes" })
+                && healedRepo.entries.contains(where: { $0.canonical == "Bishal Sir" }),
+            "WordRepository preserves previously-persisted learned entries across heuristic updates"
+        )
+        let freshIngestRepo = DictationWordRepository(
+            fileURL: simpleWordTempDir.appendingPathComponent("fresh-ingest-repo.json"),
+            maxEntries: 50
+        )
+        freshIngestRepo.learnCorrection(original: "Yes", corrected: "2.Yes")
+        let repoRecovered = freshIngestRepo.acousticRecoveryCandidates(for: nil, screenTerms: [], transcript: "Yes, do it")
         assertTrue(
             !repoRecovered.contains(where: { $0.canonical == "2.Yes" }),
-            "WordRepository purges poisoned '2.Yes' learned entries and blocks re-adding them"
+            "WordRepository blocks ingesting '2.Yes' learned entries"
         )
 
         let noisePatternStore = DictationPatternStore(
@@ -2102,6 +2125,8 @@ struct DictationTest {
             priorityStore.applyDictionaryAndPacks("air pods and custom api with sourav"),
             "AirPods Pro and CustomAPI pro with Saurav"
         )
+
+        await testPersistenceSafetyAcrossUpdates(in: simpleWordTempDir)
 
         print("Dictation text formatting passed")
     }
@@ -2185,12 +2210,18 @@ struct DictationTest {
             try original.write(to: legacy)
             let repo = DictationWordRepository(fileURL: current, legacyURL: legacy)
             await repo.drainSnapshotWrites()
-            assertTrue(!repo.storageUnavailable && Set(repo.entries.map(\.id)) == ["mapleplan", "saurav"],
-                       "Migration keeps independent words, not ambiguous source totals")
+            assertTrue(!repo.storageUnavailable && Set(repo.entries.map(\.id)) == ["mapleplan", "saurav", "riverworks"],
+                       "Migration keeps independent and mixed-source entries while dropping workspace-only entries")
             let learned = repo.entries.first { $0.id == "saurav" }
-            assertTrue(learned?.aliases == ["sarab"] && learned?.sources == [.learned] && learned?.seenCount == 1
-                       && learned?.confirmationCount == 0 && learned?.appBundleIDs.isEmpty == true
-                       && learned?.isFocused == false && learned?.lastSeenAt != now, "Only the learned pair survives")
+            assertTrue(learned?.aliases == ["sarab"] && learned?.sources == [.learned] && learned?.seenCount == 57
+                       && learned?.confirmationCount == 28 && learned?.appBundleIDs == ["org.example.synthetic"]
+                       && learned?.isFocused == true && learned?.lastSeenAt == now,
+                       "Mixed-source learned entry strips workspace source while preserving metadata")
+            let mixedNote = repo.entries.first { $0.id == "riverworks" }
+            assertTrue(mixedNote?.sources == [.note] && mixedNote?.seenCount == 57
+                       && mixedNote?.confirmationCount == 28 && mixedNote?.appBundleIDs == ["org.example.synthetic"]
+                       && mixedNote?.isFocused == true && mixedNote?.lastSeenAt == now,
+                       "Mixed-source note/folder entry retains non-workspace source and metadata")
             let fresh = DictationWordRepository.DistilledBatch(
                 items: [("CedarDesk", .markdown, nil, now, true), ("MaplePlan", .file, nil, now, true)],
                 focusedKeys: ["cedardesk", "mapleplan"], scannedAt: now)
@@ -2198,9 +2229,10 @@ struct DictationTest {
             assertTrue(repo.entries.contains { $0.id == "cedardesk" }, "Current, authorized observations can rebuild")
             repo.withdrawWorkspace()
             await repo.drainSnapshotWrites()
-            assertTrue(Set(repo.entries.map(\.id)) == ["mapleplan", "saurav"], "Withdrawal preserves independent evidence")
+            assertTrue(Set(repo.entries.map(\.id)) == ["mapleplan", "saurav", "riverworks"],
+                       "Withdrawal preserves independent and mixed-source evidence")
             let afterWithdraw = DictationWordRepository(fileURL: current, legacyURL: legacy)
-            assertTrue(Set(afterWithdraw.entries.map(\.id)) == ["mapleplan", "saurav"],
+            assertTrue(Set(afterWithdraw.entries.map(\.id)) == ["mapleplan", "saurav", "riverworks"],
                        "Workspace withdrawal persists immediately without awaiting termination")
             repo.removeEntry(id: "mapleplan")
             await repo.drainSnapshotWrites()
@@ -2408,6 +2440,182 @@ struct DictationTest {
         repo.clear()
         let cleared = await repo.rankedRecoveryCandidates(for: editor, screenTerms: [], transcript: "atlas", now: now)
         assertTrue(cleared.isEmpty, "Clearing during preparation cannot restore old terms")
+    }
+
+    @MainActor
+    private static func testPersistenceSafetyAcrossUpdates(in directory: URL) async {
+        let fm = FileManager.default
+        let root = directory.appending(path: "persistence-safety-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let suiteName = "com.sauravsz.szcast.persistence.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. Mixed-source legacy v1 -> v2 migration preserves surviving sources & metadata.
+        let repoLegacy = root.appending(path: "repo-legacy.json")
+        let repoCurrent = root.appending(path: "repo-current.json")
+        let stamp = Date(timeIntervalSince1970: 1_800_000_000)
+        let mixedSeed: [DictationWordEntry] = [
+            DictationWordEntry(
+                id: "kuzudb", canonical: "KuzuDB", sources: [.folder, .history], aliases: ["kuzu db"],
+                seenCount: 12, confirmationCount: 4, editLearnCount: 0,
+                appBundleIDs: ["com.googlecode.iterm2"], lastSeenAt: stamp, isFocused: true
+            ),
+            DictationWordEntry(
+                id: "orbstack", canonical: "OrbStack", sources: [.file, .app], aliases: [],
+                seenCount: 8, confirmationCount: 2, editLearnCount: 0,
+                appBundleIDs: ["dev.kdrag0n.MacVirt"], lastSeenAt: stamp, isFocused: false
+            ),
+            DictationWordEntry(
+                id: "routeiq", canonical: "RouteIQ", sources: [.folder, .screen], aliases: [],
+                seenCount: 5, confirmationCount: 1, editLearnCount: 0,
+                appBundleIDs: ["com.apple.dt.Xcode"], lastSeenAt: stamp, isFocused: true
+            ),
+            DictationWordEntry(
+                id: "workspaceonly", canonical: "WorkspaceOnly", sources: [.folder, .markdown], aliases: [],
+                seenCount: 9, confirmationCount: 0, editLearnCount: 0,
+                appBundleIDs: [], lastSeenAt: stamp, isFocused: true
+            )
+        ]
+        try? JSONEncoder().encode(mixedSeed).write(to: repoLegacy)
+        let migratedRepo = DictationWordRepository(fileURL: repoCurrent, legacyURL: repoLegacy)
+        await migratedRepo.drainSnapshotWrites()
+        let kuzu = migratedRepo.entries.first { $0.id == "kuzudb" }
+        let orb = migratedRepo.entries.first { $0.id == "orbstack" }
+        let route = migratedRepo.entries.first { $0.id == "routeiq" }
+        assertTrue(
+            kuzu?.sources == [.history] && kuzu?.seenCount == 12 && kuzu?.confirmationCount == 4
+                && kuzu?.appBundleIDs == ["com.googlecode.iterm2"] && kuzu?.lastSeenAt == stamp && kuzu?.isFocused == true
+                && orb?.sources == [.app] && orb?.seenCount == 8
+                && route?.sources == [.screen] && route?.seenCount == 5 && route?.isFocused == true
+                && !migratedRepo.entries.contains { $0.id == "workspaceonly" },
+            "Mixed-source legacy migration retains surviving non-workspace sources and metadata while dropping workspace-only terms"
+        )
+
+        // 2. Corrupt JSON in DictationDictionaryStore triggers backup + write-guard across words/snippets/blocked.
+        let corruptDir = root.appending(path: "corrupt-dict", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: corruptDir, withIntermediateDirectories: true)
+        let corruptWordsURL = corruptDir.appending(path: "dictation-words.json")
+        let corruptSnippetsURL = corruptDir.appending(path: "dictation-snippets.json")
+        let corruptBlockedURL = corruptDir.appending(path: "dictation-blocked-words.json")
+        let rawCorruptWords = Data("{not-valid-json".utf8)
+        let rawCorruptSnippets = Data("truncated[".utf8)
+        let rawCorruptBlocked = Data("bad-blocked".utf8)
+        try? rawCorruptWords.write(to: corruptWordsURL)
+        try? rawCorruptSnippets.write(to: corruptSnippetsURL)
+        try? rawCorruptBlocked.write(to: corruptBlockedURL)
+
+        let guardedDict = DictationDictionaryStore(
+            fileURL: corruptWordsURL,
+            snippetsFileURL: corruptSnippetsURL,
+            blockedWordsFileURL: corruptBlockedURL,
+            defaults: defaults
+        )
+        assertTrue(
+            !guardedDict.canSaveWords && !guardedDict.canSaveSnippets && !guardedDict.canSaveBlockedWords,
+            "Unparseable dictionary files engage write-guards"
+        )
+        guardedDict.addWord(canonical: "ShouldNotOverwrite", aliases: ["sno"])
+        guardedDict.addSnippet(keyword: "sig", expansion: "signature")
+        guardedDict.blockWord(heard: "bad", canonical: "Good")
+        let corruptDirFiles = (try? fm.contentsOfDirectory(atPath: corruptDir.path)) ?? []
+        assertTrue(
+            (try? Data(contentsOf: corruptWordsURL)) == rawCorruptWords
+                && (try? Data(contentsOf: corruptSnippetsURL)) == rawCorruptSnippets
+                && (try? Data(contentsOf: corruptBlockedURL)) == rawCorruptBlocked
+                && corruptDirFiles.contains { $0.hasPrefix("dictation-words.corrupt-") && $0.hasSuffix(".json") }
+                && corruptDirFiles.contains { $0.hasPrefix("dictation-snippets.corrupt-") && $0.hasSuffix(".json") }
+                && corruptDirFiles.contains { $0.hasPrefix("dictation-blocked-words.corrupt-") && $0.hasSuffix(".json") },
+            "Corrupt dictionary files are backed up and never overwritten by subsequent mutations"
+        )
+
+        // 3. Partial array corruption salvages valid CustomWord entries and preserves legacy minimal schema.
+        let salvageDir = root.appending(path: "salvage-dict", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: salvageDir, withIntermediateDirectories: true)
+        let salvageWordsURL = salvageDir.appending(path: "dictation-words.json")
+        let mixedWordsJSON = """
+        [
+          {"canonical":"LegacyMinimal"},
+          {"canonical":123,"aliases":"bad"},
+          {"canonical":"SavedLearned","aliases":["saved lurnd"],"category":"learned","isAutoLearned":true}
+        ]
+        """
+        try? Data(mixedWordsJSON.utf8).write(to: salvageWordsURL)
+        let salvagedStore = DictationDictionaryStore(
+            fileURL: salvageWordsURL,
+            snippetsFileURL: salvageDir.appending(path: "snippets.json"),
+            blockedWordsFileURL: salvageDir.appending(path: "blocked.json"),
+            defaults: defaults
+        )
+        let salvageFiles = (try? fm.contentsOfDirectory(atPath: salvageDir.path)) ?? []
+        assertTrue(
+            salvagedStore.canSaveWords
+                && salvagedStore.words.contains { $0.canonical == "LegacyMinimal" && $0.aliases.isEmpty && $0.category == "general" && !$0.isAutoLearned }
+                && salvagedStore.words.contains { $0.canonical == "SavedLearned" && $0.aliases == ["saved lurnd"] && $0.isAutoLearned }
+                && salvageFiles.contains { $0.hasPrefix("dictation-words.corrupt-") && $0.hasSuffix(".json") },
+            "Element-by-element decode salvages valid and minimal-schema CustomWord entries after backing up the corrupt file"
+        )
+
+        // 4. Saved auto-learned words and correctionHitCounts survive reload without retroactive heuristic pruning.
+        let hitSuite = "com.sauravsz.szcast.hitpersist.\(UUID().uuidString)"
+        let hitDefaults = UserDefaults(suiteName: hitSuite)!
+        defer { hitDefaults.removePersistentDomain(forName: hitSuite) }
+        hitDefaults.set(["Yes→2.Yes": 3, "sarab→Saurav": 5], forKey: "dictationCorrectionHitCounts")
+        let keptWordsURL = salvageDir.appending(path: "kept-words.json")
+        let keptEntries = [
+            CustomWord(canonical: "2.Yes", aliases: ["Yes"], category: "learned", isAutoLearned: true),
+            CustomWord(canonical: "Saurav", aliases: ["sarab"], category: "learned", isAutoLearned: true)
+        ]
+        try? JSONEncoder().encode(keptEntries).write(to: keptWordsURL)
+        let keptDataBefore = try? Data(contentsOf: keptWordsURL)
+        let keptStore = DictationDictionaryStore(
+            fileURL: keptWordsURL,
+            snippetsFileURL: salvageDir.appending(path: "kept-snippets.json"),
+            blockedWordsFileURL: salvageDir.appending(path: "kept-blocked.json"),
+            defaults: hitDefaults
+        )
+        assertTrue(
+            (try? Data(contentsOf: keptWordsURL)) == keptDataBefore
+                && keptStore.words.count == 2
+                && keptStore.correctionHitCounts["yes→2.Yes"] == 3
+                && keptStore.correctionHitCounts["sarab→Saurav"] == 5,
+            "Reload preserves existing auto-learned words and hit counts without silently overwriting"
+        )
+
+        // 5. DictationPatternStore backs up & write-guards corrupt JSON and keeps hasDirtyState true on failed write.
+        let patternDir = root.appending(path: "patterns", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: patternDir, withIntermediateDirectories: true)
+        let corruptPatternURL = patternDir.appending(path: "dictation-patterns.json")
+        let rawCorruptPattern = Data("{\"schemaVersion\":999}".utf8)
+        try? rawCorruptPattern.write(to: corruptPatternURL)
+        let guardedPattern = DictationPatternStore(fileURL: corruptPatternURL)
+        guardedPattern.ingestPostPasteEdit(pasted: "back end", edited: "backend", appBundleID: "com.apple.Notes")
+        await guardedPattern.flushForTesting()
+        guardedPattern.prepareForTermination()
+        let patternFiles = (try? fm.contentsOfDirectory(atPath: patternDir.path)) ?? []
+        assertTrue(
+            !guardedPattern.canWrite
+                && (try? Data(contentsOf: corruptPatternURL)) == rawCorruptPattern
+                && patternFiles.contains { $0.hasPrefix("dictation-patterns.corrupt-") && $0.hasSuffix(".json") },
+            "PatternStore backs up unsupported schema versions and refuses to overwrite them"
+        )
+
+        let blockedPatternURL = patternDir.appending(path: "blocked-patterns.json")
+        let writablePattern = DictationPatternStore(fileURL: blockedPatternURL)
+        try? fm.createDirectory(at: blockedPatternURL, withIntermediateDirectories: true)
+        writablePattern.ingestPostPasteEdit(pasted: "back end", edited: "backend", appBundleID: "com.apple.Notes")
+        await writablePattern.flushForTesting()
+        assertTrue(
+            writablePattern.hasDirtyState,
+            "PatternStore keeps hasDirtyState true when serialized write fails"
+        )
+        writablePattern.prepareForTermination()
+        assertTrue(
+            writablePattern.hasDirtyState,
+            "PatternStore keeps hasDirtyState true when prepareForTermination write fails"
+        )
     }
 
     private static func assertTrue(_ condition: @autoclosure () -> Bool, _ message: String) {

@@ -1237,7 +1237,7 @@ final class DictationWordRepository {
         enqueueCurrentSnapshot(decision: true)
     }
 
-    // No surviving workspace totals, affinity, recency or focus may influence later ranking.
+    // Preserve workspace-only entries only when learned with aliases; retain non-workspace sources and metadata on mixed entries.
     func withdrawWorkspace() {
         invalidatePendingWork()
         let filtered = entries.compactMap(Self.independentEvidence)
@@ -1253,7 +1253,22 @@ final class DictationWordRepository {
     private nonisolated static func independentEvidence(_ entry: DictationWordEntry) -> DictationWordEntry? {
         guard !entry.sources.isEmpty else { return nil }
         guard !entry.sources.isDisjoint(with: workspaceSources) else { return entry }
-        guard entry.sources.contains(.learned), entry.editLearnCount > 0, !entry.aliases.isEmpty else { return nil }
+        let survivingSources = entry.sources.subtracting(workspaceSources)
+        if !survivingSources.isEmpty {
+            return DictationWordEntry(
+                id: entry.id,
+                canonical: entry.canonical,
+                sources: survivingSources,
+                aliases: entry.aliases,
+                seenCount: entry.seenCount,
+                confirmationCount: entry.confirmationCount,
+                editLearnCount: entry.editLearnCount,
+                appBundleIDs: entry.appBundleIDs,
+                lastSeenAt: entry.lastSeenAt,
+                isFocused: entry.isFocused
+            )
+        }
+        guard entry.editLearnCount > 0, !entry.aliases.isEmpty else { return nil }
         return DictationWordEntry(
             id: entry.id, canonical: entry.canonical, sources: [.learned], aliases: entry.aliases,
             seenCount: 1, confirmationCount: 0, editLearnCount: entry.editLearnCount, appBundleIDs: [],
@@ -1497,15 +1512,6 @@ final class DictationWordRepository {
                 else {
                     didMutate = true
                     continue
-                }
-                if entry.editLearnCount > 0 || entry.sources.contains(.learned) {
-                    guard DictationVocabularyExtractor.isPlausibleLearnedCorrection(
-                        original: cleanAlias,
-                        corrected: cleanCanonical
-                    ) else {
-                        didMutate = true
-                        continue
-                    }
                 }
                 cleanAliases.append(cleanAlias)
             }

@@ -81,12 +81,15 @@ struct CompactBar: View {
 
     private func funUsPillBar(geometry: CompactBarGeometry, revealed: Bool) -> some View {
         let capsule = Capsule(style: .continuous)
-        let darkFill = Color(red: 0.078, green: 0.078, blue: 0.086)
-        let darkHairline = Color.white.opacity(0.16)
+        let pillFill = Theme.Colors.panelOpaqueBackground
+        let pillHairline = Theme.Colors.adaptive(
+            dark: .srgbInk(1.0, alpha: 0.16),
+            light: NSColor(srgbRed: 0.078, green: 0.078, blue: 0.098, alpha: 0.14)
+        )
         return ZStack(alignment: .topLeading) {
             capsule
-                .fill(darkFill)
-                .overlay(capsule.strokeBorder(darkHairline, lineWidth: 1))
+                .fill(pillFill)
+                .overlay(capsule.strokeBorder(pillHairline, lineWidth: 1))
                 .frame(width: geometry.capsuleWidth(revealed: revealed), height: geometry.height)
                 .animation(
                     reduceMotion ? nil : BarMotion.capsule.delay(BarMotion.revealDelay),
@@ -97,10 +100,10 @@ struct CompactBar: View {
                     onRun(command)
                 } label: {
                     Circle()
-                        .fill(isSelected ? DashboardPalette.rausch : darkFill)
+                        .fill(isSelected ? DashboardPalette.rausch : pillFill)
                         .overlay(
                             Circle().strokeBorder(
-                                isSelected ? DashboardPalette.rausch : darkHairline,
+                                isSelected ? DashboardPalette.rausch : pillHairline,
                                 lineWidth: 1)
                         )
                         .frame(width: geometry.diameter, height: geometry.diameter)
@@ -208,7 +211,11 @@ struct CompactBar: View {
             .environment(\.symbolVariants, .none)
             .foregroundStyle(
                 isFunUs
-                    ? Color.white
+                    ? (selection == command
+                        ? DashboardPalette.onAccent
+                        : Theme.Colors.adaptive(
+                            dark: .srgbInk(1.0, alpha: 1.0),
+                            light: NSColor(srgbRed: 0.098, green: 0.098, blue: 0.114, alpha: 0.90)))
                     : (selection == command ? Theme.Colors.compactShortcutSelectedInk : Theme.Colors.textSecondary)
             )
             if revealed, palette.commandHeld, (0..<9).contains(index) {

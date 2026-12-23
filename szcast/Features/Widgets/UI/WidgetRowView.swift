@@ -453,7 +453,9 @@ enum WidgetActionPanelBuilder {
                         shortcut: "↵",
                         action: {
                             core.paletteCoordinator.hidePalette(restoreFocus: false)
-                            core.settingsCoordinator.showSettings(tab: .general)
+                            core.settingsCoordinator.showSettings(
+                                tab: .general,
+                                revealing: .row(.generalCalculator, "Enable Flight Tracker"))
                         })
                 ]
             }
@@ -611,7 +613,9 @@ enum WidgetActionPanelBuilder {
         case .flightTracker:
             if core.rootWidgetStore.isDisabledCard(slot) {
                 core.paletteCoordinator.hidePalette(restoreFocus: false)
-                core.settingsCoordinator.showSettings(tab: .general)
+                core.settingsCoordinator.showSettings(
+                    tab: .general,
+                    revealing: .row(.generalCalculator, "Enable Flight Tracker"))
             } else {
                 let code = core.rootWidgetStore.preference("flightCode", for: slot.id)
                 if code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

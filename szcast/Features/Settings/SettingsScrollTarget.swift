@@ -103,12 +103,27 @@ private struct SettingsScrollTarget: ViewModifier {
 
     private func reveal(with proxy: ScrollViewProxy) async {
         guard let request = navigation.scrollRequest, request.target.tab == tab else { return }
-        // This pane may have just mounted, so let its `Form` lay the anchor out before scrolling.
+        // Retry briefly while sub-tabs, disclosures, or newly mounted panes attach the target ID.
+        let retryDelays: [Duration] = [
+            .milliseconds(20), .milliseconds(40), .milliseconds(60), .milliseconds(60)
+        ]
         await Task.yield()
+        guard !Task.isCancelled, navigation.scrollRequest == request else { return }
         withAnimation(.easeOut(duration: Theme.Duration.settingsReveal)) {
             proxy.scrollTo(request.target, anchor: .center)
         }
         navigation.beginFlash(request.target)
+        for delay in retryDelays {
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, navigation.scrollRequest == request else { return }
+            withAnimation(.easeOut(duration: Theme.Duration.settingsReveal)) {
+                proxy.scrollTo(request.target, anchor: .center)
+            }
+        }
         // Cancelled means a later jump replaced this one, and it owns the light now.
         do {
             try await Task.sleep(for: .seconds(Theme.Duration.settingsFlash))

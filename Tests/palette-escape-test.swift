@@ -67,6 +67,22 @@ struct PaletteEscapeTests {
             .clearQuery,
             "a typed launcher query clears before the palette hides")
         expect(
+            resolve(query: "   "),
+            .hidePalette,
+            "whitespace-only launcher query does not consume Escape")
+        expect(
+            resolve(query: "\t\n ", mode: .fileSearch, canGoBack: true),
+            .goBack,
+            "whitespace-only file search query goes back on the first Escape")
+        expect(
+            resolve(query: "   ", mode: .extensionCommand),
+            .exitExtensionScreen,
+            "whitespace-only extension query exits the extension screen on the first Escape")
+        expect(
+            resolve(query: "  notes  "),
+            .clearQuery,
+            "a query with visible text surrounded by whitespace still clears first")
+        expect(
             resolve(query: "notes", mode: .extensionCommand),
             .clearQuery,
             "a typed extension query clears before the extension screen exits")

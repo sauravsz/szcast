@@ -683,55 +683,13 @@ final class MeetingNotetakerCoordinator {
             return TimedTranscript(text: result.text)
         }
         let model = models.isInstalled(settings.dictationModel) ? settings.dictationModel : .redux
-        var timed = try await models.transcribeTimed(
+        let timed = try await models.transcribeTimed(
             samples,
             model: model,
             language: settings.dictationLanguage,
             useVAD: settings.dictationVADEnabled,
             diarizeSpeakers: diarizeSpeakers
         )
-        let hindiMode = settings.dictationHindiMode
-        let bengaliMode = settings.dictationBengaliMode
-        let normalizeIndic: (String) -> String = { raw in
-            let withBanglish = AvroPhoneticConverter.normalizeIfNeeded(
-                raw,
-                bengaliMode: bengaliMode,
-                isCloud: false,
-                localModel: model
-            )
-            return HinglishPhoneticConverter.normalizeIfNeeded(
-                withBanglish,
-                hindiMode: hindiMode,
-                isCloud: false,
-                localModel: model
-            )
-        }
-        let normalized = normalizeIndic(timed.text)
-        if normalized != timed.text {
-            let normalizeWord: (TranscriptWord) -> TranscriptWord = { word in
-                TranscriptWord(
-                    text: normalizeIndic(word.text),
-                    start: word.start,
-                    end: word.end,
-                    confidence: word.confidence
-                )
-            }
-            let convertedSegments = timed.segments.map { seg in
-                TranscriptSegment(
-                    id: seg.id,
-                    speaker: seg.speaker,
-                    text: normalizeIndic(seg.text),
-                    start: seg.start,
-                    end: seg.end,
-                    words: seg.words.map(normalizeWord)
-                )
-            }
-            timed = TimedTranscript(
-                text: normalized,
-                words: timed.words.map(normalizeWord),
-                segments: convertedSegments
-            )
-        }
         return timed
     }
 

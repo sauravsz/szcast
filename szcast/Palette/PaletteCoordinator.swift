@@ -90,8 +90,11 @@ final class PaletteCoordinator {
             preserved && palette.mode != .totp && (restoreAnyMode || palette.mode == mode)
         // Resetting a screen the pop to root already reset would only re-render the whole palette.
         let alreadyFresh = windowController.isPoppedToRoot && palette.mode == mode
+        // Re-seeding a visible non-root mode updates its query without wiping `backStack`.
+        let reseedingVisibleMode =
+            query != nil && windowController.isVisible && palette.mode == mode && mode != .launcher
         // A carried query always opens the screen fresh: restoring the previous one would drop it.
-        if query != nil || !(restoring || alreadyFresh) {
+        if !reseedingVisibleMode && (query != nil || !(restoring || alreadyFresh)) {
             navigate(to: mode)
         }
         if let query { palette.query = query }

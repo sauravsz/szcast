@@ -52,25 +52,19 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
     var structure: S1Structure
     var context: S1Context
     var idleRelease: DictationIdleRelease
-    var bengaliMode: DictationBengaliMode
-    var hindiMode: DictationHindiMode
 
     init(
         enabled: Bool,
         tone: S1Tone,
         structure: S1Structure,
         context: S1Context,
-        idleRelease: DictationIdleRelease = .tenMinutes,
-        bengaliMode: DictationBengaliMode = .off,
-        hindiMode: DictationHindiMode = .off
+        idleRelease: DictationIdleRelease = .tenMinutes
     ) {
         self.enabled = enabled
         self.tone = tone
         self.structure = structure
         self.context = context
         self.idleRelease = idleRelease
-        self.bengaliMode = bengaliMode
-        self.hindiMode = hindiMode
     }
 
     static let `default` = DictationS1Settings(
@@ -78,20 +72,11 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
         tone: .semiFormal,
         structure: .prose,
         context: .general,
-        idleRelease: .tenMinutes,
-        bengaliMode: .off,
-        hindiMode: .off
+        idleRelease: .tenMinutes
     )
 
     var controlLine: String {
-        var line = "[Styling: \(tone.rawValue)] [Structure: \(structure.rawValue)] [Context: \(context.rawValue)]"
-        if bengaliMode == .s1MiniPrompt {
-            line += " [Language: Romanized Bengali (Banglish) - transliterate Bengali script to Latin alphabet without translating]"
-        }
-        if hindiMode == .s1MiniPrompt {
-            line += " [Language: Romanized Hindi (Hinglish) - transliterate Hindi Devanagari script to Latin alphabet without translating]"
-        }
-        return line
+        "[Styling: \(tone.rawValue)] [Structure: \(structure.rawValue)] [Context: \(context.rawValue)]"
     }
 
     static let systemPrompt =
@@ -136,12 +121,7 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
     }
 
     func effectiveSystemPrompt(for text: String, isS1Mini: Bool = true) -> String {
-        if bengaliMode == .s1MiniPrompt && AvroPhoneticConverter.containsBengali(text) {
-            return "You are a text normalizer for bilingual speech-to-text transcripts. Clean disfluencies and resolve restarts while keeping English words and technical terms in English, and transliterate all Bengali script phonetically into Romanized Latin script (Banglish) as typed on messaging apps without translating to English. Example: 'Ami office e jabo at 5' stays 'Ami office e jabo at 5'. Output only the cleaned text."
-        }
-        if hindiMode == .s1MiniPrompt && HinglishPhoneticConverter.containsHindi(text) {
-            return "You are a text normalizer for bilingual speech-to-text transcripts. Clean disfluencies and resolve restarts while keeping English words and technical terms in English, and transliterate all Hindi Devanagari words phonetically into natural Romanized Latin script (Hinglish) as typed on messaging apps without translating to English. Example: 'आप कैसे हैं, meeting 5 बजे है' -> 'aap kaise ho, meeting 5 baje hai'. Output only the cleaned text."
-        }
+        _ = text
         if !isS1Mini {
             var extras: [String] = [Self.generalSystemPrompt]
             if context == .email || tone == .formal {
@@ -293,12 +273,6 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
-        if s1Settings.bengaliMode == .s1MiniPrompt && AvroPhoneticConverter.containsBengali(trimmed) {
-            return true
-        }
-        if s1Settings.hindiMode == .s1MiniPrompt && HinglishPhoneticConverter.containsHindi(trimmed) {
-            return true
-        }
         if let regex = llmNeededCueRegex {
             let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
             if regex.firstMatch(in: trimmed, options: [], range: range) != nil {
@@ -362,8 +336,7 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
 
     /// Automatic cleanup must not change the speaker's intent. Explicit transforms use a different path.
     static func isSafePolishEdit(
-        original: String, candidate: String, structure: S1Structure,
-        bengaliMode: DictationBengaliMode = .off, hindiMode: DictationHindiMode = .off
+        original: String, candidate: String, structure: S1Structure
     ) -> Bool {
         let origTrimmed = original.trimmingCharacters(in: .whitespacesAndNewlines)
         let candTrimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -393,18 +366,16 @@ struct DictationS1Settings: Codable, Sendable, Equatable {
 
         let before = indicScripts(origTrimmed)
         let after = indicScripts(candTrimmed)
-        let romanizeHindi = before.hindi && hindiMode == .s1MiniPrompt
-        let romanizeBengali = before.bengali && bengaliMode == .s1MiniPrompt
-        guard before.hindi == after.hindi || romanizeHindi,
-              before.bengali == after.bengali || romanizeBengali else { return false }
+        guard before.hindi == after.hindi,
+              before.bengali == after.bengali else { return false }
 
         let hasBacktrack = containsExplicitBacktrackCue(origTrimmed)
         if !hasBacktrack {
             let numbers = numericAnchors(in: origTrimmed)
             if !numbers.isEmpty, numbers != numericAnchors(in: candTrimmed) { return false }
-            let originalNegations = negationCount(in: origLower, romanizeHindi: romanizeHindi, romanizeBengali: romanizeBengali)
+            let originalNegations = negationCount(in: origLower, romanizeHindi: false, romanizeBengali: false)
             guard originalNegations == negationCount(
-                in: candLower, romanizeHindi: romanizeHindi, romanizeBengali: romanizeBengali
+                in: candLower, romanizeHindi: false, romanizeBengali: false
             ) else { return false }
         }
         let origContent = normalizedContentTokens(in: origTrimmed)

@@ -431,13 +431,23 @@ struct BuiltInWidgetCardView: View {
             isSelected: isSelected,
             isDisabled: disabled,
             showSlotBadge: showSlotBadge,
-            onHeaderTap: disabled ? { core.settingsCoordinator.showSettings(tab: .general) } : onConfigure
+            onHeaderTap: disabled
+                ? {
+                    core.settingsCoordinator.showSettings(
+                        tab: .general,
+                        revealing: .row(.generalCalculator, "Enable Flight Tracker"))
+                }
+                : onConfigure
         ) { widthClass in
             if disabled {
                 emptyActionPrompt(
                     title: String(localized: "Turned off in Settings"),
                     buttonTitle: String(localized: "Enable"),
-                    action: { core.settingsCoordinator.showSettings(tab: .general) })
+                    action: {
+                        core.settingsCoordinator.showSettings(
+                            tab: .general,
+                            revealing: .row(.generalCalculator, "Enable Flight Tracker"))
+                    })
             } else if code.isEmpty {
                 emptyActionPrompt(
                     title: String(localized: "No flight number set"),

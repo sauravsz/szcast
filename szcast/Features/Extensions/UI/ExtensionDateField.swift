@@ -91,11 +91,19 @@ struct ExtensionDateField: View {
                         close(); onSubmit()
                     })
             )
-            .onChange(of: open) { palette.noteControlListOpen(open) }
+            .onChange(of: open) {
+                palette.noteControlListOpen(open)
+                if open, focus != index { focus = index }
+            }
             .onChange(of: query) { typedAt = Date() }
             .onScrollVisibilityChange { if !$0 { close() } }
             .onChange(of: palette.controlListDismissToken) { close() }
-            .onDisappear { if open { palette.noteControlListOpen(false) } }
+            .onDisappear {
+                guard open else { return }
+                open = false
+                query = ""
+                palette.noteControlListOpen(false)
+            }
             .onChange(of: focus) { _, focus in
                 if focus != index { close() }
             }
@@ -157,6 +165,7 @@ struct ExtensionDateField: View {
 
     private func openList() -> KeyPress.Result {
         guard !open else { return .handled }
+        if focus != index { focus = index }
         query = ""
         highlighted = 0
         open = true

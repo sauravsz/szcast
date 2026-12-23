@@ -267,23 +267,65 @@ final class ExtensionCoordinator {
         return command.arguments
     }
 
+    private static let exitTimeout = Duration.milliseconds(500)
+
+    @MainActor
+    private final class ExitWait<T: Sendable> {
+        private var continuation: CheckedContinuation<T?, Never>?
+        var timer: Task<Void, Never>?
+
+        init(_ continuation: CheckedContinuation<T?, Never>) {
+            self.continuation = continuation
+        }
+
+        func resume(_ value: T?) {
+            guard let continuation else { return }
+            self.continuation = nil
+            timer?.cancel()
+            timer = nil
+            continuation.resume(returning: value)
+        }
+    }
+
+    /// Returns `nil` if the JS runtime does not answer in time so Escape can never hang.
+    private func awaitWithTimeout<T: Sendable>(
+        _ timeout: Duration = ExtensionCoordinator.exitTimeout,
+        operation: @escaping @MainActor () async -> T
+    ) async -> T? {
+        await withCheckedContinuation { continuation in
+            let wait = ExitWait(continuation)
+            let work = Task { @MainActor in
+                wait.resume(await operation())
+            }
+            wait.timer = Task { @MainActor in
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled else { return }
+                work.cancel()
+                wait.resume(nil)
+            }
+        }
+    }
+
     /// Escape past an empty search field: pop the extension's own stack, then leave the command.
     func exitExtensionScreen() {
         guard paletteCoordinator.isVisible, palette.mode == .extensionCommand else { return }
-        let expectedFocus = palette.focusToken
         let expectedRunning = extensions.running
         Task { [weak self] in
             guard let self else { return }
-            if await extensions.popNavigation() { return }
+            let popResult = await awaitWithTimeout { await self.extensions.popNavigation() }
+            if popResult == true { return }
             guard paletteCoordinator.isVisible,
                 palette.mode == .extensionCommand,
-                palette.focusToken == expectedFocus,
                 extensions.running == expectedRunning
             else { return }
-            await extensions.stop()
+            if popResult == nil {
+                // The JS queue is already unresponsive; tear down out of band and exit now.
+                Task { await self.extensions.stop() }
+            } else {
+                _ = await awaitWithTimeout { await self.extensions.stop() }
+            }
             guard paletteCoordinator.isVisible,
                 palette.mode == .extensionCommand,
-                palette.focusToken == expectedFocus,
                 extensions.running == expectedRunning || extensions.running == nil
             else { return }
             if !palette.pop() { paletteCoordinator.hidePalette() }

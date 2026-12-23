@@ -2406,8 +2406,6 @@ final class AppSettings {
     var dictationDeepgramModel = "nova-3"
     var dictationGroqPolishModel = "openai/gpt-oss-120b"
     var dictationOllamaPolishModel = ""
-    var dictationBengaliMode = DictationBengaliMode.off
-    var dictationHindiMode = DictationHindiMode.off
     var dictationDoubleTapToLock = true
     var dictationCommandModeEnabled = true
     var dictationAutoAppRouting = true

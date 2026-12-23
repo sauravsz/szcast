@@ -285,6 +285,7 @@ final class DictationVoiceProfileStore {
         guard !samples.isEmpty else { return }
 
         let existingCreatedAt = profile?.createdAt ?? Date()
+        let previousArchetype = profile?.archetype
         isGenerating = true
         generationTask?.cancel()
         generationTask = Task { @MainActor [weak self] in
@@ -299,7 +300,8 @@ final class DictationVoiceProfileStore {
                     samples: samples,
                     totalWordCountOverride: count,
                     correctionHitCounts: correctionHitCounts,
-                    learnedRepoEntries: learnedRepoEntries
+                    learnedRepoEntries: learnedRepoEntries,
+                    currentArchetype: previousArchetype
                 )
             }.value
             guard !Task.isCancelled else { return }

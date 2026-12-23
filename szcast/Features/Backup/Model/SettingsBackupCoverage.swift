@@ -183,6 +183,9 @@ enum SettingsBackupCoverage {
         AppSettingsKey.aiExpandsReasoning.rawValue:
             "How much of a reply a reader sees unasked is this Mac's own choice, and no other AI "
             + "setting travels.",
+        AppSettingsKey.aiResponseLength.rawValue:
+            "Response length shapes every AI reply on this Mac, and no other AI setting travels "
+            + "in a backup.",
         AppSettingsKey.aiSystemPrompt.rawValue:
             "Standing instructions to a model are the one AI setting that changes every answer; an "
             + "import must not carry them onto another Mac unseen.",
@@ -295,10 +298,6 @@ enum SettingsBackupCoverage {
             "Cloud speech normalization model selection stays local to this Mac.",
         AppSettingsKey.dictationOllamaPolishModel.rawValue:
             "Local Ollama normalization model selection stays local to this Mac.",
-        AppSettingsKey.dictationBengaliMode.rawValue:
-            "Bengali phonetic Romanization mode preference stays local to this Mac.",
-        AppSettingsKey.dictationHindiMode.rawValue:
-            "Hindi phonetic Romanization (Hinglish) mode preference stays local to this Mac.",
         AppSettingsKey.dictationDoubleTapToLock.rawValue:
             "Dictation double tap preference stays local to this Mac.",
         AppSettingsKey.dictationCommandModeEnabled.rawValue:

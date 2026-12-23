@@ -3,9 +3,8 @@
 Dictation is off by default. A user-selected global shortcut records from the chosen microphone,
 transcribes locally (or via optional Groq / Deepgram cloud APIs), runs post-processing cleanup, and
 sends the result through `TextInjector`. Local models in `DictationModel` include Parakeet (`Redux`,
-`Ultra`, `CTC 110M`), `Qwen 0.6B`, `SraVaani 1.0` (65 Indian languages and English), `Hinglish Apex`
-(`whisper-apex`), and `Banglish Apex` (`indic-flex`), with automatic memory/language recommendation in
-`DictationModel.recommended(forLanguage:physicalMemoryBytes:)`. No model is bundled; Settings downloads
+`Ultra`, `CTC 110M`) and `Qwen 0.6B`, with automatic memory recommendation in
+`DictationModel.recommended(forLanguage:physicalMemoryBytes:)` (`Redux` on `< 16 GB` Macs, `Ultra` on `16 GB+`). No model is bundled; Settings downloads
 a pinned Core ML conversion on request.
 
 Recognition uses Apple's Core ML and Accelerate, with no external ASR library. Each local model family
@@ -107,8 +106,7 @@ CPU/GPU to avoid multi-minute Neural Engine compilation of 2-bit weights, while 
   and post-polish fallback still run `resolveBacktracks` if explicit cues remain). When AI Polish is OFF,
   `DictationCoordinator` applies `resolveBacktracks` when `dictationDeterministicBacktracks` is enabled
   (default `true`, surfaced as **Resolve self-corrections** in `DictationSettingsView` and excluded
-  from backups in `SettingsBackupCoverage`). Hinglish and Banglish outputs are further normalized by
-  `HinglishPhoneticConverter` and `AvroPhoneticConverter`.
+  from backups in `SettingsBackupCoverage`).
 - Live insertion is off by default and flushes at speech pauses, or after eight seconds of
   unpaused speech at the latest. While recording, the coordinator transcribes the audio since the
   last flush and pastes each chunk through `TextInjector` in order; finishing lets queued chunks

@@ -107,6 +107,8 @@ private struct DuckDuckGoEmailContentView: View {
     let service: DuckDuckGoEmailService
     @Bindable var draft: DuckDuckGoEmailDraft
     let onActivate: () -> Void
+    @Environment(PaletteState.self) private var palette
+    @FocusState private var tokenFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
@@ -171,6 +173,7 @@ private struct DuckDuckGoEmailContentView: View {
 
                     SecureField("Bearer token...", text: $draft.inputToken)
                         .textFieldStyle(.roundedBorder)
+                        .focused($tokenFocused)
                         .onSubmit { onActivate() }
                         .onChange(of: draft.inputToken) { _, _ in
                             if draft.errorMessage != nil {
@@ -214,7 +217,14 @@ private struct DuckDuckGoEmailContentView: View {
 
             Spacer()
         }
+        .onChange(of: tokenFocused) { _, focused in
+            palette.noteEditingField(focused)
+        }
+        .onChange(of: service.hasToken) { _, hasToken in
+            if hasToken { palette.noteEditingField(false) }
+        }
         .onDisappear {
+            palette.noteEditingField(false)
             draft.errorMessage = nil
         }
     }

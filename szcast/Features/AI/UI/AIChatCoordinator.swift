@@ -919,6 +919,7 @@ final class AIChatCoordinator {
                 preambleEnabled: core.aiSettings.systemPromptEnabled,
                 offersChoices: core.aiSettings.choicesEnabled,
                 artifactsEnabled: chat.artifactsEnabled,
+                responseLength: core.aiSettings.responseLength,
                 model: model(for: chat))
         } else {
             base = AIInstructions.compose(
@@ -926,6 +927,7 @@ final class AIChatCoordinator {
                 isEnabled: core.aiSettings.systemPromptEnabled,
                 offersChoices: core.aiSettings.choicesEnabled,
                 artifactsEnabled: chat.artifactsEnabled,
+                responseLength: core.aiSettings.responseLength,
                 model: model(for: chat))
         }
         guard chat.agentConfig.isEnabled,
@@ -1583,6 +1585,10 @@ final class AIChatCoordinator {
 
     func showSettings() {
         showSettings(revealing: nil)
+    }
+
+    func showChatSettings() {
+        showSettings(revealing: .section(.aiChat))
     }
 
     func showChatPresetSettings() {

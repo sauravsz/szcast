@@ -111,10 +111,11 @@ final class ModifierTapMonitor: HealthCheckable {
         // `systemUptime` is monotonic, so a wall-clock adjustment can't turn a tap into a hold.
         let now = ProcessInfo.processInfo.systemUptime
         let input: DoubleTapDetector.Input
+        // Reconcile Globe state from live hardware flags so a missed keyUp never wedges Fn push-to-talk.
+        let flags = CGEventFlags(rawValue: flagsRaw)
+        if keyCode == kVK_Function { globeDown = flags.contains(.maskSecondaryFn) }
         if isFlagsChanged {
-            let flags = CGEventFlags(rawValue: flagsRaw)
             let modifiers = Self.modifiers(in: flags)
-            if keyCode == kVK_Function { globeDown = flags.contains(.maskSecondaryFn) }
             // Never cancel an active long hold just because another modifier key was brushed alongside holdKey.
             if holding, let holdKey {
                 if !Self.isHoldKeyPhysicallyDown(holdKey: holdKey, flagsRaw: flagsRaw, globeDown: globeDown) {
@@ -185,11 +186,7 @@ final class ModifierTapMonitor: HealthCheckable {
         switch event {
         case .pressed(let key):
             if let holdKey, key == holdKey {
-                let hasTapBinding =
-                    bound.contains(key.singleBinding)
-                    || bound.contains(key.doubleBinding)
-                    || onHoldDoubleTap != nil
-                let holdDelay: TimeInterval = hasTapBinding ? DoubleTapDetector.maxHold : 0.11
+                let holdDelay: TimeInterval = (onHoldDoubleTap != nil) ? 0.14 : 0.11
                 pendingHold = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(holdDelay))
                     guard !Task.isCancelled, let self else { return }
@@ -201,7 +198,7 @@ final class ModifierTapMonitor: HealthCheckable {
                 let hasTapBinding =
                     bound.contains(key.singleBinding)
                     || bound.contains(key.doubleBinding)
-                let holdDelay: TimeInterval = hasTapBinding ? DoubleTapDetector.maxHold : 0.11
+                let holdDelay: TimeInterval = hasTapBinding ? 0.18 : 0.11
                 pendingHold = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(holdDelay))
                     guard !Task.isCancelled, let self else { return }

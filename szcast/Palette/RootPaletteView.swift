@@ -46,6 +46,7 @@ struct RootPaletteView: View {
     @State private var menuPanel = MenuPanelController()
     /// The palette's own window, reported by `WindowReader`; the menu hangs off its frame.
     @State private var hostWindow: NSWindow?
+    @State private var installedEscapePanelID: ObjectIdentifier?
     /// The pending scroll request; modes are exclusive, so one piece of state serves all.
     @State private var scroll = ScrollIntent(kind: .top)
     @State private var compactSelection = CompactBarSelection()
@@ -614,6 +615,7 @@ struct RootPaletteView: View {
                     WindowReader {
                         hostWindow = $0
                         installHeaderArrowHandler(in: $0)
+                        installHeaderEscapeHandler(in: $0)
                     }
                 )
                 // The window's frame is the size source, so the glass and clip stay matched.
@@ -751,6 +753,7 @@ struct RootPaletteView: View {
             // Every show bumps focusToken so the search field refocuses.
             .onChange(of: vm.focusToken) {
                 if menuOpen, !vm.menuOpen { closeMenus() }
+                if argumentFocused != nil { argumentFocused = nil }
                 resetCompactSelection()
                 searchFocused = !screen.hidesSearchField
             }
@@ -832,6 +835,7 @@ struct RootPaletteView: View {
                 if vm.mode != .emoji { vm.emojiShowingAIResults = false }
                 vm.emojiGridColumnsOverride = nil
                 if menuOpen { closeMenus() }
+                if argumentFocused != nil { argumentFocused = nil }
                 searchFocused = !screen.hidesSearchField
                 if vm.mode != .uninstall { uninstall.cancel() }
                 // Entering with no query is the blank screen's own request for recents.
@@ -866,6 +870,7 @@ struct RootPaletteView: View {
             // `prepare` may change nothing else, so this still lands the list as freshly opened.
             .onChange(of: vm.resetToken) {
                 if menuOpen { closeMenus() }
+                if argumentFocused != nil { argumentFocused = nil }
                 land()
             }
             // ⌘. arrives as a token rather than a key press. See `PaletteState.pinChordToken`.
@@ -1091,12 +1096,19 @@ struct RootPaletteView: View {
                 return target.screen.pasteKeepingWindowOpen(at: target.index) ? .handled : .ignored
             }
             .onKeyPress(.escape) {
-                // An open control list owns Escape before the palette beneath it.
-                if vm.isControlListOpen { return .ignored }
+                // If an open control list failed to claim Escape, dismiss it instead of trapping focus.
+                if vm.isControlListOpen {
+                    vm.dismissControlList()
+                    return .handled
+                }
                 if vm.isComposing, !menuOpen { return .ignored }
+                let effectiveQuery =
+                    (vm.mode == .bitwarden && !core.bitwardenService.isUnlocked)
+                    || vm.mode.isNativeEditor
+                    ? "" : vm.query
                 switch PaletteEscapeAction.resolve(
                     menuOpen: menuOpen, menuQuery: vm.menuQuery,
-                    argumentFocused: argumentFocused != nil, query: vm.query, mode: vm.mode,
+                    argumentFocused: argumentFocused != nil, query: effectiveQuery, mode: vm.mode,
                     canGoBack: vm.canGoBack || (vm.mode == .snippets && vm.snippetFolderPath != nil),
                     behavior: settings.escapeKeyBehavior,
                     compactRootExpanded: settings.compactMode && vm.mode == .launcher && !isCollapsed)
@@ -1304,7 +1316,7 @@ struct RootPaletteView: View {
                         .frame(width: 24, height: 24)
                     Image(systemName: vm.mode.systemImage)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Color.white)
+                        .foregroundStyle(DashboardPalette.onAccent)
                 }
                 .frame(width: metrics.size.headerIconSlot)
                 .windowDraggable(settings.paletteDraggable, onBegan: beginDrag, onEnded: endDrag)
@@ -2045,6 +2057,7 @@ struct RootPaletteView: View {
 
     /// Every reset lands here, so handlers that fire together agree in whatever order they run.
     private func land(restoringSelection: Bool = false) {
+        if argumentFocused != nil { argumentFocused = nil }
         let resolution = reconcileSnapshot(
             screen: screen, forceLanding: true, restoringSelection: restoringSelection)
         let landing = resolution.selectedIndex
@@ -2238,6 +2251,28 @@ struct RootPaletteView: View {
         }
     }
 
+    /// Handles bare Escape before AppKit responders can swallow it, leaving menus and IME alone.
+    private func installHeaderEscapeHandler(in window: NSWindow?) {
+        guard let panel = window as? PalettePanel,
+            installedEscapePanelID != ObjectIdentifier(panel)
+        else { return }
+        installedEscapePanelID = ObjectIdentifier(panel)
+        let controllerEscape = panel.onEscape
+        panel.onEscape = {
+            if !menuOpen, !vm.isControlListOpen, !vm.isComposing, argumentFocused != nil {
+                returnFocusToSearchField()
+                return true
+            }
+            let wasExpandedCompactRoot =
+                settings.compactMode && vm.mode == .launcher && !isCollapsed
+            let handled = controllerEscape?() ?? false
+            if handled, wasExpandedCompactRoot, isCollapsed {
+                resetCompactSelection()
+            }
+            return handled
+        }
+    }
+
     /// AppKit selects the whole query as the field editor comes back, which is the wanted reset.
     private func returnFocusToSearchField() {
         argumentFocused = nil
@@ -2317,6 +2352,27 @@ struct RootPaletteView: View {
         if vm.mode == .snippetEditor {
             core.snippetCoordinator.cancelSnippetEditing()
             return
+        }
+        if vm.mode == .systemsReaderSave {
+            if !vm.pop() {
+                core.paletteCoordinator.hidePalette()
+                vm.noteEditingField(false)
+            }
+            return
+        }
+        if vm.mode == .bitwarden {
+            if core.bitwardenService.pendingReprompt != nil {
+                core.bitwardenService.cancelReprompt()
+                return
+            }
+            if core.bitwardenService.isFormActive {
+                core.bitwardenService.cancelForm()
+                return
+            }
+            if core.bitwardenService.resumedItem != nil {
+                core.bitwardenService.clearResumedItem()
+                return
+            }
         }
         if vm.mode == .totp, core.totpStore.isFormActive {
             core.totpStore.cancelActiveFlow()

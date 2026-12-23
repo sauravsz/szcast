@@ -420,19 +420,6 @@ The corresponding implementations reside in:
 - `szcast/Features/CleanKeyboard/Service/CleanKeyboardService.swift`
 - `szcast/Features/CleanKeyboard/UI/CleanKeyboardWindowController.swift`
 
-## Indic Phonetic Romanization & Transliteration
-
-szcast's native Bengali (Banglish) and Hindi (Hinglish) phonetic romanization engines adopt phonetic mappings and rule sets inspired by:
-
-- **Avro Keyboard** by Mehdi Hasan Khan & OmicronLab (<https://github.com/omicronlab/avro-pad>): Modern phonetic Bengali romanization and phonetic letter association dictionaries.
-- **Hinglish Phonetic Standards**: Hunterian / IAST-simplified phonetic romanization for conversational speech.
-
-The corresponding implementations reside in:
-- `szcast/Features/Dictation/Model/DictationBengaliMode.swift`
-- `szcast/Features/Dictation/Model/DictationHindiMode.swift`
-- `szcast/Features/Dictation/Service/AvroPhoneticConverter.swift`
-- `szcast/Features/Dictation/Service/HinglishPhoneticConverter.swift`
-
 ## Bundled Typography
 
 szcast bundles the optional **Plus Jakarta Sans** variable typeface (`PlusJakartaSans[wght].ttf`, `PlusJakartaSans-Italic[wght].ttf`):

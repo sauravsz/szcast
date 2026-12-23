@@ -183,9 +183,7 @@ final class MediaIngestService {
                             tone: settings.dictationS1Tone,
                             structure: settings.dictationS1Structure,
                             context: settings.dictationS1Context,
-                            idleRelease: settings.dictationS1IdleRelease,
-                            bengaliMode: settings.dictationBengaliMode,
-                            hindiMode: settings.dictationHindiMode
+                            idleRelease: settings.dictationS1IdleRelease
                         )
                         let provider = DictationPolishProvider.resolved(
                             preferred: settings.dictationPolishProvider,
@@ -204,25 +202,6 @@ final class MediaIngestService {
                             groq: groqPolish
                         )
                     }
-
-                    let isCloud = settings.dictationTranscriptionProvider == .cloud
-                        && DictationCloudSpeechService.hasAPIKey(
-                            for: settings.dictationCloudSpeechProvider,
-                            groqAPIKey: groqAPIKey,
-                            deepgramAPIKey: settings.deepgramAPIKey
-                        )
-                    text = AvroPhoneticConverter.normalizeIfNeeded(
-                        text,
-                        bengaliMode: settings.dictationBengaliMode,
-                        isCloud: isCloud,
-                        localModel: settings.dictationModel
-                    )
-                    text = HinglishPhoneticConverter.normalizeIfNeeded(
-                        text,
-                        hindiMode: settings.dictationHindiMode,
-                        isCloud: isCloud,
-                        localModel: settings.dictationModel
-                    )
 
                     let recID = UUID()
                     let wavName = "\(recID.uuidString).wav"

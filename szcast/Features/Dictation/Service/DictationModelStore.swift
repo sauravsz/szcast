@@ -351,7 +351,7 @@ final class DictationModelStore {
             var worker = try getOrMakeWorker()
             let vadDir = useVAD ? supportDirectoryIfInstalled(.sileroVAD) : nil
             let diarDir = diarizeSpeakers != nil ? supportDirectoryIfInstalled(.speakerDiarization) : nil
-            let sendLanguage = (model.isQwen || model.isSraVaani || model.isSpecialized) ? language : nil
+            let sendLanguage = model.isQwen ? language : nil
 
             let ranges = samples.count <= DictationWire.maximumSamples
                 ? [0..<samples.count]

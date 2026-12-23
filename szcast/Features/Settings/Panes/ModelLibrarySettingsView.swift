@@ -1288,12 +1288,7 @@ struct ModelLibrarySettingsView: View {
     }
 
     private func voiceCardSubtitle(for model: DictationModel, sizeText: String) -> String {
-        switch model {
-        case .sravaani, .whisperApex, .indicFlex:
-            return sizeText
-        default:
-            return "\(sizeText) · \(model.coverage) · \(model.superwhisperSpeedBadge)"
-        }
+        "\(sizeText) · \(model.coverage) · \(model.superwhisperSpeedBadge)"
     }
 
     private func activateSpeechModel(_ model: DictationModel) {
@@ -1394,8 +1389,6 @@ private extension DictationModel {
         case .redux: "~118×"
         case .ctcSmall: "~160×"
         case .qwenSmall: "Fast"
-        case .sravaani: "Indic TDT"
-        case .whisperApex, .indicFlex: "Phonetic"
         }
     }
 }

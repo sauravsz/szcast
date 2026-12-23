@@ -38,6 +38,10 @@ struct SettingsSidebarView: View {
             }
         }
         .searchable(text: $query, isPresented: $searching, placement: .sidebar, prompt: "Search")
+        .onChange(of: navigation.externalNavigationToken) { _, _ in
+            query = ""
+            highlighted = nil
+        }
         .onExitCommand { query = "" }
         .background(focusShortcut)
     }
@@ -113,7 +117,7 @@ struct SettingsSidebarView: View {
             .listStyle(.sidebar)
             .onChange(of: highlighted) { _, id in
                 guard let entry = results.first(where: { $0.id == id }) else { return }
-                navigation.select(entry.tab, revealing: entry.target)
+                navigation.select(entry.tab, revealing: entry.target, fromSearch: true)
             }
         }
     }

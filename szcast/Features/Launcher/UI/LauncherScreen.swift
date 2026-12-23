@@ -613,9 +613,16 @@ struct LauncherScreen: PaletteScreen {
     }
 
     private func configure(at selection: Int) -> Bool {
-        guard let app = entry(at: selection) else { return false }
-        core.launcherCoordinator.configure(app: app)
-        return true
+        switch row(at: selection) {
+        case .entry(let app):
+            core.launcherCoordinator.configure(app: app)
+            return true
+        case .fallback:
+            core.fallbackCoordinator.showSettings()
+            return true
+        default:
+            return false
+        }
     }
 
     /// ⌃⇧Q or ⌃⌥⇧Q — the screen owns the chord, but only a running app has anything to quit.

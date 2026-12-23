@@ -328,8 +328,12 @@ private struct BitwardenUnlockView: View {
     @State private var apiClientSecretInput: String = ""
     @State private var twoFactorCodeInput: String = ""
     @State private var rememberTwoFactor: Bool = true
+    private enum FocusField: Hashable {
+        case serverURL, email, clientID, clientSecret, password, twoFactorCode
+    }
+
     @State private var showPasswordLoginForm: Bool = false
-    @FocusState private var passwordFocused: Bool
+    @FocusState private var focusedField: FocusField?
 
     var body: some View {
         ScrollView {
@@ -352,7 +356,13 @@ private struct BitwardenUnlockView: View {
                 apiClientIDInput = creds.clientID
                 apiClientSecretInput = creds.clientSecret
             }
-            passwordFocused = !service.canAttemptTouchIDUnlock()
+            focusedField = service.canAttemptTouchIDUnlock() ? nil : .password
+        }
+        .onChange(of: focusedField) { _, field in
+            core.palette.noteEditingField(field != nil)
+        }
+        .onDisappear {
+            core.palette.noteEditingField(false)
         }
     }
 
@@ -425,7 +435,7 @@ private struct BitwardenUnlockView: View {
 
                 Button {
                     showPasswordLoginForm = true
-                    passwordFocused = true
+                    focusedField = .password
                 } label: {
                     Text(String(localized: "Use Master Password"))
                 }
@@ -483,6 +493,7 @@ private struct BitwardenUnlockView: View {
                     TextField("https://vaultwarden.example.com", text: $service.customServerURL)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
+                        .focused($focusedField, equals: .serverURL)
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
                         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
@@ -496,6 +507,7 @@ private struct BitwardenUnlockView: View {
                 TextField("you@example.com", text: $service.email)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
+                    .focused($focusedField, equals: .email)
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
@@ -509,6 +521,7 @@ private struct BitwardenUnlockView: View {
                     TextField("user.xxxxxxxx-xxxx-...", text: $apiClientIDInput)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12, design: .monospaced))
+                        .focused($focusedField, equals: .clientID)
                         .padding(8)
                         .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
                         .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
@@ -521,6 +534,7 @@ private struct BitwardenUnlockView: View {
                         title: String(localized: "API Client Secret"),
                         text: $apiClientSecretInput,
                         prompt: Text("client_secret"))
+                    .focused($focusedField, equals: .clientSecret)
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
@@ -535,7 +549,7 @@ private struct BitwardenUnlockView: View {
                     title: String(localized: "Master Password"),
                     text: $passwordInput,
                     prompt: Text(String(localized: "Enter master password")))
-                .focused($passwordFocused)
+                .focused($focusedField, equals: .password)
                 .onSubmit { submitUnlock() }
                 .padding(8)
                 .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
@@ -638,6 +652,7 @@ private struct BitwardenUnlockView: View {
                 TextField(String(localized: "6-digit or email verification code"), text: $twoFactorCodeInput)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13, weight: .medium, design: .monospaced))
+                    .focused($focusedField, equals: .twoFactorCode)
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
                     .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.warning.opacity(0.45), lineWidth: 1))
@@ -1429,6 +1444,7 @@ private struct BitwardenResumedCard: View {
 
 private struct BitwardenNewFolderView: View {
     @Bindable var service: BitwardenService
+    @Environment(PaletteState.self) private var palette
     @State private var folderName: String = ""
     @FocusState private var nameFocused: Bool
 
@@ -1460,6 +1476,12 @@ private struct BitwardenNewFolderView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { nameFocused = true }
+        .onChange(of: nameFocused) { _, focused in
+            palette.noteEditingField(focused)
+        }
+        .onDisappear {
+            palette.noteEditingField(false)
+        }
     }
 
     private func save() {
@@ -1469,6 +1491,7 @@ private struct BitwardenNewFolderView: View {
 
 private struct BitwardenRepromptOverlay: View {
     @Bindable var service: BitwardenService
+    @Environment(PaletteState.self) private var palette
     @State private var masterPasswordInput: String = ""
     @State private var failedAttempt: Bool = false
     @FocusState private var focused: Bool
@@ -1519,6 +1542,12 @@ private struct BitwardenRepromptOverlay: View {
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
         }
         .onAppear { focused = true }
+        .onChange(of: focused) { _, isFocused in
+            palette.noteEditingField(isFocused)
+        }
+        .onDisappear {
+            palette.noteEditingField(false)
+        }
     }
 
     private func verify() {

@@ -16,9 +16,6 @@ extension ParakeetRecognizer: DictationRecognizer {
 }
 
 extension QwenRecognizer: DictationRecognizer {}
-extension WhisperApexRecognizer: DictationRecognizer {}
-extension IndicFlexRecognizer: DictationRecognizer {}
-extension SraVaaniRecognizer: DictationRecognizer {}
 extension ParakeetCTCRecognizer: DictationRecognizer {}
 
 final class DictationInferenceSession {
@@ -43,12 +40,6 @@ final class DictationInferenceSession {
                 return try ParakeetRecognizer(directory: directory, model: model)
             case .ctcSmall:
                 return try ParakeetCTCRecognizer(directory: directory)
-            case .sravaani:
-                return try SraVaaniRecognizer(directory: directory)
-            case .whisperApex:
-                return try WhisperApexRecognizer(directory: directory)
-            case .indicFlex:
-                return try IndicFlexRecognizer(directory: directory)
             }
         }
         loadedModel = model

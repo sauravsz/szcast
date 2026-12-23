@@ -50,22 +50,6 @@ struct WordAtlasSection: View {
     private func contextCard(settings: AppSettings, bSettings: Bindable<AppSettings>) -> some View {
         DashboardSettingsCard(title: "Context Intelligence") {
             DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Insertion mode")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                Text("Accurate waits up to 300 ms for context, or 500 ms with OCR. Instant skips the wait and automatic AI polish.")
-                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                    .foregroundStyle(DashboardPalette.muted)
-            } control: {
-                Picker("Insertion mode", selection: bSettings.dictationInstantInsertion) {
-                    Text("Accurate").tag(false)
-                    Text("Instant").tag(true)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-            DashboardDivider()
-            DashboardLabeledRow {
                 SettingsRowTitle(.dictationOutput, "Share spelling hints")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                 Text("Allow external transcription and cleanup services to receive selected vocabulary. Audio and transcript settings are separate.")

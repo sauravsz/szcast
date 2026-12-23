@@ -236,9 +236,31 @@ enum Paster {
             "electron", "cef", "webview", "thebrowser", "antigravity", "screensharing"
         ]
         if slowConsumerMarkers.contains(where: { lower.contains($0) }) {
-            return 0.40
+            return 0.45
         }
-        return 0.16
+        return 0.28
+    }
+
+    /// Waits briefly for `activate()` to finish on loaded/8 GB Macs instead of dropping paste at 120 ms.
+    @MainActor
+    private static func waitUntilActive(
+        _ app: NSRunningApplication?,
+        timeoutMs: Int = 600,
+        pollMs: Int = 15,
+        isValid: @MainActor () -> Bool
+    ) async -> Bool {
+        guard let app, !app.isTerminated else { return false }
+        let isOwn = app.bundleIdentifier == Bundle.main.bundleIdentifier
+        let initialSettleMs = isOwn ? 35 : 60
+        try? await Task.sleep(for: .milliseconds(initialSettleMs))
+        var elapsed = initialSettleMs
+        while elapsed <= timeoutMs {
+            guard isValid(), !Task.isCancelled, !app.isTerminated else { return false }
+            if app.isActive { return true }
+            try? await Task.sleep(for: .milliseconds(pollMs))
+            elapsed += pollMs
+        }
+        return !app.isTerminated && app.isActive
     }
 
     /// Dictation-aware paste delivery handling Apple Screen Sharing, opt-in third-party Remote Desktop / VM guests,
@@ -282,9 +304,9 @@ enum Paster {
                 return
             }
             app?.activate()
-            let delay = app == nil ? directPostDelay : 0.12
             let restoreDelay = max(pasteboardRestoreDelay(for: bundleID), pressReturnAfter ? 0.24 : 0.0)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            Task { @MainActor in
+                let becameActive = await waitUntilActive(app, isValid: canContinue)
                 guard canContinue() else {
                     restorePendingPaste(stamp)
                     return
@@ -294,7 +316,7 @@ enum Paster {
                     completion(.fallback(.suppressedByNewerWrite))
                     return
                 }
-                guard let app, !app.isTerminated, app.isActive else {
+                guard becameActive, let app, !app.isTerminated else {
                     discardPendingRestore(stamp)
                     completion(.fallback(.standard))
                     return
@@ -372,7 +394,7 @@ enum Paster {
                     return
                 }
                 app?.activate()
-                try? await Task.sleep(for: .milliseconds(120))
+                let becameActive = await waitUntilActive(app, isValid: canContinue)
                 guard canContinue(), !Task.isCancelled else {
                     restorePendingPaste(stamp)
                     return
@@ -382,7 +404,7 @@ enum Paster {
                     completion(.fallback(.suppressedByNewerWrite))
                     return
                 }
-                guard app?.isTerminated != true, app?.isActive == true else {
+                guard becameActive, app?.isTerminated != true else {
                     discardPendingRestore(stamp)
                     completion(.fallback(.standard))
                     return
@@ -430,8 +452,7 @@ enum Paster {
                 return
             }
             app?.activate()
-            let delayMs = (app == nil || app?.bundleIdentifier == Bundle.main.bundleIdentifier) ? 50 : 120
-            try? await Task.sleep(for: .milliseconds(delayMs))
+            let becameActive = await waitUntilActive(app, isValid: canContinue)
             guard canContinue(), !Task.isCancelled else {
                 restorePendingPaste(stamp)
                 return
@@ -442,7 +463,7 @@ enum Paster {
                 return
             }
 
-            guard let app, !app.isTerminated, app.isActive else {
+            guard becameActive, let app, !app.isTerminated else {
                 discardPendingRestore(stamp)
                 completion(.fallback(.standard))
                 return

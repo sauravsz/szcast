@@ -614,26 +614,92 @@ final class LauncherCoordinator {
             return
         }
         if let owner = app.settingsOwner {
-            core.settingsCoordinator.showSettings(tab: owner)
+            let target = ownerTarget(for: app, owner: owner)
+            core.settingsCoordinator.showSettings(tab: owner, revealing: target)
             return
         }
         switch app.kind {
         case .systemSettings:
-            core.settingsCoordinator.showSettings(tab: .systemSettings)
+            core.settingsCoordinator.showSettings(
+                tab: .systemSettings, revealing: .section(.systemSettingsSystemSettings))
         case .application:
-            core.settingsCoordinator.showSettings(tab: .general)
-        case .command, .systemAction, .windowCommand, .quickAction, .customCommand:
-            core.settingsCoordinator.showSettings(tab: .commands)
+            core.settingsCoordinator.showSettings(
+                tab: .applications, revealing: .section(.applicationsApplications))
+        case .systemAction:
+            core.settingsCoordinator.showSettings(
+                tab: .systemActions, revealing: .section(.systemActionsSystemActions))
+        case .windowCommand:
+            let anchor: SettingsAnchor =
+                CustomWindowSize.id(fromEntryID: app.id) != nil
+                ? .windowManagementCustomSizes
+                : .windowManagementOptions
+            core.settingsCoordinator.showSettings(
+                tab: .windowManagement, revealing: .section(anchor))
+        case .windowLayout:
+            core.settingsCoordinator.showSettings(
+                tab: .windowManagement, revealing: .section(.windowManagementLayouts))
+        case .windowRoom:
+            core.settingsCoordinator.showSettings(
+                tab: .windowManagement, revealing: .section(.windowManagementRooms))
+        case .quickAction:
+            core.settingsCoordinator.showSettings(
+                tab: .quickActions, revealing: .section(.quickActionsActions))
+        case .customCommand:
+            core.settingsCoordinator.showSettings(
+                tab: .commands, revealing: .section(.commandsCustomCommands))
+        case .command:
+            core.settingsCoordinator.showSettings(
+                tab: .commands, revealing: .section(.commandsCommands))
         case .quicklink:
-            core.settingsCoordinator.showSettings(tab: .quicklinks)
+            core.settingsCoordinator.showSettings(
+                tab: .quicklinks, revealing: .section(.quicklinksQuicklinks))
         case .snippet:
-            core.settingsCoordinator.showSettings(tab: .snippets)
+            core.settingsCoordinator.showSettings(
+                tab: .snippets, revealing: .section(.snippetsLibrary))
         case .appleShortcut:
-            core.settingsCoordinator.showSettings(tab: .appleShortcuts)
+            core.settingsCoordinator.showSettings(
+                tab: .appleShortcuts, revealing: .section(.appleShortcutsShortcuts))
         case .meeting:
-            core.settingsCoordinator.showSettings(tab: .calendar)
+            core.settingsCoordinator.showSettings(
+                tab: .calendar, revealing: .section(.calendarCalendar))
         default:
             core.settingsCoordinator.showSettings(tab: .general)
+        }
+    }
+
+    private func ownerTarget(for app: AppEntry, owner: SettingsTab) -> SettingsTarget? {
+        switch owner {
+        case .general:
+            switch CommandCatalog.command(for: app) {
+            case .switchWindows, .switchWindowsBackwards:
+                return .section(.generalNavigationCommands)
+            case .searchMenuItems:
+                return .section(.generalMenuSearch)
+            default:
+                return nil
+            }
+        case .commands: return .section(.commandsCustomCommands)
+        case .quicklinks: return .section(.quicklinksCommands)
+        case .ai: return .section(.aiCommands)
+        case .quickActions: return .section(.quickActionsActions)
+        case .fileSearch: return .section(.fileSearchCommands)
+        case .notes: return .section(.notesCommands)
+        case .widgets: return .section(.widgetsCommands)
+        case .snippets: return .section(.snippetsCommands)
+        case .windowManagement: return .section(.windowManagementLayoutCommands)
+        case .clipboard: return .section(.clipboardCommands)
+        case .emoji: return .section(.emojiCommands)
+        case .calendar: return .section(.calendarCommands)
+        case .dictation: return .section(.dictationCommands)
+        case .notetaker: return .section(.notetakerCommands)
+        case .cleanKeyboard: return .section(.cleanKeyboardCommands)
+        case .totp: return .section(.totpCommands)
+        case .duckDuckGoEmail: return .section(.duckDuckGoEmailCommands)
+        case .systemsReader: return .section(.systemsReaderCommands)
+        case .keesz: return .section(.keeszCommands)
+        case .bitwarden: return .section(.bitwardenCommands)
+        case .stats: return .section(.stats)
+        default: return nil
         }
     }
 

@@ -8,7 +8,6 @@ D=Szcast/Features/Dictation
 sources=(
     "$D"/Model/{CustomWord,CustomWordsCSV,DictationSnippet,VocabularyPack,DictationVocabularyExtractor}.swift
     "$D"/Model/{DictationTextFormatter,DictationS1Settings,DictationIdleRelease,DictationModel}.swift
-    "$D"/Model/{DictationBengaliMode,DictationHindiMode,AvroPhoneticConverter,HinglishPhoneticConverter}.swift
     "$D"/Model/{DictationSourcePolicy,DictationContextRanking,DictationContextGate}.swift
     "$D"/Service/{DictationContextIndex,DictationContextLookup,DictationSourceScanner}.swift
     "$D"/Service/{DictationDictionaryStore,DictationWordRepository}.swift

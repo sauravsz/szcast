@@ -6,7 +6,6 @@ D=szcast/Features/Dictation
 sources=(
     "$D"/Model/{CustomWord,CustomWordsCSV,DictationSnippet,VocabularyPack,DictationVocabularyExtractor}.swift
     "$D"/Model/{DictationTextFormatter,DictationS1Settings,DictationIdleRelease,DictationModel}.swift
-    "$D"/Model/{DictationBengaliMode,DictationHindiMode,AvroPhoneticConverter,HinglishPhoneticConverter}.swift
     "$D"/Service/{DictationDictionaryStore,DictationWordRepository}.swift
 )
 case "${1:-}" in

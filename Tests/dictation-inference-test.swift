@@ -181,57 +181,18 @@ struct DictationInferenceTest {
             fatalError("DictationStageTimings Codable round-trip failed")
         }
 
-        // IndicFlex array vocab + romanized prompt + WhisperApex ISO codes
-        let vocabJSON = Data("""
-        ["<pad>","<bos>","<eos>","<s>","</s>","<|bn|>","<|hi|>","<|romanized|>","<|noromanized|>","▁","ami"]
-        """.utf8)
-        let parsed = try IndicFlexRecognizer.parseVocabulary(from: vocabJSON)
-        guard parsed.idToToken[9] == "▁",
-              parsed.idToToken[10] == "ami",
-              parsed.romanizedID == 7,
-              parsed.noRomanizedID == 8
-        else {
-            fatalError("IndicFlex array vocabulary parsing failed")
-        }
-        let promptsByLang = ["bn": [1, 5, 8], "hi": [1, 6, 8]]
+        // Language ISO resolution + Parakeet / Parakeet CTC metadata check
         guard
-            IndicFlexRecognizer.romanizedPrompt(
-                language: "Bengali", promptIdsByLang: promptsByLang,
-                fallbackBosID: 1, romanizedID: parsed.romanizedID, noRomanizedID: parsed.noRomanizedID
-            ) == [1, 5, 7],
-            IndicFlexRecognizer.romanizedPrompt(
-                language: "en", promptIdsByLang: promptsByLang,
-                fallbackBosID: 1, romanizedID: parsed.romanizedID, noRomanizedID: parsed.noRomanizedID
-            ) == [1, 5, 7],
-            IndicFlexRecognizer.romanizedPrompt(
-                language: "Hindi", promptIdsByLang: promptsByLang,
-                fallbackBosID: 1, romanizedID: parsed.romanizedID, noRomanizedID: parsed.noRomanizedID
-            ) == [1, 6, 7],
             DictationLanguage.isoCode(for: "Bengali") == "bn",
             DictationLanguage.isoCode(for: "Hindi") == "hi",
             DictationLanguage.isoCode(for: "Banglish") == "bn",
-            DictationLanguage.isoCode(for: "Hinglish") == "hi"
+            DictationLanguage.isoCode(for: "Hinglish") == "hi",
+            DictationModel.redux.parakeetConfiguration?.blankToken == 8192,
+            DictationModel.ultra.parakeetConfiguration?.blankToken == 8192,
+            DictationModel.ctcSmall.isParakeetCTC,
+            DictationModel.ctcSmall.repository == "FluidInference/parakeet-ctc-110m-coreml"
         else {
-            fatalError("IndicFlex romanized prompt or Whisper ISO resolution failed")
-        }
-
-        // SraVaani SentencePiece protobuf parsing + Model metadata check
-        let tok1 = Data("<unk>".utf8)
-        let spPiece = Data([0x0A, UInt8(tok1.count)]) + tok1 + Data([0x15, 0, 0, 0, 0, 0x18, 0x02])
-        let tok2 = Data("▁hi".utf8)
-        let spPiece2 = Data([0x0A, UInt8(tok2.count)]) + tok2
-        let protoData = Data([0x0A, UInt8(spPiece.count)]) + spPiece
-            + Data([0x0A, UInt8(spPiece2.count)]) + spPiece2
-        let spVocab = try SraVaaniRecognizer.parseSentencePieceVocabulary(from: protoData)
-        guard spVocab[0] == "<unk>", spVocab[1] == "▁hi",
-              DictationModel.sravaani.repository == "spashii/SraVaani-1.0-CoreML",
-              DictationModel.sravaani.components.contains("SraVaaniEncoder.mlmodelc"),
-              DictationModel.redux.parakeetConfiguration?.blankToken == 8192,
-              DictationModel.ultra.parakeetConfiguration?.blankToken == 8192,
-              DictationModel.ctcSmall.isParakeetCTC,
-              DictationModel.ctcSmall.repository == "FluidInference/parakeet-ctc-110m-coreml"
-        else {
-            fatalError("SraVaani / Parakeet / Parakeet CTC metadata check failed")
+            fatalError("Parakeet / Parakeet CTC metadata or ISO resolution check failed")
         }
 
         // Phase 5: Multi-chunk (45s) boundary continuity & consecutive Mel consistency across chunks

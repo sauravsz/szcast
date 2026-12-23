@@ -565,53 +565,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         }
         installPasteMonitor()
         panel.onEscape = { [weak self] in
-            guard let self else { return false }
-            guard !core.palette.menuOpen, !core.palette.isControlListOpen else { return false }
-            if core.palette.mode == .customCommandEditor, !core.palette.isComposing {
-                core.customCommandCoordinator.cancelCustomCommandEditing()
-                return true
-            }
-            if core.palette.mode == .eventEditor, !core.palette.isComposing {
-                core.calendarCoordinator.cancelEventEditing()
-                return true
-            }
-            if core.palette.mode == .quicklinkEditor, !core.palette.isComposing {
-                core.quicklinkCoordinator.cancelQuicklinkEditing()
-                return true
-            }
-            if core.palette.mode == .snippetEditor, !core.palette.isComposing {
-                core.snippetCoordinator.cancelSnippetEditing()
-                return true
-            }
-            if core.palette.mode == .totp, !core.palette.isComposing, core.totpStore.isFormActive {
-                core.totpStore.cancelActiveFlow()
-                return true
-            }
-            if core.palette.mode == .keesz, !core.palette.isComposing {
-                if core.keeSZService.isFormActive {
-                    core.keeSZService.cancelFormFlow()
-                    return true
-                }
-                if core.keeSZService.resumedEntry != nil {
-                    core.keeSZService.clearResumedEntry()
-                    return true
-                }
-            }
-            if core.palette.mode == .bitwarden, !core.palette.isComposing {
-                if core.bitwardenService.pendingReprompt != nil {
-                    core.bitwardenService.cancelReprompt()
-                    return true
-                }
-                if core.bitwardenService.isFormActive {
-                    core.bitwardenService.cancelForm()
-                    return true
-                }
-                if core.bitwardenService.resumedItem != nil {
-                    core.bitwardenService.clearResumedItem()
-                    return true
-                }
-            }
-            return false
+            self?.handleEscape() ?? false
         }
         panel.onToggleShortcut = { [weak self] event in
             guard let self else { return false }
@@ -720,6 +674,105 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         return panel
     }
 
+    /// Handles bare Escape before AppKit responders can swallow it, matching `RootPaletteView`.
+    private func handleEscape() -> Bool {
+        guard !core.palette.menuOpen, !core.palette.isControlListOpen, !core.palette.isComposing
+        else { return false }
+
+        switch core.palette.mode {
+        case .customCommandEditor:
+            core.customCommandCoordinator.cancelCustomCommandEditing()
+            return true
+        case .eventEditor:
+            core.calendarCoordinator.cancelEventEditing()
+            return true
+        case .quicklinkEditor:
+            core.quicklinkCoordinator.cancelQuicklinkEditing()
+            return true
+        case .snippetEditor:
+            core.snippetCoordinator.cancelSnippetEditing()
+            return true
+        case .systemsReaderSave:
+            if core.settings.escapeKeyBehavior == .navigateBackOrClose, core.palette.pop() {
+                return true
+            }
+            core.paletteCoordinator.hidePalette()
+            core.palette.noteEditingField(false)
+            if core.settings.escapeKeyBehavior == .closeAndPopToRoot {
+                core.paletteCoordinator.popToRootNow()
+            }
+            return true
+        case .totp where core.totpStore.isFormActive:
+            core.totpStore.cancelActiveFlow()
+            return true
+        case .keesz where core.keeSZService.isFormActive:
+            core.keeSZService.cancelFormFlow()
+            return true
+        case .keesz where core.keeSZService.resumedEntry != nil:
+            core.keeSZService.clearResumedEntry()
+            return true
+        case .bitwarden where core.bitwardenService.pendingReprompt != nil:
+            core.bitwardenService.cancelReprompt()
+            return true
+        case .bitwarden where core.bitwardenService.isFormActive:
+            core.bitwardenService.cancelForm()
+            return true
+        case .bitwarden where core.bitwardenService.resumedItem != nil:
+            core.bitwardenService.clearResumedItem()
+            return true
+        default:
+            break
+        }
+
+        let effectiveQuery =
+            (core.palette.mode == .bitwarden && !core.bitwardenService.isUnlocked)
+            || core.palette.mode.isNativeEditor
+            ? "" : core.palette.query
+        let canGoBack = core.palette.canGoBack
+            || (core.palette.mode == .snippets && core.palette.snippetFolderPath != nil)
+        let compactRootExpanded = core.settings.compactMode
+            && core.palette.mode == .launcher
+            && !core.paletteCoordinator.paletteIsCollapsed
+
+        switch PaletteEscapeAction.resolve(
+            menuOpen: false,
+            menuQuery: core.palette.menuQuery,
+            argumentFocused: false,
+            query: effectiveQuery,
+            mode: core.palette.mode,
+            canGoBack: canGoBack,
+            behavior: core.settings.escapeKeyBehavior,
+            compactRootExpanded: compactRootExpanded
+        ) {
+        case .clearMenuQuery, .closeMenu, .leaveArgumentField:
+            return false
+        case .clearQuery:
+            core.palette.query = ""
+            return true
+        case .exitExtensionScreen:
+            core.extensionCoordinator.exitExtensionScreen()
+            return true
+        case .goBack:
+            if core.palette.mode == .snippets, core.palette.popSnippetFolder() {
+                return true
+            }
+            if !core.palette.pop() {
+                core.paletteCoordinator.hidePalette()
+            }
+            return true
+        case .collapsePalette:
+            core.palette.query = ""
+            core.palette.forceExpanded = false
+            return true
+        case .hidePalette:
+            core.paletteCoordinator.hidePalette()
+            if core.settings.escapeKeyBehavior == .closeAndPopToRoot {
+                core.paletteCoordinator.popToRootNow()
+            }
+            return true
+        }
+    }
+
     /// Resize to the given state, top edge anchored; applied even while hidden.
     func applyCollapsed(_ collapsed: Bool) {
         guard let panel else { return }
@@ -733,7 +786,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         positionPanel(panel, collapsed: core.paletteCoordinator.paletteIsCollapsed)
     }
 
-    /// Re-apply forced dark appearance for presets like `fun us` and `Studio Dark`.
+    /// Re-apply forced dark appearance for dark-only presets like `Studio Dark`.
     func applyAppearance() {
         panel?.appearance = core.settings.appThemePreset.forcedAppearance
     }
