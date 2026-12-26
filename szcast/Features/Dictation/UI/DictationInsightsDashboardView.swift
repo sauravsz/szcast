@@ -120,9 +120,9 @@ struct DictationInsightsDashboardView: View {
     }
 
     var body: some View {
-        let _ = settings.appThemePreset
+        _ = settings.appThemePreset
         let vpStore = coordinator.voiceProfileStore
-        ScrollView(.vertical, showsIndicators: true) {
+        return ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: 16) {
                 headerBand
 
@@ -467,8 +467,8 @@ private struct RauschActionOrbButton: View {
     @State private var isHovered = false
 
     var body: some View {
-        let _ = themePreset
-        Button(action: action) {
+        _ = themePreset
+        return Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: copiedNotice ? "checkmark" : "square.and.arrow.up")
                     .dashboardJakartaFont(size: 10.5, weight: .bold)
@@ -524,7 +524,7 @@ private struct HoverableStatRow<Trailing: View>: View {
     let icon: String
     let iconColor: Color
     let label: String
-    var detail: String? = nil
+    var detail: String?
     @ViewBuilder var trailing: () -> Trailing
 
     @State private var isHovered = false
@@ -1126,7 +1126,11 @@ private struct CleanupImpactTileCard: View {
         .accessibilityLabel(String(localized: "Cleanup impact"))
         .accessibilityValue(
             String(
-                localized: "\(metrics.fixesCount) takes polished, \(metrics.fillerWordsPurged) fillers purged, \(metrics.wordsCorrected) edits"
+                localized:
+                    """
+                    \(metrics.fixesCount) takes polished, \(metrics.fillerWordsPurged) fillers purged, \
+                    \(metrics.wordsCorrected) edits
+                    """
             )
         )
     }
@@ -1166,7 +1170,12 @@ private struct SpeechCadenceSectionCard: View {
                                 Circle()
                                     .fill(DashboardPalette.rausch)
                                     .frame(width: 6, height: 6)
-                                Text("\(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) words across \(day.sessionCount) session\(day.sessionCount == 1 ? "" : "s")")
+                                Text(
+                                    """
+                                    \(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) words across \
+                                    \(day.sessionCount) session\(day.sessionCount == 1 ? "" : "s")
+                                    """
+                                )
                                     .dashboardJakartaFont(size: 11.5, weight: .semibold)
                                     .foregroundStyle(DashboardPalette.ink)
                                     .lineLimit(1)
@@ -1321,7 +1330,9 @@ private struct CadenceBarColumn: View {
 
             Text(day.dayLabel)
                 .dashboardJakartaFont(size: 9.5, weight: (isHovered || day.isToday) ? .bold : .medium)
-                .foregroundStyle(isHovered ? DashboardPalette.rausch : (day.isToday ? DashboardPalette.ink : DashboardPalette.muted))
+                .foregroundStyle(
+                    isHovered ? DashboardPalette.rausch : (day.isToday ? DashboardPalette.ink : DashboardPalette.muted)
+                )
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
@@ -1728,8 +1739,7 @@ struct DictationAppIconView: View {
         if let icon = AppIconCache.icon(for: bundleID) {
             Image(nsImage: icon)
                 .resizable()
-                .interpolation(.high)
-                .aspectRatio(contentMode: .fit)
+                .interpolation(.high).scaledToFit()
         } else {
             Image(systemName: Self.fallbackSymbol(for: fallbackName))
                 .dashboardJakartaFont(size: 12, weight: .medium)
@@ -1741,9 +1751,15 @@ struct DictationAppIconView: View {
         let lower = name.lowercased()
         if lower.contains("iterm") || lower.contains("terminal") || lower.contains("warp") { return "terminal.fill" }
         if lower.contains("xcode") || lower.contains("code") || lower.contains("cursor") { return "hammer.fill" }
-        if lower.contains("chrome") || lower.contains("safari") || lower.contains("arc") || lower.contains("brave") { return "globe" }
-        if lower.contains("slack") || lower.contains("discord") || lower.contains("message") { return "bubble.left.and.bubble.right.fill" }
-        if lower.contains("notes") || lower.contains("word") || lower.contains("doc") || lower.contains("obsidian") { return "doc.text.fill" }
+        if lower.contains("chrome") || lower.contains("safari") || lower.contains("arc") || lower.contains("brave") {
+            return "globe"
+        }
+        if lower.contains("slack") || lower.contains("discord") || lower.contains("message") {
+            return "bubble.left.and.bubble.right.fill"
+        }
+        if lower.contains("notes") || lower.contains("word") || lower.contains("doc") || lower.contains("obsidian") {
+            return "doc.text.fill"
+        }
         if lower.contains("mail") || lower.contains("outlook") { return "envelope.fill" }
         return "app.fill"
     }
@@ -1982,7 +1998,7 @@ struct DictationIntelligenceMetrics {
         let sortedDays = allDayCounts.keys.sorted()
         var longestStreak = 0
         var runStreak = 0
-        var prevDate: Date? = nil
+        var prevDate: Date?
         for d in sortedDays {
             if let prev = prevDate,
                let nextDay = calendar.date(byAdding: .day, value: 1, to: prev),

@@ -156,12 +156,20 @@ actor DictationS1Polisher {
         model: String = "s1-mini"
     ) async -> String {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return text }
-        let systemPrompt = "You are a precise voice-directed text editing assistant. Apply the user's spoken instruction to the provided text. Output ONLY the resulting edited text directly. Do not include introductory notes, conversational commentary, conversational filler, quotes, or markdown code block fences unless specifically requested by the instruction."
+        let systemPrompt =
+            """
+            You are a precise voice-directed text editing assistant. Apply the user's spoken instruction to the \
+            provided text. Output ONLY the resulting edited text directly. Do not include introductory notes, \
+            conversational commentary, conversational filler, quotes, or markdown code block fences unless \
+            specifically requested by the instruction.
+            """
         let userMessage = "Instruction: \(instruction)\n\nOriginal Text:\n\(text)"
         let wordCount = text.split(separator: " ").count + instruction.split(separator: " ").count
 
         if let customEndpoint = endpointURL {
-            let chatEndpoint = customEndpoint.path.hasSuffix("/v1/chat/completions") ? customEndpoint : customEndpoint.appendingPathComponent("v1/chat/completions")
+            let chatEndpoint =
+                customEndpoint.path.hasSuffix("/v1/chat/completions")
+                ? customEndpoint : customEndpoint.appendingPathComponent("v1/chat/completions")
             if let output = try? await sendChatRequest(
                 model: model,
                 systemPrompt: systemPrompt,

@@ -39,6 +39,7 @@ enum AIPreamble {
 
     /// Lightweight (~35 token) instruction when interactive artifact previews are enabled.
     static let artifacts = """
-        When generating standalone interactive UI, diagrams, charts, or visual mockups, output self-contained code inside a fenced ```html, ```svg, or ```mermaid block so szcast can render a live preview.
+        When generating standalone interactive UI, diagrams, charts, or visual mockups, output self-contained code \
+        inside a fenced ```html, ```svg, or ```mermaid block so szcast can render a live preview.
         """
 }

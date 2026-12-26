@@ -374,14 +374,18 @@ enum CommandID: String, CaseIterable, Sendable {
         case .cleanKeyboard: ["clean keyboard", "lock keyboard", "wipe keyboard", "clean"]
         case .keesz: ["keesz", "kdbx", "kdb", "password", "passwords", "credentials", "vault"]
         case .bitwarden: ["bitwarden", "vaultwarden", "bw", "password", "passwords", "credentials", "vault", "2fa"]
-        case .systemStats: ["stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"]
+        case .systemStats: [
+            "stats", "system stats", "cpu", "ram", "memory", "battery", "hardware", "disk", "activity monitor", "processes"
+        ]
         case .wrapped2026: ["wrapped", "wrapped 2026", "year in review", "recap", "annual", "wallpaper", "summary"]
         case .dictationInsights: ["insights", "wpm", "words per minute", "dictation insights", "dictation dashboard", "streak"]
         case .switchTranscriptionModel: [
             "switch model", "transcription model", "dictation model", "parakeet",
             "groq", "deepgram", "whisper", "model"
         ]
-        case .transcriptStudio: ["notetaker", "transcript", "transcript studio", "recordings", "diarization", "srt", "vtt", "dapt", "meeting notes"]
+        case .transcriptStudio: [
+            "notetaker", "transcript", "transcript studio", "recordings", "diarization", "srt", "vtt", "dapt", "meeting notes"
+        ]
         case .recordMeeting: ["record meeting", "notetaker", "meeting", "system audio"]
         case .transcribeMediaURL: ["youtube", "podcast", "apple podcasts", "url", "yt-dlp", "transcribe url"]
         case .showNotes: ["scratchpad", "notes", "notepad", "sticky note", "floating note"]

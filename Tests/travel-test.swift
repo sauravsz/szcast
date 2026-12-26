@@ -12,7 +12,9 @@ struct TravelTests {
 
         // Query Parsing Tests
         if let pair1 = service.parseTravelQuery(from: "time from Paris to Lyon") {
-            expect(pair1.origin.lowercased() == "paris" && pair1.destination.lowercased() == "lyon", "time from Paris to Lyon parsed")
+            expect(
+                pair1.origin.lowercased() == "paris" && pair1.destination.lowercased() == "lyon",
+                "time from Paris to Lyon parsed")
         } else {
             expect(false, "time from Paris to Lyon failed to parse")
         }
@@ -24,7 +26,9 @@ struct TravelTests {
         }
 
         if let pair3 = service.parseTravelQuery(from: "Paris to Lyon travel time") {
-            expect(pair3.origin.lowercased() == "paris" && pair3.destination.lowercased() == "lyon", "Paris to Lyon travel time parsed")
+            expect(
+                pair3.origin.lowercased() == "paris" && pair3.destination.lowercased() == "lyon",
+                "Paris to Lyon travel time parsed")
         } else {
             expect(false, "Paris to Lyon travel time failed to parse")
         }

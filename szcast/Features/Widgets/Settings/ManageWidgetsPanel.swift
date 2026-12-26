@@ -23,9 +23,9 @@ struct ManageWidgetsPanel: View {
     }
 
     var body: some View {
-        let _ = themePreset
+        _ = themePreset
 
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             previewSection
                 .padding(Theme.Spacing.xl)
 

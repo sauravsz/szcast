@@ -9,7 +9,9 @@ public enum WebSearchError: LocalizedError, Sendable {
     public var errorDescription: String? {
         switch self {
         case .unauthorized(let provider):
-            return String(localized: "\(provider) API key is invalid or unauthorized. Please verify your API key in Settings > AI.")
+            return String(
+                localized:
+                    "\(provider) API key is invalid or unauthorized. Please verify your API key in Settings > AI.")
         case .rateLimited(let provider):
             return String(localized: "\(provider) rate limit exceeded. Please wait a moment or upgrade your plan.")
         case .httpError(let provider, let code, let msg):
@@ -76,7 +78,10 @@ public struct WebSearchService: Sendable {
         request.httpMethod = "GET"
         request.timeoutInterval = 12
         request.setValue(
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+            """
+            Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 \
+            Safari/605.1.15
+            """,
             forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: request)
@@ -90,11 +95,19 @@ public struct WebSearchService: Sendable {
 
     static func parseDuckDuckGoHTML(_ html: String, limit: Int = 5) -> [WebSearchResult] {
         let linkPattern = #"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#
-        let snippetPattern = #"<a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>|<div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</div>"#
-        guard let linkRegex = try? NSRegularExpression(pattern: linkPattern, options: [.caseInsensitive, .dotMatchesLineSeparators]) else {
+        let snippetPattern =
+            #"""
+            <a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>|\#
+            <div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</div>
+            """#
+        guard
+            let linkRegex = try? NSRegularExpression(
+                pattern: linkPattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
+        else {
             return []
         }
-        let snippetRegex = try? NSRegularExpression(pattern: snippetPattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
+        let snippetRegex = try? NSRegularExpression(
+            pattern: snippetPattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
         let nsHTML = html as NSString
         let fullRange = NSRange(location: 0, length: nsHTML.length)
         let links = linkRegex.matches(in: html, range: fullRange)

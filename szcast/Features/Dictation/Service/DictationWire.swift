@@ -60,7 +60,7 @@ nonisolated enum DictationWire {
         var text = ""
         var words: [TranscriptWord] = []
         var segments: [TranscriptSegment] = []
-        var timings: DictationStageTimings? = nil
+        var timings: DictationStageTimings?
 
         init(
             id: UUID,

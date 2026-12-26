@@ -20,7 +20,13 @@ nonisolated enum FileIndexCrawler {
 
         func name(of entry: Entry) -> String {
             let start = Int(entry.nameStart)
-            return String(decoding: names[start..<start + Int(entry.nameLength)], as: UTF8.self)
+            let bytes = names[start..<start + Int(entry.nameLength)]
+            return bytes.withUnsafeBufferPointer { buffer in
+                guard let address = buffer.baseAddress, !buffer.isEmpty else { return "" }
+                return address.withMemoryRebound(to: CChar.self, capacity: buffer.count) {
+                    FileManager.default.string(withFileSystemRepresentation: $0, length: buffer.count)
+                }
+            }
         }
     }
 
@@ -118,9 +124,8 @@ nonisolated enum FileIndexCrawler {
             while let (folder, prior) = pending.popLast() {
                 list(folder, prior: prior, policy: policy) { entries, _, name in
                     for entry in entries {
-                        let child = Child(
-                            entry, name: String(decoding: name(entry), as: UTF8.self), parent: folder,
-                            policy: policy)
+                        guard let childName = String(validating: name(entry), as: UTF8.self) else { continue }
+                        let child = Child(entry, name: childName, parent: folder, policy: policy)
                         let childPath = FileIndexCrawler.path(folder, child.name)
                         found.append((childPath, child))
                         if child.isDirectory { pending.append((childPath, child.prior)) }

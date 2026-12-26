@@ -276,9 +276,13 @@ struct ClipboardLinkMetadata: Codable, Equatable, Sendable {
             for m in attrMatches {
                 let key = nsBody.substring(with: m.range(at: 1)).lowercased()
                 let valRange: NSRange
-                if m.range(at: 2).location != NSNotFound { valRange = m.range(at: 2) }
-                else if m.range(at: 3).location != NSNotFound { valRange = m.range(at: 3) }
-                else { valRange = m.range(at: 4) }
+                if m.range(at: 2).location != NSNotFound {
+                    valRange = m.range(at: 2)
+                } else if m.range(at: 3).location != NSNotFound {
+                    valRange = m.range(at: 3)
+                } else {
+                    valRange = m.range(at: 4)
+                }
                 if valRange.location != NSNotFound {
                     dict[key] = nsBody.substring(with: valRange)
                 }

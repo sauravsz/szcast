@@ -1,7 +1,8 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         clipboard, snippets, fileSearch, widgets, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
-        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp, duckDuckGoEmail, keesz, bitwarden, stats, systemsReader, extendedFeatures
+        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp,
+        duckDuckGoEmail, keesz, bitwarden, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 

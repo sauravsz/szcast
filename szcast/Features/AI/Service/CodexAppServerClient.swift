@@ -440,7 +440,7 @@ final class CodexAppServerClient {
     /// A process this client already replaced or stopped has nothing left to tear down.
     private func didExit(_ exited: UUID, status: Int32) {
         guard exited == processID else { return }
-        let detail = String(decoding: stderrBuffer, as: UTF8.self)
+        let detail = (String(bytes: stderrBuffer, encoding: .utf8) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let message = detail.isEmpty ? String(localized: "Codex exited with status \(status).") : detail
         onExit?(message)

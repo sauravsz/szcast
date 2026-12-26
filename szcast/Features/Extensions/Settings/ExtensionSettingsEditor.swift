@@ -23,9 +23,9 @@ private struct ExtensionSettingsEditorPanelSurface: ViewModifier {
     @Environment(\.paletteThemePreset) private var themePreset
 
     func body(content: Content) -> some View {
-        let _ = themePreset
+        _ = themePreset
         let shape = RoundedRectangle(cornerRadius: DashboardPalette.modalCornerRadius, style: .continuous)
-        content
+        return content
             .background(DashboardPalette.surfaceCard, in: shape)
             .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
             .tint(DashboardPalette.rausch)
@@ -75,9 +75,9 @@ private struct ExtensionSettingsEditorButtonBody: View {
     @State private var hovered = false
 
     var body: some View {
-        let _ = themePreset
+        _ = themePreset
         let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
-        configuration.label
+        return configuration.label
             .font(
                 DashboardFonts.font(
                     size: 14,

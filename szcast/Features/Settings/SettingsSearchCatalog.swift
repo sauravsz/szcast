@@ -474,15 +474,27 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Input device", keywords: ["microphone", "audio", "input"]),
         .init(.dictationOutput, "Media during dictation", keywords: ["audio", "pause", "mute", "duck", "music"]),
         .init(.dictationOutput, "Self-Learning Dictionary", keywords: ["word atlas", "auto-learn", "learned", "corrections"]),
-        .init(.dictationOutput, "Blocked words", keywords: ["blocked", "ignore", "never learn", "csv", "spreadsheet", "words", "word atlas"]),
+        .init(.dictationOutput, "Blocked words", keywords: [
+            "blocked", "ignore", "never learn", "csv", "spreadsheet", "words", "word atlas"
+        ]),
         .init(.dictationOutput, "Enable AI Polish (S1-mini)", keywords: ["s1", "polish", "clean", "normalize"]),
         .init(.dictationOutput, "Cleanup model", keywords: ["cleanup", "polish", "s1-mini", "groq", "byok", "local"]),
-        .init(.dictationOutput, "Screen context awareness", keywords: ["context", "window", "screen", "accessibility", "vocabulary", "word atlas"]),
+        .init(.dictationOutput, "Screen context awareness", keywords: [
+            "context", "window", "screen", "accessibility", "vocabulary", "word atlas"
+        ]),
         .init(.dictationOutput, "Screen OCR fallback", keywords: ["ocr", "vision", "screen recording", "context", "word atlas"]),
-        .init(.dictationOutput, "Mac word repository", keywords: ["repository", "learn", "apps", "files", "notes", "history", "word atlas"]),
-        .init(.dictationOutput, "Automatic Mac scan", keywords: ["automatic", "folders", "files", "mac", "word repository", "word atlas"]),
-        .init(.dictationOutput, "Priority folders", keywords: ["focus", "folders", "include", "word repository", "vocabulary", "word atlas"]),
-        .init(.dictationOutput, "Learn from Markdown files", keywords: ["markdown", "md", "obsidian", "vault", "notes", "word repository", "word atlas"]),
+        .init(.dictationOutput, "Mac word repository", keywords: [
+            "repository", "learn", "apps", "files", "notes", "history", "word atlas"
+        ]),
+        .init(.dictationOutput, "Automatic Mac scan", keywords: [
+            "automatic", "folders", "files", "mac", "word repository", "word atlas"
+        ]),
+        .init(.dictationOutput, "Priority folders", keywords: [
+            "focus", "folders", "include", "word repository", "vocabulary", "word atlas"
+        ]),
+        .init(.dictationOutput, "Learn from Markdown files", keywords: [
+            "markdown", "md", "obsidian", "vault", "notes", "word repository", "word atlas"
+        ]),
         .init(.dictationOutput, "Share spelling hints", keywords: ["vocabulary", "privacy", "cloud", "hints"]),
         .init(.dictationOutput, "Audio archive retention", keywords: ["history", "recordings", "m4a", "retention", "days"])
     ]
@@ -517,7 +529,9 @@ enum SettingsSearchCatalog {
         .init(.modelLibraryAIModels, "Default model", keywords: ["llm", "gpt", "claude", "grok", "ollama", "ai"]),
         .init(.modelLibraryAIModels, "Reasoning effort", keywords: ["thinking", "effort", "deepseek"]),
         .init(.modelLibraryAIModels, "Quick Actions model", keywords: ["quick actions", "llm", "override"]),
-        .init(.modelLibraryAIModels, "Dictation cleanup model", keywords: ["dictation", "cleanup", "polish", "s1-mini", "groq", "byok"])
+        .init(.modelLibraryAIModels, "Dictation cleanup model", keywords: [
+            "dictation", "cleanup", "polish", "s1-mini", "groq", "byok"
+        ])
     ]
 
     private static let notetaker: [SettingsSearchEntry] = [
@@ -538,7 +552,9 @@ enum SettingsSearchCatalog {
         .init(.notetakerAI, "Use fallback AI providers", keywords: ["groq", "openai", "anthropic", "gemini", "fallback"]),
         .init(.notetakerAI, "Default template", keywords: ["1-on-1", "standup", "discovery", "executive", "template"]),
         .init(.notetakerAI, "Summary synthesis style", keywords: ["autonomy", "strict", "balanced", "comprehensive"]),
-        .init(.notetakerImport, "Import transcripts & media", keywords: ["otter", "granola", "youtube", "podcast", "audio", "cli"]),
+        .init(.notetakerImport, "Import transcripts & media", keywords: [
+            "otter", "granola", "youtube", "podcast", "audio", "cli"
+        ]),
         .init(group: .notetakerCommands, "Commands", keywords: ["shortcut", "record", "notetaker"])
     ]
 
@@ -847,7 +863,9 @@ enum SettingsSearchCatalog {
     private static let displayTweaks: [SettingsSearchEntry] = [
         .init(
             pane: .displayTweaks,
-            keywords: ["gamma", "display", "monitor", "rgb", "shadows", "highlights", "blacks", "whites", "contrast", "brightness", "lut"]),
+            keywords: [
+                "gamma", "display", "monitor", "rgb", "shadows", "highlights", "blacks", "whites", "contrast", "brightness", "lut"
+            ]),
         .init(
             group: .displayTweaksGamma, "Hardware Gamma",
             keywords: ["gamma", "lut", "hardware", "curve", "calibration"])

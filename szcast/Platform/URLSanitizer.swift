@@ -130,7 +130,8 @@ public enum URLSanitizer: Sendable {
             }
         }
         let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-        let matches = detector?.matches(in: trimmed, options: [], range: NSRange(location: 0, length: (trimmed as NSString).length))
+        let matches = detector?.matches(
+            in: trimmed, options: [], range: NSRange(location: 0, length: (trimmed as NSString).length))
         if let match = matches?.first, let range = Range(match.range, in: trimmed) {
             return String(trimmed[range])
         }

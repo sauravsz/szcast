@@ -535,7 +535,11 @@ run systems-reader-test    Szcast/Features/SystemsReader/Model/*.swift Szcast/Fe
 run clean-keyboard-test    Szcast/Features/CleanKeyboard/Service/*.swift
 run -O keesz-test          Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/KeeSZ/Service/*.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/ProcessExit.swift
 run -O bitwarden-test      Szcast/Features/Bitwarden/Model/*.swift Szcast/Features/Bitwarden/Service/*.swift Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/TOTP/Model/TOTPCrypto.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/Backup/Service/Scrypt.swift Szcast/Features/Learning/Model/LearningModels.swift Szcast/Features/Learning/Model/SuffixQueryMatcher.swift Szcast/Features/Launcher/Model/SearchRelevance.swift Szcast/Features/AI/Model/AgentWorkspaceContext.swift Szcast/Features/AI/Model/ChatPrompt.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/AppPaths.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/ProcessExit.swift
-run stats-feature-test          Szcast/Features/Stats/Model/*.swift Szcast/Features/Stats/Service/*.swift Szcast/Features/Stats/UI/StatsMenuBarRenderer.swift Szcast/Platform/ProcessExit.swift
+run stats-feature-test     Szcast/Features/Stats/Model/*.swift Szcast/Features/Stats/Service/*.swift \
+                           Szcast/Features/Stats/UI/StatsMenuBarRenderer.swift Szcast/Platform/ProcessExit.swift \
+                           Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
+                           $L/LauncherRankingStore.swift $L/LauncherMatch.swift $L/SearchRelevance.swift \
+                           $L/ScriptRomanization.swift
 run screen-capture-test    Szcast/Features/ScreenCapture/Model/*.swift Szcast/Features/ScreenCapture/Service/*.swift Szcast/Features/Launcher/Model/CommandID.swift Szcast/Features/HotKeys/Model/HotKeyAction.swift Szcast/Features/SystemActions/Model/SystemAction.swift Szcast/Features/WindowManagement/Model/WindowCommand.swift Szcast/Features/Snippets/Model/Snippet.swift Szcast/Features/QuickActions/Model/BuiltInQuickAction.swift Szcast/Features/Quicklinks/Model/Quicklink.swift Szcast/Features/Quicklinks/Model/QuicklinkDestination.swift Szcast/Platform/LocalizedResource.swift
 run index calc-performance Szcast/Features/Calculator/Model/*.swift Szcast/Platform/URLSanitizer.swift
 run calendar-test          Szcast/Features/Calendar/Model/*.swift \
@@ -836,6 +840,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationCoordinator.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator+PostPaste.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator+Processing.swift \
+                           Szcast/Features/Dictation/Service/DictationCoordinator+Transcription.swift \
                            Szcast/Features/Dictation/Model/DictationVoiceProfile.swift \
                            Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift \
                            Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift \

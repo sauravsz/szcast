@@ -209,7 +209,13 @@ final class FileIndexSnapshot: @unchecked Sendable {
 
     func name(_ index: Int) -> UnsafeBufferPointer<UInt8> { name(id: Int(nameID[index])) }
 
-    func nameString(_ index: Int) -> String { String(decoding: name(index), as: UTF8.self) }
+    func nameString(_ index: Int) -> String {
+        let bytes = name(index)
+        guard let address = bytes.baseAddress, !bytes.isEmpty else { return "" }
+        return address.withMemoryRebound(to: CChar.self, capacity: bytes.count) {
+            FileManager.default.string(withFileSystemRepresentation: $0, length: bytes.count)
+        }
+    }
 
     func isDirectory(_ index: Int) -> Bool {
         directoryBits[index >> 6] & (1 << UInt64(index & 63)) != 0

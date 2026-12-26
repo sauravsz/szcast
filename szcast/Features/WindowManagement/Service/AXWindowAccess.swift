@@ -6,6 +6,11 @@ import AppKit
 /// Every `AXUIElement` call in the feature, so no two callers disagree on what a window is.
 @MainActor
 enum AXWindowAccess {
+    // The caller checks the CF type ID before the generic conditional cast.
+    private static func checkedElement<T>(_ value: CFTypeRef, as type: T.Type) -> T? {
+        value as? T
+    }
+
     /// A hung target must not stall main for the AX default. Per element, never inherited.
     static let messagingTimeout: Float = 1
     /// Slack when checking whether the app honoured the size we asked for.
@@ -220,9 +225,8 @@ enum AXWindowAccess {
             AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
             let value, CFGetTypeID(value) == AXValueGetTypeID()
         else { return nil }
-        // Type checked by CFGetTypeID above; `as?` on a CF type is a compile error.
 
-        let axValue = value as! AXValue
+        guard let axValue = checkedElement(value, as: AXValue.self) else { return nil }
         return AXValueGetType(axValue) == type ? axValue : nil
     }
 
@@ -232,9 +236,8 @@ enum AXWindowAccess {
             AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success,
             let value, CFGetTypeID(value) == AXUIElementGetTypeID()
         else { return nil }
-        // Type checked by CFGetTypeID above; `as?` on a CF type is a compile error.
 
-        return (value as! AXUIElement)
+        return checkedElement(value, as: AXUIElement.self)
     }
 
     static func string(_ element: AXUIElement, _ attribute: String) -> String? {

@@ -1,8 +1,8 @@
 import Foundation
 
 enum EmojiPrimaryAction: String, CaseIterable, Identifiable, Sendable {
-    case paste = "paste"
-    case copy = "copy"
+    case paste
+    case copy
 
     var id: String { rawValue }
 

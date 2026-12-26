@@ -405,7 +405,7 @@ enum CalcTokenizer {
         guard index < chars.count, chars[index] == "/" || chars[index].isWhitespace else { return nil }
         var currentPrefix = prefix
         var currentIdx = index
-        var bestMatch: (name: String, end: Int)? = nil
+        var bestMatch: (name: String, end: Int)?
 
         for _ in 0..<3 {
             guard currentIdx < chars.count, chars[currentIdx] == "/" || chars[currentIdx].isWhitespace else { break }

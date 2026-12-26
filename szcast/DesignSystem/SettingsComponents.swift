@@ -11,10 +11,10 @@ struct SettingsTabIcon: View {
     @Environment(\.paletteThemePreset) private var themePreset
 
     var body: some View {
-        let _ = themePreset
+        _ = themePreset
         let resolvedTint = tint ?? Theme.Colors.settingsAccent
         let scale = size / (Theme.Size.settingsSidebarGlyph + Theme.Spacing.xs * 2)
-        Image(systemName: SystemSymbolName.resolve(systemImage, isDark: colorScheme == .dark))
+        return Image(systemName: SystemSymbolName.resolve(systemImage, isDark: colorScheme == .dark))
             .resizable()
             .scaledToFit()
             .frame(
@@ -37,8 +37,8 @@ struct SettingsFeatureToggleLabel: View {
     let subtitle: LocalizedStringResource
 
     var body: some View {
-        let _ = settings.appThemePreset
-        HStack(spacing: Theme.Spacing.lg) {
+        _ = settings.appThemePreset
+        return HStack(spacing: Theme.Spacing.lg) {
             SettingsTabIcon(
                 systemImage: anchor.tab.systemImage, tint: Theme.Colors.settingsAccent,
                 size: Theme.Size.settingsRowIcon * 1.5)
@@ -613,8 +613,8 @@ struct DashboardBentoStatCard: View {
     @State private var isHovered = false
 
     var body: some View {
-        let _ = themePreset
-        Button(action: action) {
+        _ = themePreset
+        return Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
                     Text(eyebrow)
@@ -673,8 +673,8 @@ struct DashboardUnderlineTab: View {
     @State private var isHovered = false
 
     var body: some View {
-        let _ = themePreset
-        Button(action: action) {
+        _ = themePreset
+        return Button(action: action) {
             VStack(spacing: 8) {
                 Text(title)
                     .dashboardFont(size: 13, weight: isSelected ? .semibold : .medium)
@@ -700,8 +700,8 @@ struct SettingsInteractiveCard<Content: View>: View {
     @State private var isHovered = false
 
     var body: some View {
-        let _ = themePreset
-        content()
+        _ = themePreset
+        return content()
             .padding(14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(DashboardPalette.surfaceCard)
@@ -742,8 +742,8 @@ struct DashboardSecondaryPillButton<Label: View>: View {
     }
 
     var body: some View {
-        let _ = themePreset
-        Button(action: action) {
+        _ = themePreset
+        return Button(action: action) {
             label()
                 .dashboardFont(size: 12, weight: .medium)
                 .foregroundStyle(disabled ? DashboardPalette.muted : DashboardPalette.ink)
@@ -782,8 +782,8 @@ struct DashboardPrimaryPillButton<Label: View>: View {
     }
 
     var body: some View {
-        let _ = themePreset
-        Button(action: action) {
+        _ = themePreset
+        return Button(action: action) {
             label()
                 .dashboardFont(size: 12, weight: .semibold)
                 .foregroundStyle(DashboardPalette.onAccent)
@@ -820,8 +820,8 @@ struct DashboardCircleIconButton: View {
     @State private var isHovered = false
 
     var body: some View {
-        let _ = themePreset
-        Button(action: action) {
+        _ = themePreset
+        return Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(disabled ? DashboardPalette.muted : (tint ?? DashboardPalette.ink))
@@ -855,8 +855,8 @@ struct DashboardStatusBadge: View {
     let style: Style
 
     var body: some View {
-        let _ = themePreset
-        Text(text)
+        _ = themePreset
+        return Text(text)
             .dashboardFont(size: 10, weight: .semibold)
             .foregroundStyle(foreground)
             .padding(.horizontal, 8)
@@ -941,8 +941,8 @@ struct DashboardSearchPill<Accessory: View>: View {
     @Environment(\.paletteThemePreset) private var themePreset
 
     var body: some View {
-        let _ = themePreset
-        HStack(spacing: 10) {
+        _ = themePreset
+        return HStack(spacing: 10) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(DashboardPalette.muted)
@@ -1001,8 +1001,8 @@ struct DashboardToggleRow<Title: View>: View {
     }
 
     var body: some View {
-        let _ = themePreset
-        HStack(alignment: .center, spacing: 12) {
+        _ = themePreset
+        return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 title()
                     .dashboardFont(size: 13, weight: .medium)
@@ -1046,8 +1046,8 @@ struct DashboardDivider: View {
     @Environment(\.paletteThemePreset) private var themePreset
 
     var body: some View {
-        let _ = themePreset
-        Rectangle()
+        _ = themePreset
+        return Rectangle()
             .fill(DashboardPalette.hairlineSoft)
             .frame(height: 1)
     }
@@ -1062,8 +1062,8 @@ struct DashboardSettingsPage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let _ = themePreset
-        ScrollView(.vertical, showsIndicators: true) {
+        _ = themePreset
+        return ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: spacing) {
                 content()
             }
@@ -1110,8 +1110,8 @@ struct DashboardPageHeader<Trailing: View>: View {
     }
 
     var body: some View {
-        let _ = themePreset
-        HStack(alignment: .center, spacing: 12) {
+        _ = themePreset
+        return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 8) {
                     Text(title)
@@ -1156,8 +1156,8 @@ struct DashboardSettingsCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let _ = themePreset
-        VStack(alignment: .leading, spacing: 10) {
+        _ = themePreset
+        return VStack(alignment: .leading, spacing: 10) {
             if let anchor {
                 DashboardAnchorHeader(anchor: anchor, trailingText: trailingText)
             } else if let title {
@@ -1201,7 +1201,11 @@ struct DashboardFeatureSwitchCard: View {
     var footer: LocalizedStringResource?
 
     var body: some View {
-        let _ = themePreset
+        _ = themePreset
+        return anchoredContent
+    }
+
+    @ViewBuilder private var anchoredContent: some View {
         if showsHeader {
             cardContent
         } else {
@@ -1278,8 +1282,8 @@ struct LauncherCategorySwitchCard: View {
     @Binding var showsInLauncher: Bool
 
     var body: some View {
-        let _ = themePreset
-        DashboardSettingsCard(
+        _ = themePreset
+        return DashboardSettingsCard(
             anchor: anchor,
             trailingText: showsInLauncher ? String(localized: "Shown") : String(localized: "Hidden")
         ) {
@@ -1368,10 +1372,10 @@ private struct DashboardButtonBody: View {
     @State private var isHovered = false
 
     var body: some View {
-        let _ = themePreset
+        _ = themePreset
         let height: CGFloat = compact ? 28 : (fillsWidth ? 38 : 34)
         let horizontalPadding: CGFloat = kind == .tertiaryLink ? 4 : (compact ? 12 : 16)
-        configuration.label
+        return configuration.label
             .font(
                 DashboardFonts.font(
                     size: compact ? 12 : (fillsWidth ? 14 : 13),
@@ -1519,9 +1523,9 @@ private struct DashboardTextInputModifier: ViewModifier {
     let height: CGFloat
 
     func body(content: Content) -> some View {
-        let _ = themePreset
+        _ = themePreset
         let shape = RoundedRectangle(cornerRadius: DashboardPalette.controlCornerRadius, style: .continuous)
-        content
+        return content
             .textFieldStyle(.plain)
             .focusEffectDisabled()
             .padding(.horizontal, 12)

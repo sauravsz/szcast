@@ -1367,23 +1367,43 @@ final class AppSettings {
             savedReaderLocation.flatMap { SystemsReaderSaveLocation(rawValue: $0)?.rawValue }
             ?? SystemsReaderSaveLocation.inbox.rawValue
         cleanKeyboardEnabled = defaults.bool(forKey: Key.cleanKeyboardEnabled.rawValue)
-        statsEnabled = defaults.object(forKey: Key.statsEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsEnabled.rawValue)
-        statsCPUEnabled = defaults.object(forKey: Key.statsCPUEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsCPUEnabled.rawValue)
-        statsRAMEnabled = defaults.object(forKey: Key.statsRAMEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsRAMEnabled.rawValue)
-        statsDiskEnabled = defaults.object(forKey: Key.statsDiskEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsDiskEnabled.rawValue)
-        statsBatteryEnabled = defaults.object(forKey: Key.statsBatteryEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsBatteryEnabled.rawValue)
-        statsNetworkEnabled = defaults.object(forKey: Key.statsNetworkEnabled.rawValue) == nil || defaults.bool(forKey: Key.statsNetworkEnabled.rawValue)
-        statsCPUMenuBar = defaults.object(forKey: Key.statsCPUMenuBar.rawValue) == nil || defaults.bool(forKey: Key.statsCPUMenuBar.rawValue)
-        statsRAMMenuBar = defaults.object(forKey: Key.statsRAMMenuBar.rawValue) == nil || defaults.bool(forKey: Key.statsRAMMenuBar.rawValue)
+        statsEnabled =
+            defaults.object(forKey: Key.statsEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.statsEnabled.rawValue)
+        statsCPUEnabled =
+            defaults.object(forKey: Key.statsCPUEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.statsCPUEnabled.rawValue)
+        statsRAMEnabled =
+            defaults.object(forKey: Key.statsRAMEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.statsRAMEnabled.rawValue)
+        statsDiskEnabled =
+            defaults.object(forKey: Key.statsDiskEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.statsDiskEnabled.rawValue)
+        statsBatteryEnabled =
+            defaults.object(forKey: Key.statsBatteryEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.statsBatteryEnabled.rawValue)
+        statsNetworkEnabled =
+            defaults.object(forKey: Key.statsNetworkEnabled.rawValue) == nil
+            || defaults.bool(forKey: Key.statsNetworkEnabled.rawValue)
+        statsCPUMenuBar =
+            defaults.object(forKey: Key.statsCPUMenuBar.rawValue) == nil
+            || defaults.bool(forKey: Key.statsCPUMenuBar.rawValue)
+        statsRAMMenuBar =
+            defaults.object(forKey: Key.statsRAMMenuBar.rawValue) == nil
+            || defaults.bool(forKey: Key.statsRAMMenuBar.rawValue)
         statsDiskMenuBar = defaults.bool(forKey: Key.statsDiskMenuBar.rawValue)
         statsBatteryMenuBar = defaults.bool(forKey: Key.statsBatteryMenuBar.rawValue)
-        statsNetworkMenuBar = defaults.object(forKey: Key.statsNetworkMenuBar.rawValue) == nil || defaults.bool(forKey: Key.statsNetworkMenuBar.rawValue)
+        statsNetworkMenuBar =
+            defaults.object(forKey: Key.statsNetworkMenuBar.rawValue) == nil
+            || defaults.bool(forKey: Key.statsNetworkMenuBar.rawValue)
         if defaults.object(forKey: Key.statsMenuBarSpacing.rawValue) != nil {
             statsMenuBarSpacing = min(max(defaults.double(forKey: Key.statsMenuBarSpacing.rawValue).rounded(), 0), 12)
         } else {
             statsMenuBarSpacing = 4
         }
-        statsRefreshInterval = defaults.double(forKey: Key.statsRefreshInterval.rawValue) > 0 ? defaults.double(forKey: Key.statsRefreshInterval.rawValue) : 1.0
+        statsRefreshInterval =
+            defaults.double(forKey: Key.statsRefreshInterval.rawValue) > 0
+            ? defaults.double(forKey: Key.statsRefreshInterval.rawValue) : 1.0
 
         // Every feature switch defaults on, so absence has to outrank a stored `false`.
         // `defaults.object(forKey:) == nil` is how each one tells "never set" from "set to off".
@@ -1616,7 +1636,8 @@ final class AppSettings {
             defaults.string(forKey: Key.dictationLocalTextModel.rawValue)
             .flatMap(DictationTextModel.init(rawValue:)) ?? .s1Mini
         let savedStt = defaults.string(forKey: Key.dictationGroqTranscriptionModel.rawValue)
-        dictationGroqTranscriptionModel = (savedStt == "whisper-large-v3" || savedStt == nil) ? "whisper-large-v3-turbo" : savedStt!
+        dictationGroqTranscriptionModel =
+            (savedStt == "whisper-large-v3" || savedStt == nil) ? "whisper-large-v3-turbo" : savedStt!
         let savedDeepgram = defaults.string(forKey: Key.dictationDeepgramModel.rawValue)
         dictationDeepgramModel = (savedDeepgram?.isEmpty == false) ? savedDeepgram! : "nova-3"
 
@@ -1713,15 +1734,31 @@ final class AppSettings {
         displayTweaksEnabled = isTweaksEnabled
         displayTweaksDisplayID = UInt32(defaults.integer(forKey: Key.displayTweaksDisplayID.rawValue))
         let hasMigratedDisplayTweaks = defaults.bool(forKey: Key.displayTweaksV1Migrated.rawValue)
-        let rawRed = defaults.object(forKey: Key.displayTweaksRed.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksRed.rawValue)
-        let rawGreen = defaults.object(forKey: Key.displayTweaksGreen.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksGreen.rawValue)
-        let rawBlue = defaults.object(forKey: Key.displayTweaksBlue.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksBlue.rawValue)
+        let rawRed =
+            defaults.object(forKey: Key.displayTweaksRed.rawValue) == nil
+            ? 50.0 : defaults.double(forKey: Key.displayTweaksRed.rawValue)
+        let rawGreen =
+            defaults.object(forKey: Key.displayTweaksGreen.rawValue) == nil
+            ? 50.0 : defaults.double(forKey: Key.displayTweaksGreen.rawValue)
+        let rawBlue =
+            defaults.object(forKey: Key.displayTweaksBlue.rawValue) == nil
+            ? 50.0 : defaults.double(forKey: Key.displayTweaksBlue.rawValue)
         let rawBlacks = defaults.double(forKey: Key.displayTweaksBlacks.rawValue)
-        let rawShadows = defaults.object(forKey: Key.displayTweaksShadows.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksShadows.rawValue)
-        let rawHighlights = defaults.object(forKey: Key.displayTweaksHighlights.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksHighlights.rawValue)
-        let rawWhites = defaults.object(forKey: Key.displayTweaksWhites.rawValue) == nil ? 100.0 : defaults.double(forKey: Key.displayTweaksWhites.rawValue)
-        let rawContrast = defaults.object(forKey: Key.displayTweaksContrast.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksContrast.rawValue)
-        let rawBrightness = defaults.object(forKey: Key.displayTweaksBrightness.rawValue) == nil ? 50.0 : defaults.double(forKey: Key.displayTweaksBrightness.rawValue)
+        let rawShadows =
+            defaults.object(forKey: Key.displayTweaksShadows.rawValue) == nil
+            ? 50.0 : defaults.double(forKey: Key.displayTweaksShadows.rawValue)
+        let rawHighlights =
+            defaults.object(forKey: Key.displayTweaksHighlights.rawValue) == nil
+            ? 50.0 : defaults.double(forKey: Key.displayTweaksHighlights.rawValue)
+        let rawWhites =
+            defaults.object(forKey: Key.displayTweaksWhites.rawValue) == nil
+            ? 100.0 : defaults.double(forKey: Key.displayTweaksWhites.rawValue)
+        let rawContrast =
+            defaults.object(forKey: Key.displayTweaksContrast.rawValue) == nil
+            ? 50.0 : defaults.double(forKey: Key.displayTweaksContrast.rawValue)
+        let rawBrightness =
+            defaults.object(forKey: Key.displayTweaksBrightness.rawValue) == nil
+            ? 50.0 : defaults.double(forKey: Key.displayTweaksBrightness.rawValue)
         if hasMigratedDisplayTweaks {
             displayTweaksRed = rawRed
             displayTweaksGreen = rawGreen
@@ -1769,7 +1806,8 @@ final class AppSettings {
             displayTweaksGammaSet = decoded
         } else {
             let preset = DisplayTweaksPreset(rawValue: savedPreset) ?? .gammaControl
-            displayTweaksGammaSet = DisplayTweaksService.GammaSetData.make(for: preset == .neutral && isTweaksEnabled ? .gammaControl : preset)
+            displayTweaksGammaSet = DisplayTweaksService.GammaSetData.make(
+                for: preset == .neutral && isTweaksEnabled ? .gammaControl : preset)
         }
         notesRendersMarkdown =
             defaults.object(forKey: Key.notesRendersMarkdown.rawValue) == nil
@@ -1841,7 +1879,8 @@ final class AppSettings {
             MenuBarEvents(rawValue: defaults.integer(forKey: Key.menuBarEvents.rawValue)) ?? .today
         calendarMenuBarDisplay =
             defaults.object(forKey: Key.calendarMenuBarDisplay.rawValue) != nil
-                ? (CalendarMenuBarDisplay(rawValue: defaults.integer(forKey: Key.calendarMenuBarDisplay.rawValue)) ?? .meetingTitle)
+            ? (CalendarMenuBarDisplay(rawValue: defaults.integer(forKey: Key.calendarMenuBarDisplay.rawValue))
+                ?? .meetingTitle)
                 : .meetingTitle
         menuBarLinkedEventsOnly =
             defaults.object(forKey: Key.menuBarLinkedEventsOnly.rawValue) == nil

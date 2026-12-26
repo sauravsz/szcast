@@ -36,7 +36,12 @@ public struct MeetingNote: Identifiable, Codable, Equatable, Sendable {
         let formatter = DateFormatter()
         formatter.dateStyle = .medium
         formatter.timeStyle = .short
-        lines.append("*Recorded on \(formatter.string(from: date)) · Duration: \(Int(duration / 60))m \(Int(duration.truncatingRemainder(dividingBy: 60)))s*")
+        lines.append(
+            """
+            *Recorded on \(formatter.string(from: date)) · Duration: \(Int(duration / 60))m \
+            \(Int(duration.truncatingRemainder(dividingBy: 60)))s*
+            """
+        )
         lines.append("")
 
         if !summary.isEmpty {

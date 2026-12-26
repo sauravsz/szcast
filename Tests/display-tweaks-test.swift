@@ -33,14 +33,14 @@ struct DisplayTweaksTests {
 
     static func testGammaSetCodableAndPresets() {
         let gc = DisplayTweaksService.GammaSetData.make(for: .gammaControl)
-        expect(abs(gc.masterBlack - 0.05) < 0.001, "gc masterBlack is 0.05")
-        expect(abs(gc.masterWhite - 0.89) < 0.001, "gc masterWhite is 0.89")
+        expect(abs(gc.globalBlack - 0.05) < 0.001, "gc globalBlack is 0.05")
+        expect(abs(gc.globalWhite - 0.89) < 0.001, "gc globalWhite is 0.89")
         expect(abs(gc.blackPointR - 0.05) < 0.001, "gc blackPointR is 0.05")
         expect(abs(gc.whitePointR - 0.89) < 0.001, "gc whitePointR is 0.89")
 
         let neutral = DisplayTweaksService.GammaSetData.make(for: .neutral)
-        expect(abs(neutral.masterBlack - 0.0) < 0.001, "neutral masterBlack is 0.0")
-        expect(abs(neutral.masterWhite - 1.0) < 0.001, "neutral masterWhite is 1.0")
+        expect(abs(neutral.globalBlack - 0.0) < 0.001, "neutral globalBlack is 0.0")
+        expect(abs(neutral.globalWhite - 1.0) < 0.001, "neutral globalWhite is 1.0")
 
         guard let encoded = try? JSONEncoder().encode(gc),
               let decoded = try? JSONDecoder().decode(DisplayTweaksService.GammaSetData.self, from: encoded) else {
@@ -48,23 +48,32 @@ struct DisplayTweaksTests {
             return
         }
         expect(decoded == gc, "round-trip JSON encoding preserves GammaSetData")
+        let fields = try? JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+        expect(fields?["masterBlack"] as? Double == gc.globalBlack, "preserves black point key")
+        expect(fields?["masterWhite"] as? Double == gc.globalWhite, "preserves white point key")
+        expect(fields?["masterMiddle"] as? Double == gc.globalMiddle, "preserves midpoint key")
 
         var custom = DisplayTweaksService.GammaSetData()
-        custom.masterBlack = 0.12
-        custom.masterWhite = 0.85
+        custom.globalBlack = 0.12
+        custom.globalWhite = 0.85
         custom.updateResolvedPoints()
-        expect(abs(custom.blackPointR - 0.12) < 0.001, "updateResolvedPoints resolves masterBlack")
-        expect(abs(custom.whitePointR - 0.85) < 0.001, "updateResolvedPoints resolves masterWhite")
+        expect(abs(custom.blackPointR - 0.12) < 0.001, "updateResolvedPoints resolves globalBlack")
+        expect(abs(custom.whitePointR - 0.85) < 0.001, "updateResolvedPoints resolves globalWhite")
     }
 
     static func testGammaSetParsing() {
-        let testPath = "/Users/sz/Downloads/Untitled.gammaset"
-        if FileManager.default.fileExists(atPath: testPath) {
-            let data = DisplayTweaksService.GammaSetData.parse(from: URL(fileURLWithPath: testPath))
-            expect(data != nil, "parses Untitled.gammaset plist")
-            expect(abs((data?.masterBlack ?? 0) - 0.05) < 0.001, "master black is 0.05")
-            expect(abs((data?.masterWhite ?? 0) - 0.89) < 0.001, "master white is 0.89")
-            expect(abs((data?.masterMiddle ?? 0) - 1.0) < 0.001, "master middle is 1.0")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gammaset")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let fields = ["v4-MasterBlack": 0.12, "v4-MasterWhite": 0.91, "v4-MasterMiddle": 1.25]
+        do {
+            let bytes = try PropertyListSerialization.data(fromPropertyList: fields, format: .xml, options: 0)
+            try bytes.write(to: url)
+            let data = DisplayTweaksService.GammaSetData.parse(from: url)
+            expect(data?.globalBlack == 0.12, "imports black point")
+            expect(data?.globalWhite == 0.91, "imports white point")
+            expect(data?.globalMiddle == 1.25, "imports midpoint")
+        } catch {
+            expect(false, "Could not create GammaSet fixture: \(error)")
         }
     }
 
@@ -80,7 +89,9 @@ struct DisplayTweaksTests {
         let neutral = DisplayTweaksPreset.neutral.values
         expect(neutral.red == 1.0 && neutral.green == 1.0 && neutral.blue == 1.0, "neutral has unit gain")
         expect(neutral.blacks == 0.0 && neutral.shadows == 0.0 && neutral.highlights == 0.0, "neutral has zero tonal offsets")
-        expect(neutral.whites == 0.0 && neutral.contrast == 0.0 && neutral.brightness == 0.0, "neutral has zero curve adjustments")
+        expect(
+            neutral.whites == 0.0 && neutral.contrast == 0.0 && neutral.brightness == 0.0,
+            "neutral has zero curve adjustments")
 
         let gammaControl = DisplayTweaksPreset.gammaControl.values
         expect(gammaControl.blacks == 0.05, "gamma control has 0.05 black point")

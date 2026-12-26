@@ -145,7 +145,8 @@ enum DictationModelDownloader {
     }
 
     private static func manifest(
-        repository: String, revision: String, components: Set<String>, token: String? = nil, baseURL: URL, using session: URLSession
+        repository: String, revision: String, components: Set<String>, token: String? = nil, baseURL: URL,
+        using session: URLSession
     ) async throws -> [(File, URL)] {
         let tree = baseURL.appending(path: "api/models/\(repository)/tree/\(revision)")
             .appending(queryItems: [URLQueryItem(name: "recursive", value: "true")])

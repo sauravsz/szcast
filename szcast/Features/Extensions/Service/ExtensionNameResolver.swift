@@ -26,8 +26,9 @@ enum ExtensionNameResolver {
                 nil, 0, NI_NUMERICHOST) == 0
             {
                 let digits = text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
-                let address = String(decoding: digits, as: UTF8.self)
-                if !found.contains(address) { found.append(address) }
+                if let address = String(bytes: digits, encoding: .utf8), !found.contains(address) {
+                    found.append(address)
+                }
             }
             entry = current.pointee.ai_next
         }

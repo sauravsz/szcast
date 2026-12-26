@@ -22,7 +22,7 @@ struct WidgetRowView: View {
     let onSetPage: (String, Int) -> Void
     let onConfigureSlot: (WidgetSlot) -> Void
     let onShowError: (String, String) -> Void
-    var onRightClickSlot: ((Int) -> Void)? = nil
+    var onRightClickSlot: ((Int) -> Void)?
 
     @State private var draggedSlotID: String?
     @State private var dragStartSpans: (leftID: String, leftSpan: Double, rightSpan: Double)?

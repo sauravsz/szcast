@@ -63,7 +63,8 @@ enum DictationVoiceNarrator {
         Top workflow apps: \(apps)
         Typical topics from local dictations: \(topics)
         Average speed: \(signals.averageWPM) WPM across \(signals.totalSessions) sessions
-        Write voice_blurb summarizing how they use their voice across these topics/style, and peak_blurb describing what happens around \(signals.peakTimeDisplay) in \(peakApp).
+        Write voice_blurb summarizing how they use their voice across these topics/style, and peak_blurb describing \
+        what happens around \(signals.peakTimeDisplay) in \(peakApp).
         """
     }
 
@@ -179,7 +180,11 @@ enum DictationVoiceNarrator {
 
             let focusVerb: String
             if isTerminalOrIDE {
-                focusVerb = "dive deep into technical problem-solving inside \(appDisplay), tackling builds, commands, and tricky configs."
+                focusVerb =
+                    """
+                    dive deep into technical problem-solving inside \(appDisplay), tackling builds, commands, and \
+                    tricky configs.
+                    """
             } else if isNotes {
                 focusVerb = "organize research and structure ideas inside \(appDisplay) while your thoughts are clearest."
             } else if isChat {

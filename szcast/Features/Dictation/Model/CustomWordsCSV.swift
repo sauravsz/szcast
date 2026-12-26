@@ -137,7 +137,8 @@ enum CustomWordsCSV {
                 }
             } else if !rawWord.isEmpty {
                 let extraAliases = (headerMapping == nil && record.fields.count > 2)
-                    ? record.fields.dropFirst(1).map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                    ? record.fields.dropFirst(1).map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        .filter { !$0.isEmpty }
                     : []
                 collected.append(ParsedWordRow(canonical: rawWord, aliases: extraAliases, category: category))
             } else if !rawReplacement.isEmpty {
@@ -155,8 +156,14 @@ enum CustomWordsCSV {
         let line = String(firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !line.isEmpty, !line.hasPrefix("{"), !line.hasPrefix("[") else { return false }
         if line.contains("->") || line.contains(":") { return false }
-        let commaFields = (try? scanRecords(in: line, delimiter: ","))?.first?.fields.map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? []
-        let semiFields = (try? scanRecords(in: line, delimiter: ";"))?.first?.fields.map { $0.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() } ?? []
+        let commaFields =
+            (try? scanRecords(in: line, delimiter: ","))?.first?.fields.map {
+                $0.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            } ?? []
+        let semiFields =
+            (try? scanRecords(in: line, delimiter: ";"))?.first?.fields.map {
+                $0.value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            } ?? []
         return isRecognizedHeaderCells(commaFields) || isRecognizedHeaderCells(semiFields)
     }
 

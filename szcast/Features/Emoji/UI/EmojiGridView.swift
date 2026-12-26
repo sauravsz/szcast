@@ -211,7 +211,7 @@ struct EmojiGridView: View {
     let selection: Int
     let tone: EmojiSkinTone
     let columns: EmojiGridColumns
-    var browseKey: EmojiGrid.BrowseKey? = nil
+    var browseKey: EmojiGrid.BrowseKey?
     /// The pending scroll request; mouse selection leaves it untouched.
     let scroll: ScrollIntent
     let onSelect: (Int) -> Void

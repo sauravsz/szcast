@@ -260,7 +260,8 @@ enum AccessibilityText {
             : nil
 
         var countRef: CFTypeRef?
-        let numberOfCharacters = (AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &countRef) == .success)
+        let numberOfCharacters =
+            (AXUIElementCopyAttributeValue(element, kAXNumberOfCharactersAttribute as CFString, &countRef) == .success)
             ? (countRef as? NSNumber)?.intValue
             : nil
 

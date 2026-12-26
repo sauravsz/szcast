@@ -28,10 +28,6 @@ struct NoteDocument: Sendable, Equatable {
 /// Content digest of a note file on disk (SHA-256), distinguishing edits even when size and mtime match.
 struct NoteRevision: Hashable, Sendable {
     let sha256: Data
-
-    init(sha256: Data) {
-        self.sha256 = sha256
-    }
 }
 
 /// Unresolved mismatch between the active local draft and the file on disk.

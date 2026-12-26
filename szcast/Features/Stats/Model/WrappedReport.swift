@@ -149,8 +149,7 @@ struct WrappedReport: Equatable, Sendable {
                     share: Double(words) / Double(maxAppWords))
             }
 
-        let scoredLauncher: [(key: String, title: String, score: Double)] = launcherVisits.compactMap {
-            key, visit in
+        let scoredLauncher: [(key: String, title: String, score: Double)] = launcherVisits.compactMap { key, visit in
             guard calendar.component(.year, from: visit.openedAt) == year else { return nil }
             let score = LauncherRankingStore.frecency(anchor: visit.anchor, at: now)
             let resolved = launcherNames[key] ?? fallbackName(for: key)

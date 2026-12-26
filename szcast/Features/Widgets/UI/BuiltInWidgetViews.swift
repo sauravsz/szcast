@@ -18,8 +18,8 @@ struct BuiltInWidgetCardView: View {
     let isSelected: Bool
     let showSlotBadge: Bool
     let showItemBadges: Bool
-    var bottomLeadingRadius: CGFloat? = nil
-    var bottomTrailingRadius: CGFloat? = nil
+    var bottomLeadingRadius: CGFloat?
+    var bottomTrailingRadius: CGFloat?
     let onSetPage: (Int) -> Void
     let onConfigure: () -> Void
     let onActivateBuiltIn: () -> Void
@@ -86,7 +86,10 @@ struct BuiltInWidgetCardView: View {
                             .foregroundStyle(Theme.Colors.textSecondary)
                             .lineLimit(1)
                         Text(
-                            "H:\(formattedTemperature(weather.highTemp, fahrenheit: weather.isFahrenheit))  L:\(formattedTemperature(weather.lowTemp, fahrenheit: weather.isFahrenheit))"
+                            """
+                            H:\(formattedTemperature(weather.highTemp, fahrenheit: weather.isFahrenheit))  L:\
+                            \(formattedTemperature(weather.lowTemp, fahrenheit: weather.isFahrenheit))
+                            """
                         )
                         .font(.system(size: metrics.scaled(10)).monospacedDigit())
                         .foregroundStyle(Theme.Colors.textTertiary)
@@ -344,8 +347,7 @@ struct BuiltInWidgetCardView: View {
     private func nowPlayingArtwork(track: NowPlayingTrack) -> some View {
         if let data = track.artworkData, let image = NSImage(data: data) {
             Image(nsImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
+                .resizable().scaledToFill()
                 .frame(width: metrics.scaled(36), height: metrics.scaled(36))
                 .clipShape(RoundedRectangle(cornerRadius: metrics.radius.thumbnail, style: .continuous))
         } else {

@@ -63,6 +63,9 @@ public struct FlightResult: Equatable, Sendable {
     }
 
     public var summaryText: String {
-        "\(flightNumber) (\(airlineName)): \(departureAirport) → \(arrivalAirport), \(status.rawValue) (\(statusDetail ?? departureTime))"
+        """
+        \(flightNumber) (\(airlineName)): \(departureAirport) → \(arrivalAirport), \(status.rawValue) \
+        (\(statusDetail ?? departureTime))
+        """
     }
 }

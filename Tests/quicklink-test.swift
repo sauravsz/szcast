@@ -730,7 +730,11 @@ struct QuicklinkTests {
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
         if task.terminationStatus != 0 { fail("sqlite3 failed: \(sql.prefix(60))") }
-        return Set(String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init))
+        guard let output = String(data: data, encoding: .utf8) else {
+            fail("Invalid sqlite3 output")
+            return []
+        }
+        return Set(output.split(separator: "\n").map(String.init))
     }
 
     static func expect(_ condition: Bool, _ label: String) {

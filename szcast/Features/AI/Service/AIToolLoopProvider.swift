@@ -122,8 +122,10 @@ struct AIToolLoopProvider: AIProvider {
         let utf8 = result.content.utf8
         spent += min(utf8.count, allowance)
         guard utf8.count > allowance else { return result }
-        // A cut can land mid-scalar; `String(decoding:)` turns the remainder into a replacement.
-        let content = String(decoding: Array(utf8.prefix(allowance)), as: UTF8.self)
+        // Back up to the last full scalar so the truncated result still fits its byte budget.
+        var end = utf8.index(utf8.startIndex, offsetBy: allowance)
+        while end > utf8.startIndex, utf8[end] & 0xC0 == 0x80 { utf8.formIndex(before: &end) }
+        let content = String(validating: utf8[..<end], as: UTF8.self) ?? ""
         return AIToolResult(
             callID: result.callID, content: content + "\n…truncated.", isError: result.isError)
     }

@@ -57,6 +57,9 @@ public struct WeatherResult: Equatable, Sendable {
     }
 
     public var summaryText: String {
-        "\(locationName): \(conditionText), \(formatTemp(currentTemp)) (High: \(formatTemp(highTemp)), Low: \(formatTemp(lowTemp)))"
+        """
+        \(locationName): \(conditionText), \(formatTemp(currentTemp)) (High: \(formatTemp(highTemp)), Low: \
+        \(formatTemp(lowTemp)))
+        """
     }
 }

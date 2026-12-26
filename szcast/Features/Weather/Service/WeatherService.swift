@@ -45,22 +45,18 @@ public final class WeatherService {
             "forecast in ", "forecast for ", "forecast at "
         ]
 
-        for prefix in prefixes {
-            if trimmed.hasPrefix(prefix) {
-                let loc = trimmed.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
-                if !loc.isEmpty && !loc.contains(" to ") && !loc.contains(" from ") {
-                    return loc
-                }
+        for prefix in prefixes where trimmed.hasPrefix(prefix) {
+            let loc = trimmed.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+            if !loc.isEmpty && !loc.contains(" to ") && !loc.contains(" from ") {
+                return loc
             }
         }
 
         let suffixes = [" weather", " temperature", " forecast"]
-        for suffix in suffixes {
-            if trimmed.hasSuffix(suffix) {
-                let loc = trimmed.dropLast(suffix.count).trimmingCharacters(in: .whitespaces)
-                if !loc.isEmpty && !loc.contains(" to ") && !loc.contains(" from ") {
-                    return loc
-                }
+        for suffix in suffixes where trimmed.hasSuffix(suffix) {
+            let loc = trimmed.dropLast(suffix.count).trimmingCharacters(in: .whitespaces)
+            if !loc.isEmpty && !loc.contains(" to ") && !loc.contains(" from ") {
+                return loc
             }
         }
 

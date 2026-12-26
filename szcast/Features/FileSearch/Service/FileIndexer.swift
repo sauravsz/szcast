@@ -322,7 +322,8 @@ enum FileIndexBuild {
         let pipe = Pipe()
         process.executableURL = Bundle.main.bundleURL
             .appending(path: "Contents/Helpers/FileIndexHelper")
-        process.arguments = [stagedOutput.path, String(decoding: payload, as: UTF8.self)]
+        guard let argument = String(data: payload, encoding: .utf8) else { return .failed }
+        process.arguments = [stagedOutput.path, argument]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
@@ -387,7 +388,7 @@ enum FileIndexBuild {
                     line.append(byte)
                     continue
                 }
-                latest = Int(String(decoding: line, as: UTF8.self)) ?? latest
+                if let value = String(bytes: line, encoding: .utf8), let count = Int(value) { latest = count }
                 line.removeAll(keepingCapacity: true)
             }
             if let latest { progress(latest) }

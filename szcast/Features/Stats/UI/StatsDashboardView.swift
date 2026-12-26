@@ -6,9 +6,9 @@ struct StatsDashboardView: View {
     var monitor: StatsMonitor = .shared
 
     var body: some View {
-        let _ = settings.appThemePreset
+        _ = settings.appThemePreset
         let snap = monitor.snapshot
-        ScrollView {
+        return ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
                 // Top Row: CPU & Memory
                 HStack(alignment: .top, spacing: Theme.Spacing.md) {
@@ -438,9 +438,9 @@ private struct TopProcessesCard: View {
 
 struct SparklineGraphView: View {
     let data: [Double]
-    var maxValue: Double? = nil
+    var maxValue: Double?
     var strokeColor: Color = DashboardPalette.rausch
-    var fillColor: Color? = nil
+    var fillColor: Color?
 
     var body: some View {
         GeometryReader { geo in

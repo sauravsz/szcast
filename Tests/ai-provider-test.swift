@@ -2250,7 +2250,7 @@ struct AIProviderTests {
             "variables keep their order, without a repeated or an unusable name")
         expect(
             defaults.data(forKey: AppSettingsKey.aiInstalledOverrides.rawValue)
-                .map { String(decoding: $0, as: UTF8.self) }?.contains("127.0.0.1") == false,
+                .flatMap { String(bytes: $0, encoding: .utf8) }?.contains("127.0.0.1") == false,
             "and no value is written to settings")
         let reopened = AISettingsStore(defaults: defaults, environmentStore: environmentStore)
         expect(

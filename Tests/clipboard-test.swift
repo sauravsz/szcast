@@ -589,7 +589,7 @@ struct ClipboardTests {
                             red: Double(red) / 255, green: Double(green) / 255,
                             blue: Double(blue) / 255, alpha: Double(alpha) / 255)
                         for format in ColorFormat.offered(for: color) {
-                            // Perceptual / angular spaces re-parse, but state rounded digits that deviate slightly from 8-bit RGB channels.
+                            // Rounded perceptual and angular values can differ from 8-bit RGB.
                             guard format != .oklch, format != .lab, format != .hwb else { continue }
                             let text = format.string(for: color)
                             guard let back = ColorValue.parse(text) else {

@@ -435,6 +435,7 @@
 		59610347EBE9FF0BD6211AC0 /* ForwardedQuickPressMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5BC77C17CA45AC1DDB430DB /* ForwardedQuickPressMonitor.swift */; };
 		596C868648BECD75FEF211FE /* MCPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54B901DCEA4040065524BFF6 /* MCPTransport.swift */; };
 		598F64696A98E304E5851094 /* MCPServerEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F88CAAD571D79B343143B732 /* MCPServerEditor.swift */; };
+		599180A30E7FCE692BB3CF63 /* DictationCoordinator+Transcription.swift in Sources */ = {isa = PBXBuildFile; fileRef = 318A4670BD9B13B89614FCF2 /* DictationCoordinator+Transcription.swift */; };
 		5993C85BD763457C46290104 /* AITool.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4AB7014EA5D04E0C9CEC91C /* AITool.swift */; };
 		59F55E5B9AFA9FA8EB4FB08C /* ConfettiWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A268CFBF48174C8A6054C92 /* ConfettiWindowController.swift */; };
 		59F768E4A64DAA7A3CF2DDEE /* ExtensionFormField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7920B0E18DD218388091D403 /* ExtensionFormField.swift */; };
@@ -727,6 +728,7 @@
 		9A2244120BD79F96C481A898 /* WrappedReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0F48DB9A403F58C3A99D357 /* WrappedReport.swift */; };
 		9A4A236A94D73CB88BC206E9 /* PaletteDropGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6669EFDE3690863C0D78EAEF /* PaletteDropGuideView.swift */; };
 		9A7B0323BA24ECD09B2D6931 /* LauncherFileFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A2B2D629B8E5C20073D2733 /* LauncherFileFormat.swift */; };
+		9AB48AB47D6FBD00347EA054 /* PaletteWidgetActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF68C03823CD1FD64989C5F5 /* PaletteWidgetActions.swift */; };
 		9ACCE1A130FB026B81EF8CFF /* DictationAudioDucker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E4B9F81A9BDF8192027EDE /* DictationAudioDucker.swift */; };
 		9AD7BC4821B61BC6F9BA6C4D /* PermissionsSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E1320204383116625D0C89D /* PermissionsSettingsView.swift */; };
 		9AE1CE8CA1DC61BC232BA194 /* VolumeState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 939E6043390368A020742A02 /* VolumeState.swift */; };
@@ -1044,6 +1046,7 @@
 		E18F3A582C5C17C000A970AB /* PalettePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6988AE7A0F1A75096C92AF6 /* PalettePanel.swift */; };
 		E1F4EB90009556EBF049E0CD /* SnippetFolderIconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAF49455600D3E592ABE3CFA /* SnippetFolderIconView.swift */; };
 		E304EF668E30F46672D50126 /* TOTPAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7415125B061B69D3A5AD4884 /* TOTPAccount.swift */; };
+		E38C0E35EF58C549373B3E49 /* AppCore+LauncherWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D6D383DF20AD856B95D8DCC /* AppCore+LauncherWidgets.swift */; };
 		E3A453ED8EB085B66C8EEBF9 /* ExtensionFieldHint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 875DB4763D9819B2BE60B0C4 /* ExtensionFieldHint.swift */; };
 		E409016222EF5269856C3F7C /* SystemsReaderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A06CBDF84B7EA82A3667CE12 /* SystemsReaderService.swift */; };
 		E40B1154BDE93EA5E5EA228B /* DictationModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF273F29F576D767DFB10CCC /* DictationModel.swift */; };
@@ -1477,6 +1480,7 @@
 		313A62E6F4DAF924F4BDE5D3 /* UninstallPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UninstallPlan.swift; sourceTree = "<group>"; };
 		31569EEFB759580A2EF5C478 /* WindowSwitchEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowSwitchEntry.swift; sourceTree = "<group>"; };
 		318211DEC2F946DA67AB8352 /* TOTPQRScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TOTPQRScanner.swift; sourceTree = "<group>"; };
+		318A4670BD9B13B89614FCF2 /* DictationCoordinator+Transcription.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "DictationCoordinator+Transcription.swift"; sourceTree = "<group>"; };
 		31BFDA3441A8B5FBF57B78FE /* WindowLayoutArgumentField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowLayoutArgumentField.swift; sourceTree = "<group>"; };
 		31C08BBFEC7E92735698F7B5 /* FileSearchSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSearchSettingsView.swift; sourceTree = "<group>"; };
 		32024C819AE4CD17EB9AA0BC /* DialogPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialogPanel.swift; sourceTree = "<group>"; };
@@ -1527,6 +1531,7 @@
 		3D0D0990B394F697B9E9A05F /* MathFormula.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MathFormula.swift; sourceTree = "<group>"; };
 		3D13DBE2FC1A25E2FBC10737 /* DictationFileTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationFileTranscriber.swift; sourceTree = "<group>"; };
 		3D5B84B9646C1B4E5817F4C9 /* SystemActionRunner+Microphone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "SystemActionRunner+Microphone.swift"; sourceTree = "<group>"; };
+		3D6D383DF20AD856B95D8DCC /* AppCore+LauncherWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppCore+LauncherWidgets.swift"; sourceTree = "<group>"; };
 		3D8D49465E34756D97604563 /* VocabularyPack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VocabularyPack.swift; sourceTree = "<group>"; };
 		3DAF14B5928F14E1B89577E9 /* AccessibilityText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityText.swift; sourceTree = "<group>"; };
 		3DD306B6C71FFC0E0FF03200 /* FileSearchPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSearchPolicy.swift; sourceTree = "<group>"; };
@@ -2331,6 +2336,7 @@
 		EECACC09F4C3C1A3D5176747 /* MediaFetchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaFetchService.swift; sourceTree = "<group>"; };
 		EEE03FBA60405E9B1E60C50D /* CalcDateFormatters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalcDateFormatters.swift; sourceTree = "<group>"; };
 		EEE0AC7F60AF250FF3275B77 /* PinnedEmojiStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedEmojiStore.swift; sourceTree = "<group>"; };
+		EF68C03823CD1FD64989C5F5 /* PaletteWidgetActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteWidgetActions.swift; sourceTree = "<group>"; };
 		F01480ABBD98D8C62C22F660 /* WindowLayoutDisplayTabs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowLayoutDisplayTabs.swift; sourceTree = "<group>"; };
 		F024B6E35F575DEB4ADA34E7 /* SettingsEditorPresenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsEditorPresenter.swift; sourceTree = "<group>"; };
 		F094A1FCB8A3F8E30B3C9351 /* SettingsBackupCoverage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsBackupCoverage.swift; sourceTree = "<group>"; };
@@ -4351,6 +4357,7 @@
 			isa = PBXGroup;
 			children = (
 				9A4C69DC1E2AB0B8B2B5E7C8 /* AppCore.swift */,
+				3D6D383DF20AD856B95D8DCC /* AppCore+LauncherWidgets.swift */,
 				D5E2720AEDD493086D1F9A5E /* AppCore+Vocabulary.swift */,
 				2A1DF7681C711196F0E36031 /* AppDelegate.swift */,
 				D84AA84BA7D039A2E30AE1A4 /* MenuBarItem.swift */,
@@ -4494,6 +4501,7 @@
 				F6E776A05F29599CE1955A99 /* PaletteShortcut.swift */,
 				D0962DAF6C2A553600051912 /* PaletteState.swift */,
 				3ADC64766B9FDEC2BAF1C459 /* PaletteTabAction.swift */,
+				EF68C03823CD1FD64989C5F5 /* PaletteWidgetActions.swift */,
 				0D18EE04477927357C1144D4 /* PaletteWindowController.swift */,
 				807A765199BEA91F4E3A4980 /* RootPaletteView.swift */,
 				DE31A99289D98A8B2E0E8503 /* RootPaletteView+Controls.swift */,
@@ -5140,6 +5148,7 @@
 				AFCD40990D76F6C8765B116E /* DictationCoordinator.swift */,
 				6B3E837214155ADE3B1F0D18 /* DictationCoordinator+PostPaste.swift */,
 				FCCD13B5A4716D799AEA74AC /* DictationCoordinator+Processing.swift */,
+				318A4670BD9B13B89614FCF2 /* DictationCoordinator+Transcription.swift */,
 				98B1B37EC107001FBAEE516C /* DictationCueRunner.swift */,
 				B5B9027F406D1E2E9FDDA1E7 /* DictationDictionaryStore.swift */,
 				3D13DBE2FC1A25E2FBC10737 /* DictationFileTranscriber.swift */,
@@ -5677,6 +5686,7 @@
 				F3C8D63B159F4407CFD5BB1B /* AnimatedPanel.swift in Sources */,
 				6BDCE7062887B48D8AF25635 /* AppActionsMenu.swift in Sources */,
 				15B9F9500A7EEEB13A7C8D23 /* AppAppearance.swift in Sources */,
+				E38C0E35EF58C549373B3E49 /* AppCore+LauncherWidgets.swift in Sources */,
 				67F26FD53172103F8613C526 /* AppCore+Vocabulary.swift in Sources */,
 				7B6F3BE52E6DFB5D293DAC3C /* AppCore.swift in Sources */,
 				ED0B4C51A4E6EA57C1B93966 /* AppDelegate.swift in Sources */,
@@ -5932,6 +5942,7 @@
 				2B4B73DA2226BC7FE04522B8 /* DictationContextRanking.swift in Sources */,
 				807B93BA1DB1C3A962CC2E99 /* DictationCoordinator+PostPaste.swift in Sources */,
 				98AE1E872BC7B53A0476ACC4 /* DictationCoordinator+Processing.swift in Sources */,
+				599180A30E7FCE692BB3CF63 /* DictationCoordinator+Transcription.swift in Sources */,
 				2036540545FC15299AC74B8B /* DictationCoordinator.swift in Sources */,
 				7EA497B1C345755C1E0FB2C3 /* DictationCueRunner.swift in Sources */,
 				0AF3542A65248E2942D0AB2A /* DictationDestination.swift in Sources */,
@@ -6396,6 +6407,7 @@
 				0B98DA13F3F770F04A089473 /* PaletteState.swift in Sources */,
 				13B8A0E56784F6E5798D234E /* PaletteTabAction.swift in Sources */,
 				358BD18A50BD177BACBDF1A5 /* PaletteThemePreset.swift in Sources */,
+				9AB48AB47D6FBD00347EA054 /* PaletteWidgetActions.swift in Sources */,
 				F026CB0DBE9CA4AF05411DCC /* PaletteWindowController.swift in Sources */,
 				8526CD239A99ACB85A211193 /* PanelTransition.swift in Sources */,
 				53235A8213869D7286CE0DFD /* PasteSequence.swift in Sources */,

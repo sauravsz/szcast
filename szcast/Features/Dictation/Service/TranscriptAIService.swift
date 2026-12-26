@@ -258,7 +258,8 @@ enum TranscriptAIService {
         for chunk in chunks {
             let output = await runTransform(
                 text: chunk,
-                instruction: chunks.count > 1 ? "Summarize key facts, action items, and decisions:\n" + notesInstruction : notesInstruction,
+                instruction: chunks.count > 1
+                    ? "Summarize key facts, action items, and decisions:\n" + notesInstruction : notesInstruction,
                 provider: provider,
                 groqAPIKey: groqAPIKey,
                 groqModel: groqModel,
@@ -490,7 +491,7 @@ enum TranscriptAIService {
                     worker.cancel()
                     return nil
                 }
-                let first = await group.next() ?? nil
+                let first = await group.next().flatMap { $0 }
                 group.cancelAll()
                 return first
             }

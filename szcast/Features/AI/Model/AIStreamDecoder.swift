@@ -31,8 +31,8 @@ struct SSEParser: Sendable {
     }
 
     private static func payload(in frame: some DataProtocol) -> String? {
-        let text = String(decoding: frame, as: UTF8.self)
-            .replacingOccurrences(of: "\r\n", with: "\n")
+        guard let decoded = String(bytes: frame, encoding: .utf8) else { return nil }
+        let text = decoded.replacingOccurrences(of: "\r\n", with: "\n")
         var dataLines: [String] = []
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
             if line.hasPrefix(":") { continue }

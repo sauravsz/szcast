@@ -3,6 +3,11 @@
 
 /// Every menu-bar `AXUIElement` read in the feature: no actor state, so the walk runs off-main.
 enum AXMenuAccess {
+    // The caller checks the CF type ID before the generic conditional cast.
+    private static func checkedElement<T>(_ value: CFTypeRef, as type: T.Type) -> T? {
+        value as? T
+    }
+
     /// A hung target must not stall the summon; per element, matching the window sweep.
     static let sweepTimeout: Float = 0.2
     /// One budget for the whole walk; a huge bar truncates rather than delays the list.
@@ -152,8 +157,7 @@ enum AXMenuAccess {
         guard let value = self.attribute(element, attribute),
             CFGetTypeID(value) == AXUIElementGetTypeID()
         else { return nil }
-        // Type checked by CFGetTypeID above; `as?` on a CF type is a compile error.
-        return (value as! AXUIElement)
+        return checkedElement(value, as: AXUIElement.self)
     }
 
     private static func string(_ element: AXUIElement, _ attribute: String) -> String? {

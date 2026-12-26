@@ -137,22 +137,87 @@ enum DictationTextFormatter {
         (#"\b(?:tab key)\b"#, "\t"),
 
         // Specific bracket families BEFORE generic parentheses ("bracket")
-        (#"\b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+square\s+bracket(?:s)?|square\s+bracket\s+(?:start|begin|open(?:s)?))\b"#, "["),
-        (#"\b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?)\s+square\s+bracket(?:s)?|square\s+bracket\s+(?:clos(?:e|ed|es)|end(?:s)?|finish))\b"#, "]"),
-        (#"\b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+(?:curly\s+bracket|curly\s+brace|brace)(?:s)?|(?:curly\s+bracket|curly\s+brace|brace)\s+(?:start|begin|open(?:s)?))\b"#, "{"),
-        (#"\b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?)\s+(?:curly\s+bracket|curly\s+brace|brace)(?:s)?|(?:curly\s+bracket|curly\s+brace|brace)\s+(?:clos(?:e|ed|es)|end(?:s)?|finish))\b"#, "}"),
-        (#"\b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+angle\s+bracket(?:s)?|angle\s+bracket\s+(?:start|begin|open(?:s)?))\b"#, "<"),
-        (#"\b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?)\s+angle\s+bracket(?:s)?|angle\s+bracket\s+(?:clos(?:e|ed|es)|end(?:s)?|finish))\b"#, ">"),
+        (
+            #"""
+            \b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+square\s+bracket(?:s)?|square\s+bracket\s+(?:start|\#
+            begin|open(?:s)?))\b
+            """#,
+            "["
+        ),
+        (
+            #"""
+            \b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?)\s+square\s+bracket(?:s)?|square\s+bracket\s+(?:clos(?:e|ed|\#
+            es)|end(?:s)?|finish))\b
+            """#,
+            "]"
+        ),
+        (
+            #"""
+            \b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+(?:curly\s+bracket|curly\s+brace|brace)(?:s)?|\#
+            (?:curly\s+bracket|curly\s+brace|brace)\s+(?:start|begin|open(?:s)?))\b
+            """#,
+            "{"
+        ),
+        (
+            #"""
+            \b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?)\s+(?:curly\s+bracket|curly\s+brace|brace)(?:s)?|\#
+            (?:curly\s+bracket|curly\s+brace|brace)\s+(?:clos(?:e|ed|es)|end(?:s)?|finish))\b
+            """#,
+            "}"
+        ),
+        (
+            #"""
+            \b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+angle\s+bracket(?:s)?|angle\s+bracket\s+(?:start|\#
+            begin|open(?:s)?))\b
+            """#,
+            "<"
+        ),
+        (
+            #"""
+            \b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?)\s+angle\s+bracket(?:s)?|angle\s+bracket\s+(?:clos(?:e|ed|es)|\#
+            end(?:s)?|finish))\b
+            """#,
+            ">"
+        ),
 
         // Parentheses & everyday "(a) bracket start ... bracket close"
-        (#"\b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+(?:parenthesis|parentheses|paren|parens|bracket|brackets)|(?:parenthesis|parentheses|paren|parens|bracket|brackets)\s+(?:start|starts|begin|begins|open|opens))\b"#, "("),
-        (#"\b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?|stop)\s+(?:parenthesis|parentheses|paren|parens|bracket|brackets)|(?:parenthesis|parentheses|paren|parens|bracket|brackets)\s+(?:close|closed|closes|end|ends|finish|stop))\b"#, ")"),
+        (
+            #"""
+            \b(?:(?:a|an|the)\s+)?(?:(?:open(?:ing)?|start|begin)\s+(?:parenthesis|parentheses|paren|parens|bracket|\#
+            brackets)|(?:parenthesis|parentheses|paren|parens|bracket|brackets)\s+(?:start|starts|begin|begins|open|\#
+            opens))\b
+            """#,
+            "("
+        ),
+        (
+            #"""
+            \b(?:the\s+)?(?:(?:clos(?:e|ing)|end(?:ing)?|stop)\s+(?:parenthesis|parentheses|paren|parens|bracket|\#
+            brackets)|(?:parenthesis|parentheses|paren|parens|bracket|brackets)\s+(?:close|closed|closes|end|ends|\#
+            finish|stop))\b
+            """#,
+            ")"
+        ),
 
         // Quotes (single before double, or distinct multi-word phrases)
-        (#"\b(?:open(?:ing)?\s+single\s+quote|single\s+quote\s+start|begin\s+single\s+quote|start\s+single\s+quote)\b"#, singleQuoteOpenMarker),
+        (
+            #"\b(?:open(?:ing)?\s+single\s+quote|single\s+quote\s+start|begin\s+single\s+quote|start\s+single\s+quote)\b"#,
+            singleQuoteOpenMarker
+        ),
         (#"\b(?:clos(?:e|ing)\s+single\s+quote|end\s+single\s+quote|single\s+quote\s+(?:close|end))\b"#, singleQuoteCloseMarker),
-        (#"\b(?:open(?:ing)?\s+(?:double\s+)?(?:quote|quotation\s+mark)|(?:double\s+)?quote\s+start|start\s+(?:double\s+)?quote|begin\s+(?:double\s+)?quote)\b"#, quoteOpenMarker),
-        (#"\b(?:clos(?:e|ing)\s+(?:double\s+)?(?:quote|quotation\s+mark)|end\s+(?:double\s+)?quote|(?:double\s+)?quote\s+(?:close|end))\b"#, quoteCloseMarker),
+        (
+            #"""
+            \b(?:open(?:ing)?\s+(?:double\s+)?(?:quote|quotation\s+mark)|(?:double\s+)?quote\s+start|\#
+            start\s+(?:double\s+)?quote|begin\s+(?:double\s+)?quote)\b
+            """#,
+            quoteOpenMarker
+        ),
+        (
+            #"""
+            \b(?:clos(?:e|ing)\s+(?:double\s+)?(?:quote|quotation\s+mark)|end\s+(?:double\s+)?quote|(?:double\s+)\#
+            ?quote\s+(?:close|end))\b
+            """#,
+            quoteCloseMarker
+        ),
         (#"\b(?:apostrophe)\b"#, "'"),
 
         // Standard punctuation
@@ -297,7 +362,8 @@ enum DictationTextFormatter {
         var result = applyRomanAndNumberCommands(text)
 
         if let allCapsWordRegex {
-            let matches = allCapsWordRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = allCapsWordRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result),
                       let wordRange = Range(match.range(at: 1), in: result)
@@ -335,7 +401,8 @@ enum DictationTextFormatter {
         result = result.replacingOccurrences(of: "[ \t]*\(backslashMarker)[ \t]*", with: "\\\\", options: .regularExpression)
         result = result.replacingOccurrences(of: "[ \t]*\(underscoreMarker)[ \t]*", with: "_", options: .regularExpression)
         if result.contains(bulletMarker) {
-            result = result.replacingOccurrences(of: #"(?<=[^\n])[ \t]*"# + bulletMarker + #"[ \t]*"#, with: "\n- ", options: .regularExpression)
+            result = result.replacingOccurrences(
+                of: #"(?<=[^\n])[ \t]*"# + bulletMarker + #"[ \t]*"#, with: "\n- ", options: .regularExpression)
             result = result.replacingOccurrences(of: bulletMarker + #"[ \t]*"#, with: "- ", options: .regularExpression)
         }
 
@@ -371,7 +438,9 @@ enum DictationTextFormatter {
         if wordStart > 0 {
             let beforeWord = text.character(at: wordStart - 1)
             if let scalar = UnicodeScalar(beforeWord),
-               !(CharacterSet.whitespacesAndNewlines.contains(scalar) || "\"'(\u{201C}\u{2018}[{".unicodeScalars.contains(scalar)) {
+                !(CharacterSet.whitespacesAndNewlines.contains(scalar)
+                    || "\"'(\u{201C}\u{2018}[{".unicodeScalars.contains(scalar))
+            {
                 return false
             }
         }
@@ -429,7 +498,12 @@ enum DictationTextFormatter {
         options: [.caseInsensitive]
     )
     private static let timeAMPMRegex = try? NSRegularExpression(
-        pattern: #"\b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(oh\s+(?:one|two|three|four|five|six|seven|eight|nine|\d)|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|o[’']?clock|[0-5]\d)(?:\s+(five))?\s+(a\.?\s*m\.?|p\.?\s*m\.?)\b"#,
+        pattern:
+            #"""
+            \b(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(oh\s+(?:one|two|three|four|\#
+            five|six|seven|eight|nine|\d)|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|\#
+            nineteen|twenty|thirty|forty|fifty|o[’']?clock|[0-5]\d)(?:\s+(five))?\s+(a\.?\s*m\.?|p\.?\s*m\.?)\b
+            """#,
         options: [.caseInsensitive]
     )
     private static let spelledOClockRegex = try? NSRegularExpression(
@@ -443,11 +517,20 @@ enum DictationTextFormatter {
     ]
     /// Digits or single-digit words including spoken "o"/"oh"/"zero", never splitting "o'clock" or "O'Neil".
     private static let digitZeroRunRegex = try? NSRegularExpression(
-        pattern: #"(?:\b(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine)\b(?!(?<=\bo)['’]\p{L})|\b\d{1,4}\b)(?:[ \t]+(?:\b(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine)\b(?!(?<=\bo)['’]\p{L})|\b\d{1,4}\b))+"#,
+        pattern:
+            #"""
+            (?:\b(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine)\b(?!(?<=\bo)['’]\p{L})|\b\d{1,4}\b)\#
+            (?:[ \t]+(?:\b(?:zero|oh|o|one|two|three|four|five|six|seven|eight|nine)\b(?!(?<=\bo)['’]\p{L})|\#
+            \b\d{1,4}\b))+
+            """#,
         options: [.caseInsensitive]
     )
     private static let spokenEmailRegex = try? NSRegularExpression(
-        pattern: #"\b([a-z0-9._%+-]+(?:\s+dot\s+[a-z0-9._%+-]+)*)\s+at\s+([a-z0-9-]+(?:\s+dot\s+[a-z0-9-]+)*\s+dot\s+(?:com|org|net|io|dev|ai|edu|in|co|uk))\b"#,
+        pattern:
+            #"""
+            \b([a-z0-9._%+-]+(?:\s+dot\s+[a-z0-9._%+-]+)*)\s+at\s+([a-z0-9-]+(?:\s+dot\s+[a-z0-9-]+)*\s+dot\s+(?:com|\#
+            org|net|io|dev|ai|edu|in|co|uk))\b
+            """#,
         options: [.caseInsensitive]
     )
     private static let spokenTens: [String: Int] = [
@@ -462,7 +545,8 @@ enum DictationTextFormatter {
 
         // 1. Software versions: "version two point oh" / "version 1 point 2 point 3" -> "v2.0" / "v1.2.3"
         if let versionRegex {
-            let matches = versionRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = versionRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result),
                       let r1 = Range(match.range(at: 1), in: result),
@@ -482,7 +566,8 @@ enum DictationTextFormatter {
 
         // 2. Ambiguous "point oh" -> ".0" (e.g. "three point oh" -> "3.0")
         if let pointOhRegex {
-            let matches = pointOhRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = pointOhRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result),
                       let r1 = Range(match.range(at: 1), in: result),
@@ -494,7 +579,8 @@ enum DictationTextFormatter {
 
         // 3. Spoken clock times: "three fifteen pm" -> "3:15 PM"
         if let timeAMPMRegex {
-            let matches = timeAMPMRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = timeAMPMRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result),
                       let hrRange = Range(match.range(at: 1), in: result),
@@ -528,7 +614,8 @@ enum DictationTextFormatter {
 
         // 3b. Standalone spelled-out hours before o'clock ("three o'clock" -> "3:00"), preserving digit hours ("3 o'clock").
         if let spelledOClockRegex {
-            let matches = spelledOClockRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = spelledOClockRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result),
                       let hrRange = Range(match.range(at: 1), in: result),
@@ -541,7 +628,8 @@ enum DictationTextFormatter {
 
         // 3c. Spoken zero digit-read runs ("two o five" -> "205", "room 3 o 5" -> "room 305", keeping "3 o'clock" and "O'Neil").
         if let digitZeroRunRegex {
-            let matches = digitZeroRunRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = digitZeroRunRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result) else { continue }
                 let tokens = result[full].split(whereSeparator: \.isWhitespace).map(String.init)
@@ -568,7 +656,8 @@ enum DictationTextFormatter {
 
         // 4. Spoken percentages: "forty five percent" -> "45%"
         if let percentWordRegex {
-            let matches = percentWordRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = percentWordRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result),
                       let numRange = Range(match.range(at: 1), in: result)
@@ -584,7 +673,8 @@ enum DictationTextFormatter {
 
         // 5. Spoken email addresses: "john dot doe at gmail dot com" -> "john.doe@gmail.com"
         if let spokenEmailRegex {
-            let matches = spokenEmailRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+            let matches = spokenEmailRegex.matches(
+                in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
             for match in matches.reversed() {
                 guard let full = Range(match.range, in: result),
                       let localR = Range(match.range(at: 1), in: result),
@@ -731,7 +821,8 @@ enum DictationTextFormatter {
     static func extractTrailingSubmitCommand(_ text: String) -> (text: String, shouldSubmit: Bool) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let regex = trailingSubmitRegex,
-              let match = regex.firstMatch(in: trimmed, options: [], range: NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)),
+            let match = regex.firstMatch(
+                in: trimmed, options: [], range: NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)),
               let fullRange = Range(match.range, in: trimmed),
               let cmdRange = Range(match.range(at: 1), in: trimmed)
         else { return (text, false) }
@@ -811,7 +902,11 @@ enum DictationTextFormatter {
 
     private static let fillerRegex: NSRegularExpression? = {
         try? NSRegularExpression(
-            pattern: #"(?:^|\s*)((?:\b(?:um|umm|uh|uhh|hmm|mhm|mmm|er)\b)|(?:(?<![0-9])(?<![0-9] )(?<![0-9]-)\b(?:mm|ah)\b))[-.,!?…:;—]*(?=\s|$)"#,
+            pattern:
+                #"""
+                (?:^|\s*)((?:\b(?:um|umm|uh|uhh|hmm|mhm|mmm|er)\b)|(?:(?<![0-9])(?<![0-9] )(?<![0-9]-)\b(?:mm|ah)\b))\#
+                [-.,!?…:;—]*(?=\s|$)
+                """#,
             options: [.caseInsensitive]
         )
     }()
@@ -1380,7 +1475,7 @@ enum DictationTextFormatter {
         }
         guard let last = context.lastNonWhitespace else { return false }
         if ".!?\n".contains(last) { return false }
-        // Only lowercase after mid-clause separators (comma/semicolon) so existing caret word/paren insertion keeps expected casing.
+        // Lowercase only after commas or semicolons to preserve caret insertion casing.
         return last == "," || last == ";"
     }
 
@@ -1487,7 +1582,8 @@ enum DictationTextFormatter {
             ]
             for (pattern, builder) in mdPatterns {
                 if let regex = try? NSRegularExpression(pattern: pattern, options: []) {
-                    let matches = regex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+                    let matches = regex.matches(
+                        in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
                     for match in matches.reversed() {
                         if let full = Range(match.range, in: result), let rep = builder(match, result) {
                             result.replaceSubrange(full, with: rep)
@@ -1512,7 +1608,8 @@ enum DictationTextFormatter {
                 result = result.replacingOccurrences(of: pat, with: rep, options: [.regularExpression, .caseInsensitive])
             }
             if let flagRegex = try? NSRegularExpression(pattern: #"(?i)\bdash\s+dash\s+([a-z0-9-]+)\b"#) {
-                let matches = flagRegex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+                let matches = flagRegex.matches(
+                    in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
                 for m in matches.reversed() {
                     if let full = Range(m.range, in: result), let r1 = Range(m.range(at: 1), in: result) {
                         result.replaceSubrange(full, with: "--" + result[r1].lowercased())
@@ -1539,18 +1636,25 @@ enum DictationTextFormatter {
                     return rawPhrase
                 }
             }
-            let wordToken = #"(?!(?:camel|pascal|snake|kebab|constant|screaming\s+snake)\s+case\b)(?!(?:and|or|then|while|when|where|because)\b)(?!in\s+(?:the|a|an|[~\./=<>!-]))[a-z0-9]+"#
+            let wordToken =
+                #"""
+                (?!(?:camel|pascal|snake|kebab|constant|screaming\s+snake)\s+case\b)(?!(?:and|or|then|while|when|where|\#
+                because)\b)(?!in\s+(?:the|a|an|[~\./=<>!-]))[a-z0-9]+
+                """#
             if let regex = try? NSRegularExpression(
-                pattern: #"(?i)\b(camel|pascal|snake|kebab|constant|screaming\s+snake)\s+case\s+("# + wordToken + #"(?:\s+"# + wordToken + #"){0,4})\b"#,
+                pattern: #"(?i)\b(camel|pascal|snake|kebab|constant|screaming\s+snake)\s+case\s+("# + wordToken
+                    + #"(?:\s+"# + wordToken + #"){0,4})\b"#,
                 options: []
             ) {
-                let matches = regex.matches(in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
+                let matches = regex.matches(
+                    in: result, options: [], range: NSRange(result.startIndex..<result.endIndex, in: result))
                 for match in matches.reversed() {
                     guard let full = Range(match.range, in: result),
                           let kindR = Range(match.range(at: 1), in: result),
                           let wordsR = Range(match.range(at: 2), in: result)
                     else { continue }
-                    let kind = String(result[kindR]).lowercased().replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+                    let kind = String(result[kindR]).lowercased().replacingOccurrences(
+                        of: #"\s+"#, with: " ", options: .regularExpression)
                     result.replaceSubrange(full, with: identifierTransform(kind, String(result[wordsR])))
                 }
             }

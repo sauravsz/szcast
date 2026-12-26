@@ -59,7 +59,9 @@ final class DisplayTweaksService {
             }
             let displayID = CGDirectDisplayID(number.uint32Value)
             let isMain = displayID == CGMainDisplayID()
-            let name = screen.localizedName.isEmpty ? (isMain ? "Main Display" : "External Display \(displayID)") : screen.localizedName
+            let name =
+                screen.localizedName.isEmpty
+                ? (isMain ? "Main Display" : "External Display \(displayID)") : screen.localizedName
             out.append(DisplayChoice(id: displayID, name: name, isMain: isMain))
         }
         if out.isEmpty {
@@ -280,9 +282,9 @@ final class DisplayTweaksService {
         var middlePointR: Double = 1.0
         var middlePointG: Double = 1.0
         var middlePointB: Double = 1.0
-        var masterBlack: Double = 0.05
-        var masterWhite: Double = 0.89
-        var masterMiddle: Double = 1.0
+        var globalBlack: Double = 0.05
+        var globalWhite: Double = 0.89
+        var globalMiddle: Double = 1.0
         var gammaPointBlackR: Double = 0.0
         var gammaPointBlackG: Double = 0.0
         var gammaPointBlackB: Double = 0.0
@@ -294,18 +296,43 @@ final class DisplayTweaksService {
         var gammaPointWhiteB: Double = 1.0
         var blendingMode: Int = 1
 
+        private enum CodingKeys: String, CodingKey {
+            case blackPointR
+            case blackPointG
+            case blackPointB
+            case whitePointR
+            case whitePointG
+            case whitePointB
+            case middlePointR
+            case middlePointG
+            case middlePointB
+            case globalBlack = "masterBlack"
+            case globalWhite = "masterWhite"
+            case globalMiddle = "masterMiddle"
+            case gammaPointBlackR
+            case gammaPointBlackG
+            case gammaPointBlackB
+            case gammaPointMiddleR
+            case gammaPointMiddleG
+            case gammaPointMiddleB
+            case gammaPointWhiteR
+            case gammaPointWhiteG
+            case gammaPointWhiteB
+            case blendingMode
+        }
+
         mutating func updateResolvedPoints() {
-            blackPointR = max(0.0, min(1.0, masterBlack + gammaPointBlackR))
-            blackPointG = max(0.0, min(1.0, masterBlack + gammaPointBlackG))
-            blackPointB = max(0.0, min(1.0, masterBlack + gammaPointBlackB))
+            blackPointR = max(0.0, min(1.0, globalBlack + gammaPointBlackR))
+            blackPointG = max(0.0, min(1.0, globalBlack + gammaPointBlackG))
+            blackPointB = max(0.0, min(1.0, globalBlack + gammaPointBlackB))
 
-            middlePointR = max(0.1, masterMiddle * gammaPointMiddleR)
-            middlePointG = max(0.1, masterMiddle * gammaPointMiddleG)
-            middlePointB = max(0.1, masterMiddle * gammaPointMiddleB)
+            middlePointR = max(0.1, globalMiddle * gammaPointMiddleR)
+            middlePointG = max(0.1, globalMiddle * gammaPointMiddleG)
+            middlePointB = max(0.1, globalMiddle * gammaPointMiddleB)
 
-            whitePointR = max(0.0, min(1.0, masterWhite * gammaPointWhiteR))
-            whitePointG = max(0.0, min(1.0, masterWhite * gammaPointWhiteG))
-            whitePointB = max(0.0, min(1.0, masterWhite * gammaPointWhiteB))
+            whitePointR = max(0.0, min(1.0, globalWhite * gammaPointWhiteR))
+            whitePointG = max(0.0, min(1.0, globalWhite * gammaPointWhiteG))
+            whitePointB = max(0.0, min(1.0, globalWhite * gammaPointWhiteB))
         }
 
         static func make(for preset: DisplayTweaksPreset) -> GammaSetData {
@@ -316,7 +343,7 @@ final class DisplayTweaksService {
                     blackPointR: 0.0, blackPointG: 0.0, blackPointB: 0.0,
                     whitePointR: 1.0, whitePointG: 1.0, whitePointB: 1.0,
                     middlePointR: 1.0, middlePointG: 1.0, middlePointB: 1.0,
-                    masterBlack: 0.0, masterWhite: 1.0, masterMiddle: 1.0,
+                    globalBlack: 0.0, globalWhite: 1.0, globalMiddle: 1.0,
                     gammaPointBlackR: 0.0, gammaPointBlackG: 0.0, gammaPointBlackB: 0.0,
                     gammaPointMiddleR: 1.0, gammaPointMiddleG: 1.0, gammaPointMiddleB: 1.0,
                     gammaPointWhiteR: 1.0, gammaPointWhiteG: 1.0, gammaPointWhiteB: 1.0
@@ -326,7 +353,7 @@ final class DisplayTweaksService {
                     blackPointR: 0.05, blackPointG: 0.05, blackPointB: 0.05,
                     whitePointR: 0.89, whitePointG: 0.89, whitePointB: 0.89,
                     middlePointR: 1.0, middlePointG: 1.0, middlePointB: 1.0,
-                    masterBlack: 0.05, masterWhite: 0.89, masterMiddle: 1.0,
+                    globalBlack: 0.05, globalWhite: 0.89, globalMiddle: 1.0,
                     gammaPointBlackR: 0.0, gammaPointBlackG: 0.0, gammaPointBlackB: 0.0,
                     gammaPointMiddleR: 1.0, gammaPointMiddleG: 1.0, gammaPointMiddleB: 1.0,
                     gammaPointWhiteR: 1.0, gammaPointWhiteG: 1.0, gammaPointWhiteB: 1.0
@@ -343,9 +370,9 @@ final class DisplayTweaksService {
                     middlePointR: v.contrast != 0 ? (1.0 - v.contrast * 0.3) : 1.0,
                     middlePointG: v.contrast != 0 ? (1.0 - v.contrast * 0.3) : 1.0,
                     middlePointB: v.contrast != 0 ? (1.0 - v.contrast * 0.3) : 1.0,
-                    masterBlack: max(0.0, v.blacks),
-                    masterWhite: v.whites > 0 ? v.whites : (1.0 + v.whites),
-                    masterMiddle: 1.0,
+                    globalBlack: max(0.0, v.blacks),
+                    globalWhite: v.whites > 0 ? v.whites : (1.0 + v.whites),
+                    globalMiddle: 1.0,
                     gammaPointBlackR: 0.0, gammaPointBlackG: 0.0, gammaPointBlackB: 0.0,
                     gammaPointMiddleR: v.red, gammaPointMiddleG: v.green, gammaPointMiddleB: v.blue,
                     gammaPointWhiteR: 1.0, gammaPointWhiteG: 1.0, gammaPointWhiteB: 1.0
@@ -391,9 +418,9 @@ final class DisplayTweaksService {
                 res.gammaPointWhiteG = (gpw["Green"] as? NSNumber)?.doubleValue ?? 1.0
                 res.gammaPointWhiteB = (gpw["Blue"] as? NSNumber)?.doubleValue ?? 1.0
             }
-            if let mb = plist["v4-MasterBlack"] as? NSNumber { res.masterBlack = mb.doubleValue }
-            if let mw = plist["v4-MasterWhite"] as? NSNumber { res.masterWhite = mw.doubleValue }
-            if let mm = plist["v4-MasterMiddle"] as? NSNumber { res.masterMiddle = mm.doubleValue }
+            if let mb = plist["v4-MasterBlack"] as? NSNumber { res.globalBlack = mb.doubleValue }
+            if let mw = plist["v4-MasterWhite"] as? NSNumber { res.globalWhite = mw.doubleValue }
+            if let mm = plist["v4-MasterMiddle"] as? NSNumber { res.globalMiddle = mm.doubleValue }
             if let bm = plist["BlendingMode"] as? NSNumber { res.blendingMode = bm.intValue }
             return res
         }

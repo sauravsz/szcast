@@ -186,8 +186,7 @@ private struct NetworkMirroredChart: View {
             let x = width * CGFloat(idx) / CGFloat(count - 1)
             let mag = CGFloat(min(1.0, max(0.0, val / maxVal))) * (midY - 3)
             let y = upward ? (midY - mag) : (midY + mag)
-            if idx == 0 { path.move(to: CGPoint(x: x, y: y)) }
-            else { path.addLine(to: CGPoint(x: x, y: y)) }
+            if idx == 0 { path.move(to: CGPoint(x: x, y: y)) } else { path.addLine(to: CGPoint(x: x, y: y)) }
         }
         return path
     }

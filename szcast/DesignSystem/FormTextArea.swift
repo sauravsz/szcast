@@ -114,7 +114,8 @@ struct FormTextArea: NSViewRepresentable {
 
     final class InputView: NSTextView {
         static var defaultEmojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)?
-        var emojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)? = InputView.defaultEmojiSuggestionProvider
+        var emojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)? =
+            InputView.defaultEmojiSuggestionProvider
         var wantsFocus = false
         var onFocus: ((Bool) -> Void)?
         private let editingUndoManager = UndoManager()
@@ -179,7 +180,9 @@ struct FormTextArea: NSViewRepresentable {
             return super.rangeForUserCompletion
         }
 
-        override func completions(forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String]? {
+        override func completions(
+            forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?
+        ) -> [String]? {
             let cursor = selectedRange().location
             if let provider = emojiSuggestionProvider,
                let match = provider(string, cursor),

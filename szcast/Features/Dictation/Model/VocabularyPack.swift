@@ -1,13 +1,13 @@
 import Foundation
 
 enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
-    case tech = "tech"
-    case aiMl = "aiMl"
-    case finance = "finance"
-    case medical = "medical"
-    case legal = "legal"
-    case brands = "brands"
-    case names = "names"
+    case tech
+    case aiMl
+    case finance
+    case medical
+    case legal
+    case brands
+    case names
 
     var id: Self { self }
 

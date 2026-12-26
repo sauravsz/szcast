@@ -69,9 +69,9 @@ struct StatsPopoverHeader: View {
 
 struct StatsSectionDivider: View {
     let title: String
-    var accessorySymbol: String? = nil
-    var accessoryHelp: String? = nil
-    var onAccessory: (() -> Void)? = nil
+    var accessorySymbol: String?
+    var accessoryHelp: String?
+    var onAccessory: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -116,7 +116,7 @@ struct StatsColorSquare: View {
 }
 
 struct StatsKeyValueRow: View {
-    var dotColor: Color? = nil
+    var dotColor: Color?
     let label: String
     let value: String
 

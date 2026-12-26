@@ -1961,9 +1961,13 @@ extension AIChatTests {
             "selection metadata persists across reloads")
 
         let ftsMatches = store.search("Now shorten")
-        expect(ftsMatches.count == 1 && ftsMatches[0].id == surfaces.window.session.id, "FTS5 full-text search finds conversations by deep body message text")
+        expect(
+            ftsMatches.count == 1 && ftsMatches[0].id == surfaces.window.session.id,
+            "FTS5 full-text search finds conversations by deep body message text")
         let snippets = store.searchSnippets("First reply")
-        expect(snippets[surfaces.window.session.id]?.contains("First reply") == true, "FTS5 searchSnippets extracts assistant message excerpt")
+        expect(
+            snippets[surfaces.window.session.id]?.contains("First reply") == true,
+            "FTS5 searchSnippets extracts assistant message excerpt")
         store.remove(id: surfaces.window.session.id)
         expect(store.searchSnippets("First reply").isEmpty, "deleting a conversation clears its FTS5 index entries")
     }
@@ -1991,14 +1995,17 @@ extension AIChatTests {
         expect(presets.preset(matching: "code reviewer")?.id == assistant.id, "preset matches by name")
 
         let legacyJSON = """
-        {"id":"\(UUID().uuidString)","name":"Legacy","instructions":"Be brief","toolScope":{"isEnabled":true,"excluded":[]},"createdAt":0}
+        {"id":"\(UUID().uuidString)","name":"Legacy","instructions":"Be brief","toolScope":{"isEnabled":true,\
+        "excluded":[]},"createdAt":0}
         """
         let decodedLegacy = try? JSONDecoder().decode(ChatPreset.self, from: Data(legacyJSON.utf8))
         expect(decodedLegacy?.name == "Legacy" && decodedLegacy?.artifactsEnabled == false, "legacy preset JSON decodes")
 
         let chat = AIChatState(history: store)
         expect(chat.usePreset(assistant), "assistant applies to empty chat")
-        expect(chat.artifactsEnabled && chat.agentConfig.isEnabled && !chat.hasAssistantDivergence, "fresh assistant has no divergence")
+        expect(
+            chat.artifactsEnabled && chat.agentConfig.isEnabled && !chat.hasAssistantDivergence,
+            "fresh assistant has no divergence")
         chat.artifactsEnabled = false
         chat.webSearchOverride = false
         chat.setModel(.appleIntelligence)

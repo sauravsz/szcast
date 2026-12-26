@@ -43,7 +43,11 @@ enum ColorFormat: CaseIterable, Hashable, Sendable {
         case .hwb:
             let w = min(color.red, color.green, color.blue)
             let b = 1.0 - max(color.red, color.green, color.blue)
-            return "hwb(\(ColorDigits.angle(color.hsl.hue)) \(ColorDigits.percent(w)) \(ColorDigits.percent(b))\(ColorDigits.slashAlpha(color)))"
+            return
+                """
+                hwb(\(ColorDigits.angle(color.hsl.hue)) \(ColorDigits.percent(w)) \
+                \(ColorDigits.percent(b))\(ColorDigits.slashAlpha(color)))
+                """
         case .lab:
             let lab = color.lab
             return "lab(\(ColorDigits.percent(lab.l / 100)) \(ColorDigits.decimal(lab.a)) "
@@ -54,9 +58,17 @@ enum ColorFormat: CaseIterable, Hashable, Sendable {
             return "oklch(\(ColorDigits.percent(oklch.l)) \(ColorDigits.decimal(oklch.c)) "
                 + "\(ColorDigits.angle(oklch.h))\(ColorDigits.slashAlpha(color)))"
         case .nsColor:
-            return "NSColor(srgbRed: \(ColorDigits.decimal(color.red)), green: \(ColorDigits.decimal(color.green)), blue: \(ColorDigits.decimal(color.blue)), alpha: \(ColorDigits.decimal(color.alpha)))"
+            return
+                """
+                NSColor(srgbRed: \(ColorDigits.decimal(color.red)), green: \(ColorDigits.decimal(color.green)), blue: \
+                \(ColorDigits.decimal(color.blue)), alpha: \(ColorDigits.decimal(color.alpha)))
+                """
         case .uiColor:
-            return "UIColor(red: \(ColorDigits.decimal(color.red)), green: \(ColorDigits.decimal(color.green)), blue: \(ColorDigits.decimal(color.blue)), alpha: \(ColorDigits.decimal(color.alpha)))"
+            return
+                """
+                UIColor(red: \(ColorDigits.decimal(color.red)), green: \(ColorDigits.decimal(color.green)), blue: \
+                \(ColorDigits.decimal(color.blue)), alpha: \(ColorDigits.decimal(color.alpha)))
+                """
         }
     }
 

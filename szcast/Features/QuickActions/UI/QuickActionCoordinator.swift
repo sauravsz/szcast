@@ -229,7 +229,9 @@ final class QuickActionCoordinator {
             }
             guard let resolvedURL = YouTubeTranscriptService.shared.resolveYouTubeURL(selection: candidate),
                   let videoID = YouTubeTranscriptService.shared.extractVideoID(from: resolvedURL) else {
-                core.showMessage(String(localized: "No YouTube video URL found in selection, clipboard, or browser."), tone: .danger)
+                core.showMessage(
+                    String(localized: "No YouTube video URL found in selection, clipboard, or browser."), tone: .danger
+                )
                 return
             }
             let mine = generation

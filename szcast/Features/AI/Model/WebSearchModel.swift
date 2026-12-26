@@ -126,7 +126,10 @@ public enum WebSearchContextFormatter {
         }
         lines.append("</web_search_results>")
         lines.append(
-            "Instructions: Incorporate the above live web search facts where relevant. Cite sources inline using Markdown links formatted as [Source Title](URL) referencing the exact URLs provided above."
+            """
+            Instructions: Incorporate the above live web search facts where relevant. Cite sources inline using \
+            Markdown links formatted as [Source Title](URL) referencing the exact URLs provided above.
+            """
         )
         return lines.joined(separator: "\n")
     }

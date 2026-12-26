@@ -105,7 +105,9 @@ final class ScreenCaptureService {
             barcodeRequest.symbologies = [.qr, .aztec, .dataMatrix, .code128, .ean13]
             try handler.perform([barcodeRequest])
 
-            if let results = barcodeRequest.results, let first = results.first, let payload = first.payloadStringValue, !payload.isEmpty {
+            if let results = barcodeRequest.results, let first = results.first, let payload = first.payloadStringValue,
+                !payload.isEmpty
+            {
                 return ScreenCaptureResult(kind: .qrCode(payload: payload), rawText: payload)
             }
         }

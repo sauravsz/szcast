@@ -259,7 +259,8 @@ enum AppActionsMenu {
             if defaultAction != .paste {
                 items.append(
                     PopoverMenuItem(
-                        title: String(localized: "Paste Snippet"), systemImage: "text.quote", shortcut: defaultAction == .copy ? "⌘V" : nil
+                        title: String(localized: "Paste Snippet"), systemImage: "text.quote",
+                        shortcut: defaultAction == .copy ? "⌘V" : nil
                     ) {
                         core.snippetCoordinator.expandSnippetFromPalette(id: record.id, action: .paste)
                     })

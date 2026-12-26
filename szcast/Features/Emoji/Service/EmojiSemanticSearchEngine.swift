@@ -220,11 +220,9 @@ enum EmojiSemanticSearchEngine {
         // 1. Direct concept match
         for token in tokens {
             if let glyphs = semanticConceptMap[token] {
-                for g in glyphs {
-                    if !matchedGlyphs.contains(g) {
-                        matchedGlyphs.insert(g)
-                        orderedGlyphs.append(g)
-                    }
+                for g in glyphs where !matchedGlyphs.contains(g) {
+                    matchedGlyphs.insert(g)
+                    orderedGlyphs.append(g)
                 }
             }
         }
@@ -232,11 +230,9 @@ enum EmojiSemanticSearchEngine {
         // 2. Substring concept match
         for (concept, glyphs) in semanticConceptMap {
             if cleaned.contains(concept) || tokens.contains(where: { concept.hasPrefix($0) || $0.hasPrefix(concept) }) {
-                for g in glyphs {
-                    if !matchedGlyphs.contains(g) {
-                        matchedGlyphs.insert(g)
-                        orderedGlyphs.append(g)
-                    }
+                for g in glyphs where !matchedGlyphs.contains(g) {
+                    matchedGlyphs.insert(g)
+                    orderedGlyphs.append(g)
                 }
             }
         }

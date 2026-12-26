@@ -64,22 +64,15 @@ struct RootPaletteView: View {
         }
     }
 
-    private var isLauncherEmptyQuery: Bool {
-        vm.mode == .launcher && vm.query.trimmingCharacters(in: .whitespaces).isEmpty
+    private var widgetActions: PaletteWidgetActions {
+        PaletteWidgetActions(
+            core: core, vm: vm, widgetStore: widgetStore, widgetManager: widgetManager,
+            settings: settings, presentation: presentation
+        )
     }
 
-    private var visibleWidgetSlots: [WidgetSlot] {
-        guard !bareWindow, isLauncherEmptyQuery else { return [] }
-        return widgetStore.visibleSlots()
-    }
-
-    private var selectedWidgetSlot: (index: Int, slot: WidgetSlot)? {
-        let slots = visibleWidgetSlots
-        guard let idx = presentation.selectedWidgetIndex(vm.selectedWidgetIndex, count: slots.count) else {
-            return nil
-        }
-        return (idx, slots[idx])
-    }
+    private var visibleWidgetSlots: [WidgetSlot] { widgetActions.visibleWidgetSlots }
+    private var selectedWidgetSlot: (index: Int, slot: WidgetSlot)? { widgetActions.selectedWidgetSlot }
 
     private var renderingOutset: CGFloat { presentation.renderingOutset }
 
@@ -466,7 +459,7 @@ struct RootPaletteView: View {
                     widgetStore: widgetStore,
                     extensions: extensions,
                     widgetManager: widgetManager,
-                    onConfigure: { configureWidgetSlot(slot) },
+                    onConfigure: { widgetActions.configureWidgetSlot(slot) },
                     onShowError: { message in
                         Task {
                             _ = await core.reportFailure(
@@ -900,7 +893,9 @@ struct RootPaletteView: View {
                 }
             }
             .onChange(of: vm.widgetCommandToken) {
-                handleWidgetCommandAction()
+                widgetActions.handleCommand(
+                    landingSelection: screen.landingSelection, menuOpen: menuOpen, openActions: openActions
+                )
             }
             // One optional makes "exactly one menu" structural; this only presents it.
             .onChange(of: openMenu) {
@@ -1040,11 +1035,11 @@ struct RootPaletteView: View {
                 if moveCompactSelection(-1, modifiers: press.modifiers) { return .handled }
                 if let (idx, slot) = selectedWidgetSlot {
                     if press.modifiers.contains([.command, .option]) {
-                        reorderSelectedWidget(slot: slot, index: idx, delta: -1)
+                        widgetActions.reorderSelectedWidget(slot: slot, index: idx, delta: -1)
                         return .handled
                     }
                     if press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) {
-                        stepWidgetHorizontal(index: idx, slot: slot, delta: -1)
+                        widgetActions.stepWidgetHorizontal(index: idx, slot: slot, delta: -1)
                         return .handled
                     }
                 }
@@ -1057,11 +1052,11 @@ struct RootPaletteView: View {
                 if moveCompactSelection(1, modifiers: press.modifiers) { return .handled }
                 if let (idx, slot) = selectedWidgetSlot {
                     if press.modifiers.contains([.command, .option]) {
-                        reorderSelectedWidget(slot: slot, index: idx, delta: 1)
+                        widgetActions.reorderSelectedWidget(slot: slot, index: idx, delta: 1)
                         return .handled
                     }
                     if press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) {
-                        stepWidgetHorizontal(index: idx, slot: slot, delta: 1)
+                        widgetActions.stepWidgetHorizontal(index: idx, slot: slot, delta: 1)
                         return .handled
                     }
                 }
@@ -1072,7 +1067,7 @@ struct RootPaletteView: View {
                     press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
                     let (_, slot) = selectedWidgetSlot
                 else { return .ignored }
-                activateWidgetSlot(slot)
+                widgetActions.activateWidgetSlot(slot)
                 return .handled
             }
             // Plain ↵ runs an open menu's row or non-form selection; ⌘↵ submits forms.
@@ -1191,7 +1186,7 @@ struct RootPaletteView: View {
                 guard !vm.isControlListOpen else { return .handled }
                 guard canActOnSelection else { return .handled }
                 let (currentScreen, resolution) = resolvedScreenWithReconcile()
-                if !isWidgetSelectionActive(screen: currentScreen) {
+                if selectedWidgetSlot == nil {
                     guard !resolution.snapshot.rowIDs.isEmpty || currentScreen.actsWithoutRows else {
                         return .handled
                     }
@@ -1213,7 +1208,7 @@ struct RootPaletteView: View {
                     ASCIIKeyboardLayout.matches(press.key, character: "x"),
                     selectedWidgetSlot != nil
                 else { return .ignored }
-                removeSelectedWidget()
+                widgetActions.removeSelectedWidget()
                 return .handled
             }
             // The screen answers row chords; a bare backspace is intercepted in `sendEvent`.
@@ -1318,7 +1313,7 @@ struct RootPaletteView: View {
                 vm.widgetPageByID[widgetID] = page
             },
             onConfigureSlot: { slot in
-                configureWidgetSlot(slot)
+                widgetActions.configureWidgetSlot(slot)
             },
             onShowError: { title, message in
                 Task {
@@ -2398,7 +2393,7 @@ struct RootPaletteView: View {
 
     private func activateSelection() {
         if let (_, slot) = selectedWidgetSlot {
-            activateWidgetSlot(slot)
+            widgetActions.activateWidgetSlot(slot)
             return
         }
         guard !isCollapsed else { return }
@@ -2500,115 +2495,6 @@ struct RootPaletteView: View {
         snapshotCoordinator.tracker.noteSelection(index: nextIndex)
         snapshotCoordinator.menuActionStamp = resolution.snapshot.stamp(at: nextIndex)
         snapshotCoordinator.menuSnapshotGeneration = resolution.snapshot.generation
-    }
-
-    private func isWidgetSelectionActive(screen: any PaletteScreen) -> Bool {
-        selectedWidgetSlot != nil
-    }
-
-    private func activateWidgetSlot(_ slot: WidgetSlot, itemIndex: Int? = nil) {
-        let page = vm.widgetPageByID[slot.id] ?? 0
-        WidgetActionPanelBuilder.activatePrimaryAction(
-            slot: slot,
-            page: page,
-            itemIndex: itemIndex,
-            core: core,
-            widgetManager: widgetManager,
-            onConfigure: { configureWidgetSlot(slot) },
-            onShowError: { message in
-                Task {
-                    _ = await core.reportFailure(
-                        title: String(localized: "Widget Error"),
-                        message: message,
-                        symbol: "exclamationmark.triangle",
-                        recovery: nil)
-                }
-            })
-    }
-
-    private func configureWidgetSlot(_ slot: WidgetSlot) {
-        vm.selectedWidgetIndex = nil
-        core.paletteCoordinator.hidePalette(restoreFocus: false)
-        core.settingsCoordinator.showManageWidgets(configuring: slot.id)
-    }
-
-    private func stepWidgetHorizontal(index: Int, slot: WidgetSlot, delta: Int) {
-        let slots = visibleWidgetSlots
-        if slots.count <= 1 {
-            let current = vm.widgetPageByID[slot.id] ?? 0
-            vm.widgetPageByID[slot.id] = max(0, current + delta)
-            return
-        }
-        let next = (index + delta + slots.count) % slots.count
-        vm.selectedWidgetIndex = next
-    }
-
-    private func reorderSelectedWidget(slot: WidgetSlot, index: Int, delta: Int) {
-        widgetStore.reorder(id: slot.id, delta: delta)
-        let updated = visibleWidgetSlots
-        if let movedIndex = updated.firstIndex(where: { $0.id == slot.id }) {
-            vm.selectedWidgetIndex = movedIndex
-        } else {
-            vm.selectedWidgetIndex = min(max(0, index + delta), max(0, updated.count - 1))
-        }
-    }
-
-    private func removeSelectedWidget() {
-        guard let (index, slot) = selectedWidgetSlot else { return }
-        widgetStore.remove(id: slot.id)
-        let remaining = visibleWidgetSlots
-        vm.selectedWidgetIndex = remaining.isEmpty ? nil : min(index, remaining.count - 1)
-    }
-
-    private func handleWidgetCommandAction() {
-        guard let action = vm.widgetCommandAction else { return }
-        switch action {
-        case .selectSlot(let index):
-            if index < 0 {
-                vm.selectedWidgetIndex = nil
-                vm.selection = screen.landingSelection
-                if presentation == .compactWidgets {
-                    core.paletteCoordinator.expandFromCompact()
-                }
-            } else if visibleWidgetSlots.indices.contains(index) {
-                vm.selectedWidgetIndex = index
-            }
-        case .activateItem(let itemIndex):
-            if let (_, slot) = selectedWidgetSlot {
-                activateWidgetSlot(slot, itemIndex: itemIndex)
-            }
-        case .resize(let delta):
-            if let (_, slot) = selectedWidgetSlot {
-                widgetStore.resize(id: slot.id, delta: delta)
-            }
-        case .reorder(let delta):
-            if let (index, slot) = selectedWidgetSlot {
-                reorderSelectedWidget(slot: slot, index: index, delta: delta)
-            }
-        case .configure:
-            if let (_, slot) = selectedWidgetSlot {
-                configureWidgetSlot(slot)
-            }
-        case .refresh:
-            if let (_, slot) = selectedWidgetSlot {
-                if case .extensionWidget = slot.descriptor {
-                    widgetManager.refresh(widgetID: slot.id, forceRestart: true)
-                } else if slot.descriptor == .builtIn(.weather) {
-                    let cityPref = widgetStore.preference("city", for: slot.id)
-                    let city = cityPref.isEmpty ? settings.weatherDefaultCity : cityPref
-                    _ = WeatherService.shared.resolveWidgetWeather(defaultCity: city)
-                } else if slot.descriptor == .builtIn(.flightTracker) {
-                    let code = widgetStore.preference("flightCode", for: slot.id)
-                    _ = FlightTrackerService.shared.resolveWidgetFlight(code: code)
-                }
-            }
-        case .remove:
-            removeSelectedWidget()
-        case .openActions:
-            if selectedWidgetSlot != nil, !menuOpen {
-                openActions()
-            }
-        }
     }
 
 }

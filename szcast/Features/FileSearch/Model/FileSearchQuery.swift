@@ -110,7 +110,8 @@ enum FileSearchQuery {
     static func nameMask(_ name: UnsafeBufferPointer<UInt8>) -> UInt64 {
         let raw = mask(of: name)
         guard raw & nonASCIIBit != 0 else { return raw }
-        return raw | mask(of: fold(String(decoding: name, as: UTF8.self)).utf8)
+        guard let text = String(validating: name, as: UTF8.self) else { return raw }
+        return raw | mask(of: fold(text).utf8)
     }
 
     static func mask<Bytes: Sequence<UInt8>>(of bytes: Bytes) -> UInt64 {
@@ -193,7 +194,8 @@ enum FileSearchQuery {
         _ name: UnsafeBufferPointer<UInt8>, mask: UInt64, _ body: (UnsafeBufferPointer<UInt8>) -> T
     ) -> T {
         guard mask & nonASCIIBit != 0 else { return body(name) }
-        let folded = Array(fold(String(decoding: name, as: UTF8.self)).utf8)
+        guard let text = String(validating: name, as: UTF8.self) else { return body(name) }
+        let folded = Array(fold(text).utf8)
         return folded.withUnsafeBufferPointer(body)
     }
 

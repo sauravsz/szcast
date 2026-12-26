@@ -108,8 +108,10 @@ enum Permissions {
     static func repairStuckAccessibility(force: Bool = false) {
         let bundleID = Bundle.main.bundleIdentifier
         Task.detached(priority: .utility) {
-            if (force || !AXIsProcessTrusted()), let bundleID,
-               bundleID == "com.sauravsz.szcast" || bundleID == "com.sauravsz.szcast.beta" || bundleID == "com.sauravsz.szcast.dev" {
+            if force || !AXIsProcessTrusted(), let bundleID,
+                bundleID == "com.sauravsz.szcast" || bundleID == "com.sauravsz.szcast.beta"
+                    || bundleID == "com.sauravsz.szcast.dev"
+            {
                 let task = Process()
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
                 task.arguments = ["reset", "Accessibility", bundleID]

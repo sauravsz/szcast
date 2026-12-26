@@ -143,7 +143,8 @@ enum QuickActionPrompt {
             boundary + """
 
 
-                You are an expert video analyst and executive researcher. Analyze the video transcript and produce a structured, high-impact markdown summary:
+                You are an expert video analyst and executive researcher. Analyze the video transcript and produce a \
+                structured, high-impact markdown summary:
                 # Video Summary
                 ## Executive Summary
                 [2-3 sentence core overview]

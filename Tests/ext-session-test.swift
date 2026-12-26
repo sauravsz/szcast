@@ -205,7 +205,11 @@ extension ExtensionTests {
             "prewarm arms after teardown and cancelling prewarm during run renders cleanly",
             sawPrewarmArmed && renderedAfterPrewarm && !manager.hasPendingPrewarmTask
                 && manager.diagnosticsRuntimeCounts == (0, 0, 0),
-            "armed=\(sawPrewarmArmed) rendered=\(renderedAfterPrewarm) prewarm=\(manager.hasPendingPrewarmTask) counts=\(manager.diagnosticsRuntimeCounts)")
+            """
+            armed=\(sawPrewarmArmed) rendered=\(renderedAfterPrewarm) prewarm=\(manager.hasPendingPrewarmTask) \
+            counts=\(manager.diagnosticsRuntimeCounts)
+            """
+        )
 
         // 4. A replaced by B while A is still booting/loading -> B wins cleanly, A never clears B
         bundleGate.arm()

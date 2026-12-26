@@ -40,7 +40,9 @@ struct StatsFeatureTests {
             ram.appBytes + ram.wiredBytes + ram.compressedBytes == ram.usedBytes || ram.usedBytes == ram.totalBytes,
             "RAM used matches app + wired + compressed"
         )
-        expect(ram.pressurePercentage >= 0 && ram.pressurePercentage <= 100, "Memory pressure % valid (got \(ram.pressurePercentage)%)")
+        expect(
+            ram.pressurePercentage >= 0 && ram.pressurePercentage <= 100,
+            "Memory pressure % valid (got \(ram.pressurePercentage)%)")
 
         // 3. Disk Telemetry
         let disk = reader.readDisk()
@@ -75,7 +77,9 @@ struct StatsFeatureTests {
             expect(topProc.id > 0, "Top CPU process has valid PID: \(topProc.id) (\(topProc.name))")
         }
         let zeroProcesses = reader.readTopProcesses(limit: 0)
-        expect(zeroProcesses.byCPU.isEmpty && zeroProcesses.byRAM.isEmpty, "Top processes with limit 0 returns empty without spawning /bin/ps")
+        expect(
+            zeroProcesses.byCPU.isEmpty && zeroProcesses.byRAM.isEmpty,
+            "Top processes with limit 0 returns empty without spawning /bin/ps")
 
         // 7. Pure Formatting & Nettop Parsing
         expect(StatsFormatting.bytes(6 * 1_073_741_824) == "6 GB", "Exact GB trims .00")
@@ -84,13 +88,17 @@ struct StatsFeatureTests {
         expect(StatsFormatting.flag(countryCode: "IN") != nil, "Converts ISO country code to regional flag")
         let sampleNettop = ",bytes_in,bytes_out,\ncom.apple.Safari.1234,4096,1024,\nagy.99,15000,500,\n"
         let parsedNet = NetworkTelemetryService.parseNettopOutput(sampleNettop)
-        expect(parsedNet[1234]?.name == "com.apple.Safari" && parsedNet[1234]?.bytesIn == 4096, "Parses dotted nettop process names")
+        expect(
+            parsedNet[1234]?.name == "com.apple.Safari" && parsedNet[1234]?.bytesIn == 4096,
+            "Parses dotted nettop process names")
         expect(parsedNet[99]?.bytesOut == 500, "Parses simple nettop process entries")
 
         expect(SystemTelemetryReader.counterDelta(current: 5000, previous: 2000) == 3000, "Normal counter delta")
         let wrapDelta = SystemTelemetryReader.counterDelta(current: 1024, previous: UInt64(UInt32.max) - 1023)
         expect(wrapDelta == 2048, "32-bit interface counter rollover delta")
-        expect(SystemTelemetryReader.counterDelta(current: 500, previous: UInt64(UInt32.max) + 500) == 0, "Counter reset returns zero")
+        expect(
+            SystemTelemetryReader.counterDelta(current: 500, previous: UInt64(UInt32.max) + 500) == 0,
+            "Counter reset returns zero")
 
         // 8. Full Snapshot capture & hardware sanity checks
         let snapshot = reader.captureSnapshot(processLimit: 5)
@@ -120,7 +128,9 @@ struct StatsFeatureTests {
                 + "upTotal=\(snapshot.network.totalUploadBytes)"
         )
         for v in snapshot.disk.volumes {
-            print("Live Disk (\(v.name)): freeGB=\(String(format: "%.2f", v.freeGB)) / totalGB=\(String(format: "%.2f", v.totalGB))")
+            print(
+                "Live Disk (\(v.name)): freeGB=\(String(format: "%.2f", v.freeGB)) / totalGB=\(String(format: "%.2f", v.totalGB))"
+            )
         }
 
         // 9. Menu bar network speed row ordering (upload on top, download on bottom)
@@ -393,7 +403,9 @@ struct StatsFeatureTests {
         for _ in 0..<50 where monitor.pollState(for: .nettop).running {
             try? await Task.sleep(for: .milliseconds(2))
         }
-        expect(!monitor.pollState(for: .nettop).running && monitor.snapshotPublishCount > restartedPub, "restarted nettop settles cleanly")
+        expect(
+            !monitor.pollState(for: .nettop).running && monitor.snapshotPublishCount > restartedPub,
+            "restarted nettop settles cleanly")
 
         // Part F: Wake triggers at most 1 fresh sample
         monitor.activePopover = nil

@@ -16,8 +16,8 @@ struct ExtensionWidgetCardView: View {
     let isSelected: Bool
     let showSlotBadge: Bool
     let showItemBadges: Bool
-    var bottomLeadingRadius: CGFloat? = nil
-    var bottomTrailingRadius: CGFloat? = nil
+    var bottomLeadingRadius: CGFloat?
+    var bottomTrailingRadius: CGFloat?
     let onSetPage: (Int) -> Void
     let onConfigure: () -> Void
     let onShowError: (String) -> Void
@@ -200,7 +200,9 @@ struct ExtensionWidgetCardView: View {
                     }
                 }
             } else {
-                let cols = Array(repeating: GridItem(.flexible(), spacing: metrics.spacing.xs), count: widthClass == .compact ? 1 : 2)
+                let cols = Array(
+                    repeating: GridItem(.flexible(), spacing: metrics.spacing.xs),
+                    count: widthClass == .compact ? 1 : 2)
                 LazyVGrid(columns: cols, alignment: .leading, spacing: metrics.scaled(4)) {
                     ForEach(Array(slice.enumerated()), id: \.element.id) { index, item in
                         listRowButton(item: item, root: root, index: index)

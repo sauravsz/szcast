@@ -361,10 +361,16 @@ final class SystemTelemetryReader {
                 guard let stats = IORegistryEntryCreateCFProperty(
                     service, "Statistics" as CFString, kCFAllocatorDefault, 0
                 )?.takeRetainedValue() as? [String: Any] else { continue }
-                if let r = stats["Bytes (Read)"] as? UInt64 { totalRead += r }
-                else if let r = stats["Bytes (Read)"] as? Int64, r > 0 { totalRead += UInt64(r) }
-                if let w = stats["Bytes (Write)"] as? UInt64 { totalWrite += w }
-                else if let w = stats["Bytes (Write)"] as? Int64, w > 0 { totalWrite += UInt64(w) }
+                if let r = stats["Bytes (Read)"] as? UInt64 {
+                    totalRead += r
+                } else if let r = stats["Bytes (Read)"] as? Int64, r > 0 {
+                    totalRead += UInt64(r)
+                }
+                if let w = stats["Bytes (Write)"] as? UInt64 {
+                    totalWrite += w
+                } else if let w = stats["Bytes (Write)"] as? Int64, w > 0 {
+                    totalWrite += UInt64(w)
+                }
             }
         }
 
@@ -819,7 +825,7 @@ final class SystemTelemetryReader {
 
     private static func decodeCString(_ buffer: [CChar]) -> String {
         let bytes = buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
-        return String(decoding: bytes, as: UTF8.self)
+        return String(bytes: bytes, encoding: .utf8) ?? ""
     }
 
     private static func readCoreTopology() -> (efficiency: Int, performance: Int) {
@@ -838,8 +844,11 @@ final class SystemTelemetryReader {
             var count: Int32 = 0
             var countSize = MemoryLayout<Int32>.size
             sysctlbyname("hw.perflevel\(level).logicalcpu", &count, &countSize, nil, 0)
-            if name.contains("efficiency") { efficiency += Int(count) }
-            else if name.contains("performance") { performance += Int(count) }
+            if name.contains("efficiency") {
+                efficiency += Int(count)
+            } else if name.contains("performance") {
+                performance += Int(count)
+            }
         }
         return (efficiency, performance)
     }

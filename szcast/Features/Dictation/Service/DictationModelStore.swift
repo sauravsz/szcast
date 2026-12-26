@@ -277,8 +277,9 @@ final class DictationModelStore {
         let destination = directory(for: model)
         let token = tokenProvider?()
         let task = Task.detached(priority: .utility) { [weak self] in
-            try await DictationModelDownloader.download(model, destination: destination, token: token) {
-                [weak self] received, total in
+            try await DictationModelDownloader.download(
+                model, destination: destination, token: token
+            ) { [weak self] received, total in
                 Task { @MainActor [weak self] in
                     guard let self, self.downloadID == id else { return }
                     self.downloadProgress = (max(self.downloadProgress?.received ?? 0, received), total)
@@ -455,8 +456,10 @@ final class DictationModelStore {
     func supportDirectoryIfInstalled(_ supportModel: DictationSupportModel) -> URL? {
         let candidateRoots = [
             root,
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/FluidAudio/Models"),
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/EnviousWispr/Models")
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+                "Library/Application Support/FluidAudio/Models"),
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+                "Library/Application Support/EnviousWispr/Models")
         ]
         for candidateRoot in candidateRoots {
             for folder in supportModel.possibleFolderNames {
@@ -483,8 +486,9 @@ final class DictationModelStore {
         let dest = root.appendingPathComponent(supportModel.folderName)
         let token = tokenProvider?()
         let task = Task.detached(priority: .utility) { [weak self] in
-            try await DictationModelDownloader.download(supportModel, destination: dest, token: token) {
-                [weak self] received, total in
+            try await DictationModelDownloader.download(
+                supportModel, destination: dest, token: token
+            ) { [weak self] received, total in
                 Task { @MainActor [weak self] in
                     guard let self, self.supportDownloadID == id else { return }
                     self.supportDownloadProgress = (max(self.supportDownloadProgress?.received ?? 0, received), total)
@@ -803,8 +807,10 @@ final class DictationModelStore {
         }
         let candidateRoots = [
             root,
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/FluidAudio/Models"),
-            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/EnviousWispr/Models")
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+                "Library/Application Support/FluidAudio/Models"),
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+                "Library/Application Support/EnviousWispr/Models")
         ]
         for candidateRoot in candidateRoots {
             for folder in model.possibleFolderNames {

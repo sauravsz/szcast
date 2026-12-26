@@ -63,7 +63,9 @@ public final class FlightTrackerService {
             // Also supports IATA like 6E502 where airline code has digit (e.g. 6E)
             let prefix2 = code.prefix(2)
             let rest = code.dropFirst(2)
-            if prefix2.contains(where: { $0.isNumber }) && prefix2.contains(where: { $0.isLetter }) && rest.allSatisfy({ $0.isNumber }) {
+            if prefix2.contains(where: { $0.isNumber }) && prefix2.contains(where: { $0.isLetter })
+                && rest.allSatisfy({ $0.isNumber })
+            {
                 return true
             }
             return false
@@ -201,7 +203,9 @@ public final class FlightTrackerService {
                 status = .delayed
             } else if statusText.localizedCaseInsensitiveContains("cancel") {
                 status = .cancelled
-            } else if statusText.localizedCaseInsensitiveContains("en route") || statusText.localizedCaseInsensitiveContains("air") {
+            } else if statusText.localizedCaseInsensitiveContains("en route")
+                || statusText.localizedCaseInsensitiveContains("air")
+            {
                 status = .active
             } else {
                 status = .scheduled

@@ -471,8 +471,9 @@ final class AppIndex {
         aliases: AliasStore,
         clock: @escaping @MainActor () -> ContinuousClock.Instant = { .now },
         languagesProvider: @escaping @MainActor () -> [String] = { SystemLanguages.preferred },
-        scanner: @escaping @Sendable ([String], [String], BundleNameCache, SettingsPaneScanner.Cache?) async -> ScanOutcome = {
-            scopes, languages, cache, paneCache in
+        scanner:
+            @escaping @Sendable ([String], [String], BundleNameCache, SettingsPaneScanner.Cache?) async -> ScanOutcome =
+            { scopes, languages, cache, paneCache in
             await Task.detached(priority: .utility) {
                 AppIndex.liveScan(
                     scopes: scopes,

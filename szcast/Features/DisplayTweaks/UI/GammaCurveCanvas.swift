@@ -15,7 +15,9 @@ struct GammaCurveCanvas: View {
 
             // Background surface
             let bgRect = CGRect(origin: .zero, size: size)
-            context.fill(Path(roundedRect: bgRect, cornerRadius: 6), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.8)))
+            context.fill(
+                Path(roundedRect: bgRect, cornerRadius: 6),
+                with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.8)))
 
             // Inner graph frame
             let graphRect = CGRect(x: pad, y: pad, width: gw, height: gh)

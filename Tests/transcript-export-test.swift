@@ -35,19 +35,19 @@ struct TranscriptExportTest {
         )
 
         // 1. TXT
-        let txt = String(decoding: try TranscriptExporter.exportData(record, format: .txt), as: UTF8.self)
+        let txt = String(bytes: try TranscriptExporter.exportData(record, format: .txt), encoding: .utf8) ?? ""
         guard txt.contains("Alice:") && txt.contains("Bob:") else { fatalError("TXT missing speakers") }
 
         // 2. MD
-        let md = String(decoding: try TranscriptExporter.exportData(record, format: .md), as: UTF8.self)
+        let md = String(bytes: try TranscriptExporter.exportData(record, format: .md), encoding: .utf8) ?? ""
         guard md.contains("# Q4 Planning") && md.contains("## Action Items") else { fatalError("MD failed") }
 
         // 3. SRT
-        let srt = String(decoding: try TranscriptExporter.exportData(record, format: .srt), as: UTF8.self)
+        let srt = String(bytes: try TranscriptExporter.exportData(record, format: .srt), encoding: .utf8) ?? ""
         guard srt.contains("00:00:00,000 -->") && srt.contains("[Alice]") else { fatalError("SRT failed") }
 
         // 4. VTT
-        let vtt = String(decoding: try TranscriptExporter.exportData(record, format: .vtt), as: UTF8.self)
+        let vtt = String(bytes: try TranscriptExporter.exportData(record, format: .vtt), encoding: .utf8) ?? ""
         guard vtt.hasPrefix("WEBVTT") && vtt.contains("<v Alice>") else { fatalError("VTT failed") }
 
         // 5. JSON
@@ -58,7 +58,7 @@ struct TranscriptExportTest {
         guard decoded.id == record.id && decoded.title == record.title else { fatalError("JSON roundtrip failed") }
 
         // 6. DAPT XML (W3C TTML DAPT 1.0)
-        let dapt = String(decoding: try TranscriptExporter.exportData(record, format: .dapt), as: UTF8.self)
+        let dapt = String(bytes: try TranscriptExporter.exportData(record, format: .dapt), encoding: .utf8) ?? ""
         guard dapt.contains("daptm:represents=\"audio.dialogue\""),
             dapt.contains("ttm:agent=\"#spk_1\""),
             dapt.contains("&lt;Alpha&gt;")
@@ -87,7 +87,7 @@ struct TranscriptExportTest {
         let pdf = try TranscriptExporter.exportData(record, format: .pdf) {
             TranscriptPDFExporter.render(record: $0)
         }
-        let pdfStr = String(decoding: pdf.prefix(8), as: UTF8.self)
+        let pdfStr = String(bytes: pdf.prefix(8), encoding: .utf8) ?? ""
         guard pdfStr.hasPrefix("%PDF-"), pdf.count > 500 else {
             fatalError("PDF header invalid")
         }

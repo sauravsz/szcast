@@ -174,7 +174,7 @@ private struct ExtensionItemRow: View {
     let selected: Bool
     let assetsPath: String?
     let compact: Bool
-    var itemSlot: Character? = nil
+    var itemSlot: Character?
     @State private var hovered = false
 
     private var fill: Color {

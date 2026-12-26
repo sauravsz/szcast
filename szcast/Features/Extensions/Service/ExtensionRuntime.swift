@@ -23,13 +23,13 @@ protocol ExtensionRuntimeDelegate: AnyObject {
 /// Standard GCD worker threads on macOS default to 512KB stack, which causes deep recursion
 /// and BPE tokenizer table initialization (e.g. gpt-tokenizer) to hit RangeError: Maximum call stack size exceeded.
 final class ExtensionExecutionQueue: @unchecked Sendable {
-    private var runLoop: CFRunLoop!
-    private var thread: Thread!
+    private var runLoop: CFRunLoop?
+    private var thread: Thread?
     private let ready = DispatchSemaphore(value: 0)
 
     init(label: String, stackSize: Int = 8 * 1024 * 1024) {
         let readySemaphore = self.ready
-        self.thread = Thread { [weak self] in
+        let worker = Thread { [weak self] in
             self?.runLoop = CFRunLoopGetCurrent()
             readySemaphore.signal()
             let port = NSMachPort()
@@ -38,20 +38,22 @@ final class ExtensionExecutionQueue: @unchecked Sendable {
                 RunLoop.current.run(mode: .default, before: Date.distantFuture)
             }
         }
-        self.thread.name = label
-        self.thread.stackSize = stackSize
-        self.thread.qualityOfService = .userInitiated
-        self.thread.start()
+        thread = worker
+        worker.name = label
+        worker.stackSize = stackSize
+        worker.qualityOfService = .userInitiated
+        worker.start()
         self.ready.wait()
     }
 
     func async(_ work: @escaping @Sendable () -> Void) {
+        guard let runLoop else { return }
         CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue, work)
         CFRunLoopWakeUp(runLoop)
     }
 
     deinit {
-        thread.cancel()
+        thread?.cancel()
         if let runLoop { CFRunLoopStop(runLoop) }
     }
 }
@@ -343,17 +345,14 @@ final class ExtensionRuntime: @unchecked Sendable {
         let fieldCommand: @convention(block) (String, String) -> Void = { _, _ in
             // Field focus requests have no native target yet; the palette focuses the first field.
         }
-        let invoke: @convention(block) (String, String, String, String) -> Void = {
-            [weak self] callId, api, method, argsJSON in
+        let invoke: @convention(block) (String, String, String, String) -> Void = { [weak self] callId, api, method, argsJSON in
             self?.invokeAsync(callId: callId, api: api, method: method, argsJSON: argsJSON)
         }
-        let invokeSync: @convention(block) (String, String, String) -> String = {
-            [weak self] api, method, argsJSON in
+        let invokeSync: @convention(block) (String, String, String) -> String = { [weak self] api, method, argsJSON in
             guard let self else { return #"{"ok":false,"error":"runtime gone"}"# }
             return self.nodeShims.perform(api: api, method: method, argsJSON: argsJSON)
         }
-        let startTimer: @convention(block) (String, Double, Bool) -> Void = {
-            [weak self] id, milliseconds, repeats in
+        let startTimer: @convention(block) (String, Double, Bool) -> Void = { [weak self] id, milliseconds, repeats in
             self?.startTimer(id: id, milliseconds: milliseconds, repeats: repeats)
         }
         let clearTimer: @convention(block) (String) -> Void = { [weak self] id in
@@ -650,6 +649,6 @@ final class ExtensionRuntime: @unchecked Sendable {
             let data = try? JSONSerialization.data(
                 withJSONObject: value, options: [.fragmentsAllowed])
         else { return "" }
-        return String(decoding: data, as: UTF8.self)
+        return String(bytes: data, encoding: .utf8) ?? ""
     }
 }

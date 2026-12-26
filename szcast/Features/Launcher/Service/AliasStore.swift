@@ -22,10 +22,8 @@ final class AliasStore {
     func entryKey(forAlias candidate: String) -> String? {
         let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !trimmed.isEmpty else { return nil }
-        for (key, val) in aliases {
-            if val.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmed {
-                return key
-            }
+        for (key, val) in aliases where val.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == trimmed {
+            return key
         }
         return nil
     }

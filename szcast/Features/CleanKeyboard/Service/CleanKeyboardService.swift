@@ -55,7 +55,13 @@ final class CleanKeyboardService {
             } else if let window = NSApp.keyWindow ?? NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible }) {
                 let alert = NSAlert()
                 alert.messageText = String(localized: "Accessibility Permission Required")
-                alert.informativeText = String(localized: "Clean Keyboard mode requires Accessibility permission to intercept keyboard input. Please grant permission in System Settings > Privacy & Security > Accessibility.")
+                alert.informativeText = String(
+                    localized:
+                        """
+                        Clean Keyboard mode requires Accessibility permission to intercept keyboard input. Please \
+                        grant permission in System Settings > Privacy & Security > Accessibility.
+                        """
+                )
                 alert.alertStyle = .warning
                 alert.addButton(withTitle: String(localized: "Open Settings"))
                 alert.addButton(withTitle: String(localized: "Cancel"))

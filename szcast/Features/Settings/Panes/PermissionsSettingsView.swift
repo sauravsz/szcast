@@ -30,7 +30,10 @@ struct PermissionsSectionContent: View {
                     title: "Accessibility",
                     displayTitle: PrivacySettings.current.appControl,
                     subtitle: isStuck
-                        ? "Shortcuts stopped responding even though Accessibility looks allowed. Tap Repair or toggle szcast off and on."
+                        ? """
+                        Shortcuts stopped responding even though Accessibility looks allowed. Tap Repair or toggle \
+                        szcast off and on.
+                        """
                         : (appControl == .limited
                             ? "Controls only selected apps."
                             : "Pasting & window management."),

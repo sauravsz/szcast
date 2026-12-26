@@ -273,7 +273,7 @@ struct OnboardingView: View {
     private var primaryTitle: String {
         switch step {
         case 0: String(localized: "Continue")
-        case 1: accessibilityTrusted ? String(localized: "Continue") : String(localized: "Grant Access")
+        case 1: if accessibilityTrusted { String(localized: "Continue") } else { String(localized: "Grant Access") }
         case 2:
             if model.didImport {
                 String(localized: "Continue")

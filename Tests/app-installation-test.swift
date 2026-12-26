@@ -1005,7 +1005,7 @@ enum SnippetFaviconService {
     static func resolveIcon(for snippet: StoredSnippet.Snippet) -> EntryIcon? { nil }
 }
 struct StoredSnippet {
-    struct Snippet { var isEnabled = true; var name = ""; var keyword: String?; var folder: String? = nil; var text: String = "" }
+    struct Snippet { var isEnabled = true; var name = ""; var keyword: String?; var folder: String?; var text: String = "" }
     var snippet = Snippet()
     var entryID = ""
     var fileURL = URL(fileURLWithPath: "/")

@@ -1209,7 +1209,9 @@ struct CalcTests {
             check("openApi USD rate", expected: "1.0", got: "\(openSnapshot.rates.rate(for: "USD") ?? 0)")
             check("openApi EUR rate", expected: "0.907", got: "\(openSnapshot.rates.rate(for: "EUR") ?? 0)")
             check("openApi BTC rate", expected: "1.5e-05", got: "\(openSnapshot.rates.rate(for: "BTC") ?? 0)")
-            check("openApi bad rate dropped", expected: "nil", got: "\(openSnapshot.rates.rate(for: "BAD").map { "\($0)" } ?? "nil")")
+            check(
+                "openApi bad rate dropped", expected: "nil",
+                got: "\(openSnapshot.rates.rate(for: "BAD").map { "\($0)" } ?? "nil")")
             check("openApi complete", expected: "true", got: "\(openSnapshot.complete)")
             check("openApi pricesCoins", expected: "true", got: "\(CurrencyFeed.pricesCoins(openSnapshot.rates))")
         } else {
@@ -1218,7 +1220,7 @@ struct CalcTests {
 
         // OpenApi throws on empty/missing map
         let emptyOpenApi = Data(#"{"date":"2026-11-15","usd":{}}"#.utf8)
-        if let _ = try? CurrencyFeed.snapshot(openApi: emptyOpenApi, now: clock.now) {
+        if (try? CurrencyFeed.snapshot(openApi: emptyOpenApi, now: clock.now)) != nil {
             fail("empty openApi", expected: "throws", got: "succeeded")
         } else {
             passes += 1

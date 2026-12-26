@@ -206,7 +206,6 @@ struct LauncherList: View {
         return rows + fallbackRows
     }
 
-
     private var showWidgetsRow: Bool {
         palette.mode == .launcher
             && palette.query.trimmingCharacters(in: .whitespaces).isEmpty

@@ -1,11 +1,14 @@
 import Foundation
 
-/// Running pace and velocity converter: `5:00 min/km in km/h`, `13:24 min/mile in mph`, `10 km/h in min/km`, `5:00 min/km for 10 km`.
+/// Converts pace and speed, such as 5:00 min/km in km/h or 13:24 min/mile in mph.
 enum CalcPace {
     static func evaluate(query: String) -> CalcResult? {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
-        guard lower.contains(":") || lower.contains("pace") || lower.contains(" for ") || lower.contains(" at ") || lower.contains(" * ") else {
+        guard
+            lower.contains(":") || lower.contains("pace") || lower.contains(" for ") || lower.contains(" at ")
+                || lower.contains(" * ")
+        else {
             return nil
         }
         if let paceToSpeed = parsePaceToSpeed(trimmed) {
@@ -176,7 +179,9 @@ enum CalcPace {
         let unit: PaceUnit
         if str.contains("min/km") || str.contains("/km") || str.contains("per km") {
             unit = .perKm
-        } else if str.contains("min/mi") || str.contains("min/mile") || str.contains("/mi") || str.contains("/mile") || str.contains("per mile") || str.contains("per mi") {
+        } else if str.contains("min/mi") || str.contains("min/mile") || str.contains("/mi") || str.contains("/mile")
+            || str.contains("per mile") || str.contains("per mi")
+        {
             unit = .perMile
         } else {
             return nil
@@ -212,12 +217,10 @@ enum CalcPace {
             ("mps", 1.0)
         ]
 
-        for (unitStr, factor) in speedUnits {
-            if str.hasSuffix(unitStr) {
-                let numStr = String(str.dropLast(unitStr.count)).trimmingCharacters(in: .whitespaces)
-                if let val = Double(numStr), val > 0 {
-                    return ParsedSpeed(metersPerSecond: val * factor)
-                }
+        for (unitStr, factor) in speedUnits where str.hasSuffix(unitStr) {
+            let numStr = String(str.dropLast(unitStr.count)).trimmingCharacters(in: .whitespaces)
+            if let val = Double(numStr), val > 0 {
+                return ParsedSpeed(metersPerSecond: val * factor)
             }
         }
         return nil
@@ -265,12 +268,10 @@ enum CalcPace {
             ("metre", 1.0)
         ]
 
-        for (unitStr, factor) in units {
-            if lower.hasSuffix(unitStr) {
-                let numStr = String(lower.dropLast(unitStr.count)).trimmingCharacters(in: .whitespaces)
-                if let val = Double(numStr), val > 0 {
-                    return ParsedDistance(meters: val * factor)
-                }
+        for (unitStr, factor) in units where lower.hasSuffix(unitStr) {
+            let numStr = String(lower.dropLast(unitStr.count)).trimmingCharacters(in: .whitespaces)
+            if let val = Double(numStr), val > 0 {
+                return ParsedDistance(meters: val * factor)
             }
         }
         return nil

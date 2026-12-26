@@ -164,7 +164,9 @@ struct DictationInferenceTest {
         }
 
         // Backwards-compatible DictationWire.Response timings Codable round-trip
-        let legacyJSON = Data("{\"id\":\"00000000-0000-0000-0000-000000000001\",\"status\":\"result\",\"text\":\"hi\",\"words\":[],\"segments\":[]}".utf8)
+        let legacyJSON = Data(
+            "{\"id\":\"00000000-0000-0000-0000-000000000001\",\"status\":\"result\",\"text\":\"hi\",\"words\":[],\"segments\":[]}"
+                .utf8)
         let decodedLegacy = try JSONDecoder().decode(DictationWire.Response.self, from: legacyJSON)
         let timedResp = DictationWire.Response(
             id: UUID(),

@@ -316,7 +316,7 @@ enum DictationInsertionContext {
         }.value
     }
 
-    /// Electron, Chromium, WebViews, terminals, remote clients, and code editors reliably accept keystrokes rather than `AXSelectedTextAttribute`.
+    /// Some editors handle keystrokes more reliably than AXSelectedTextAttribute.
     static func isEventOnlyTarget(_ bundleID: String?) -> Bool {
         let lower = (bundleID ?? "").lowercased()
         let markers = [

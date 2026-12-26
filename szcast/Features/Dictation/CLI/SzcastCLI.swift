@@ -53,7 +53,8 @@ enum SzcastCLI {
                 idx += 1
                 guard idx < args.count, let parsed = DictationModel(rawValue: args[idx]) else {
                     throw NSError(domain: "szcast-cli", code: 2, userInfo: [
-                        NSLocalizedDescriptionKey: "Unknown model. Available: \(DictationModel.allCases.map(\.rawValue).joined(separator: ", "))"
+                            NSLocalizedDescriptionKey:
+                                "Unknown model. Available: \(DictationModel.allCases.map(\.rawValue).joined(separator: ", "))"
                     ])
                 }
                 model = parsed
@@ -204,7 +205,8 @@ enum SzcastCLI {
         case "download":
             guard args.count >= 2, let model = DictationModel(rawValue: args[1]) else {
                 throw NSError(domain: "szcast-cli", code: 2, userInfo: [
-                    NSLocalizedDescriptionKey: "Specify a model: \(DictationModel.allCases.map(\.rawValue).joined(separator: ", "))"
+                        NSLocalizedDescriptionKey:
+                            "Specify a model: \(DictationModel.allCases.map(\.rawValue).joined(separator: ", "))"
                 ])
             }
             _ = try await resolveOrDownload(model: model)
@@ -221,9 +223,13 @@ enum SzcastCLI {
         var limit = 25
         var idx = 0
         while idx < args.count {
-            if args[idx] == "--search", idx + 1 < args.count { query = args[idx + 1]; idx += 2 }
-            else if args[idx] == "--limit", idx + 1 < args.count { limit = Int(args[idx + 1]) ?? 25; idx += 2 }
-            else { idx += 1 }
+            if args[idx] == "--search", idx + 1 < args.count {
+                query = args[idx + 1]; idx += 2
+            } else if args[idx] == "--limit", idx + 1 < args.count {
+                limit = Int(args[idx + 1]) ?? 25; idx += 2
+            } else {
+                idx += 1
+            }
         }
         let rows = await MainActor.run {
             let store = sharedTranscriptStore()
@@ -244,12 +250,12 @@ enum SzcastCLI {
         var outputURL: URL?
         var idx = 1
         while idx < args.count {
-            if (args[idx] == "--format" || args[idx] == "-f"), idx + 1 < args.count,
+            if args[idx] == "--format" || args[idx] == "-f", idx + 1 < args.count,
                 let parsed = TranscriptExportFormat(rawValue: args[idx + 1].lowercased())
             {
                 format = parsed
                 idx += 2
-            } else if (args[idx] == "--output" || args[idx] == "-o"), idx + 1 < args.count {
+            } else if args[idx] == "--output" || args[idx] == "-o", idx + 1 < args.count {
                 outputURL = URL(fileURLWithPath: args[idx + 1])
                 idx += 2
             } else {
@@ -272,7 +278,7 @@ enum SzcastCLI {
         if let outputURL {
             try data.write(to: outputURL, options: .atomic)
             FileHandle.standardError.write(Data("Wrote \(outputURL.path)\n".utf8))
-        } else if (format == .pdf || format == .docx) {
+        } else if format == .pdf || format == .docx {
             FileHandle.standardOutput.write(data)
         } else if let text = String(data: data, encoding: .utf8) {
             print(text, terminator: text.hasSuffix("\n") ? "" : "\n")

@@ -1,7 +1,7 @@
 import Foundation
 import IOKit
 
-/// Read-only IOKit `AppleSMC` client matching `exelban/stats` sensor decoding for battery power, adapter power, and thermal probes.
+/// Read-only AppleSMC power and thermal sensor decoding based on exelban/stats.
 final class AppleSMCReader: @unchecked Sendable {
     static let shared = AppleSMCReader()
 

@@ -129,7 +129,7 @@ final class EmojiAISearchService {
             return
         }
 
-        if inFlightKey == key, (!forceAI || inFlightForced) {
+        if inFlightKey == key, !forceAI || inFlightForced {
             return
         }
 

@@ -16,7 +16,9 @@ struct BlockedWordEntry: Codable, Identifiable, Equatable, Sendable {
     }
 
     var pairKey: String {
-        "\(heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())→\(canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())"
+        let source = heard.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let target = canonical.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(source)→\(target)"
     }
 }
 
@@ -1073,7 +1075,9 @@ final class DictationDictionaryStore {
                         continue
                     }
                     // Preserve legitimate ordinary phrases like "the house" while allowing phrases such as "Point of Sale".
-                    let hasNonConnectorContent = lowerTokens.contains { !Self.commonWords.contains($0) && !Self.connectorWords.contains($0) }
+                    let hasNonConnectorContent = lowerTokens.contains {
+                        !Self.commonWords.contains($0) && !Self.connectorWords.contains($0)
+                    }
                     guard hasNonConnectorContent else { continue }
                 }
 
@@ -1173,7 +1177,7 @@ final class DictationDictionaryStore {
                 if !isMultiWord && surfaceCount == 3 {
                     guard target.normalizedCount == 3 else { continue }
                 }
-                // Multi-word spaced acronyms ("s d k") allow skeleton match; single tokens require tight direct similarity so "app" never mutates into "API".
+                // Require a tight match for single tokens so “app” never becomes “API”.
                 let minLen = isMultiWord ? 2 : max(2, target.normalizedCount)
                 guard surfaceCount >= minLen, abs(target.normalizedCount - surfaceCount) <= 3 else { continue }
                 let skelMatch = target.skeleton == surfaceSkel
@@ -1858,7 +1862,8 @@ final class DictationDictionaryStore {
                 } else {
                     canSaveBlockedWords = false
                 }
-                Self.logger.error("Salvaged \(salvaged.count)/\(partial.entries.count) blocked words after partial decode failure")
+                Self.logger.error(
+                    "Salvaged \(salvaged.count)/\(partial.entries.count) blocked words after partial decode failure")
                 return
             }
         }

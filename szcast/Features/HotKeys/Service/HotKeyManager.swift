@@ -325,7 +325,8 @@ final class HotKeyManager {
             index(id, bound: binding != nil, key: boundSnippetKey)
         case .extensionCommand(let entryID):
             index(entryID, bound: binding != nil, key: boundExtensionCommandKey)
-        case .togglePalette, .dictation, .dictationSecondary, .dictationAddWord, .dictationPasteLast, .dictationCopyLast, .command, .systemAction, .windowCommand:
+        case .togglePalette, .dictation, .dictationSecondary, .dictationAddWord, .dictationPasteLast,
+            .dictationCopyLast, .command, .systemAction, .windowCommand:
             break
         }
         candidateActionsCache = nil
@@ -562,7 +563,7 @@ final class HotKeyManager {
         let secondaryHoldKey = dictationHoldToTalk ? secondaryBinding?.holdKey : nil
         for action in candidateActions {
             guard let binding = binding(for: action), binding.usesModifierTapMonitor else { continue }
-            if (action == .dictation || action == .dictationSecondary), !dictationEnabled { continue }
+            if action == .dictation || action == .dictationSecondary, !dictationEnabled { continue }
             if action == .dictation, dictationHoldToTalk {
                 guard holdKey != nil, conflictOwner(of: binding, excluding: action) == nil else {
                     continue

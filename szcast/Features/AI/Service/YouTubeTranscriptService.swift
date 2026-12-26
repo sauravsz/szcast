@@ -55,7 +55,12 @@ final class YouTubeTranscriptService {
     func fetchTranscript(videoID: String) async throws -> VideoInfo {
         let pageURL = URL(string: "https://www.youtube.com/watch?v=\(videoID)")!
         var request = URLRequest(url: pageURL)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue(
+            """
+            Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 \
+            Safari/605.1.15
+            """,
+            forHTTPHeaderField: "User-Agent")
         request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -99,13 +104,16 @@ final class YouTubeTranscriptService {
         if name == "Safari" {
             scriptSource = "tell application \"Safari\" to if (count of documents) > 0 then return URL of front document"
         } else if name == "Google Chrome" {
-            scriptSource = "tell application \"Google Chrome\" to if (count of windows) > 0 then return URL of active tab of front window"
+            scriptSource =
+                "tell application \"Google Chrome\" to if (count of windows) > 0 then return URL of active tab of front window"
         } else if name == "Brave Browser" {
-            scriptSource = "tell application \"Brave Browser\" to if (count of windows) > 0 then return URL of active tab of front window"
+            scriptSource =
+                "tell application \"Brave Browser\" to if (count of windows) > 0 then return URL of active tab of front window"
         } else if name == "Arc" {
             scriptSource = "tell application \"Arc\" to if (count of windows) > 0 then return URL of active tab of front window"
         } else if name == "Microsoft Edge" {
-            scriptSource = "tell application \"Microsoft Edge\" to if (count of windows) > 0 then return URL of active tab of front window"
+            scriptSource =
+                "tell application \"Microsoft Edge\" to if (count of windows) > 0 then return URL of active tab of front window"
         }
 
         guard let script = scriptSource,

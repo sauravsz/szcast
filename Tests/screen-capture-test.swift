@@ -47,7 +47,9 @@ struct ScreenCaptureTests {
         let validURL2 = ScreenCaptureResult(kind: .qrCode(payload: "http://localhost:8080/api"), rawText: "http://localhost:8080/api")
         expect(validURL2.isURL, "http://localhost:8080/api is detected as URL")
 
-        let invalidURL = ScreenCaptureResult(kind: .text("Just some regular text captured from screen"), rawText: "Just some regular text captured from screen")
+        let invalidURL = ScreenCaptureResult(
+            kind: .text("Just some regular text captured from screen"),
+            rawText: "Just some regular text captured from screen")
         expect(!invalidURL.isURL, "plain text is not detected as URL")
 
         let partial = ScreenCaptureResult(kind: .text("not_a_url"), rawText: "not_a_url")

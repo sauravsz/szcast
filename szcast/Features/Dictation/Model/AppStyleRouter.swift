@@ -1,12 +1,12 @@
 import Foundation
 
 enum AppCategory: String, CaseIterable, Codable, Sendable {
-    case personalMessaging = "personalMessaging"
-    case workMessaging = "workMessaging"
-    case email = "email"
-    case code = "code"
-    case notes = "notes"
-    case general = "general"
+    case personalMessaging
+    case workMessaging
+    case email
+    case code
+    case notes
+    case general
 
     var title: String {
         switch self {
@@ -126,7 +126,9 @@ enum AppStyleRouter {
         guard !combined.trimmingCharacters(in: .whitespaces).isEmpty else { return .general }
 
         if url.contains("mail.google.com") || url.contains("outlook.live.com") || url.contains("outlook.office.com")
-            || url.contains("fastmail.com") || url.contains("proton.me") || title.contains("gmail") || title.hasSuffix(" - mail") {
+            || url.contains("fastmail.com") || url.contains("proton.me") || title.contains("gmail")
+            || title.hasSuffix(" - mail")
+        {
             return .email
         }
         if url.contains("github.com") || url.contains("gitlab.com") || url.contains("bitbucket.org")
@@ -143,7 +145,9 @@ enum AppStyleRouter {
             return .personalMessaging
         }
         if url.contains("notion.so") || url.contains("docs.google.com") || url.contains("obsidian.md")
-            || url.contains("roamresearch.com") || url.contains("coda.io") || title.contains("notion") || title.contains("google docs") {
+            || url.contains("roamresearch.com") || url.contains("coda.io") || title.contains("notion")
+            || title.contains("google docs")
+        {
             return .notes
         }
         return .general

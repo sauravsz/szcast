@@ -89,10 +89,8 @@ enum TextTranslator {
         _ availability: LanguageAvailability
     ) async -> (source: Locale.Language, target: Locale.Language)? {
         for source in sources {
-            for target in targets {
-                if await availability.status(from: source, to: target) == .installed {
-                    return (source, target)
-                }
+            for target in targets where await availability.status(from: source, to: target) == .installed {
+                return (source, target)
             }
         }
         return nil

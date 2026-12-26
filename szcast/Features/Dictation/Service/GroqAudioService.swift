@@ -73,20 +73,20 @@ actor GroqAudioService {
         var body = Data()
 
         // 1. Model field
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"model\"\r\n\r\n".data(using: .utf8)!)
-        body.append("\(model)\r\n".data(using: .utf8)!)
+        body.append(contentsOf: "--\(boundary)\r\n".utf8)
+        body.append(contentsOf: "Content-Disposition: form-data; name=\"model\"\r\n\r\n".utf8)
+        body.append(contentsOf: "\(model)\r\n".utf8)
 
         // 2. Response format
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"response_format\"\r\n\r\n".data(using: .utf8)!)
-        body.append("json\r\n".data(using: .utf8)!)
+        body.append(contentsOf: "--\(boundary)\r\n".utf8)
+        body.append(contentsOf: "Content-Disposition: form-data; name=\"response_format\"\r\n\r\n".utf8)
+        body.append(contentsOf: "json\r\n".utf8)
 
         // 3. Language (optional; omitted in auto-detect so multilingual code-switching works naturally)
         if let langCode = DictationLanguage.isoCode(for: language) {
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"language\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(langCode)\r\n".data(using: .utf8)!)
+            body.append(contentsOf: "--\(boundary)\r\n".utf8)
+            body.append(contentsOf: "Content-Disposition: form-data; name=\"language\"\r\n\r\n".utf8)
+            body.append(contentsOf: "\(langCode)\r\n".utf8)
         }
 
         // 4. Contextual vocabulary & surrounding snippet prompt (bounded to stay within Whisper limits)
@@ -94,20 +94,20 @@ actor GroqAudioService {
            !trimmedPrompt.isEmpty,
            await (canShareVocabulary?() ?? true) {
             let safePrompt = trimmedPrompt.count > 700 ? String(trimmedPrompt.prefix(700)) : trimmedPrompt
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"prompt\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(safePrompt)\r\n".data(using: .utf8)!)
+            body.append(contentsOf: "--\(boundary)\r\n".utf8)
+            body.append(contentsOf: "Content-Disposition: form-data; name=\"prompt\"\r\n\r\n".utf8)
+            body.append(contentsOf: "\(safePrompt)\r\n".utf8)
         }
 
         // 4. Audio file
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(uploadFilename)\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: \(uploadContentType)\r\n\r\n".data(using: .utf8)!)
+        body.append(contentsOf: "--\(boundary)\r\n".utf8)
+        body.append(contentsOf: "Content-Disposition: form-data; name=\"file\"; filename=\"\(uploadFilename)\"\r\n".utf8)
+        body.append(contentsOf: "Content-Type: \(uploadContentType)\r\n\r\n".utf8)
         body.append(uploadData)
-        body.append("\r\n".data(using: .utf8)!)
+        body.append(contentsOf: "\r\n".utf8)
 
         // Close boundary
-        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
+        body.append(contentsOf: "--\(boundary)--\r\n".utf8)
         request.httpBody = body
 
         let (data, response) = try await transport(request)

@@ -74,11 +74,9 @@ struct WebSearchAIProvider: AIProvider {
     }
 
     private func extractSearchQuery(from request: AIRequest) -> String {
-        for message in request.messages.reversed() {
-            if message.role == .user {
-                let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !text.isEmpty { return text }
-            }
+        for message in request.messages.reversed() where message.role == .user {
+            let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { return text }
         }
         return ""
     }

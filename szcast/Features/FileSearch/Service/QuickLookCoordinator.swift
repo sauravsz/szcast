@@ -3,7 +3,9 @@ import Foundation
 import QuickLookUI
 
 @MainActor
-final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSource, @preconcurrency QLPreviewPanelDelegate, @unchecked Sendable {
+final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSource,
+    @preconcurrency QLPreviewPanelDelegate, @unchecked Sendable
+{
     static let shared = QuickLookCoordinator()
 
     private(set) var currentURL: URL?
@@ -89,11 +91,11 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
 
     // MARK: - QLPreviewPanelDataSource
 
-    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+    func numberOfPreviewItems(in panel: QLPreviewPanel?) -> Int {
         currentURL != nil ? 1 : 0
     }
 
-    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
+    func previewPanel(_ panel: QLPreviewPanel?, previewItemAt index: Int) -> (any QLPreviewItem)? {
         guard let url = currentURL else {
             return URL(fileURLWithPath: "/") as NSURL
         }
@@ -105,8 +107,8 @@ final class QuickLookCoordinator: NSObject, @preconcurrency QLPreviewPanelDataSo
 
     // MARK: - QLPreviewPanelDelegate
 
-    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
-        guard event.type == .keyDown else { return false }
+    func previewPanel(_ panel: QLPreviewPanel?, handle event: NSEvent?) -> Bool {
+        guard let event, event.type == .keyDown else { return false }
         if event.keyCode == 53 /* Escape */ || event.keyCode == 49 /* Space */ {
             close()
             return true

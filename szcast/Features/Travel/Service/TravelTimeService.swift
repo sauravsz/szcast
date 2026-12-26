@@ -22,17 +22,15 @@ public final class TravelTimeService {
         // "time from X to Y", "travel time from X to Y", "drive from X to Y"
         // "from X to Y", "X to Y travel time", "X to Y time"
         var working = lower
-        for prefix in ["travel time from ", "time from ", "drive from ", "walking time from ", "transit time from ", "from "] {
-            if working.hasPrefix(prefix) {
-                working = String(working.dropFirst(prefix.count))
-                break
-            }
+        for prefix in [
+            "travel time from ", "time from ", "drive from ", "walking time from ", "transit time from ", "from "
+        ] where working.hasPrefix(prefix) {
+            working = String(working.dropFirst(prefix.count))
+            break
         }
-        for suffix in [" travel time", " travel", " time"] {
-            if working.hasSuffix(suffix) {
-                working = String(working.dropLast(suffix.count))
-                break
-            }
+        for suffix in [" travel time", " travel", " time"] where working.hasSuffix(suffix) {
+            working = String(working.dropLast(suffix.count))
+            break
         }
 
         // Split on " to "

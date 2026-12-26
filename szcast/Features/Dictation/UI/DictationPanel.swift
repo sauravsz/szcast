@@ -17,10 +17,10 @@ final class DictationDisplayState {
     var isRawMode: Bool = false
     var isSpeechActive: Bool = false
     var isCompact: Bool = false
-    var activeLanguageCode: String? = nil
-    var commandModeText: String? = nil
-    var fallbackText: String? = nil
-    var fallbackSubtitle: String? = nil
+    var activeLanguageCode: String?
+    var commandModeText: String?
+    var fallbackText: String?
+    var fallbackSubtitle: String?
     var isFallbackRedacted: Bool = false
     var onToggleMute: (() -> Void)?
     var onAccept: (() -> Void)?

@@ -1,7 +1,7 @@
 import Foundation
 
 enum DictationPasteMode: String, CaseIterable, Identifiable, Sendable {
-    case allAtOnce = "allAtOnce"
+    case allAtOnce
 
     var id: Self { self }
 
@@ -13,7 +13,10 @@ enum DictationPasteMode: String, CaseIterable, Identifiable, Sendable {
 
     var summary: String {
         switch self {
-        case .allAtOnce: String(localized: "Pastes entire transcription at once after speech recognition and S1-mini cleanup complete.")
+        case .allAtOnce:
+            String(
+                localized: "Pastes entire transcription at once after speech recognition and S1-mini cleanup complete."
+            )
         }
     }
 }

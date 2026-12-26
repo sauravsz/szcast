@@ -254,8 +254,7 @@ struct ExtensionsSettingsView: View {
                         .frame(maxWidth: .infinity, alignment: .center)
                         .padding(.vertical, 10)
                 } else {
-                    ForEach(Array(groupedMatching.enumerated()), id: \.element.category) {
-                        groupIndex, group in
+                    ForEach(Array(groupedMatching.enumerated()), id: \.element.category) { groupIndex, group in
                         if groupIndex > 0 {
                             DashboardDivider()
                         }
@@ -266,8 +265,7 @@ struct ExtensionsSettingsView: View {
                             .padding(.top, groupIndex > 0 ? 4 : 0)
                             .padding(.bottom, 2)
 
-                        ForEach(Array(group.entries.enumerated()), id: \.element.id) {
-                            index, installed in
+                        ForEach(Array(group.entries.enumerated()), id: \.element.id) { index, installed in
                             if index > 0 {
                                 DashboardDivider()
                             }

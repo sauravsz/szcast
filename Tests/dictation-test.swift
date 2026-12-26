@@ -95,14 +95,18 @@ struct DictationTest {
         // Spoken Punctuation conversion
         check(DictationTextFormatter.convertSpokenPunctuation("hello comma world period"), "hello, world.")
         check(DictationTextFormatter.convertSpokenPunctuation("are you ready question mark"), "are you ready?")
-        check(DictationTextFormatter.convertSpokenPunctuation("First sentence.Second sentence."), "First sentence. Second sentence.")
+        check(
+            DictationTextFormatter.convertSpokenPunctuation("First sentence.Second sentence."),
+            "First sentence. Second sentence.")
         check(DictationTextFormatter.convertSpokenPunctuation("Are you ready?Yes I am!"), "Are you ready? Yes I am!")
 
         // Filler words removal
         check(DictationTextFormatter.removeFillerWords("Um, this is uh a test"), "this is a test")
 
         // Repetition & Stutter Collapse
-        check(DictationTextFormatter.collapseRepetitions("can you tell the the launch is slipping"), "can you tell the launch is slipping")
+        check(
+            DictationTextFormatter.collapseRepetitions("can you tell the the launch is slipping"),
+            "can you tell the launch is slipping")
         check(DictationTextFormatter.collapseRepetitions("timeline by by end of week"), "timeline by end of week")
         check(DictationTextFormatter.collapseRepetitions("we we we are ready"), "we are ready")
 
@@ -311,7 +315,8 @@ struct DictationTest {
             "Define total quality management, or rather explain its core principles."
         )
         assertTrue(
-            !DictationTextFormatter.hasExplicitBacktrackCue("Define total quality management, or rather explain its core principles.")
+            !DictationTextFormatter.hasExplicitBacktrackCue(
+                "Define total quality management, or rather explain its core principles.")
                 && DictationTextFormatter.hasExplicitBacktrackCue("Let's meet Thursday, no wait, Friday at 3 PM."),
             "Explicit backtrack detector keeps 'or rather' intact while flagging spoken restarts"
         )
@@ -336,14 +341,19 @@ struct DictationTest {
         guard DictationTransform.defaultTransforms.contains(where: { $0.name == "Prompt Engineer" }) else {
             fatalError("Prompt Engineer transform should be in default transforms")
         }
-        let tempTransformsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-transforms.json")
+        let tempTransformsURL = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString + "-transforms.json")
         let transformStore = DictationTransformStore(fileURL: tempTransformsURL)
         check(String(transformStore.allTransforms.count), "6")
 
         // Rich Text RTF Generation for Markdown
         let sampleMD = "Hello **world**, this is *italic* and `code`"
-        if let attr = try? NSAttributedString(markdown: sampleMD, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) {
-            let rtf = try? attr.data(from: NSRange(location: 0, length: attr.length), documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
+        if let attr = try? NSAttributedString(
+            markdown: sampleMD, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
+        {
+            let rtf = try? attr.data(
+                from: NSRange(location: 0, length: attr.length),
+                documentAttributes: [.documentType: NSAttributedString.DocumentType.rtf])
             guard let rtf, rtf.count > 100 else {
                 fatalError("Failed to produce RTF bytes for markdown snippet")
             }
@@ -370,8 +380,10 @@ struct DictationTest {
         check(DictationLanguage.previewLocale(for: "es-MX", current: fallbackLocale).identifier, "es-MX")
 
         // Cached Dictionary & Snippet rules invalidate cleanly across mutations
-        let cachedWordsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-cached-words.json")
-        let cachedSnippetsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-cached-snippets.json")
+        let cachedWordsURL = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString + "-cached-words.json")
+        let cachedSnippetsURL = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString + "-cached-snippets.json")
         defer {
             try? FileManager.default.removeItem(at: cachedWordsURL)
             try? FileManager.default.removeItem(at: cachedSnippetsURL)
@@ -396,8 +408,12 @@ struct DictationTest {
         dictStore.addWord(canonical: "Point of Sale")
         dictStore.addWord(canonical: "App Store")
         check(dictStore.applyDictionaryAndPacks("Ask Subham to update ex code gen"), "Ask Shubham to update XcodeGen")
-        check(dictStore.applyDictionaryAndPacks("Use the s d k for m c p and open point off sale on ap store"), "Use the SDK for MCP and open Point of Sale on App Store")
-        check(dictStore.applyDictionaryAndPacks("Their thinking about working today and the house"), "Their thinking about working today and the house")
+        check(
+            dictStore.applyDictionaryAndPacks("Use the s d k for m c p and open point off sale on ap store"),
+            "Use the SDK for MCP and open Point of Sale on App Store")
+        check(
+            dictStore.applyDictionaryAndPacks("Their thinking about working today and the house"),
+            "Their thinking about working today and the house")
         let hints = dictStore.promptVocabularyHint(for: "Ask Subham about PostgreSQL", maxTerms: 10)
         assertTrue(hints.contains("Shubham") && hints.contains("PostgreSQL"), "Vocabulary prompt hint prioritizes matching terms")
 
@@ -405,7 +421,9 @@ struct DictationTest {
         store.enabledPacks = Set(VocabularyPackType.allCases)
         check(String(store.loadedTermsCount(for: .aiMl)), "16")
         check(String(store.loadedTermsCount(for: .finance)), "16")
-        check(store.applyDictionaryAndPacks("Train with pie torch and check ebita plus wacc"), "Train with PyTorch and check EBITDA plus WACC")
+        check(
+            store.applyDictionaryAndPacks("Train with pie torch and check ebita plus wacc"),
+            "Train with PyTorch and check EBITDA plus WACC")
         let csvCount = dictStore.importFromText("Supabase, supa base, soopabase\nFastAPI, fast api")
         assertTrue(csvCount == 2, "CSV hotword import parses canonical and aliases")
         check(dictStore.applyDictionaryAndPacks("Deploy fast api on supa base"), "Deploy FastAPI on Supabase")
@@ -543,10 +561,13 @@ struct DictationTest {
             "Wrapped transcript keeps vocabulary hints outside <transcript> tags"
         )
 
-        // Expanded Wispr symbols, comma-wrapped filler removal, auto-lists, voice submit, code style, auto-learn & provider routing
+        // Symbols, fillers, lists, submission, code, learning and provider routing.
         check(
             DictationTextFormatter.convertSpokenPunctuation(
-                "copyright symbol registered trademark trademark symbol section sign division sign multiplication sign plus minus sign greater than sign less than sign"
+                """
+                copyright symbol registered trademark trademark symbol section sign division sign multiplication sign \
+                plus minus sign greater than sign less than sign
+                """
             ),
             "© ® ™ § ÷ × ± > <"
         )
@@ -620,7 +641,7 @@ struct DictationTest {
             "Apple Intelligence resolves directly when selected"
         )
 
-        // Phase 3: Sentence-scoped backtrack, stutter collapse, ITN, list continuation, syntax commands, browser routing & diff circuit breaker
+        // Backtracks, stutters, number formatting, lists, syntax, routing and diff limits.
         check(
             DictationTextFormatter.resolveBacktracks("Meet at 3pm. Call John, sorry I mean Sarah."),
             "Meet at 3pm. Call Sarah."
@@ -650,7 +671,8 @@ struct DictationTest {
             "First item"
         )
         check(
-            DictationTextFormatter.format("1. third item\n2. fourth item", context: Context(before: "1. a\n2. b\n3. ", after: "")),
+            DictationTextFormatter.format(
+                "1. third item\n2. fourth item", context: Context(before: "1. a\n2. b\n3. ", after: "")),
             "Third item\n4. fourth item"
         )
         check(
@@ -689,14 +711,24 @@ struct DictationTest {
         assertTrue(
             AppStyleRouter.category(for: "com.google.Chrome", windowTitle: "Fix #42 · Pull Request", documentURL: "https://github.com/org/repo/pull/42") == .code
                 && AppStyleRouter.category(for: "com.apple.Safari", windowTitle: "Inbox", documentURL: "https://mail.google.com/mail/u/0/#inbox") == .email
-                && AppStyleRouter.category(for: "com.1password.1password", windowTitle: "github.com", documentURL: "https://github.com") == .general,
+                && AppStyleRouter.category(
+                    for: "com.1password.1password", windowTitle: "github.com", documentURL: "https://github.com")
+                    == .general,
             "Browser URL/title routing detects code/email while strictly redacting credential apps"
         )
         assertTrue(
-            DictationS1Settings.isSafePolishEdit(original: "Ship the release build at five today", candidate: "Ship the release build at 5 PM today.", structure: .prose)
-                && !DictationS1Settings.isSafePolishEdit(original: "Ship the release build at five today please", candidate: "As an AI language model, I cannot assist with that.", structure: .prose)
-                && !DictationS1Settings.isSafePolishEdit(original: "One two three four five six seven eight", candidate: "One.", structure: .prose)
-                && !DictationS1Settings.isSafePolishEdit(original: "Ship clean build", candidate: "Here is a huge greeting 🎉 " + String(repeating: "extra words ", count: 20), structure: .prose)
+            DictationS1Settings.isSafePolishEdit(
+                original: "Ship the release build at five today", candidate: "Ship the release build at 5 PM today.",
+                structure: .prose)
+                && !DictationS1Settings.isSafePolishEdit(
+                    original: "Ship the release build at five today please",
+                    candidate: "As an AI language model, I cannot assist with that.", structure: .prose)
+                && !DictationS1Settings.isSafePolishEdit(
+                    original: "One two three four five six seven eight", candidate: "One.", structure: .prose)
+                && !DictationS1Settings.isSafePolishEdit(
+                    original: "Ship clean build",
+                    candidate: "Here is a huge greeting 🎉 " + String(repeating: "extra words ", count: 20),
+                    structure: .prose)
                 && !DictationS1Settings.isSafePolishEdit(
                     original: "Define total quality management. This is just a definition and not a fourteen mark answer.",
                     candidate: "This is just a definition and not a 14-mark answer.",
@@ -717,7 +749,10 @@ struct DictationTest {
                     candidate: "Yesterday was great. Let's meet Friday at 3 PM.",
                     structure: .prose
                 ),
-            "LLM diff circuit breaker rejects chatty preambles, front-sentence drops, truncations, and explosive prose hallucinations"
+            """
+            LLM diff circuit breaker rejects chatty preambles, front-sentence drops, truncations, and explosive prose \
+            hallucinations
+            """
         )
 
         // Phase 4: Apostrophe-insensitive echo strip, cursor marker extraction & pill positions
@@ -755,7 +790,10 @@ struct DictationTest {
             ("ess dee kay m c p aye pee eye", "SDK MCP API"),
             ("e bit da wack roi g g u f", "EBITDA WACC ROI GGUF"),
             ("point of sail and app star using core m l for sz cast", "Point of Sale and App Store using CoreML for szcast"),
-            ("common words stay normal in at on it is to as hello water light", "common words stay normal in at on it is to as hello water light"),
+            (
+                "common words stay normal in at on it is to as hello water light",
+                "common words stay normal in at on it is to as hello water light"
+            ),
             ("I love this app", "I love this app")
         ]
         for (input, expected) in jargonExpectations {
@@ -763,7 +801,11 @@ struct DictationTest {
             check(actual, expected)
         }
 
-        let tortureRaw = "Um, first item. Call John, sorry I mean Sarah at three fifteen pm, b-b-because version two point oh in bracket start column one bracket close."
+        let tortureRaw =
+            """
+            Um, first item. Call John, sorry I mean Sarah at three fifteen pm, b-b-because version two point oh in \
+            bracket start column one bracket close.
+            """
         var tortureOut = DictationTextFormatter.stripHallucinations(tortureRaw)
         tortureOut = DictationTextFormatter.resolveBacktracks(tortureOut)
         tortureOut = DictationTextFormatter.collapseRepetitions(tortureOut)
@@ -1114,7 +1156,8 @@ struct DictationTest {
         let validLLM = """
         <think>drafting</think>
         ```json
-        {"voice_blurb":"You map fast priorities effortlessly, from managing Obsidian vaults to planning SQL courses.","peak_blurb":"Wednesday evenings shine in iTerm2 as you tackle builds and ship cleanly."}
+        {"voice_blurb":"You map fast priorities effortlessly, from managing Obsidian vaults to planning SQL courses.",\
+        "peak_blurb":"Wednesday evenings shine in iTerm2 as you tackle builds and ship cleanly."}
         ```
         """
         let parsedNarrative = DictationVoiceNarrator.parseAndValidateLLMOutput(validLLM)
@@ -1421,9 +1464,15 @@ struct DictationTest {
             "Phone", "MECE", "Claude", "Proceed", "Everything", "Session", "Antigravity"
         ].map { ($0, []) }
         let contextualInput =
-            "it is done and we can make progress so please proceed with the clause for everything in this session about anti gravity"
+            """
+            it is done and we can make progress so please proceed with the clause for everything in this session about \
+            anti gravity
+            """
         let contextualExpected =
-            "it is done and we can make progress so please proceed with the clause for everything in this session about Antigravity"
+            """
+            it is done and we can make progress so please proceed with the clause for everything in this session about \
+            Antigravity
+            """
         check(
             simpleStore.applyContextualPhoneticRecovery(
                 to: contextualInput,
@@ -1508,7 +1557,8 @@ struct DictationTest {
         reloadedSimpleStore.learnCorrection(original: "word atlas", corrected: "WordAtlasTerm")
         if let learnedTerm = reloadedSimpleStore.words.first(where: { $0.canonical == "WordAtlasTerm" }) {
             assertTrue(learnedTerm.isAutoLearned && learnedTerm.category == "learned", "learnCorrection tags learned")
-            reloadedSimpleStore.addWord(canonical: "WordAtlasTerm", aliases: ["word-atlas"], category: "tech", isAutoLearned: false)
+            reloadedSimpleStore.addWord(
+                canonical: "WordAtlasTerm", aliases: ["word-atlas"], category: "tech", isAutoLearned: false)
             let upgraded = reloadedSimpleStore.words.first(where: { $0.canonical == "WordAtlasTerm" })
             assertTrue(
                 upgraded?.isAutoLearned == false && upgraded?.category == "tech"
@@ -1603,7 +1653,8 @@ struct DictationTest {
             "Focused folders and their files outrank general Mac entries and survive pruning"
         )
         assertTrue(
-            focusRepo.focusedCount >= 2 && focusRepo.entries.first(where: { $0.canonical == "PriorityWorkspace" })?.isFocused == true,
+            focusRepo.focusedCount >= 2
+                && focusRepo.entries.first(where: { $0.canonical == "PriorityWorkspace" })?.isFocused == true,
             "Focused entries track isFocused count accurately"
         )
         // Switching folder off focus resets isFocused on subsequent refresh
@@ -1616,13 +1667,15 @@ struct DictationTest {
             )
         )
         assertTrue(
-            focusRepo.focusedCount == 0 && focusRepo.entries.first(where: { $0.canonical == "PriorityWorkspace" })?.isFocused == false,
+            focusRepo.focusedCount == 0
+                && focusRepo.entries.first(where: { $0.canonical == "PriorityWorkspace" })?.isFocused == false,
             "Removing folder focus clears stale isFocused flags on refresh"
         )
 
         // Legacy DictationWordEntry JSON without isFocused decodes cleanly
         let legacyEntryJSON = """
-        {"id":"aios","canonical":"AIOS","sources":["folder"],"aliases":[],"seenCount":2,"confirmationCount":0,"editLearnCount":0,"appBundleIDs":[],"lastSeenAt":0}
+        {"id":"aios","canonical":"AIOS","sources":["folder"],"aliases":[],"seenCount":2,"confirmationCount":0,\
+        "editLearnCount":0,"appBundleIDs":[],"lastSeenAt":0}
         """
         let decodedLegacy = try? JSONDecoder().decode(DictationWordEntry.self, from: Data(legacyEntryJSON.utf8))
         assertTrue(
@@ -1824,8 +1877,12 @@ struct DictationTest {
 
         // Remote desktop & Antigravity IDE detection policy
         assertTrue(RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: "com.apple.ScreenSharing"), "Screen Sharing detected")
-        assertTrue(!RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.apple.ScreenSharing"), "Screen Sharing excluded from third-party RD")
-        assertTrue(RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.microsoft.rdc.macos"), "Microsoft Remote Desktop detected")
+        assertTrue(
+            !RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.apple.ScreenSharing"),
+            "Screen Sharing excluded from third-party RD")
+        assertTrue(
+            RemoteDesktopPastePolicy.isThirdPartyRemoteDesktopClient(bundleID: "com.microsoft.rdc.macos"),
+            "Microsoft Remote Desktop detected")
         assertTrue(RemoteDesktopPastePolicy.isAntigravityIDE(bundleID: "com.google.antigravity"), "Antigravity IDE detected")
 
         // Regression: Word Atlas unlimited storage, ALL-CAPS stopword & NUL sanitization,
@@ -2000,7 +2057,10 @@ struct DictationTest {
             healedAutoStore.words.contains(where: { $0.canonical == "2.Yes" })
                 && healedAutoStore.words.contains(where: { $0.canonical == "AnthropicSansPrintinmymacos" })
                 && healedAutoStore.words.contains(where: { $0.canonical == "Bishal Sir" }),
-            "Dictionary init preserves previously-saved auto-learned entries across heuristic updates without retroactive deletion"
+            """
+            Dictionary init preserves previously-saved auto-learned entries across heuristic updates without \
+            retroactive deletion
+            """
         )
         let freshIngestStore = DictationDictionaryStore(
             fileURL: simpleWordTempDir.appendingPathComponent("fresh-ingest-words.json"),
@@ -2500,7 +2560,10 @@ struct DictationTest {
                 && orb?.sources == [.app] && orb?.seenCount == 8
                 && route?.sources == [.screen] && route?.seenCount == 5 && route?.isFocused == true
                 && !migratedRepo.entries.contains { $0.id == "workspaceonly" },
-            "Mixed-source legacy migration retains surviving non-workspace sources and metadata while dropping workspace-only terms"
+            """
+            Mixed-source legacy migration retains surviving non-workspace sources and metadata while dropping \
+            workspace-only terms
+            """
         )
 
         // 2. Corrupt JSON in DictationDictionaryStore triggers backup + write-guard across words/snippets/blocked.
@@ -2561,8 +2624,13 @@ struct DictationTest {
         let salvageFiles = (try? fm.contentsOfDirectory(atPath: salvageDir.path)) ?? []
         assertTrue(
             salvagedStore.canSaveWords
-                && salvagedStore.words.contains { $0.canonical == "LegacyMinimal" && $0.aliases.isEmpty && $0.category == "general" && !$0.isAutoLearned }
-                && salvagedStore.words.contains { $0.canonical == "SavedLearned" && $0.aliases == ["saved lurnd"] && $0.isAutoLearned }
+                && salvagedStore.words.contains {
+                    $0.canonical == "LegacyMinimal" && $0.aliases.isEmpty && $0.category == "general"
+                        && !$0.isAutoLearned
+                }
+                && salvagedStore.words.contains {
+                    $0.canonical == "SavedLearned" && $0.aliases == ["saved lurnd"] && $0.isAutoLearned
+                }
                 && salvageFiles.contains { $0.hasPrefix("dictation-words.corrupt-") && $0.hasSuffix(".json") },
             "Element-by-element decode salvages valid and minimal-schema CustomWord entries after backing up the corrupt file"
         )

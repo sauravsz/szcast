@@ -111,7 +111,7 @@ struct DisplayTweaksSettingsView: View {
                     case .black:
                         GammaControlSliderRow(
                             title: "Black Point Luminance",
-                            value: $gammaSet.masterBlack,
+                            value: $gammaSet.globalBlack,
                             range: 0.00...0.40
                         ) { onGammaSetChanged() }
 
@@ -139,7 +139,7 @@ struct DisplayTweaksSettingsView: View {
                     case .middle:
                         GammaControlSliderRow(
                             title: "Gray Balance",
-                            value: $gammaSet.masterMiddle,
+                            value: $gammaSet.globalMiddle,
                             range: 0.50...2.00
                         ) { onGammaSetChanged() }
 
@@ -167,7 +167,7 @@ struct DisplayTweaksSettingsView: View {
                     case .white:
                         GammaControlSliderRow(
                             title: "White Point Luminance",
-                            value: $gammaSet.masterWhite,
+                            value: $gammaSet.globalWhite,
                             range: 0.50...1.00
                         ) { onGammaSetChanged() }
 

@@ -254,7 +254,10 @@ struct WidgetPageControls: View {
             HStack(spacing: metrics.scaled(2.5)) {
                 ForEach(0..<min(pageCount, 5), id: \.self) { index in
                     Circle()
-                        .fill(index == (currentPage % max(pageCount, 1)) ? Theme.Colors.textPrimary : Theme.Colors.textTertiary.opacity(0.5))
+                        .fill(
+                            index == (currentPage % max(pageCount, 1))
+                                ? Theme.Colors.textPrimary : Theme.Colors.textTertiary.opacity(0.5)
+                        )
                         .frame(width: metrics.scaled(4), height: metrics.scaled(4))
                 }
             }

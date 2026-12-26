@@ -113,7 +113,10 @@ enum CalcDataTransformers {
         }
 
         // 6. URL Sanitization & Tracking Parameter Stripper
-        if let text = matchPrefix(lower: lower, original: trimmed, prefixes: ["cleanurl ", "clean url ", "clean ", "sanitize ", "untrack ", "strip "]) {
+        if let text = matchPrefix(
+            lower: lower, original: trimmed,
+            prefixes: ["cleanurl ", "clean url ", "clean ", "sanitize ", "untrack ", "strip "])
+        {
             let targetURL = text.trimmingCharacters(in: .whitespacesAndNewlines)
             if URLSanitizer.containsURL(targetURL) || targetURL.contains("?") {
                 let result = URLSanitizer.sanitize(targetURL)
@@ -154,12 +157,10 @@ enum CalcDataTransformers {
     }
 
     private static func matchPrefix(lower: String, original: String, prefixes: [String]) -> String? {
-        for prefix in prefixes {
-            if lower.hasPrefix(prefix) {
-                let index = original.index(original.startIndex, offsetBy: prefix.count)
-                let remainder = String(original[index...]).trimmingCharacters(in: .whitespaces)
-                if !remainder.isEmpty { return remainder }
-            }
+        for prefix in prefixes where lower.hasPrefix(prefix) {
+            let index = original.index(original.startIndex, offsetBy: prefix.count)
+            let remainder = String(original[index...]).trimmingCharacters(in: .whitespaces)
+            if !remainder.isEmpty { return remainder }
         }
         return nil
     }
@@ -280,7 +281,10 @@ enum CalcDataTransformers {
             }
             let fullText = paragraphs.joined(separator: "\n\n")
             let preview = paragraphs[0]
-            return CalcResult(expression: original, payload: .value(display: "\(paragraphCount) paragraphs: \(preview)", copyText: fullText), canChain: false)
+            return CalcResult(
+                expression: original,
+                payload: .value(display: "\(paragraphCount) paragraphs: \(preview)", copyText: fullText),
+                canChain: false)
         } else {
             resultWords[0] = resultWords[0].capitalized
             let fullText = resultWords.joined(separator: " ") + "."

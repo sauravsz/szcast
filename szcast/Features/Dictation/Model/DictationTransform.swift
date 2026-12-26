@@ -25,7 +25,13 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!,
         name: "Clean & Polish",
         summary: "Default transcription cleaning with filler removal and smart punctuation.",
-        systemPrompt: "Clean dictated speech for direct paste. Output only the cleaned text. Preserve every spoken sentence across pauses without dropping opening clauses. Delete disfluencies, filler words (um, uh, like), and accidental repetitions, resolve explicit speech repairs while keeping lead-in words and earlier sentences intact, and apply standard capitalization, spelling, and sentence boundaries.",
+        systemPrompt:
+            """
+            Clean dictated speech for direct paste. Output only the cleaned text. Preserve every spoken sentence \
+            across pauses without dropping opening clauses. Delete disfluencies, filler words (um, uh, like), and \
+            accidental repetitions, resolve explicit speech repairs while keeping lead-in words and earlier sentences \
+            intact, and apply standard capitalization, spelling, and sentence boundaries.
+            """,
         isBuiltIn: true
     )
 
@@ -33,7 +39,11 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000002")!,
         name: "Bullet Points & Actions",
         summary: "Transforms rambling spoken thoughts into structured bulleted items.",
-        systemPrompt: "Transform the spoken input into a structured markdown list of bullet points and clear action items. Group related points cleanly. Output only the markdown bullet list with no introductory or concluding chat.",
+        systemPrompt:
+            """
+            Transform the spoken input into a structured markdown list of bullet points and clear action items. Group \
+            related points cleanly. Output only the markdown bullet list with no introductory or concluding chat.
+            """,
         isBuiltIn: true
     )
 
@@ -41,7 +51,11 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000003")!,
         name: "Executive Summary",
         summary: "Condenses spoken ideas into a crisp 2-3 sentence executive brief.",
-        systemPrompt: "Condense the input transcript into an executive summary of 2 to 3 sentences. Highlight the core message, decisions, and immediate next steps. Output only the summary prose without conversational padding.",
+        systemPrompt:
+            """
+            Condense the input transcript into an executive summary of 2 to 3 sentences. Highlight the core message, \
+            decisions, and immediate next steps. Output only the summary prose without conversational padding.
+            """,
         isBuiltIn: true
     )
 
@@ -49,7 +63,11 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000004")!,
         name: "Professional Email",
         summary: "Formats spoken thoughts into a ready-to-send professional email.",
-        systemPrompt: "Format the dictated thoughts into a polite, structured professional email. Include an appropriate greeting, concise body paragraphs, and professional sign-off. Output only the email text.",
+        systemPrompt:
+            """
+            Format the dictated thoughts into a polite, structured professional email. Include an appropriate greeting,\
+             concise body paragraphs, and professional sign-off. Output only the email text.
+            """,
         isBuiltIn: true
     )
 
@@ -57,7 +75,12 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000005")!,
         name: "Technical & Code",
         summary: "Formats technical speech with code identifiers, backticks, and camelCase.",
-        systemPrompt: "Format the technical transcription cleanly. Preserve code identifiers, variable names, snake_case, camelCase, filenames, and markdown backticks. Do not alter technical terms. Output only the formatted technical text.",
+        systemPrompt:
+            """
+            Format the technical transcription cleanly. Preserve code identifiers, variable names, snake_case, \
+            camelCase, filenames, and markdown backticks. Do not alter technical terms. Output only the formatted \
+            technical text.
+            """,
         isBuiltIn: true
     )
 
@@ -65,7 +88,13 @@ public struct DictationTransform: Identifiable, Codable, Equatable, Sendable {
         id: UUID(uuidString: "00000000-0000-0000-0000-000000000006")!,
         name: "Prompt Engineer",
         summary: "Structures verbal brain-dumps into a rigorous, production-grade LLM prompt.",
-        systemPrompt: "You are an expert prompt engineer. Take the dictated thoughts, goals, and constraints and structure them into a high-performance LLM prompt with the following sections:\n\n**Role & Stance**\n**Objective / Task**\n**Context & Background**\n**Constraints & Rules**\n**Format & Output Instructions**\n\nOutput only the engineered markdown prompt without introductory chatter or conclusion.",
+        systemPrompt:
+            """
+            You are an expert prompt engineer. Take the dictated thoughts, goals, and constraints and structure them \
+            into a high-performance LLM prompt with the following sections:\n\n**Role & Stance**\n**Objective / \
+            Task**\n**Context & Background**\n**Constraints & Rules**\n**Format & Output Instructions**\n\nOutput only \
+            the engineered markdown prompt without introductory chatter or conclusion.
+            """,
         isBuiltIn: true
     )
 

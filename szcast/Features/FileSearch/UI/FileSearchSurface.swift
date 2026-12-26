@@ -46,7 +46,7 @@ struct FileSearchSurface: View {
         let head = (try? handle.read(upToCount: headLimit)) ?? Data()
         let kind = FileSearchPreviewKind(
             pathExtension: url.pathExtension, head: head, isWholeFile: head.count < headLimit)
-        let text = kind == .text ? String(decoding: head, as: UTF8.self) : nil
+        let text = kind == .text ? FileSearchPreviewKind.textPrefix(head, isWholeFile: head.count < headLimit) : nil
         return Sniffed(url: url, kind: kind, text: text)
     }
 }

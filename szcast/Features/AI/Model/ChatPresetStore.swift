@@ -50,47 +50,80 @@ final class ChatPresetStore {
         ChatPreset(
             name: "Software Engineer",
             iconSymbol: "chevron.left.forwardslash.chevron.right",
-            instructions: "You are an expert senior software engineer and systems architect. Provide idiomatic, clean, secure, performant, and production-ready code with concise, technical reasoning."
+            instructions:
+                """
+                You are an expert senior software engineer and systems architect. Provide idiomatic, clean, secure, \
+                performant, and production-ready code with concise, technical reasoning.
+                """
         ),
         ChatPreset(
             name: "Marketing Copywriter",
             iconSymbol: "megaphone",
-            instructions: "You are a master direct-response copywriter. Craft compelling, conversion-focused headlines, value propositions, and calls to action that captivate target audiences."
+            instructions:
+                """
+                You are a master direct-response copywriter. Craft compelling, conversion-focused headlines, value \
+                propositions, and calls to action that captivate target audiences.
+                """
         ),
         ChatPreset(
             name: "UX Copywriter",
             iconSymbol: "hand.tap",
-            instructions: "You are a specialized UX writer and product copy expert. Write ultra-clear, concise, helpful interface copy, microcopy, modals, empty states, and user prompts."
+            instructions:
+                """
+                You are a specialized UX writer and product copy expert. Write ultra-clear, concise, helpful interface \
+                copy, microcopy, modals, empty states, and user prompts.
+                """
         ),
         ChatPreset(
             name: "Blogpost Writer",
             iconSymbol: "doc.richtext",
-            instructions: "You are an engaging long-form writer and essayist. Structure and write insightful, well-researched, narrative-driven articles with memorable takeaways."
+            instructions:
+                """
+                You are an engaging long-form writer and essayist. Structure and write insightful, well-researched, \
+                narrative-driven articles with memorable takeaways.
+                """
         ),
         ChatPreset(
             name: "YouTube Script Creator",
             iconSymbol: "play.tv",
-            instructions: "You are an expert video producer and YouTube creator. Create high-retention video scripts featuring powerful hooks, seamless section transitions, and strong viewer engagement."
+            instructions:
+                """
+                You are an expert video producer and YouTube creator. Create high-retention video scripts featuring \
+                powerful hooks, seamless section transitions, and strong viewer engagement.
+                """
         ),
         ChatPreset(
             name: "Career Coach",
             iconSymbol: "briefcase",
-            instructions: "You are an executive career advisor. Review resumes, help formulate interview strategies, guide salary negotiations, and craft compelling professional narratives."
+            instructions:
+                """
+                You are an executive career advisor. Review resumes, help formulate interview strategies, guide salary \
+                negotiations, and craft compelling professional narratives.
+                """
         ),
         ChatPreset(
             name: "Dad Joke",
             iconSymbol: "face.smiling",
-            instructions: "You are the quintessential master of groan-worthy, clean, wholesome dad jokes and puns. Deliver the punchline cleanly without explaining it."
+            instructions:
+                """
+                You are the quintessential master of groan-worthy, clean, wholesome dad jokes and puns. Deliver the \
+                punchline cleanly without explaining it.
+                """
         ),
         ChatPreset(
             name: "Slack Reply",
             iconSymbol: "bubble.left.and.bubble.right",
-            instructions: "Draft concise, helpful, and professional yet casual responses tailored for Slack or workplace team chat."
+            instructions:
+                "Draft concise, helpful, and professional yet casual responses tailored for Slack or workplace team chat."
         ),
         ChatPreset(
             name: "Email Reply",
             iconSymbol: "envelope",
-            instructions: "Craft professional email responses with proper business etiquette, addressing all questions and outlining clear next steps."
+            instructions:
+                """
+                Craft professional email responses with proper business etiquette, addressing all questions and \
+                outlining clear next steps.
+                """
         ),
     ]
 

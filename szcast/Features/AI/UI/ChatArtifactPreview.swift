@@ -154,20 +154,27 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         title.translatesAutoresizingMaskIntoConstraints = false
         titleLabel = title
 
-        let prev = makeToolbarButton(symbol: "chevron.left", help: String(localized: "Previous Artifact"), action: #selector(showPrevious))
+        let prev = makeToolbarButton(
+            symbol: "chevron.left", help: String(localized: "Previous Artifact"), action: #selector(showPrevious))
         let countLabel = NSTextField(labelWithString: "")
         countLabel.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
         countLabel.textColor = .secondaryLabelColor
         countLabel.translatesAutoresizingMaskIntoConstraints = false
-        let next = makeToolbarButton(symbol: "chevron.right", help: String(localized: "Next Artifact"), action: #selector(showNext))
+        let next = makeToolbarButton(
+            symbol: "chevron.right", help: String(localized: "Next Artifact"), action: #selector(showNext))
         previousButton = prev
         indexLabel = countLabel
         nextButton = next
 
-        let themeBtn = makeToolbarButton(symbol: "circle.lefthalf.filled", help: String(localized: "Toggle Light/Dark Background"), action: #selector(toggleTheme))
-        let copyBtn = makeToolbarButton(symbol: "square.on.square", help: String(localized: "Copy Source"), action: #selector(copySource))
-        let saveBtn = makeToolbarButton(symbol: "square.and.arrow.down", help: String(localized: "Save File…"), action: #selector(saveSource))
-        let detachBtn = makeToolbarButton(symbol: "uiwindow.split.2x1", help: String(localized: "Open in Window"), action: #selector(detachToWindow))
+        let themeBtn = makeToolbarButton(
+            symbol: "circle.lefthalf.filled", help: String(localized: "Toggle Light/Dark Background"),
+            action: #selector(toggleTheme))
+        let copyBtn = makeToolbarButton(
+            symbol: "square.on.square", help: String(localized: "Copy Source"), action: #selector(copySource))
+        let saveBtn = makeToolbarButton(
+            symbol: "square.and.arrow.down", help: String(localized: "Save File…"), action: #selector(saveSource))
+        let detachBtn = makeToolbarButton(
+            symbol: "uiwindow.split.2x1", help: String(localized: "Open in Window"), action: #selector(detachToWindow))
 
         let separator = NSBox()
         separator.boxType = .separator

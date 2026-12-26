@@ -2,7 +2,6 @@ import AppKit
 import AVFoundation
 import OSLog
 import Synchronization
-import UniformTypeIdentifiers
 
 @MainActor
 @Observable
@@ -166,9 +165,7 @@ final class DictationCoordinator {
     @ObservationIgnored private var activeScreenContext: DictationScreenContext = .empty
     @ObservationIgnored private var speculativeTask: Task<Void, Never>?
     @ObservationIgnored private var speculativeCoveredSample = 0
-    @ObservationIgnored private var speculativeChunks: [(
-        startSample: Int, endSample: Int, text: String, words: [TranscriptWord], segments: [TranscriptSegment]
-    )] = []
+    @ObservationIgnored private var speculativeChunks: [SpeculativeChunk] = []
     @ObservationIgnored private var captureStartInstant: Double = 0
     private struct StreamForwardState: Sendable {
         let stream: DeepgramStreamingSession
@@ -337,47 +334,7 @@ final class DictationCoordinator {
 
     /// Exports a redacted hardware, settings, permission, and timing bundle (zero transcripts, keys, or secrets).
     func redactedDiagnosticBundleJSON() -> String {
-        let resolved = resolvedLocalModelAndLanguage()
-        let payload: [String: Any] = [
-            "appVersion": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev",
-            "osVersion": ProcessInfo.processInfo.operatingSystemVersionString,
-            "physicalMemoryGB": Int((ProcessInfo.processInfo.physicalMemory / 1_073_741_824)),
-            "transcriptionProvider": settings.dictationTranscriptionProvider.rawValue,
-            "activeModel": resolved.model.rawValue,
-            "activeModelInstalled": models.isInstalled(resolved.model),
-            "polishEnabled": settings.dictationS1Enabled,
-            "polishProvider": settings.dictationPolishProvider.rawValue,
-            "captureConfig": [
-                "mode": settings.dictationMode.rawValue,
-                "warmPreRoll": settings.dictationWarmPreRoll,
-                "voiceProcessing": settings.dictationVoiceProcessing,
-                "vadEnabled": settings.dictationVADEnabled,
-                "whisperMode": settings.dictationWhisperMode,
-                "pillPosition": settings.dictationPillPosition.rawValue,
-                "compactPill": settings.dictationCompactPill,
-                "audioRetentionDays": settings.dictationAudioRetentionDays
-            ],
-            "permissions": [
-                "accessibilityTrusted": Permissions.isAccessibilityTrusted()
-            ],
-            "lastTelemetry": lastStageTelemetry.map { t in
-                [
-                    "audioSeconds": t.audioSeconds,
-                    "preprocessMs": t.preprocessMs,
-                    "vadMs": t.vadMs,
-                    "asrMs": t.asrMs,
-                    "formatAndPolishMs": t.formatAndPolishMs,
-                    "totalMs": t.totalMs,
-                    "rtf": t.rtf,
-                    "wordCount": t.wordCount,
-                    "modelID": t.modelID
-                ] as [String: Any]
-            } ?? NSNull()
-        ]
-        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
-              let json = String(data: data, encoding: .utf8)
-        else { return "{}" }
-        return json
+        diagnosticBundle(settings: settings, model: resolvedLocalModelAndLanguage().model)
     }
 
     func syncCapturePreferences() {
@@ -989,20 +946,9 @@ final class DictationCoordinator {
 
             let frontApp = target?.externalApp ?? environment.foreground()
             // Let context capture overlap audio conditioning and recognition.
-            let hasContiguousCoverage: Bool = {
-                guard speculativeCoveredSample > 0,
-                      speculativeCoveredSample <= rawSamples.count,
-                      !speculativeChunks.isEmpty
-                else { return false }
-                var expectedStart = 0
-                for chunk in speculativeChunks {
-                    guard chunk.startSample == expectedStart, chunk.endSample > chunk.startSample else {
-                        return false
-                    }
-                    expectedStart = chunk.endSample
-                }
-                return expectedStart == speculativeCoveredSample
-            }()
+            let hasContiguousCoverage = Self.hasContinuousCoverage(
+                speculativeChunks, through: speculativeCoveredSample, sampleCount: rawSamples.count
+            )
             let coveredOffset = (hasContiguousCoverage
                 && settings.dictationTranscriptionProvider == .local
                 && !rawModeSession
@@ -1046,27 +992,17 @@ final class DictationCoordinator {
                 let asrStart = CFAbsoluteTimeGetCurrent()
                 var timed = TimedTranscript(text: "")
                 if coveredOffset > 0 {
-                    var combinedTexts = speculativeChunks.map(\.text).filter { !$0.isEmpty }
-                    var combinedWords = speculativeChunks.flatMap(\.words)
-                    var combinedSegments = speculativeChunks.flatMap(\.segments)
+                    let chunks = speculativeChunks
+                    let tail: TimedTranscript?
                     if hasSubstantialTail {
-                        let tailTimed = try await models.transcribeTimed(
-                            conditionedTail,
-                            model: model,
-                            language: language,
-                            useVAD: settings.dictationVADEnabled
+                        tail = try await models.transcribeTimed(
+                            conditionedTail, model: model, language: language, useVAD: settings.dictationVADEnabled
                         )
-                        let cleanTail = tailTimed.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !cleanTail.isEmpty { combinedTexts.append(cleanTail) }
-                        let offsetSec = Double(coveredOffset) / Double(DictationWire.sampleRate)
-                        combinedWords.append(contentsOf: tailTimed.words.map { $0.shiftedForDictation(by: offsetSec) })
-                        combinedSegments.append(contentsOf: tailTimed.segments.map { $0.shiftedForDictation(by: offsetSec) })
+                        guard token == current, !Task.isCancelled else { return }
+                    } else {
+                        tail = nil
                     }
-                    timed = TimedTranscript(
-                        text: combinedTexts.joined(separator: " "),
-                        words: combinedWords,
-                        segments: combinedSegments
-                    )
+                    timed = Self.assembleTranscript(chunks: chunks, tail: tail, coveredOffset: coveredOffset)
                 } else if settings.dictationTranscriptionProvider == .cloud {
                     var streamText: String?
                     if settings.dictationCloudSpeechProvider == .deepgram, deepgramStreamActive, let stream = deepgramStream {
@@ -2730,53 +2666,23 @@ final class DictationCoordinator {
         }
     }
 
-    /// Superwhisper-style media file transcription
     func transcribeFile(url: URL? = nil) {
         if let url {
-            Task { @MainActor in
-                await executeFileTranscription(from: url)
-            }
-            return
-        }
-
-        let panel = NSOpenPanel()
-        panel.title = String(localized: "Select Audio or Video File to Transcribe")
-        panel.prompt = String(localized: "Transcribe")
-        panel.canChooseFiles = true
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [
-            UTType.audio,
-            UTType.movie,
-            UTType.mpeg4Movie,
-            UTType.quickTimeMovie,
-            UTType.mp3,
-            UTType.wav,
-            UTType.aiff,
-            UTType(filenameExtension: "m4a") ?? .audio,
-            UTType(filenameExtension: "flac") ?? .audio,
-            UTType(filenameExtension: "aac") ?? .audio,
-            UTType(filenameExtension: "ogg") ?? .audio
-        ]
-
-        NSApp.activate(ignoringOtherApps: true)
-        panel.begin { [weak self] response in
-            guard response == .OK, let selectedURL = panel.url else { return }
-            Task { @MainActor [weak self] in
-                await self?.executeFileTranscription(from: selectedURL)
-            }
+            Task { @MainActor [weak self] in await self?.executeFileTranscription(from: url) }
+        } else {
+            Self.chooseTranscriptionFile { [weak self] selected in self?.transcribeFile(url: selected) }
         }
     }
 
     func executeFileTranscription(from url: URL) async {
         showMessage(String(localized: "Transcribing \(url.lastPathComponent)…"), .neutral)
         do {
-            let rawSamples = try await DictationFileTranscriber.extractSamples(from: url)
-            guard !rawSamples.isEmpty else {
+            let samples = try await Self.readTranscriptionSamples(from: url)
+            try Task.checkCancellation()
+            guard !samples.isEmpty else {
                 showMessage(String(localized: "No audio data found in \(url.lastPathComponent)"), .danger)
                 return
             }
-            let samples = DictationAudioChunks.conditionForTranscription(rawSamples)
 
             let resolved = resolvedLocalModelAndLanguage()
             let language = resolved.language
@@ -2818,27 +2724,9 @@ final class DictationCoordinator {
                     diarizeSpeakers: settings.dictationSpeakerCount
                 )
             }
+            try Task.checkCancellation()
             let transcript = DictationInsertionContext.stripControlCharacters(timed.text)
-
-            var processed = transcript
-            processed = DictationTextFormatter.stripHallucinations(processed)
-            if !settings.dictationS1Enabled && settings.dictationDeterministicBacktracks {
-                processed = DictationTextFormatter.resolveBacktracks(processed)
-            }
-            processed = DictationTextFormatter.collapseRepetitions(processed)
-            if settings.dictationConvertSpokenEmoji {
-                processed = DictationTextFormatter.convertSpokenEmoji(processed)
-            }
-            if settings.dictationSpokenPunctuation {
-                processed = DictationTextFormatter.convertSpokenPunctuation(processed)
-            }
-            if settings.dictationRemoveFillerWords {
-                processed = DictationTextFormatter.removeFillerWords(processed)
-            }
-            if !settings.dictationS1Enabled || settings.dictationPolishProvider.permitsVocabulary(sharing: false) {
-                processed = dictionaryStore.applyDictionaryAndPacks(processed)
-                processed = dictionaryStore.applySnippets(processed)
-            }
+            var processed = prepareFileTranscript(transcript, settings: settings)
 
             if settings.dictationS1Enabled {
                 let s1 = DictationS1Settings(
@@ -2904,27 +2792,15 @@ final class DictationCoordinator {
                 return
             }
 
+            try Task.checkCancellation()
             lastDictation = text
-            let fileID = UUID()
-            let wavName = "\(fileID.uuidString).wav"
-            let wavURL = historyStore.store.audioDirectory.appending(path: wavName)
-            DictationHistoryStore.writeWAV(samples: samples, to: wavURL)
-            let record = TranscriptRecord(
-                id: fileID,
-                kind: .fileImport,
-                title: url.deletingPathExtension().lastPathComponent,
-                createdAt: Date(),
-                duration: Double(samples.count) / Double(DictationWire.sampleRate),
-                text: text,
-                rawText: transcript,
-                segments: timed.segments,
-                sourceURL: url.path,
-                audioFilename: FileManager.default.fileExists(atPath: wavURL.path) ? wavName : nil,
-                modelID: usedModelID
+            saveFileTranscript(
+                at: url, text: text, transcript: transcript, samples: samples, timed: timed, usedModelID: usedModelID
             )
-            historyStore.store.upsert(record)
             Paster.copyPlainText(text)
             showMessage(String(localized: "\(url.lastPathComponent) transcribed & copied to clipboard"), .success)
+        } catch is CancellationError {
+            return
         } catch {
             showMessage(error.localizedDescription, .danger)
         }

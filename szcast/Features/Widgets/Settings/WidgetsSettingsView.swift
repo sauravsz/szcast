@@ -9,8 +9,8 @@ struct WidgetsSettingsView: View {
     @State private var initialConfigureWidgetID: String?
 
     var body: some View {
-        let _ = settings.appThemePreset
-        DashboardSettingsPage(tab: .widgets) {
+        _ = settings.appThemePreset
+        return DashboardSettingsPage(tab: .widgets) {
             DashboardPageHeader("Widgets")
 
             DashboardSettingsCard(

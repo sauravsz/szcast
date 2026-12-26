@@ -101,10 +101,8 @@ enum MediaFetchService {
 
     private static func locateHomebrew() async -> URL? {
         if let found = await ExecutableLocator.locate("brew") { return found }
-        for path in ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"] {
-            if FileManager.default.isExecutableFile(atPath: path) {
-                return URL(fileURLWithPath: path)
-            }
+        for path in ["/opt/homebrew/bin/brew", "/usr/local/bin/brew"] where FileManager.default.isExecutableFile(atPath: path) {
+            return URL(fileURLWithPath: path)
         }
         return nil
     }

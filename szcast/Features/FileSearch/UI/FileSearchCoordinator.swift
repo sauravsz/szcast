@@ -103,12 +103,9 @@ final class FileSearchCoordinator {
             let boost = AdaptiveRanker.boost(
                 for: path, query: query, snapshot: snapshot, context: context,
                 queryMatchBoost: 4_200, frecencyScale: 900, contextScale: 380, skipScale: 3_000)
-            var name = fileName
-            let nameMatch = name.withUTF8 { bytes in
-                let folded = FileSearchQuery.fold(String(decoding: bytes, as: UTF8.self))
-                return Array(folded.utf8).withUnsafeBufferPointer { buf in
-                    prepared.terms.allSatisfy { FileSearchQuery.find($0, in: buf) != nil }
-                }
+            let folded = FileSearchQuery.fold(fileName)
+            let nameMatch = Array(folded.utf8).withUnsafeBufferPointer { buf in
+                prepared.terms.allSatisfy { FileSearchQuery.find($0, in: buf) != nil }
             }
             guard nameMatch || boost.queryAffinity > 0 else { continue }
             let cached = learnedPathCache[path]

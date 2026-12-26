@@ -13,10 +13,10 @@ enum DictationMode: String, CaseIterable, Identifiable, Sendable {
 }
 
 enum DictationPillPosition: String, CaseIterable, Identifiable, Codable, Sendable {
-    case bottomCenter = "bottomCenter"
-    case topNotch = "topNotch"
-    case topRight = "topRight"
-    case nearCaret = "nearCaret"
+    case bottomCenter
+    case topNotch
+    case topRight
+    case nearCaret
 
     var id: Self { self }
 

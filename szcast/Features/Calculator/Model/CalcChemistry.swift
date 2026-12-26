@@ -31,11 +31,9 @@ enum CalcChemistry {
             "atomic weight of ", "atomic weight ",
             "mw of ", "mw "
         ]
-        for prefix in prefixes {
-            if lower.hasPrefix(prefix) {
-                let formula = query.suffix(lower.count).dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !formula.isEmpty { return formula }
-            }
+        for prefix in prefixes where lower.hasPrefix(prefix) {
+            let formula = query.suffix(lower.count).dropFirst(prefix.count).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !formula.isEmpty { return formula }
         }
         return nil
     }

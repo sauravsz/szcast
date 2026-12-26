@@ -390,7 +390,7 @@ enum ShellCommandRunner {
             guard let data = try? handle.readToEnd(), !data.isEmpty else { return nil }
             // A byte-offset tail can open mid-scalar; dropping the orphans avoids a leading U+FFFD.
             let body = start > 0 ? data.drop { $0 & 0xC0 == 0x80 } : data[...]
-            return String(decoding: body, as: UTF8.self)
+            return String(data: body, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .nilIfEmpty
         }
@@ -408,8 +408,14 @@ enum ShellCommandRunner {
                 mkstemp(buffer.baseAddress!)
             }
             guard descriptor >= 0 else { return nil }
-            let path = String(
-                decoding: bytes.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            let pathBytes = bytes.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+            guard let path = String(bytes: pathBytes, encoding: .utf8) else {
+                Darwin.close(descriptor)
+                bytes.withUnsafeBufferPointer { buffer in
+                    if let path = buffer.baseAddress { _ = Darwin.unlink(path) }
+                }
+                return nil
+            }
             return StreamCapture(
                 url: URL(fileURLWithPath: path),
                 handle: FileHandle(fileDescriptor: descriptor, closeOnDealloc: true))

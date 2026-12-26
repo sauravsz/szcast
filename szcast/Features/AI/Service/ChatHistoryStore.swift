@@ -952,7 +952,9 @@ final class ChatHistoryStore {
 
     func saveAgentConfig(_ config: ChatAgentConfiguration, for id: UUID) {
         guard ensureDatabase(), let database else { return }
-        if !config.isEnabled && (config.workDirectoryPath?.isEmpty ?? true) && config.memoryEnabled == nil && !config.webSearchEnabled {
+        if !config.isEnabled && (config.workDirectoryPath?.isEmpty ?? true) && config.memoryEnabled == nil
+            && !config.webSearchEnabled
+        {
             guard let statement = prepare(
                 "DELETE FROM conversation_agent_configs WHERE conversation_id = ?;", in: database)
             else { return }

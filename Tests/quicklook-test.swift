@@ -1,5 +1,9 @@
+import AppKit
 import Foundation
 import QuickLookUI
+
+// This standalone harness only needs a panel type for focus restoration.
+final class PalettePanel: NSPanel {}
 
 @main
 struct QuickLookTest {
@@ -27,7 +31,7 @@ struct QuickLookTest {
             check(coordinator.numberOfPreviewItems(in: nil).description, "1")
             let titled = coordinator.previewPanel(nil, previewItemAt: 0)
             check(titled?.previewItemURL?.path ?? "", temp.path)
-            check((titled?.previewItemTitle ?? nil) ?? "", "Image")
+            check(titled?.previewItemTitle.flatMap { $0 } ?? "", "Image")
             coordinator.close()
             check(coordinator.numberOfPreviewItems(in: nil).description, "0")
         }

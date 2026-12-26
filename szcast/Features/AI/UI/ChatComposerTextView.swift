@@ -28,7 +28,9 @@ struct ChatComposerTextView: NSViewRepresentable {
         return max(1, min(Theme.Size.aiChatComposerMaxLines, lines)) * lh
     }
 
-    static func textHeight(_ text: String, width: CGFloat, maximumHeight: CGFloat, typography: ChatTypography = ChatTypography()) -> CGFloat {
+    static func textHeight(
+        _ text: String, width: CGFloat, maximumHeight: CGFloat, typography: ChatTypography = ChatTypography()
+    ) -> CGFloat {
         let f = typography.bodyFont()
         let lh = lineHeight(for: typography)
         let measured = (text.hasSuffix("\n") ? text + " " : text) as NSString
@@ -176,10 +178,12 @@ final class ComposerTextView: NSTextView, InjectableTextView {
     }
 
     static var defaultEmojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)?
-    var emojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)? = ComposerTextView.defaultEmojiSuggestionProvider
+    var emojiSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)? =
+        ComposerTextView.defaultEmojiSuggestionProvider
 
     static var defaultMentionSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)?
-    var mentionSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)? = ComposerTextView.defaultMentionSuggestionProvider
+    var mentionSuggestionProvider: ((_ text: String, _ cursor: Int) -> (range: NSRange, suggestions: [String])?)? =
+        ComposerTextView.defaultMentionSuggestionProvider
 
     override func insertText(_ string: Any, replacementRange: NSRange) {
         super.insertText(string, replacementRange: replacementRange)
@@ -209,7 +213,9 @@ final class ComposerTextView: NSTextView, InjectableTextView {
         return super.rangeForUserCompletion
     }
 
-    override func completions(forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?) -> [String]? {
+    override func completions(
+        forPartialWordRange charRange: NSRange, indexOfSelectedItem index: UnsafeMutablePointer<Int>?
+    ) -> [String]? {
         let cursor = selectedRange().location
         if let mentionProvider = mentionSuggestionProvider,
            let match = mentionProvider(string, cursor),

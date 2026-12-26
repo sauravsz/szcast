@@ -98,8 +98,7 @@ struct QuickActionResultView: View {
                     HStack(spacing: 4) {
                         if let icon = state.targetAppIcon {
                             Image(nsImage: icon)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
+                                .resizable().scaledToFit()
                                 .frame(width: 13, height: 13)
                                 .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                         }

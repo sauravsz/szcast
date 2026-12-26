@@ -50,7 +50,7 @@ final class AppleSiliconFrequencyReader {
         eFrequenciesMHz = dvfs.efficiency
         pFrequenciesMHz = dvfs.performance
 
-        guard (!eFrequenciesMHz.isEmpty || !pFrequenciesMHz.isEmpty),
+        guard !eFrequenciesMHz.isEmpty || !pFrequenciesMHz.isEmpty,
               let handle = dlopen("/usr/lib/libIOReport.dylib", RTLD_NOW),
               let copyChannelsSym = dlsym(handle, "IOReportCopyChannelsInGroup"),
               let createSubSym = dlsym(handle, "IOReportCreateSubscription"),
@@ -213,7 +213,7 @@ final class AppleSiliconFrequencyReader {
             var nameBuffer = [CChar](repeating: 0, count: 128)
             IORegistryEntryGetName(service, &nameBuffer)
             let nameBytes = nameBuffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
-            guard String(decoding: nameBytes, as: UTF8.self) == "pmgr" else { continue }
+            guard nameBytes.elementsEqual("pmgr".utf8) else { continue }
 
             if let eData = IORegistryEntryCreateCFProperty(
                 service, "voltage-states1-sram" as CFString, kCFAllocatorDefault, 0

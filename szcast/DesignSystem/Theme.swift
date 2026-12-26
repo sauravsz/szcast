@@ -626,8 +626,8 @@ private struct DashboardSurfaceCardModifier: ViewModifier {
     let stroke: Color?
 
     func body(content: Content) -> some View {
-        let _ = themePreset
-        content
+        _ = themePreset
+        return content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: alignment)
             .background(background ?? DashboardPalette.surfaceCard)
@@ -646,8 +646,8 @@ private struct DashboardCardElevationModifier: ViewModifier {
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
-        let _ = themePreset
-        content
+        _ = themePreset
+        return content
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(

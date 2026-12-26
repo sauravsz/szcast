@@ -548,7 +548,7 @@ enum Paster {
         let heldMask: CGEventFlags = [.maskShift, .maskCommand, .maskAlternate, .maskControl]
         let clock = ContinuousClock()
         let deadline = clock.now + maxWait
-        while !CGEventSource.flagsState(.combinedSessionState).intersection(heldMask).isEmpty {
+        while !CGEventSource.flagsState(.combinedSessionState).isDisjoint(with: heldMask) {
             guard isValid(), clock.now < deadline else { return false }
             try? await Task.sleep(for: .milliseconds(20))
         }

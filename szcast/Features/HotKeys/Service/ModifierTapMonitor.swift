@@ -158,7 +158,7 @@ final class ModifierTapMonitor: HealthCheckable {
             }
 
             let rawHeld = ModifierKey.held(in: flagsRaw, globeDown: globeDown)
-            // Update non-hold modifier timestamps and expire phantom modifiers left down >2.5s by external apps/SecureInput (#5234).
+            // Expire phantom modifiers left pressed by other apps or Secure Input (#5234).
             for existing in Array(nonHoldModifierTimestamps.keys) where !rawHeld.contains(existing) {
                 nonHoldModifierTimestamps.removeValue(forKey: existing)
             }
@@ -173,7 +173,7 @@ final class ModifierTapMonitor: HealthCheckable {
                 return (now - downAt) <= 2.5
             })
             if effectiveHeld.count == 1, let only = effectiveHeld.first,
-               (only == holdKey || only == secondaryHoldKey),
+               only == holdKey || only == secondaryHoldKey,
                modifierDetector.held.contains(where: { $0 != only && !effectiveHeld.contains($0) })
             {
                 // Phantom modifier expired before this hold key press; clear prior stale state cleanly.

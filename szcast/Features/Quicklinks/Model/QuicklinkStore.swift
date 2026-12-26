@@ -197,7 +197,7 @@ final class QuicklinkStore {
     func duplicate(id: UUID) throws(QuicklinkError) -> Quicklink {
         guard let source = quicklink(id: id) else { throw .storageUnavailable }
         let newID = UUID()
-        var newIconPath: String? = nil
+        var newIconPath: String?
         if let sourcePath = source.iconPath, FileManager.default.fileExists(atPath: sourcePath) {
             let sourceURL = URL(fileURLWithPath: sourcePath)
             let destURL = sourceURL.deletingLastPathComponent().appendingPathComponent("\(newID.uuidString.lowercased()).png")
@@ -443,7 +443,7 @@ final class QuicklinkStore {
     private static func columnString(_ stmt: OpaquePointer?, _ index: Int32) -> String? {
         guard let ptr = sqlite3_column_text(stmt, index) else { return nil }
         let count = Int(sqlite3_column_bytes(stmt, index))
-        return String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
+        return String(bytes: UnsafeBufferPointer(start: ptr, count: count), encoding: .utf8)
     }
 }
 

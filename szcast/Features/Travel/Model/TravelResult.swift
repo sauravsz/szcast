@@ -71,7 +71,8 @@ public struct TravelResult: Equatable, Sendable {
 
     public var summaryText: String {
         guard let best = fastestOption else { return "\(originName) to \(destinationName)" }
-        return "\(originName) to \(destinationName): \(best.durationFormatted) (\(best.distanceFormatted) via \(best.mode.rawValue))"
+        return
+            "\(originName) to \(destinationName): \(best.durationFormatted) (\(best.distanceFormatted) via \(best.mode.rawValue))"
     }
 
     public var directionsURL: URL? {

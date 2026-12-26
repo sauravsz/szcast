@@ -35,9 +35,13 @@ enum FileSearchPreviewKind: Equatable, Sendable {
 
     /// No NUL and valid UTF-8, forgiving the one character a partial read may have cut in half.
     static func isText(_ bytes: Data, isWholeFile: Bool) -> Bool {
-        guard !bytes.contains(0) else { return false }
+        textPrefix(bytes, isWholeFile: isWholeFile) != nil
+    }
+
+    static func textPrefix(_ bytes: Data, isWholeFile: Bool) -> String? {
+        guard !bytes.contains(0) else { return nil }
         let checked = isWholeFile ? bytes : bytes.dropLast(cutCharacterLength(bytes))
-        return String(validating: checked, as: UTF8.self) != nil
+        return String(validating: checked, as: UTF8.self)
     }
 
     /// The bytes of a trailing multi-byte character that is missing its continuation bytes.

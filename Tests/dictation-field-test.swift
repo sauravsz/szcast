@@ -586,7 +586,8 @@ struct DictationFieldTest {
             fixture.capture.simulatedSamples = [Float](repeating: 0.05, count: 16_000)
             fixture.coordinator.pressed()
             try await wait { fixture.models.pending != nil }
-            fixture.models.fail(NSError(domain: "dictation.test", code: 42, userInfo: [NSLocalizedDescriptionKey: "Engine hiccup"]))
+            fixture.models.fail(
+                NSError(domain: "dictation.test", code: 42, userInfo: [NSLocalizedDescriptionKey: "Engine hiccup"]))
             try await wait { fixture.coordinator.historyStore.items.first?.text == "[Dictation Recovery — failed transcription]" }
             await fixture.coordinator.historyStore.flushPendingWrites()
             expect(
@@ -603,10 +604,12 @@ struct DictationFieldTest {
                 try await wait { fixture.models.pending != nil }
                 fixture.models.finish("Recovered transcript successfully.")
                 try await wait {
-                    fixture.coordinator.historyStore.items.first(where: { $0.id == recovered.id })?.text == "Recovered transcript successfully."
+                    fixture.coordinator.historyStore.items.first(where: { $0.id == recovered.id })?.text
+                        == "Recovered transcript successfully."
                 }
                 expect(
-                    fixture.coordinator.historyStore.items.first(where: { $0.id == recovered.id })?.text == "Recovered transcript successfully.",
+                    fixture.coordinator.historyStore.items.first(where: { $0.id == recovered.id })?.text
+                        == "Recovered transcript successfully.",
                     "Recovery retry re-transcribes saved audio archive and updates History"
                 )
             } else {
@@ -646,7 +649,7 @@ struct DictationFieldTest {
             )
         }
 
-        // 3. Push-to-talk never splits or skips audio on pause boundaries, and respects deterministic toggle when AI Polish is off.
+        // Pauses must preserve audio and the deterministic toggle without AI Polish.
         do {
             Permissions.accessibilityTrusted = true
             defer { Permissions.accessibilityTrusted = false }
@@ -760,7 +763,7 @@ struct DictationFieldTest {
         let jsonStr = fixture.coordinator.redactedDiagnosticBundleJSON()
         let jsonObj = try JSONSerialization.jsonObject(with: Data(jsonStr.utf8)) as? [String: Any]
         expect(
-            jsonObj?["activeModel"] as? String != nil
+            jsonObj?["activeModel"] is String
                 && !jsonStr.contains("groqAPIKey")
                 && !jsonStr.contains("Accessibility fallback phrase"),
             "Diagnostic export produces valid redacted JSON excluding secrets and transcripts"
@@ -787,7 +790,7 @@ struct DictationFieldTest {
     }
 
     private static func testLongHoldRescueAndAutoStopGuard() async throws {
-        // 1. Long PTT hold (>= 2.5s) interrupted by cancel() still saves transcript + audio to History even when retainCancelled == false.
+        // Cancelling a long hold saves text and audio even if retainCancelled is off.
         do {
             let fixture = Fixture()
             fixture.settings.dictationMode = .pushToTalk
@@ -1841,7 +1844,8 @@ struct DictationFieldTest {
             let sentCloses = closePayloads.withLock { $0 }
             expect(retries.count == 1, "R12 \(mode.rawValue) retries REST exactly once (got \(retries.count))")
             expect(retries.first == expectedSamples.count,
-                   "R12 \(mode.rawValue) uploads full recording (\(String(describing: retries.first)) vs \(expectedSamples.count))")
+                "R12 \(mode.rawValue) uploads full recording (\(String(describing: retries.first)) vs \(expectedSamples.count))"
+            )
             expect(Paster.copies.last == "Rest retry",
                    "R12 \(mode.rawValue) delivers REST transcript rather than incomplete stream")
             switch mode {
@@ -2569,10 +2573,10 @@ final class DictationPanelController {
         var isRawMode: Bool = false
         var isSpeechActive: Bool = false
         var isCompact: Bool = false
-        var activeLanguageCode: String? = nil
-        var commandModeText: String? = nil
-        var fallbackText: String? = nil
-        var fallbackSubtitle: String? = nil
+        var activeLanguageCode: String?
+        var commandModeText: String?
+        var fallbackText: String?
+        var fallbackSubtitle: String?
         var isFallbackRedacted: Bool = false
         var onToggleMute: (() -> Void)?
         var onAccept: (() -> Void)?
