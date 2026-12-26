@@ -47,9 +47,8 @@ enum ChangelogData {
             isLatest: true,
             bannerImageName: nil,
             summary:
-                "Wrapped 2026 recap and wallpapers, snippet imports from macOS and Alfred, "
-                + "Suggested Hotkeys, instant push-to-talk, a revamped Model Library, "
-                + "and calmer Settings with steadier dictation and paste handling.",
+                "Import snippets from macOS and Alfred, see suggested shortcuts for commands you use often, "
+                + "and turn your 2026 recap into a wallpaper.",
             categories: [
                 ChangelogCategory(
                     name: "New Features",
@@ -267,7 +266,8 @@ enum ChangelogData {
                     icon: "waveform.and.mic",
                     items: [
                         "Pausing between sentences no longer cuts off your opening words with any voice or cleanup model.",
-                        "Spoken corrections like “no wait” or “actually make that” update the right part instead of wiping earlier words.",
+                        "Spoken corrections like “no wait” or “actually make that” update the right part instead of "
+                            + "wiping earlier words.",
                         "Added a toggle to control automatic word corrections when AI Polish is turned off."
                     ]
                 ),
@@ -276,7 +276,8 @@ enum ChangelogData {
                     icon: "sparkles",
                     items: [
                         "Cleaner home search with extra category tabs removed from the top bar.",
-                        "Password vaults now work natively inside szcast with no extra tools needed, alongside an upgraded 2FA code manager."
+                        "Password vaults now work natively inside szcast with no extra tools needed, alongside an "
+                            + "upgraded 2FA code manager."
                     ]
                 )
             ]
@@ -294,9 +295,11 @@ enum ChangelogData {
                     name: "Look & Settings",
                     icon: "paintbrush.pointed",
                     items: [
-                        "Every Settings page and popup now uses clean rounded cards and follows all 6 color themes, including Light Mode.",
+                        "Every Settings page and popup now uses clean rounded cards and follows all 6 color themes, "
+                            + "including Light Mode.",
                         "Added a dedicated Appearance page for themes and font sizes, and simplified General and Commands.",
-                        "Plus Jakarta Sans now gives the app its out-of-box look, and you can still switch to your Mac’s own font."
+                        "Plus Jakarta Sans now gives the app its out-of-box look, and you can still switch to your "
+                            + "Mac’s own font."
                     ]
                 ),
                 ChangelogCategory(
@@ -312,7 +315,8 @@ enum ChangelogData {
                     name: "Meeting Notes & Voice",
                     icon: "waveform.and.mic",
                     items: [
-                        "Added Meeting Notetaker to record your mic and call audio, summarize what you missed live, and jump to timestamps.",
+                        "Added Meeting Notetaker to record your mic and call audio, summarize what you missed live, "
+                            + "and jump to timestamps.",
                         "Added regional Indian voice models and smoother performance for 8 GB Macs."
                     ]
                 ),
@@ -347,7 +351,8 @@ enum ChangelogData {
                     name: "Dictation & Text Size",
                     icon: "textformat.size",
                     items: [
-                        "The floating dictation pill now widens automatically during rewrite commands so long previews aren’t cut off.",
+                        "The floating dictation pill now widens automatically during rewrite commands so long "
+                            + "previews aren’t cut off.",
                         "Added controls in Settings → Appearance to resize Settings titles and subtitles."
                     ]
                 )
@@ -373,14 +378,16 @@ enum ChangelogData {
                     name: "Emoji Picker",
                     icon: "face.smiling",
                     items: [
-                        "Search over 1,800 emojis by meaning, type : inside any app for inline suggestions, pick skin tones, and zoom the grid."
+                        "Search over 1,800 emojis by meaning, type : inside any app for inline suggestions, pick skin "
+                            + "tones, and zoom the grid."
                     ]
                 ),
                 ChangelogCategory(
                     name: "Text Tools & Snippets",
                     icon: "wrench.and.screwdriver",
                     items: [
-                        "Convert text across 15+ formats, compare changes side by side (⌘D), preview colors, and highlight code snippets.",
+                        "Convert text across 15+ formats, compare changes side by side (⌘D), preview colors, and "
+                            + "highlight code snippets.",
                         "Search inside full snippet text and run or paste AI code replies directly from the action panel (⌘K)."
                     ]
                 )
@@ -408,7 +415,8 @@ enum ChangelogData {
                     icon: "slider.horizontal.3",
                     items: [
                         "Grouped Settings into General, Core Features, Extended Features, and About.",
-                        "Quick accidental key taps no longer trigger errors in Push-to-Talk mode, and Clean Keyboard unlocks reliably."
+                        "Quick accidental key taps no longer trigger errors in Push-to-Talk mode, and Clean Keyboard "
+                            + "unlocks reliably."
                     ]
                 )
             ]
@@ -444,7 +452,8 @@ enum ChangelogData {
                     name: "Faster Shortcuts & Dictation",
                     icon: "keyboard",
                     items: [
-                        "Fn/Globe taps work reliably without missing quick presses, and Hold-to-Talk starts sooner so your first word stays intact.",
+                        "Fn/Globe taps work reliably without missing quick presses, and Hold-to-Talk starts sooner so "
+                            + "your first word stays intact.",
                         "Pressing ⌘Space now closes szcast from any view, and offline AI cleanup skips waiting if disabled."
                     ]
                 ),
@@ -452,7 +461,8 @@ enum ChangelogData {
                     name: "Display Wake Recovery",
                     icon: "sun.max",
                     items: [
-                        "Custom screen brightness and warmth profiles automatically re-apply when waking from sleep or plugging in a monitor."
+                        "Custom screen brightness and warmth profiles automatically re-apply when waking from sleep "
+                            + "or plugging in a monitor."
                     ]
                 )
             ]
@@ -471,7 +481,8 @@ enum ChangelogData {
                     icon: "sun.max",
                     items: [
                         "Restored clear page titles beside the Back and Forward buttons across every Settings screen.",
-                        "Added Black, Midtone, and White color sliders, .gammaset profile import, and test strips to Display Tweaks.",
+                        "Added Black, Midtone, and White color sliders, .gammaset profile import, and test strips to "
+                            + "Display Tweaks.",
                         "Updated OpenAI and ChatGPT icons with clean dark styling."
                     ]
                 )
@@ -490,7 +501,8 @@ enum ChangelogData {
                     name: "Dictation Insights & Speed",
                     icon: "chart.bar.xaxis",
                     items: [
-                        "See your speaking speed (WPM), words dictated, 16-week streaks, and where you dictate most (apps, email, chat).",
+                        "See your speaking speed (WPM), words dictated, 16-week streaks, and where you dictate most "
+                            + "(apps, email, chat).",
                         "Voice models can stay ready in memory so dictating starts without waiting."
                     ]
                 ),
@@ -516,7 +528,8 @@ enum ChangelogData {
                     name: "Visual & Stability Fixes",
                     icon: "macwindow",
                     items: [
-                        "Made Settings headers solid so scrolled content stays cleanly behind them, and removed doubled title text.",
+                        "Made Settings headers solid so scrolled content stays cleanly behind them, and removed "
+                            + "doubled title text.",
                         "Organized TOTP, password vaults, Finder actions, Display Tweaks, and Clean Keyboard into cleaner cards."
                     ]
                 )
@@ -562,7 +575,8 @@ enum ChangelogData {
                     name: "Cleaner Dictation",
                     icon: "waveform",
                     items: [
-                        "Live speech preview stays inside the floating pill instead of shifting text around in your app while you speak.",
+                        "Live speech preview stays inside the floating pill instead of shifting text around in your "
+                            + "app while you speak.",
                         "Finished text is cleaned up and pasted in a single smooth step."
                     ]
                 )
@@ -601,7 +615,8 @@ enum ChangelogData {
                     icon: "textformat",
                     items: [
                         "Adjust text size (12pt–22pt) across search results, details, and AI chat.",
-                        "Type any command alias plus Space to open it right away, group snippets in folders, and view images inside Notes."
+                        "Type any command alias plus Space to open it right away, group snippets in folders, and view "
+                            + "images inside Notes."
                     ]
                 )
             ]
@@ -656,7 +671,8 @@ enum ChangelogData {
                     icon: "waveform.badge.plus",
                     items: [
                         "Clean up spoken grammar and punctuation completely offline.",
-                        "Added 5 word packs (Tech, Medical, Legal, Brands, Names) plus automatic Apple Music and Spotify dimming while speaking."
+                        "Added 5 word packs (Tech, Medical, Legal, Brands, Names) plus automatic Apple Music and "
+                            + "Spotify dimming while speaking."
                     ]
                 )
             ]
@@ -674,7 +690,8 @@ enum ChangelogData {
                     icon: "globe",
                     items: [
                         "Search the live web right inside AI Chat with clickable source links.",
-                        "Added Focus Timer in the menu bar with gentle sound cues and confetti when finished, plus sharper Quicklink icons."
+                        "Added Focus Timer in the menu bar with gentle sound cues and confetti when finished, plus "
+                            + "sharper Quicklink icons."
                     ]
                 )
             ]
@@ -692,7 +709,8 @@ enum ChangelogData {
                     icon: "terminal",
                     items: [
                         "Search apps, files, System Settings, and custom commands from your keyboard.",
-                        "Searchable clipboard history (text and images), Quick Look previews (⌘Y), window snapping, and community extensions."
+                        "Searchable clipboard history (text and images), Quick Look previews (⌘Y), window snapping, "
+                            + "and community extensions."
                     ]
                 )
             ]
@@ -735,17 +753,15 @@ struct ChangelogSettingsView: View {
             if release.summary.lowercased().contains(q) { return true }
             for cat in release.categories {
                 if cat.name.lowercased().contains(q) { return true }
-                for item in cat.items {
-                    if item.lowercased().contains(q) { return true }
-                }
+                if cat.items.contains(where: { $0.lowercased().contains(q) }) { return true }
             }
             return false
         }
     }
 
     var body: some View {
-        let _ = themePreset
-        ScrollView(.vertical, showsIndicators: true) {
+        _ = themePreset
+        return ScrollView(.vertical, showsIndicators: true) {
             VStack(alignment: .leading, spacing: Theme.Spacing.xl) {
                 headerView
                 searchAndFilterBar

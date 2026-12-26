@@ -165,7 +165,9 @@ final class DictationCoordinator {
     @ObservationIgnored private var activeScreenContext: DictationScreenContext = .empty
     @ObservationIgnored private var speculativeTask: Task<Void, Never>?
     @ObservationIgnored private var speculativeCoveredSample = 0
-    @ObservationIgnored private var speculativeChunks: [(startSample: Int, endSample: Int, text: String, words: [TranscriptWord], segments: [TranscriptSegment])] = []
+    @ObservationIgnored private var speculativeChunks: [(
+        startSample: Int, endSample: Int, text: String, words: [TranscriptWord], segments: [TranscriptSegment]
+    )] = []
     @ObservationIgnored private var captureStartInstant: Double = 0
     private struct StreamForwardState: Sendable {
         let stream: DeepgramStreamingSession
@@ -871,21 +873,8 @@ final class DictationCoordinator {
                 useVAD: false
             ), !Task.isCancelled, token == current else { return }
 
-            let shiftedWords = timed.words.map {
-                TranscriptWord(text: $0.text, start: $0.start + offsetSeconds, end: $0.end + offsetSeconds, confidence: $0.confidence)
-            }
-            let shiftedSegments = timed.segments.map { seg in
-                TranscriptSegment(
-                    id: seg.id,
-                    speaker: seg.speaker,
-                    text: seg.text,
-                    start: seg.start + offsetSeconds,
-                    end: seg.end + offsetSeconds,
-                    words: seg.words.map {
-                        TranscriptWord(text: $0.text, start: $0.start + offsetSeconds, end: $0.end + offsetSeconds, confidence: $0.confidence)
-                    }
-                )
-            }
+            let shiftedWords = timed.words.map { $0.shiftedForDictation(by: offsetSeconds) }
+            let shiftedSegments = timed.segments.map { $0.shiftedForDictation(by: offsetSeconds) }
             guard startSample == speculativeCoveredSample else { return }
             speculativeCoveredSample = slice.endSample
             let clean = timed.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1067,21 +1056,8 @@ final class DictationCoordinator {
                         let cleanTail = tailTimed.text.trimmingCharacters(in: .whitespacesAndNewlines)
                         if !cleanTail.isEmpty { combinedTexts.append(cleanTail) }
                         let offsetSec = Double(coveredOffset) / Double(DictationWire.sampleRate)
-                        combinedWords.append(contentsOf: tailTimed.words.map {
-                            TranscriptWord(text: $0.text, start: $0.start + offsetSec, end: $0.end + offsetSec, confidence: $0.confidence)
-                        })
-                        combinedSegments.append(contentsOf: tailTimed.segments.map { seg in
-                            TranscriptSegment(
-                                id: seg.id,
-                                speaker: seg.speaker,
-                                text: seg.text,
-                                start: seg.start + offsetSec,
-                                end: seg.end + offsetSec,
-                                words: seg.words.map {
-                                    TranscriptWord(text: $0.text, start: $0.start + offsetSec, end: $0.end + offsetSec, confidence: $0.confidence)
-                                }
-                            )
-                        })
+                        combinedWords.append(contentsOf: tailTimed.words.map { $0.shiftedForDictation(by: offsetSec) })
+                        combinedSegments.append(contentsOf: tailTimed.segments.map { $0.shiftedForDictation(by: offsetSec) })
                     }
                     timed = TimedTranscript(
                         text: combinedTexts.joined(separator: " "),
@@ -1151,7 +1127,7 @@ final class DictationCoordinator {
                             if error is CancellationError { throw error }
                             guard let fallbackModel = installedFallbackLocalModel() else { throw error }
                             Self.logger.warning(
-                                "Cloud STT failed (\(error.localizedDescription)); failing over locally to \(fallbackModel.rawValue)"
+                                "Cloud STT failed (\(error.localizedDescription)); using \(fallbackModel.rawValue)"
                             )
                             timed = try await models.transcribeTimed(
                                 conditionedTail,
@@ -1201,7 +1177,8 @@ final class DictationCoordinator {
                 let willRunAIPolish = !rawModeSession && (
                     self.commandModeSelectedText != nil
                         || (settings.dictationVoiceCommandsEnabled && DictationTextFormatter.extractAskAIQuery(processed) != nil)
-                        || (settings.dictationAutoApplyTransform && transformStore.transform(with: settings.dictationActiveTransformID) != nil)
+                        || (settings.dictationAutoApplyTransform
+                            && transformStore.transform(with: settings.dictationActiveTransformID) != nil)
                         || usePolish
                 )
                 if !willRunAIPolish && settings.dictationDeterministicBacktracks {
@@ -1329,7 +1306,8 @@ final class DictationCoordinator {
                           let askQuery = DictationTextFormatter.extractAskAIQuery(processed) {
                     if let answer = await TranscriptAIService.runTransform(
                         text: askQuery,
-                        instruction: "Answer the user's question concisely and directly in plain text with no markdown fences or chatter.",
+                        instruction: "Answer the user's question concisely and directly in plain text "
+                            + "with no markdown fences or chatter.",
                         provider: polishProvider,
                         s1Settings: s1,
                         groqAPIKey: groqKey,
@@ -1414,7 +1392,7 @@ final class DictationCoordinator {
                     if DictationTextFormatter.hasExplicitBacktrackCue(processed) {
                         processed = DictationTextFormatter.resolveBacktracks(processed)
                     }
-                    // Authoritative post-pass: ensure user custom words, vocabulary packs, snippets, and symbols survive normalization
+                    // Reapply user vocabulary after normalization.
                     processed = dictionaryStore.applyDictionaryAndPacks(processed)
                     processed = dictionaryStore.applySnippets(processed)
                     expandedAfterPolish = true
@@ -1577,7 +1555,15 @@ final class DictationCoordinator {
                 )
                 lastStageTelemetry = telemetry
                 Self.logger.notice(
-                    "Dictation telemetry: audio=\(audioSeconds, format: .fixed(precision: 2))s prep=\(prepMs, format: .fixed(precision: 1))ms vad=\(telemetry.vadMs, format: .fixed(precision: 1))ms asr=\(telemetry.asrMs, format: .fixed(precision: 1))ms format=\(formatMs, format: .fixed(precision: 1))ms total=\(totalMs, format: .fixed(precision: 1))ms words=\(wordCount) model=\(model.rawValue, privacy: .public)"
+                    """
+                    Dictation telemetry: audio=\(audioSeconds, format: .fixed(precision: 2))s \
+                    prep=\(prepMs, format: .fixed(precision: 1))ms \
+                    vad=\(telemetry.vadMs, format: .fixed(precision: 1))ms \
+                    asr=\(telemetry.asrMs, format: .fixed(precision: 1))ms \
+                    format=\(formatMs, format: .fixed(precision: 1))ms \
+                    total=\(totalMs, format: .fixed(precision: 1))ms \
+                    words=\(wordCount) model=\(model.rawValue, privacy: .public)
+                    """
                 )
 
                 let savedRecordID = historyStore.addAsync(
@@ -1662,7 +1648,10 @@ final class DictationCoordinator {
                             plainTextOnly: plainTextOnly,
                             retryTarget: target
                         )
-                        showMessage(String(localized: "Accessibility permission needed to auto-paste (Copied to clipboard)"), .neutral)
+                        showMessage(
+                            String(localized: "Accessibility permission needed to auto-paste (Copied to clipboard)"),
+                            .neutral
+                        )
                         return
                     } else {
                         let isRemoteApp = RemoteDesktopPastePolicy.isAppleScreenSharing(bundleID: app?.bundleIdentifier)
@@ -2082,92 +2071,10 @@ final class DictationCoordinator {
         target: InjectionTarget?
     ) {
         autoLearnTask?.cancel()
-        let pastedClean = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !pastedClean.isEmpty, baselineText.count <= 8_000 else { return }
-        let appBundleID = target?.externalApp?.bundleIdentifier
-        let appName = target?.externalApp?.localizedName
-        guard !DictationInsertionContext.isEventOnlyTarget(appBundleID),
-              !DictationVocabularyExtractor.isSensitiveApp(bundleID: appBundleID, appName: appName)
-        else { return }
-        autoLearnTask = Task { @MainActor [weak self] in
-            let activeBaseline = baselineText
-            var expectedSegment = pastedClean
-
-            for delaySeconds in [3, 5] {
-                try? await Task.sleep(for: .seconds(delaySeconds))
-                guard let self, !Task.isCancelled, !environment.isSecureInput() else { return }
-                guard let updatedText = DictationInsertionContext.readFieldText(in: target),
-                      updatedText != activeBaseline,
-                      updatedText.count + 4 >= activeBaseline.count
-                else { continue }
-
-                let editedSegment = Self.extractInsertedSegment(baseline: activeBaseline, updated: updatedText)
-                let expectedWords = expectedSegment.split(whereSeparator: \.isWhitespace).count
-                let editedWords = editedSegment.split(whereSeparator: \.isWhitespace).count
-                guard !editedSegment.isEmpty,
-                      editedSegment != expectedSegment,
-                      editedWords <= max(expectedWords * 2 + 2, expectedWords + 4),
-                      editedSegment.count <= max(expectedSegment.count * 2 + 12, expectedSegment.count + 24)
-                else { continue }
-
-                patternStore.ingestPostPasteEdit(
-                    pasted: expectedSegment,
-                    edited: editedSegment,
-                    appBundleID: appBundleID,
-                    appName: appName
-                )
-
-                if settings.dictationAutoLearnDictionary {
-                    let pairs = DictationDictionaryStore.detectEditedWordPairs(
-                        original: expectedSegment,
-                        edited: editedSegment
-                    )
-                    if !pairs.isEmpty {
-                        dictionaryStore.selfLearningEnabled = true
-                        for pair in pairs {
-                            guard !dictionaryStore.isBlockedPair(
-                                heard: pair.original,
-                                canonical: pair.corrected
-                            ) else { continue }
-                            dictionaryStore.learnCorrection(original: pair.original, corrected: pair.corrected)
-                            if settings.dictationEnabled, settings.dictationMacWordRepoEnabled {
-                                wordRepository.learnCorrection(
-                                    original: pair.original,
-                                    corrected: pair.corrected,
-                                    bundleID: appBundleID
-                                )
-                            }
-                        }
-                    }
-                }
-                expectedSegment = editedSegment
-            }
-        }
-    }
-
-    /// Isolates the newly inserted or manually edited span between pre-paste and post-edit field text.
-    static func extractInsertedSegment(baseline: String, updated: String) -> String {
-        let baseWords = baseline.split(whereSeparator: \.isWhitespace).map(String.init)
-        let updatedWords = updated.split(whereSeparator: \.isWhitespace).map(String.init)
-        guard !baseWords.isEmpty else {
-            return updated.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        var prefix = 0
-        let maxPrefix = min(baseWords.count, updatedWords.count)
-        while prefix < maxPrefix, baseWords[prefix] == updatedWords[prefix] {
-            prefix += 1
-        }
-        var suffix = 0
-        let remainingBase = baseWords.count - prefix
-        let remainingUpdated = updatedWords.count - prefix
-        let maxSuffix = min(remainingBase, remainingUpdated)
-        while suffix < maxSuffix,
-              baseWords[baseWords.count - 1 - suffix] == updatedWords[updatedWords.count - 1 - suffix] {
-            suffix += 1
-        }
-        let end = updatedWords.count - suffix
-        guard prefix <= end else { return "" }
-        return updatedWords[prefix..<end].joined(separator: " ")
+        autoLearnTask = postPasteLearningTask(
+            pastedText: pastedText, baselineText: baselineText, target: target,
+            settings: settings, isSecureInput: environment.isSecureInput
+        )
     }
 
     func pasteLastDictation() {
@@ -3150,6 +3057,21 @@ final class DictationCoordinator {
     private func buildGroqPrompt(extraTerms terms: [String]) -> String? {
         guard settings.dictationShareVocabulary, !terms.isEmpty else { return nil }
         return "Vocabulary: " + terms.joined(separator: ", ")
+    }
+}
+
+private extension TranscriptWord {
+    func shiftedForDictation(by offset: Double) -> Self {
+        Self(text: text, start: start + offset, end: end + offset, confidence: confidence)
+    }
+}
+
+private extension TranscriptSegment {
+    func shiftedForDictation(by offset: Double) -> Self {
+        Self(
+            id: id, speaker: speaker, text: text, start: start + offset, end: end + offset,
+            words: words.map { $0.shiftedForDictation(by: offset) }
+        )
     }
 }
 

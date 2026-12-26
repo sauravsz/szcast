@@ -237,12 +237,8 @@ final class DictationLlamaServerManager {
             "/opt/homebrew/bin/llama-server",
             "/usr/local/bin/llama-server"
         ]
-        for path in candidates {
-            if FileManager.default.isExecutableFile(atPath: path) {
-                return URL(fileURLWithPath: path)
-            }
-        }
-        return nil
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+            .map { URL(fileURLWithPath: $0) }
     }
 
     func ensureRunning(
@@ -276,11 +272,10 @@ final class DictationLlamaServerManager {
 
         let task = Task<URL, Error> { @MainActor [weak self] in
             guard let self else { throw CancellationError() }
-            return try await self.launchOrAdoptServer(
+            return try await self.launchServer(
                 targetModel: targetModel,
                 port: port,
-                baseURL: baseURL,
-                forceRestart: forceRestart
+                baseURL: baseURL
             )
         }
         startingTask = task
@@ -294,29 +289,24 @@ final class DictationLlamaServerManager {
         return try await task.value
     }
 
-    private func launchOrAdoptServer(
+    private func launchServer(
         targetModel: DictationTextModel,
         port: Int,
-        baseURL: URL,
-        forceRestart: Bool
+        baseURL: URL
     ) async throws -> URL {
-        // Adopt an already-healthy server for the same model instead of colliding on the port.
-        if !forceRestart, process == nil, await checkHealth(baseURL: baseURL),
-           await runningModelMatches(baseURL: baseURL, expectedFileName: targetModel.fileName) {
-            try Task.checkCancellation()
-            Self.logger.info("Adopted existing llama-server for \(targetModel.fileName) on \(baseURL.absoluteString)")
-            self.runningPort = port
-            self.runningModel = targetModel
-            scheduleIdleShutdown(idleRelease: currentIdleRelease)
-            return baseURL
-        }
         try Task.checkCancellation()
-
         stopRunningProcessOnly()
+        // Wait for our previous child to exit before checking for an earlier app's orphan.
         await OffMainModelTeardown.perform {
-            Self.terminateOrphanListenersOffMain(on: port)
+            DictationServerIdentity.retireOrphan(on: port)
         }
         try Task.checkCancellation()
+        guard !Self.isLocalPortListening(port) else {
+            throw NSError(
+                domain: "DictationLlamaServer", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "Another process is using the local dictation port."]
+            )
+        }
 
         guard let modelURL = Self.resolveGGUFModel(for: targetModel) else {
             throw NSError(
@@ -360,6 +350,13 @@ final class DictationLlamaServerManager {
         p.standardError = FileHandle.nullDevice
 
         try p.run()
+        guard DictationServerIdentity.recordChild(pid: p.processIdentifier, binary: binaryURL, port: port) else {
+            if p.isRunning { p.terminate() }
+            throw NSError(
+                domain: "DictationLlamaServer", code: 6,
+                userInfo: [NSLocalizedDescriptionKey: "Could not verify the local dictation server."]
+            )
+        }
         self.process = p
         self.runningPort = port
         self.runningModel = targetModel
@@ -370,9 +367,7 @@ final class DictationLlamaServerManager {
             // Poll at 25ms initially (server is typically ready within ~600ms without spec overhead).
             for i in 0..<150 {
                 try Task.checkCancellation()
-                if await checkHealth(baseURL: baseURL) {
-                    try Task.checkCancellation()
-                    Self.logger.info("llama-server running on \(baseURL.absoluteString)")
+                if try await isReady(p, port: port, baseURL: baseURL) {
                     scheduleIdleShutdown(idleRelease: currentIdleRelease)
                     return baseURL
                 }
@@ -388,7 +383,7 @@ final class DictationLlamaServerManager {
             }
 
             try Task.checkCancellation()
-            if await checkHealth(baseURL: baseURL) {
+            if try await isReady(p, port: port, baseURL: baseURL) {
                 scheduleIdleShutdown(idleRelease: currentIdleRelease)
                 return baseURL
             }
@@ -426,19 +421,14 @@ final class DictationLlamaServerManager {
         return true
     }
 
-    private func runningModelMatches(baseURL: URL, expectedFileName: String) async -> Bool {
-        struct ModelsResponse: Decodable {
-            struct Entry: Decodable { let id: String }
-            let data: [Entry]
-        }
-        var request = URLRequest(url: baseURL.appendingPathComponent("v1/models"))
-        request.timeoutInterval = 0.5
-        guard let (data, response) = try? await Self.session.data(for: request),
-              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let decoded = try? JSONDecoder().decode(ModelsResponse.self, from: data) else {
-            return false
-        }
-        return decoded.data.contains { $0.id.localizedCaseInsensitiveContains(expectedFileName) }
+    private func isReady(_ child: Process, port: Int, baseURL: URL) async throws -> Bool {
+        guard child.isRunning, await checkHealth(baseURL: baseURL) else { return false }
+        let pid = child.processIdentifier
+        let ownsPort = await Task.detached(priority: .utility) {
+            DictationServerIdentity.ownsListener(pid: pid, port: port)
+        }.value
+        try Task.checkCancellation()
+        return ownsPort && process === child && child.isRunning
     }
 
     nonisolated private static func isLocalPortListening(_ port: Int) -> Bool {
@@ -464,40 +454,6 @@ final class DictationLlamaServerManager {
             }
         }
         return rc == 0
-    }
-
-    nonisolated private static func terminateOrphanListenersOffMain(on port: Int) {
-        guard isLocalPortListening(port) else { return }
-        let lsof = Process()
-        lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        lsof.arguments = ["-ti", ":\(port)", "-sTCP:LISTEN"]
-        let pipe = Pipe()
-        lsof.standardOutput = pipe
-        lsof.standardError = FileHandle.nullDevice
-        guard (try? lsof.run()) != nil else { return }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        lsof.waitUntilExit()
-        let out = String(data: data, encoding: .utf8) ?? ""
-        for token in out.split(whereSeparator: \.isWhitespace) {
-            if let pid = Int32(token), pid > 0, pid != ProcessInfo.processInfo.processIdentifier,
-               isLlamaServerProcess(pid: pid)
-            {
-                kill(pid, SIGTERM)
-            }
-        }
-    }
-
-    nonisolated private static func isLlamaServerProcess(pid: Int32) -> Bool {
-        let ps = Process()
-        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-        ps.arguments = ["-p", String(pid), "-o", "comm="]
-        let pipe = Pipe()
-        ps.standardOutput = pipe
-        ps.standardError = FileHandle.nullDevice
-        guard (try? ps.run()) != nil else { return false }
-        let out = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-        ps.waitUntilExit()
-        return out.localizedCaseInsensitiveContains("llama-server")
     }
 
     func scheduleIdleShutdown(idleRelease: DictationIdleRelease? = nil) {
