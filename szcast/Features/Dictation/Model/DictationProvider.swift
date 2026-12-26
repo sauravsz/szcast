@@ -1,8 +1,8 @@
 import Foundation
 
 enum DictationTranscriptionProvider: String, CaseIterable, Identifiable, Sendable {
-    case local = "local"
-    case cloud = "cloud"
+    case local
+    case cloud
 
     var id: String { rawValue }
 
@@ -33,8 +33,8 @@ enum DictationTranscriptionProvider: String, CaseIterable, Identifiable, Sendabl
 }
 
 enum DictationCloudSpeechProvider: String, CaseIterable, Identifiable, Sendable {
-    case groq = "groq"
-    case deepgram = "deepgram"
+    case groq
+    case deepgram
 
     var id: String { rawValue }
 
@@ -49,11 +49,11 @@ enum DictationCloudSpeechProvider: String, CaseIterable, Identifiable, Sendable 
 }
 
 enum DictationPolishProvider: String, CaseIterable, Identifiable, Sendable {
-    case localS1 = "localS1"
-    case aiDefault = "aiDefault"
-    case ollama = "ollama"
-    case appleIntelligence = "appleIntelligence"
-    case groq = "groq"
+    case localS1
+    case aiDefault
+    case ollama
+    case appleIntelligence
+    case groq
 
     var id: Self { self }
 

@@ -835,6 +835,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationWire.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator.swift \
                            Szcast/Features/Dictation/Service/DictationCoordinator+PostPaste.swift \
+                           Szcast/Features/Dictation/Service/DictationCoordinator+Processing.swift \
                            Szcast/Features/Dictation/Model/DictationVoiceProfile.swift \
                            Szcast/Features/Dictation/Model/DictationVoiceAnalyzer.swift \
                            Szcast/Features/Dictation/Service/DictationVoiceNarrator.swift \

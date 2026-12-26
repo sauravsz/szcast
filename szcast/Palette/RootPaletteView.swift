@@ -1948,108 +1948,44 @@ struct RootPaletteView: View {
     private func handleMenuPanelKey(_ event: NSEvent) -> Bool {
         let marked = (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
         guard vm.keyOwner(markedText: marked) == .menu else { return false }
-        let modifiers = event.modifierFlags
-        let navigationModifiers = modifiers.intersection([.command, .control, .option, .shift])
         if event.charactersIgnoringModifiers == "\u{1B}" {
-            guard !event.isARepeat else { return true }
-            escapeMenu()
+            if !event.isARepeat { escapeMenu() }
             return true
         }
-        if vm.mode.isNativeEditor, modifiers.contains(.command),
-            !event.isARepeat,
-            (hostWindow as? PalettePanel)?.onCommandShortcut?(event) == true
-        {
-            return true
-        }
-        switch event.specialKey {
-        case .some(.downArrow) where navigationModifiers.isEmpty:
-            moveMenu(1)
-            return true
-        case .some(.upArrow) where navigationModifiers.isEmpty:
-            moveMenu(-1)
-            return true
-        case .some(.carriageReturn), .some(.enter):
-            guard !event.isARepeat else { return true }
-            if modifiers.contains([.command, .control]) {
-                guard let target = validatedMenuTarget() else { return true }
-                return target.screen.tertiary(at: target.index)
+        let panel = hostWindow as? PalettePanel
+        if vm.mode.isNativeEditor, event.modifierFlags.contains(.command), !event.isARepeat,
+           panel?.onCommandShortcut?(event) == true { return true }
+        let route = PaletteMenuRouting.resolve(event, actionsOpen: openMenu == .actions)
+        switch route {
+        case .consume: return true
+        case .passThrough: return false
+        case .forwardCommand: return panel?.onCommandShortcut?(event) == true
+        case .move(let delta): moveMenu(delta)
+        case .activate: activateMenuItem(menuHighlight.row)
+        case .toggleActions: toggleActions()
+        case .filter: return performFilterAction()
+        case .tertiary, .secondary, .copyCalculation, .pasteKeepingOpen:
+            guard let target = validatedMenuTarget() else { return true }
+            switch route {
+            case .tertiary: return target.screen.tertiary(at: target.index)
+            case .secondary: return target.screen.secondary(at: target.index)
+            case .copyCalculation: return target.screen.perform(.copyCalculation, at: target.index)
+            default: return target.screen.pasteKeepingWindowOpen(at: target.index)
             }
-            if modifiers.contains([.command, .shift]) {
-                guard let target = validatedMenuTarget() else { return true }
-                return target.screen.perform(.copyCalculation, at: target.index)
-            }
-            if modifiers.contains(.command) {
-                guard let target = validatedMenuTarget() else { return true }
-                return target.screen.secondary(at: target.index)
-            }
-            if modifiers.contains(.option) {
-                guard let target = validatedMenuTarget() else { return true }
-                return target.screen.pasteKeepingWindowOpen(at: target.index)
-            }
-            activateMenuItem(menuHighlight.row)
-            return true
-        case .some(.tab), .some(.backTab):
-            return true
-        default:
-            break
-        }
-
-        guard !modifiers.isDisjoint(with: [.command, .control]) else { return false }
-        let character =
-            ASCIIKeyboardLayout.character(for: event)?.lowercased()
-            ?? event.charactersIgnoringModifiers?.lowercased()
-        if modifiers.contains(.control) {
-            if character == "n" {
-                moveMenu(1)
-                return true
-            }
-            if character == "p" {
-                moveMenu(-1)
-                return true
-            }
-        }
-        if modifiers.contains(.command),
-            modifiers.isDisjoint(with: [.option, .shift, .control]),
-            character == "k"
-        {
-            guard !event.isARepeat else { return true }
-            toggleActions()
-            return true
-        }
-        if navigationModifiers == .command, character == "p" {
-            guard !event.isARepeat else { return true }
-            return performFilterAction()
-        }
-        if openMenu == .actions, let shortcut = PaletteShortcut.resolve(
-            command: modifiers.contains(.command), shift: modifiers.contains(.shift),
-            option: modifiers.contains(.option), control: modifiers.contains(.control),
-            isDeleteKey: false, matches: { character == String($0).lowercased() })
-        {
-            guard !event.isARepeat else { return true }
-            let wasActions = openMenu == .actions
+        case .shortcut(let shortcut):
             let previousRowID = snapshotCoordinator.menuActionStamp?.rowID
-            guard let target = validatedShortcutTarget(shortcut) else { return false }
-            guard target.screen.perform(shortcut, at: target.index) else { return false }
+            guard let target = validatedShortcutTarget(shortcut),
+                  target.screen.perform(shortcut, at: target.index) else { return false }
             if let url = vm.consumePendingOpenWithURL() {
-                // Re-present directly in place rather than closing then reopening via `.onChange`.
-                openWithReturnsToActions = wasActions
+                openWithReturnsToActions = true
                 open(.openWith(url), highlighting: 0)
-                return true
-            }
-            if shortcut.closesMenu {
+            } else if shortcut.closesMenu {
                 closeMenus()
-            } else if wasActions {
+            } else {
                 refreshMenuActionStampIfNeeded(previousRowID: previousRowID)
             }
-            return true
         }
-        if modifiers.contains(.command),
-            !event.isARepeat,
-            (hostWindow as? PalettePanel)?.onCommandShortcut?(event) == true
-        {
-            return true
-        }
-        return false
+        return true
     }
 
     private func escapeMenu() {
@@ -2174,15 +2110,12 @@ struct RootPaletteView: View {
     }
 
     private func moveMenu(_ delta: Int) {
-        guard let content = menuContent else { return }
-        var row = menuHighlight.row + delta
-        while (0..<content.rowCount).contains(row) {
-            if content.isSelectable(row) {
-                menuHighlight.row = row
-                return
-            }
-            row += delta
-        }
+        guard let content = menuContent,
+              let row = PaletteMenuRouting.nextRow(
+                  from: menuHighlight.row, delta: delta, count: content.rowCount,
+                  selectable: { content.isSelectable($0) }
+              ) else { return }
+        menuHighlight.row = row
     }
 
     private func activateMenuItem(_ index: Int) {

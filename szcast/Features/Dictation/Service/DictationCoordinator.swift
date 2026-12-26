@@ -161,6 +161,7 @@ final class DictationCoordinator {
     @ObservationIgnored private var cueTask: Task<Void, Never>?
     @ObservationIgnored private var releaseGraceTask: Task<Void, Never>?
     @ObservationIgnored private var autoLearnTask: Task<Void, Never>?
+    @ObservationIgnored private var historyTranscriptionTask: Task<Void, Never>?
     @ObservationIgnored private var screenContextTask: Task<DictationScreenContext, Never>?
     @ObservationIgnored private var activeScreenContext: DictationScreenContext = .empty
     @ObservationIgnored private var speculativeTask: Task<Void, Never>?
@@ -392,6 +393,8 @@ final class DictationCoordinator {
         guard enabled != settings.dictationEnabled else { return }
         guard enabled else {
             settings.dictationEnabled = false
+            historyTranscriptionTask?.cancel()
+            historyTranscriptionTask = nil
             invalidateContextSession()
             wordRepository.invalidatePendingWork()
             syncCapturePreferences()
@@ -1983,6 +1986,8 @@ final class DictationCoordinator {
     }
 
     func prepareForTermination() {
+        historyTranscriptionTask?.cancel()
+        historyTranscriptionTask = nil
         invalidateContextSession()
         enableTask?.cancel()
         releaseGraceTask?.cancel()
@@ -2114,18 +2119,15 @@ final class DictationCoordinator {
         let language = resolvedLocalModelAndLanguage().language
         showMessage(String(localized: "Re-transcribing with \(chosenModel.variantTitle)…"), .neutral)
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let rawSamples = await Task.detached(priority: .userInitiated) {
-                DictationHistoryStore.loadAudioSamples(from: url)
-            }.value
-            guard let rawSamples, !rawSamples.isEmpty else {
-                self.showMessage(String(localized: "Could not read saved audio clip"), .danger)
+        historyTranscriptionTask?.cancel()
+        historyTranscriptionTask = Task { @MainActor [weak self] in
+            defer { if !Task.isCancelled { self?.historyTranscriptionTask = nil } }
+            let audio = await Self.conditionedHistoryAudio(from: url, whisperMode: whisperMode)
+            guard let self, !Task.isCancelled else { return }
+            guard let conditioned = audio else {
+                showMessage(String(localized: "Could not read saved audio clip"), .danger)
                 return
             }
-            let conditioned = await Task.detached(priority: .userInitiated) {
-                DictationAudioChunks.conditionForTranscription(rawSamples, whisperMode: whisperMode)
-            }.value
             do {
                 let timed = try await models.transcribeTimed(
                     conditioned,
@@ -2133,13 +2135,9 @@ final class DictationCoordinator {
                     language: language,
                     useVAD: settings.dictationVADEnabled
                 )
+                try Task.checkCancellation()
                 let cleanRawText = DictationInsertionContext.stripControlCharacters(timed.text)
-                let processed = self.applyPostProcessingPipeline(
-                    transcript: cleanRawText,
-                    bundleID: item.appBundleID,
-                    model: chosenModel,
-                    allowVoiceSubmit: false
-                )
+                let processed = processHistoryTranscript(cleanRawText, bundleID: item.appBundleID, settings: settings)
                 guard !processed.isEmpty else {
                     self.showMessage(String(localized: "No speech detected in audio clip"), .neutral)
                     return
@@ -2155,6 +2153,7 @@ final class DictationCoordinator {
                 Paster.copyPlainText(processed)
                 self.showMessage(String(localized: "Updated & copied via \(chosenModel.variantTitle)"), .success)
             } catch {
+                guard !Task.isCancelled, !(error is CancellationError) else { return }
                 self.showMessage(error.localizedDescription, .danger)
             }
         }
@@ -2163,51 +2162,6 @@ final class DictationCoordinator {
     private func installedFallbackLocalModel() -> DictationModel? {
         if models.isInstalled(settings.dictationModel) { return settings.dictationModel }
         return DictationModel.allCases.first { models.isInstalled($0) }
-    }
-
-    private func applyPostProcessingPipeline(
-        transcript: String,
-        bundleID: String?,
-        model: DictationModel,
-        allowVoiceSubmit: Bool
-    ) -> String {
-        var processed = DictationInsertionContext.stripControlCharacters(transcript)
-        processed = DictationTextFormatter.stripHallucinations(processed)
-        if settings.dictationS1Enabled || settings.dictationDeterministicBacktracks {
-            processed = DictationTextFormatter.resolveBacktracks(processed)
-        }
-        processed = DictationTextFormatter.collapseRepetitions(processed)
-        if settings.dictationConvertSpokenEmoji {
-            processed = DictationTextFormatter.convertSpokenEmoji(processed)
-        }
-        if settings.dictationSpokenPunctuation {
-            processed = DictationTextFormatter.convertSpokenPunctuation(processed)
-        }
-        if settings.dictationRemoveFillerWords {
-            processed = DictationTextFormatter.removeFillerWords(processed)
-        }
-        processed = dictionaryStore.applyDictionaryAndPacks(processed)
-        processed = dictionaryStore.applySnippets(processed)
-        let appCategory = AppStyleRouter.category(for: bundleID)
-        if settings.dictationCodeAndMarkdownSyntax {
-            processed = DictationTextFormatter.formatSyntaxCommands(
-                processed,
-                isCodeContext: appCategory == .code,
-                isNotesContext: appCategory == .notes
-            )
-        }
-        processed = DictationTextFormatter.formatSpokenEnumerations(processed)
-        var text = DictationTextFormatter.format(
-            processed, context: nil,
-            adaptCapitalization: settings.dictationAdaptsCapitalization)
-        if settings.dictationAutoAppRouting {
-            text = AppStyleRouter.applyCategoryFormatting(text, bundleID: bundleID)
-        }
-        if allowVoiceSubmit, settings.dictationVoiceSubmit {
-            text = DictationTextFormatter.extractTrailingSubmitCommand(text).text
-        }
-        return DictationInsertionContext.stripControlCharacters(text)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func executeVoiceMetaCommand(
@@ -2524,43 +2478,10 @@ final class DictationCoordinator {
               gate.accepts(evidence.request, now: contextClockNow()) else {
             return baseline
         }
-        var blockedKeys = Set<String>()
-        for blocked in dictionaryStore.blockedWords {
-            let heard = DictationContextRanking.normalized(blocked.heard)
-            let canonical = DictationContextRanking.normalized(blocked.canonical)
-            guard !canonical.isEmpty else { continue }
-            if heard.isEmpty {
-                blockedKeys.insert("→" + canonical)
-            } else {
-                blockedKeys.insert("\(heard)→\(canonical)")
-            }
-        }
-        var entriesByID: [String: DictationWordEntry] = [:]
-        entriesByID.reserveCapacity(wordRepository.entries.count)
-        for entry in wordRepository.entries where entriesByID[entry.id] == nil {
-            entriesByID[entry.id] = entry
-        }
-        let inputs = DictationContextRanking.Inputs(
-            request: gate.request,
-            baseline: baseline.map { DictationContextRanking.Candidate($0.canonical, aliases: $0.aliases) },
-            entries: entriesByID,
-            protectedKeys: [],
-            blockedKeys: blockedKeys,
-            ambiguousKeys: [],
-            activeBundleID: bundleID,
-            now: contextEnv.dateNow(),
-            isCommonWord: contextEnv.isCommonWord,
-            phoneticKey: contextEnv.phoneticKey
+        return rankContextCandidates(
+            baseline: baseline, transcript: transcript, bundleID: bundleID,
+            contextEnv: contextEnv, evidence: evidence, gate: gate
         )
-        guard let comparison = DictationContextRanking.compare(
-            inputs,
-            tokens: DictationContextRanking.tokens(from: transcript),
-            evidence: evidence,
-            current: gate.request
-        ), let ordered = comparison.accepted(for: gate.request) else {
-            return baseline
-        }
-        return ordered.map { ($0.spelling, $0.aliases) }
     }
 
     private func guardedAICleanupHandler(
@@ -2614,8 +2535,12 @@ final class DictationCoordinator {
         let ocrEnricher = environment.screenContextOCREnricher
         let current = token
         screenContextTask = Task { [weak self] in
-            defer { if self?.token == current { self?.screenContextTask = nil } }
-            let fast = await Task.detached(priority: .utility) {
+            defer {
+                if !Task.isCancelled, self?.token == current { self?.screenContextTask = nil }
+            }
+            guard !Task.isCancelled else { return .empty }
+            let capture = Task.detached(priority: .utility) { () -> DictationScreenContext in
+                guard !Task.isCancelled else { return .empty }
                 if let capturer {
                     return capturer(pid, appName, bundleID, includeAXContext)
                 }
@@ -2625,11 +2550,16 @@ final class DictationCoordinator {
                     bundleID: bundleID,
                     includeVisibleTree: includeAXContext
                 )
-            }.value
-            guard let self, token == current, !Task.isCancelled, settings.dictationEnabled,
-                  settings.dictationScreenContextEnabled, !environment.isSecureInput(),
+            }
+            let fast = await withTaskCancellationHandler {
+                await capture.value
+            } onCancel: {
+                capture.cancel()
+            }
+            guard let self, token == current, !Task.isCancelled else { return .empty }
+            guard settings.dictationEnabled, settings.dictationScreenContextEnabled, !environment.isSecureInput(),
                   !isFocusedFieldSecure(in: target) else {
-                self?.invalidateContextSession()
+                invalidateContextSession()
                 return .empty
             }
             activeScreenContext = fast
@@ -2654,7 +2584,8 @@ final class DictationCoordinator {
                     isSecureInputActive: false
                 )
             }
-            guard token == current, !Task.isCancelled, settings.dictationEnabled,
+            guard token == current, !Task.isCancelled else { return .empty }
+            guard settings.dictationEnabled, !environment.isSecureInput(),
                   settings.dictationScreenContextEnabled, settings.dictationScreenOCREnabled,
                   environment.foreground()?.processIdentifier == pid,
                   !isFocusedFieldSecure(in: target) else {
@@ -2765,54 +2696,10 @@ final class DictationCoordinator {
             maxTerms: 16
         )
 
-        var merged: [String] = []
-        merged.reserveCapacity(48)
-        var seen = Set<String>()
-        var leftoverCustom: [String] = []
-        var leftoverRepo: [String] = []
-        let totalCap = 48
-
-        func takeUnique(from terms: [String], upTo limit: Int, overflow: inout [String]) {
-            var added = 0
-            for raw in terms {
-                let term = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !term.isEmpty,
-                      !dictionaryStore.isBlockedPair(heard: "", canonical: term)
-                else { continue }
-                let key = term.lowercased()
-                guard !seen.contains(key) else { continue }
-                if added < limit && merged.count < totalCap {
-                    seen.insert(key)
-                    merged.append(term)
-                    added += 1
-                } else {
-                    overflow.append(term)
-                }
-            }
-        }
-
-        var unusedScreen: [String] = []
-        var unusedPatterns: [String] = []
-        // All four sources get a turn even when the recognizer keeps only 25 terms.
-        takeUnique(from: customTerms, upTo: 8, overflow: &leftoverCustom)
-        takeUnique(from: screenTerms, upTo: 7, overflow: &unusedScreen)
-        takeUnique(from: learnedPatternTerms, upTo: 4, overflow: &unusedPatterns)
-        takeUnique(from: repoTerms, upTo: 6, overflow: &leftoverRepo)
-        var discarded: [String] = []
-        takeUnique(from: leftoverCustom, upTo: 8, overflow: &discarded)
-        takeUnique(from: unusedScreen, upTo: 5, overflow: &discarded)
-        takeUnique(from: unusedPatterns, upTo: 4, overflow: &discarded)
-        takeUnique(from: leftoverRepo, upTo: 6, overflow: &discarded)
-
-        if merged.count < totalCap {
-            var ignored: [String] = []
-            takeUnique(from: leftoverCustom, upTo: totalCap - merged.count, overflow: &ignored)
-        }
-        if merged.count < totalCap {
-            var ignored: [String] = []
-            takeUnique(from: leftoverRepo, upTo: totalCap - merged.count, overflow: &ignored)
-        }
-        return merged
+        return combineVocabularyHints(
+            customTerms: customTerms, screenTerms: screenTerms,
+            learnedPatternTerms: learnedPatternTerms, repoTerms: repoTerms
+        )
     }
 
     func copyLastDictation() {
@@ -3057,21 +2944,6 @@ final class DictationCoordinator {
     private func buildGroqPrompt(extraTerms terms: [String]) -> String? {
         guard settings.dictationShareVocabulary, !terms.isEmpty else { return nil }
         return "Vocabulary: " + terms.joined(separator: ", ")
-    }
-}
-
-private extension TranscriptWord {
-    func shiftedForDictation(by offset: Double) -> Self {
-        Self(text: text, start: start + offset, end: end + offset, confidence: confidence)
-    }
-}
-
-private extension TranscriptSegment {
-    func shiftedForDictation(by offset: Double) -> Self {
-        Self(
-            id: id, speaker: speaker, text: text, start: start + offset, end: end + offset,
-            words: words.map { $0.shiftedForDictation(by: offset) }
-        )
     }
 }
 
