@@ -191,6 +191,10 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             if character == "v" {
                 return self.attachPastedFile() ? nil : event
             }
+            if character == "d", self.core.palette.mode == .keesz, !self.core.palette.menuOpen {
+                Task { @MainActor [weak self] in await self?.core.dialogs.manageBrowserSites() }
+                return nil
+            }
             if self.handleKeeSZShortcut(character: character) || self.handleBitwardenShortcut(character: character) {
                 return nil
             }

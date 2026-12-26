@@ -94,6 +94,37 @@ final class DialogController: NSObject, NSWindowDelegate {
         return state.values
     }
 
+    func manageBrowserSites() async {
+        guard let list = BrowserSiteList(bundleID: Bundle.main.bundleIdentifier) else { return }
+        let title = String(localized: "Browser Link Websites")
+        do {
+            let state = ClipboardEditState(text: try list.read().joined(separator: "\n"), label: title)
+            var invalid = false
+            while true {
+                let message = invalid
+                    ? String(localized: "Enter up to 128 valid HTTPS websites, one per line.")
+                    : String(localized: "One site per line. Touch ID is requested only on listed hosts with sign-in forms.")
+                let request = DialogRequest(
+                    title: title, message: message, symbol: "globe", tone: invalid ? .danger : .neutral,
+                    actions: [
+                        DialogAction(title: String(localized: "Save")),
+                        DialogAction(title: String(localized: "Cancel"), role: .cancel)
+                    ],
+                    defaultIndex: 0, cancelIndex: 1, accessory: .clipboardText(state))
+                guard await present(request) == 0 else { return }
+                if let hosts = BrowserSiteList.parse(state.text) {
+                    try list.save(hosts)
+                    return
+                }
+                invalid = true
+            }
+        } catch {
+            await notice(
+                title: title, message: String(localized: "Could not update the website list."),
+                symbol: "exclamationmark.triangle", tone: .danger)
+        }
+    }
+
     func editClipboardText(_ text: String) async -> String? {
         let state = ClipboardEditState(text: text)
         let request = DialogRequest(

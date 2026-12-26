@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>szcast Browser Link</title>
+  <style>
+    :root { font: 14px/1.5 system-ui,sans-serif; color-scheme: light dark; }
+    body { box-sizing: border-box; width: 326px; padding: 18px; margin: 0; background: #1b1c20; color: #f6f5f2 }
+    header { font-weight: 600; font-size: 13px; color: #f7c88b }
+    h1 { font-size: 20px; line-height: 1.3; overflow-wrap: anywhere; margin: 10px 0 6px }
+    p { color: #c7cad1; margin: 0 0 16px }
+    [hidden] { display: none !important }
+    footer, #choices { display: flex; gap: 8px }
+    #choices { flex-direction: column; margin-bottom: 12px }
+    select { width: 100%; font: inherit; padding: 8px; border-radius: 7px }
+    #check { width: 100%; margin-bottom: 10px }
+    button { font: 550 14px system-ui; border: 1px solid #555862; background: #2b2d33; color: inherit; padding: 9px 12px; border-radius: 7px; cursor: pointer }
+    #open { flex: 1 }
+    #check, #select { color: #291c0f; background: #f7c88b; border: 0 }
+    :is(button, select):focus-visible { outline: 2px solid #70acfb; outline-offset: 2px }
+    button:hover:enabled { filter: brightness(1.12) }
+    button:disabled { opacity: .6; cursor: default }
+    @media (prefers-color-scheme: light) {
+      body { color: #1c1d22; background: #faf9f7 } header { color: #88420d } p { color: #51545b }
+      button { background: white; border-color: #b2b5be } #check, #select { background: #252629; color: white }
+    }
+    aside { margin-top: 16px; border-top: 1px solid #80808066; padding-top: 14px }
+    aside label { display: flex; align-items: center; gap: 7px; font-weight: 600 }
+    aside input { margin: 0; width: 16px; height: 16px }
+    aside p { margin: 6px 0 0; font-size: 13px }
+  </style>
+  <script defer src="form.js"></script>
+  <script defer src="fill.js"></script>
+  <script defer src="popup.js"></script>
+  <script defer src="opt-in.js"></script>
+</head>
+<body>
+  <header>szcast / Browser Link</header>
+  <h1 id="site">Search this site</h1>
+  <p role="status" id="status">Checking the active tab…</p>
+  <button id="check" hidden>Check sign-in form</button>
+  <section id="choices" hidden>
+    <label for="login">Choose a login</label>
+    <select id="login"><option value="">Select a match</option></select>
+    <button id="select" disabled>Fill login</button>
+  </section>
+  <footer><button id="close">Cancel</button><button id="open" hidden>Search in KeeSZ</button></footer>
+  <aside>
+    <label><input type="checkbox" id="automatic" disabled aria-describedby="note">Automatic site checks</label>
+    <p id="note">Shows a lock icon inside HTTPS sign-in fields for KeeSZ and Bitwarden. Click the field (or press ⌘\) to unlock with Touch ID and pick a login to fill. Items marked re-prompt ask for Touch ID again before filling. Never submits or uses the clipboard.</p>
+    <p id="result" role="status"></p>
+  </aside>
+</body>
+</html>

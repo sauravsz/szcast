@@ -42,6 +42,12 @@ final class DeepLinkCoordinator {
     }
 
     func open(_ url: URL, source: DeepLinkSource = .outside) {
+        if url.host(percentEncoded: false) == "browser-site" {
+            guard source == .outside, let site = BrowserSite(link: url, scheme: scheme) else {
+                return reportUnknownLink()
+            }
+            return openBrowserSite(site)
+        }
         guard let link = DeepLink(url: url, scheme: scheme) else { return reportUnknownLink() }
         switch link {
         case .launcher(let text):
@@ -62,6 +68,20 @@ final class DeepLinkCoordinator {
             runWindowSize(size, source: source)
         case .entry(let action, let input):
             run(action, input: input, source: source)
+        }
+    }
+
+    // A custom URL can come from any app. Keep the normal external consent gate and exact input key.
+    private func openBrowserSite(_ site: BrowserSite) {
+        let action = HotKeyAction.command(.keesz)
+        guard let entryID = action.entryID, isAllowed(action) else { return }
+        let input = DeepLinkInput(fallbackText: site.hostname)
+        runAfterConsent(
+            name: hotKeys.displayName(of: action), input: input,
+            key: DeepLinkConsentPolicy.key(entryID: entryID, input: input), asks: true, source: .outside
+        ) { [weak self] in
+            guard let self, core.allowsHotKeyAction(action) else { return }
+            core.launcherCoordinator.runCommand(.keesz, searchQuery: site.hostname)
         }
     }
 

@@ -4,9 +4,11 @@ import SwiftUI
 @Observable
 final class ClipboardEditState {
     var text: String
+    let label: String
 
-    init(text: String) {
+    init(text: String, label: String = String(localized: "Clipboard entry")) {
         self.text = text
+        self.label = label
     }
 }
 
@@ -20,7 +22,7 @@ struct ClipboardEditField: View {
             FormTextArea(
                 text: $state.text, selection: .constant(nil), focused: .constant(false),
                 minimumHeight: metrics.size.dialogTextHeight,
-                label: String(localized: "Clipboard entry"), isCode: true, moveFocus: { _ in }
+                label: state.label, isCode: true, moveFocus: { _ in }
             )
         }
         .frame(height: metrics.size.dialogTextHeight)

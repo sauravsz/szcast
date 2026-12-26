@@ -83,6 +83,11 @@ struct MenuBarMenu: View {
         }
 
         Divider()
+        if core.allowsHotKeyAction(.command(.keesz)) {
+            Button("Browser Link Websites") {
+                Task { @MainActor in await core.dialogs.manageBrowserSites() }
+            }
+        }
         Button("Check for Updates…") { core.updateCoordinator.checkForUpdates() }
         Button("Settings…") { core.settingsCoordinator.showSettings() }
             .keyboardShortcut(",")

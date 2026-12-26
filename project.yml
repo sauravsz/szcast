@@ -87,6 +87,13 @@ targets:
         copy:
           destination: wrapper
           subpath: Contents/Helpers
+      - target: BrowserLinkHost
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
       # The crawl runs out of process, so its memory is returned when the helper exits.
       - target: FileIndexHelper
         link: false
@@ -114,6 +121,19 @@ targets:
         # Debug is its own channel, so a local build never corrupts the installed app's state.
         Debug:
           PRODUCT_NAME: szcast Dev
+
+  BrowserLinkHost:
+    type: tool
+    platform: macOS
+    sources:
+      - BrowserLink/Host/BrowserLinkHost.swift
+      - Szcast/Features/BrowserLink/Model/BrowserSite.swift
+      - Szcast/Features/BrowserLink/Model/BrowserLinkProtocol.swift
+    settings:
+      base:
+        EXECUTABLE_NAME: BrowserLinkHost
+        PRODUCT_MODULE_NAME: BrowserLinkHost
+        SKIP_INSTALL: YES
 
   ClipboardTextHelper:
     type: tool

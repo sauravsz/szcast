@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "szcast Browser Link",
+  "version": "1.5.2",
+  "description": "Show an inline KeeSZ and Bitwarden login picker on sign-in fields and autofill after Touch ID or selection.",
+  "permissions": ["activeTab", "nativeMessaging", "scripting"],
+  "optional_host_permissions": ["https://*/*"],
+  "background": { "service_worker": "automatic.js", "scripts": ["fill.js", "automatic.js"] },
+  "incognito": "not_allowed",
+  "action": { "default_title": "Search this site in szcast", "default_popup": "popup.html" },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "browser-link@szcast.app",
+      "strict_min_version": "142.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

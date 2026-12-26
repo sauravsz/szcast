@@ -145,6 +145,7 @@ final class KeeSZService {
     var onShowMessage: ((String) -> Void)?
     var onShowError: ((String) -> Void)?
     var onConfirm: ((String, String, String) async -> Bool)?
+    var onVaultLocked: (() -> Void)?
 
     var resumedEntry: KeeSZEntry?
     var selectedEntry: KeeSZEntry?
@@ -476,6 +477,7 @@ final class KeeSZService {
         autoLockTask?.cancel()
         autoLockTask = nil
         autoLockDeadline = nil
+        onVaultLocked?()
     }
 
     func authenticateWithTouchID() async -> Bool {

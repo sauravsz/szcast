@@ -492,6 +492,7 @@ final class AppCore {
         }
         return service
     }()
+    @ObservationIgnored private var browserLinkBridge: BrowserLinkBridge?
     @ObservationIgnored private(set) lazy var bitwardenService: BitwardenService = {
         let service = BitwardenService()
         service.onHidePalette = { [weak self] in
@@ -716,6 +717,16 @@ final class AppCore {
             Task { await emojiIndex.load(languages: SystemLanguages.preferred) }
             currencyRates.start()
             systemsReaderService.startBackgroundTranscriptSync()
+            if let bridge = BrowserLinkBridge(
+                keeSZService: keeSZService,
+                bitwardenService: bitwardenService,
+                isKeeSZEnabled: { [weak self] in self?.settings.keeszEnabled ?? true },
+                isBitwardenEnabled: { [weak self] in self?.settings.bitwardenEnabled ?? true },
+                bundleID: Bundle.main.bundleIdentifier
+            ) {
+                bridge.start()
+                browserLinkBridge = bridge
+            }
             updateChecker.onUpdateAvailable = { [weak self] in self?.updateCoordinator.offer($0) }
             updateCoordinator.applyAutomaticChecking()
 
@@ -1153,6 +1164,8 @@ final class AppCore {
         chatGPTSubscription.stop()
         mcpOAuth.stop()
         mcp.stop()
+        browserLinkBridge?.stop()
+        browserLinkBridge = nil
         extensions.prepareForTermination()
         extensionWidgetManager.shutdown()
         isLauncherObservingNowPlaying = false

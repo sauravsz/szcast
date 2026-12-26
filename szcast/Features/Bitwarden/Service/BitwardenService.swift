@@ -35,6 +35,7 @@ final class BitwardenService {
     var onShowMessage: ((String) -> Void)?
     var onShowError: ((String) -> Void)?
     var onConfirm: ((String, String, String) async -> Bool)?
+    var onVaultLocked: (() -> Void)?
 
     var resumedItem: BitwardenItem?
     var selectedItem: BitwardenItem?
@@ -376,6 +377,7 @@ final class BitwardenService {
         isUnlocked = false
         isOfflineSession = false
         errorMessage = nil
+        onVaultLocked?()
     }
 
     func signOut() {
