@@ -74,7 +74,7 @@ so the checkout fetches every commit without blobs.
 It builds on an `xcode-27` runner with the newest released Xcode 27 and publishes a GitHub Release
 tagged `v<full-version>` with a versioned DMG and zip asset, marked prerelease for beta. On success
 it also announces the release on Discord. A stable run also dispatches the Website workflow, because
-the site reads the latest version and the [changelog](https://szcast.dev/changelog/) from GitHub at
+the site reads the latest version and the [changelog](https://github.com/sauravsz/szcast/releases) from GitHub at
 build time.
 
 A stable run then fans out to a second job, `universal` (present in the workflow, not used here), which rebuilds the same commit with
