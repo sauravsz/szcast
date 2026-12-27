@@ -564,6 +564,34 @@ final class SnippetCoordinator {
         expandSnippet(id: id, target: target, action: action, route: route)
     }
 
+    func autoTypeFromPalette(id: StoredSnippet.ID) {
+        guard settings.snippetsEnabled, let record = store.record(id: id),
+            store.isSnippetEffectivelyEnabled(record), !listener.isPromptingForArguments else { return }
+        guard AutoTypePolicy.accepts(record.snippet.text) else {
+            showMessage(String(localized: "Auto-Type needs a single line of plain text up to 2,048 characters."), .neutral)
+            return
+        }
+        guard listener.status == .active, let target = windowController.previousTarget,
+            let app = target.externalApp, !injector.isDelivering,
+            injector.prepareInteractiveExpansion(target: target) else {
+            showMessage(String(localized: "Check Accessibility access and focus a text field in another app."), .neutral)
+            return
+        }
+        let request = listener.beginExpansion(route: .palette, target: target)
+        guard let element = request.focusedElement, injector.canAutoType(in: app, element: element) else {
+            showMessage(String(localized: "Auto-Type needs a focused, non-secure text field."), .neutral)
+            return
+        }
+        paletteCoordinator.hidePalette(restoreFocus: false)
+        injector.autoType(record.snippet.text, in: app, element: element) { [weak self] in
+            guard let self else { return false }
+            return listener.status == .active && !windowController.isVisible
+                && !core.isShowingDialog && isValid(request, record: record)
+        } stopped: { [weak self] in
+            self?.showMessage(String(localized: "Auto-Type stopped."), .neutral)
+        }
+    }
+
     func performFromPalette(_ action: SnippetDefaultAction, id: StoredSnippet.ID) {
         expandSnippetFromPalette(id: id, action: action)
     }

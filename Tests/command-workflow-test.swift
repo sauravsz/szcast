@@ -27,6 +27,14 @@ struct CommandWorkflowTest {
         let store = CustomCommandStore(defaults: defaults)
         var workflow = CustomCommand(name: "Morning", command: "")
         workflow.workflow = [Step(kind: .text, value: "hello", output: "greeting")]
+        check(workflow.isShortcutWorkflow, "Valid workflow is discoverable")
+        var invalid = workflow
+        invalid.isEnabled = false
+        check(!invalid.isShortcutWorkflow, "Disabled workflow hidden")
+        invalid = workflow
+        invalid.workflow = []
+        check(!invalid.isShortcutWorkflow, "Malformed workflow hidden")
+        check(!CustomCommand(name: "Local", command: "true").isShortcutWorkflow, "No direct shell commands")
         try store.add(workflow)
         let copy = CustomCommandStore(defaults: defaults)
         check(copy.command(entryID: workflow.entryID) == workflow, "round trip preserves stable launcher ID")
@@ -35,7 +43,7 @@ struct CommandWorkflowTest {
         let old = try JSONDecoder().decode(CustomCommand.self, from: legacy)
         check(old.workflow == nil && old.hasValidBody, "legacy command remains a script")
         try copy.add(old)
-        var invalid = workflow
+        invalid = workflow
         invalid.command = "true"
         check(!invalid.hasValidBody, "mixed script and workflow rejected")
         invalid.workflow = []

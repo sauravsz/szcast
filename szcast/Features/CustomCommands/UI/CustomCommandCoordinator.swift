@@ -10,7 +10,7 @@ final class CustomCommandCoordinator {
     private(set) var runningWorkflow: CustomCommand?
     private(set) var workflowStep = 0
     private(set) var workflowHistory: [WorkflowRun] = []
-    @ObservationIgnored private var workflowTask: Task<Void, Never>?
+    @ObservationIgnored private var workflowTask: Task<Bool, Never>?
 
     struct WorkflowRun: Identifiable {
         let id = UUID()
@@ -297,6 +297,34 @@ final class CustomCommandCoordinator {
         perform(command, arguments: arguments)
     }
 
+    func runWorkflowFromShortcuts(id: UUID) async throws {
+        guard settings.customCommandsEnabled, store.command(id: id)?.isShortcutWorkflow == true else {
+            throw WorkflowIntentError.unavailable
+        }
+        guard runningWorkflow == nil else { throw WorkflowIntentError.busy }
+        runCustomCommand(id: id)
+        guard let task = workflowTask else { throw WorkflowIntentError.unavailable }
+        let completed = await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        try Task.checkCancellation()
+        if !completed { throw WorkflowIntentError.incomplete }
+    }
+
+    enum WorkflowIntentError: LocalizedError {
+        case unavailable, busy, incomplete
+
+        var errorDescription: String? {
+            switch self {
+            case .unavailable: String(localized: "This workflow isn’t available. Check Commands in szcast.")
+            case .busy: String(localized: "Another workflow is running.")
+            case .incomplete: String(localized: "Workflow cancelled or finished with errors. Check recent runs in szcast.")
+            }
+        }
+    }
+
     func cancelWorkflow() {
         workflowTask?.cancel()
     }
@@ -310,7 +338,7 @@ final class CustomCommandCoordinator {
         runningWorkflow = command
         workflowStep = 0
         workflowTask = Task { [weak self] in
-            guard let self else { return }
+            guard let self else { return false }
             defer {
                 runningWorkflow = nil
                 workflowTask = nil
@@ -330,11 +358,13 @@ final class CustomCommandCoordinator {
                 let summary = failures == 0
                     ? String(localized: "Completed") : String(localized: "Finished with errors: \(failures)")
                 finishWorkflow(command, summary, success: failures == 0)
+                return failures == 0
             } catch {
                 let summary = Task.isCancelled || error is CancellationError
                     ? String(localized: "Cancelled")
                     : String(localized: "Stopped at step \(workflowStep): \(error.localizedDescription)")
                 finishWorkflow(command, summary, success: false)
+                return false
             }
         }
     }

@@ -1,5 +1,12 @@
 import Foundation
 
+extension CustomCommand {
+    var isShortcutWorkflow: Bool {
+        guard isEnabled, hasValidBody, let workflow else { return false }
+        return (try? CommandWorkflow.validate(workflow)) != nil
+    }
+}
+
 enum CommandWorkflow {
     struct Failure: LocalizedError, Equatable {
         let reason: String

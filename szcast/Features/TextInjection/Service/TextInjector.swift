@@ -1109,6 +1109,41 @@ final class TextInjector {
         return AccessibilityText.selection(in: targetApp)
     }
 
+    func canAutoType(in app: NSRunningApplication, element: CFTypeRef) -> Bool {
+        guard !isDrainingForTermination, targetAcceptsInjection(app), Permissions.isAccessibilityTrusted(),
+            NSWorkspace.shared.frontmostApplication == app,
+            let field = AccessibilityText.focusedElement(in: app), CFEqual(element, field) else { return false }
+        var role: CFTypeRef?
+        var subrole: CFTypeRef?
+        var editable = DarwinBoolean(false)
+        let result = AXUIElementCopyAttributeValue(field, kAXSubroleAttribute as CFString, &subrole)
+        guard result == .attributeUnsupported || (result == .success && subrole is String),
+            subrole as? String != kAXSecureTextFieldSubrole,
+            AXUIElementCopyAttributeValue(field, kAXRoleAttribute as CFString, &role) == .success,
+            let name = role as? String, name == kAXTextFieldRole || name == kAXTextAreaRole,
+            AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &editable) == .success
+        else { return false }
+        return editable.boolValue
+    }
+
+    func autoType(
+        _ text: String, in app: NSRunningApplication, element: CFTypeRef,
+        valid: @escaping @MainActor () -> Bool, stopped: @escaping @MainActor () -> Void
+    ) {
+        guard !isDelivering, !isDrainingForTermination else { return }
+        deliveryQueue.enqueue(isAutomatic: false) { [weak self] in
+            guard let self else { return }
+            let finished = await AutoTypePolicy.deliver(text) {
+                valid() && self.canAutoType(in: app, element: element)
+            } send: { character in
+                guard let events = self.makeUnicodeEvents(character) else { return false }
+                for pair in events { self.post(pair, targetApp: app) }
+                return true
+            }
+            if !finished, !Task.isCancelled { stopped() }
+        }
+    }
+
     private func makeUnicodeEvents(_ text: String) -> [[CGEvent]]? {
         guard !text.isEmpty else { return [] }
         var groups: [[CGEvent]] = []

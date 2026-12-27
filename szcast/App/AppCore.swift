@@ -13,6 +13,7 @@ final class AppCore {
     @ObservationIgnored private let latestContextBundleID = OSAllocatedUnfairLock<String?>(initialState: nil)
     let appIndex: AppIndex
     let customCommands = CustomCommandStore()
+    @ObservationIgnored private(set) lazy var backupScheduler = BackupScheduler(core: self)
     let quicklinks = QuicklinkStore()
     let windowLayouts = WindowLayoutStore()
     let customWindowSizes = CustomWindowSizeStore()
@@ -958,6 +959,7 @@ final class AppCore {
             } else if launchedByUser {
                 paletteCoordinator.showPalette(mode: .launcher)
             }
+            backupScheduler.start()
             reportInstall(updateChecker.takeInstallReport())
         }
         openPendingURLs()
@@ -1142,6 +1144,7 @@ final class AppCore {
     }
 
     func prepareForTermination() {
+        backupScheduler.stop()
         for observer in sleepWakeObservers {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
@@ -1199,8 +1202,9 @@ final class AppCore {
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.didCreateDictationModels else { return }
-                self.dictationModels.handleDidWake()
+                guard let self else { return }
+                self.backupScheduler.runIfDue()
+                if self.didCreateDictationModels { self.dictationModels.handleDidWake() }
             }
         }
         sleepWakeObservers = [sleepObserver, wakeObserver]

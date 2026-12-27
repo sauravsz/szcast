@@ -369,6 +369,12 @@ enum SnippetActionsMenu {
                 })
         }
 
+        items.append(PopoverMenuItem(
+            title: String(localized: "Auto-Type Literal Text (Esc to stop)"), systemImage: "keyboard"
+        ) {
+            core.snippetCoordinator.autoTypeFromPalette(id: record.id)
+        })
+
         items.append(contentsOf: [
             PopoverMenuItem(
                 title: String(localized: "Edit Snippet"), systemImage: "pencil", startsSection: true,

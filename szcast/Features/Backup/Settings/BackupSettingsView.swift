@@ -14,7 +14,8 @@ struct BackupSettingsView: View {
     @State private var exportSelection = BackupCategory.all
     @State private var importSelection: Set<BackupCategory> = []
     @State private var exporting = false
-    @State private var openingBackup = false
+    @State private var openTask: Task<Void, Never>?
+    private var openingBackup: Bool { openTask != nil }
     @State private var importingBackup = false
     @State private var isPresented = false
     @State private var backupStatus: Status?
@@ -52,6 +53,11 @@ struct BackupSettingsView: View {
     var body: some View {
         DashboardSettingsPage(tab: .backup) {
             DashboardPageHeader("Backup & Import")
+
+            EncryptedBackupCard(scheduler: core.backupScheduler) { url, code in
+                chooseBackupFile(encrypted: url, code: code)
+            }
+            .disabled(openingBackup || importingBackup)
 
             DashboardSettingsCard(anchor: .backupExport) {
                 DashboardLabeledRow {
@@ -214,6 +220,7 @@ struct BackupSettingsView: View {
         .onAppear { isPresented = true }
         .onDisappear {
             isPresented = false
+            openTask?.cancel()
             if !importingBackup { discardStagedBackup() }
         }
     }
@@ -289,25 +296,40 @@ struct BackupSettingsView: View {
         }
     }
 
-    private func chooseBackupFile() {
-        guard !openingBackup, !importingBackup else { return }
-        openingBackup = true
+    private func chooseBackupFile(encrypted: URL? = nil, code: String = "") {
+        guard isPresented, !openingBackup, !importingBackup else { return }
         backupStatus = nil
-        Task {
-            defer { openingBackup = false }
-            guard let url = await BackupActions.chooseBackupFile(), isPresented else { return }
+        openTask = Task {
+            defer { openTask = nil }
+            let url: URL
+            if let encrypted {
+                url = encrypted
+            } else {
+                guard let selected = await BackupActions.chooseBackupFile() else { return }
+                url = selected
+            }
+            guard isPresented, !Task.isCancelled else { return }
             discardStagedBackup()
             backupFile = url
             do {
-                let (staging, manifest) = try await BackupActions.openBackup(at: url)
-                guard isPresented else {
+                let result = if encrypted != nil {
+                    try await BackupScheduler.stage(file: url, code: code)
+                } else {
+                    try await BackupActions.openBackup(at: url)
+                }
+                let (staging, manifest) = result
+                guard isPresented, !Task.isCancelled else {
                     staging.discard()
                     return
                 }
                 openedStaging = staging
                 openedManifest = manifest
                 importSelection = manifest.categories
+                if encrypted != nil {
+                    backupStatus = .success(String(localized: "Unlocked. Review the categories below before importing."))
+                }
             } catch {
+                guard isPresented, !Task.isCancelled else { return }
                 backupStatus = .failure(error.localizedDescription)
             }
         }

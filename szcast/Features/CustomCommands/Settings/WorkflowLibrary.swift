@@ -40,6 +40,8 @@ struct WorkflowLibrary: View {
                 Label("New Workflow", systemImage: "plus")
             }
             .buttonStyle(.brandPrimary(compact: true))
+            Text("In Apple Shortcuts, add Run szcast Workflow and choose an enabled workflow.")
+                .font(.caption).foregroundStyle(.secondary)
             if !coordinator.workflowHistory.isEmpty {
                 DisclosureGroup("Recent runs this session") {
                     ForEach(coordinator.workflowHistory) { run in

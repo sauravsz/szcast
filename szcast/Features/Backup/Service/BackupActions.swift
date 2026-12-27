@@ -42,6 +42,11 @@ enum BackupActions {
 
     static func chooseBackupFile() async -> URL? { await chooseFile(ofType: .szcastBackup) }
 
+    static func chooseEncryptedBackup() async -> URL? {
+        guard let type = UTType(filenameExtension: "szcast-encrypted") else { return nil }
+        return await chooseFile(ofType: type)
+    }
+
     private static func chooseFile(ofType type: UTType) async -> URL? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [type]

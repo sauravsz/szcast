@@ -869,6 +869,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/DesignSystem/ChatTypography.swift \
                            Szcast/Features/AI/UI/ChatComposerTextView.swift \
                            $L/SearchRelevance.swift \
+                           Szcast/Features/TextInjection/Model/AutoTypePolicy.swift \
                            Szcast/Features/TextInjection/Service/*.swift \
                            Szcast/Features/Snippets/Model/*.swift \
                            Szcast/Platform/AccessibilityText.swift \
@@ -1178,6 +1179,7 @@ run slow snippets-test     $L/SearchRelevance.swift \
                            Szcast/Features/Snippets/UI/SnippetEditorSession.swift \
                            Szcast/Features/Snippets/UI/SnippetArgumentsState.swift \
                            Szcast/Features/Dictation/Model/DictationPasteMode.swift \
+                           Szcast/Features/TextInjection/Model/AutoTypePolicy.swift \
                            Szcast/Features/TextInjection/Service/*.swift
 run notes-test             Szcast/Platform/Signposts.swift \
                            $L/SearchRelevance.swift \
@@ -1311,6 +1313,8 @@ run settings-file-test     Szcast/Features/Settings/Model/*.swift \
                            Szcast/Features/Settings/Service/SettingsFileMonitor.swift \
                            Szcast/Features/Settings/Service/SettingsFileRepository.swift \
                            Szcast/Platform/AppPaths.swift
+run encrypted-backup-test Szcast/Features/Backup/Model/EncryptedBackup.swift
+run auto-type-test        Szcast/Features/TextInjection/Model/AutoTypePolicy.swift
 run backup-archive-test   Szcast/Platform/AppPaths.swift \
                            Szcast/Features/Backup/Model/BackupArchive.swift \
                            Szcast/Features/Backup/Model/BackupBundle.swift \
