@@ -1503,9 +1503,11 @@ private struct BitwardenNewFolderView: View {
                 Button(String(localized: "Cancel")) { service.cancelForm() }
                     .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
                 Spacer(minLength: 0)
-                Button(service.renamingFolder == nil ? String(localized: "Create Folder") : String(localized: "Rename")) { save() }
-                    .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
-                    .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !service.canWrite)
+                Button(service.renamingFolder == nil ? String(localized: "Create Folder") : String(localized: "Rename")) {
+                    save()
+                }
+                .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
+                .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !service.canWrite)
             }
         }
         .padding(18)

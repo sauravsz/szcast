@@ -103,7 +103,8 @@ private struct WorkflowEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(creating ? "New Workflow" : "Edit Workflow").font(.title2.bold())
+            (creating ? Text("New Workflow") : Text("Edit Workflow"))
+                .font(.title2.bold())
             TextField("Workflow name", text: $name).textFieldStyle(.roundedBorder)
             Toggle("Ask before running", isOn: $confirm)
             Text("Use {{last}} for the last output, {{status}} for ok or error, or {{name}} for a saved value.")
