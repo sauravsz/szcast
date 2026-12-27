@@ -211,7 +211,7 @@
           });
         } else {
           menuState = 'error';
-          ui.show({ kind: 'error', hostname: host, message: 'The form changed. No fields were filled.' });
+          ui.show({ kind: 'error', hostname: host, message: 'The form changed. Autofill stopped.' });
         }
       } else {
         closeMenu(false);

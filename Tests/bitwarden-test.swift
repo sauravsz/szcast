@@ -49,6 +49,7 @@ struct BitwardenTests {
         await testCodecAndVaultCache()
         await testFullServiceMockFlow()
         await testAPIKeyNewDeviceAndArgonSyncFlow()
+        await testPhase3SessionConflictSearchAndFolders()
         testPrivacyAndRedactionGuards()
 
         print("BitwardenTests: \(passes) passed, \(failures) failed")
@@ -629,6 +630,211 @@ struct BitwardenTests {
             expect(!service.isUnlocked, "Bitwarden locks once 24-hour deadline elapses")
         } catch {
             expect(false, "API key / Argon2id org test threw: \(error)")
+        }
+    }
+
+    // MARK: - Phase 3: Session Safety, Conflicts, Folders, Query, Sort & Passkeys
+
+    static func testPhase3SessionConflictSearchAndFolders() async {
+        // Pure policy checks: BitwardenSession, BitwardenOrder, BitwardenQuery
+        var session = BitwardenSession()
+        let firstTicket = session.generation
+        expect(session.accepts(firstTicket), "Active session accepts current ticket")
+        session.invalidate()
+        expect(!session.accepts(firstTicket), "Invalidated session rejects stale ticket")
+        expect(
+            BitwardenSession.mayWrite(unlocked: true, offline: false, busy: false, needsRefresh: false),
+            "mayWrite allows healthy online session")
+        expect(
+            !BitwardenSession.mayWrite(unlocked: true, offline: true, busy: false, needsRefresh: false),
+            "mayWrite blocks offline session")
+        expect(
+            !BitwardenSession.mayWrite(unlocked: true, offline: false, busy: true, needsRefresh: false),
+            "mayWrite blocks busy session")
+        expect(
+            !BitwardenSession.mayWrite(unlocked: true, offline: false, busy: false, needsRefresh: true),
+            "mayWrite blocks stale session")
+
+        let passkeyItem = BitwardenItem(
+            id: "pk-1", organizationId: nil, folderId: nil, folderName: "Security", collectionIds: [],
+            type: .login, name: "Passkey Login", username: "bob@example.com", password: "",
+            uris: [.init(uri: "https://keys.example.com", match: 3)], totpRaw: "", totpConfig: nil,
+            notes: "", card: nil, identity: nil, fields: [], favorite: true, reprompt: false,
+            deletedDate: nil, revisionDate: Date(timeIntervalSince1970: 200), creationDate: nil,
+            preservedRawData: nil, hasPasskey: true, serverRevision: "2026-12-27T01:00:00Z")
+        let plainItem = BitwardenItem(
+            id: "pl-1", organizationId: nil, folderId: nil, folderName: "Work", collectionIds: [],
+            type: .login, name: "Alpha Mail", username: "alice@example.com", password: "",
+            uris: [.init(uri: "https://mail.example.com", match: 1)], totpRaw: "", totpConfig: nil,
+            notes: "", card: nil, identity: nil, fields: [], favorite: false, reprompt: false,
+            deletedDate: nil, revisionDate: Date(timeIntervalSince1970: 100), creationDate: nil,
+            preservedRawData: nil, hasPasskey: false, serverRevision: "2026-12-26T01:00:00Z")
+        expect(BitwardenQuery("has:passkey").matches(passkeyItem), "has:passkey matches passkey item")
+        expect(!BitwardenQuery("has:passkey").matches(plainItem), "has:passkey excludes non-passkey item")
+        expect(BitwardenQuery("is:favorite folder:security").matches(passkeyItem), "Combined favorite + folder query")
+        expect(BitwardenQuery("name:alpha user:alice site:mail.example.com").matches(plainItem), "Field-scoped query operators")
+        expect(BitwardenOrder.name.precedes(plainItem, passkeyItem), "Name order sorts alphabetically")
+        expect(BitwardenOrder.recent.precedes(passkeyItem, plainItem), "Recent order sorts newest first")
+        expect(BitwardenOrder.favorites.precedes(passkeyItem, plainItem), "Favorites order puts favorites first")
+
+        let suite = "test.bw.p3.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let keychain = KeychainSecretStore(scope: suite)
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("bw-p3-\(UUID().uuidString)", isDirectory: true)
+        let cache = BitwardenVaultCache(directoryURL: tempDir)
+        defer {
+            MockURLProtocol.handler = nil
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: tempDir)
+            try? keychain.removeSecret(for: "masterPassword")
+            try? keychain.removeSecret(for: "refreshToken")
+        }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let service = BitwardenService(
+            defaults: defaults, keychain: keychain,
+            apiClient: BitwardenAPIClient(session: URLSession(configuration: config)),
+            cache: cache)
+        service.serverPreset = .custom
+        service.customServerURL = "https://vault.p3.local"
+        service.email = "p3@test.local"
+
+        do {
+            let kdf = BitwardenKdfConfig(kdf: 0, kdfIterations: 1_000, kdfMemory: nil, kdfParallelism: nil)
+            let mk = try BitwardenCrypto.deriveMasterKey(password: "P3Pass!", email: "p3@test.local", kdf: kdf)
+            let stretched = try BitwardenCrypto.stretchMasterKey(mk)
+            let userKeys = BitwardenCrypto.SymmetricKeyPair(
+                encKey: SymmetricKey(size: .bits256), macKey: SymmetricKey(size: .bits256))
+            let rawUser = userKeys.encKey.withUnsafeBytes { Data($0) } + userKeys.macKey.withUnsafeBytes { Data($0) }
+            let protectedKey = try BitwardenCrypto.encryptEncStringData(rawUser, keys: stretched)
+
+            let syncDict: [String: Any] = [
+                "profile": ["email": "p3@test.local", "key": protectedKey],
+                "folders": [["id": "f1", "name": try BitwardenCrypto.encryptEncString("OldName", keys: userKeys) ?? ""]],
+                "collections": [],
+                "ciphers": [[
+                    "id": "c-pk",
+                    "type": 1,
+                    "folderId": "f1",
+                    "revisionDate": "2026-12-27T01:00:00Z",
+                    "name": try BitwardenCrypto.encryptEncString("WebAuthn Site", keys: userKeys) ?? "",
+                    "login": [
+                        "username": try BitwardenCrypto.encryptEncString("p3user", keys: userKeys) ?? "",
+                        "password": try BitwardenCrypto.encryptEncString("p3pass", keys: userKeys) ?? "",
+                        "uris": [[
+                            "uri": try BitwardenCrypto.encryptEncString("https://webauthn.example.com", keys: userKeys) ?? "",
+                            "match": 3
+                        ]],
+                        "fido2Credentials": [["credentialId": "synth-cred-1"]]
+                    ]
+                ]]
+            ]
+            let syncBytes = try JSONSerialization.data(withJSONObject: syncDict)
+
+            // Verify codec preserves passkey metadata, revision date, and URI match mode.
+            let decoded = try BitwardenCipherCodec.decodeSync(data: syncBytes, stretchedMasterKey: stretched)
+            expect(decoded.items.first?.hasPasskey == true, "decodeSync detects fido2Credentials passkey")
+            expect(decoded.items.first?.serverRevision == "2026-12-27T01:00:00Z", "decodeSync preserves serverRevision")
+            expect(decoded.items.first?.uris.first?.match == 3, "decodeSync preserves URI match mode")
+            let roundtripDraft = BitwardenItemDraft(
+                itemID: "c-pk", serverRevision: "2026-12-27T01:00:00Z", type: .login,
+                name: "WebAuthn Site", username: "p3user", password: "p3pass",
+                urisText: "https://webauthn.example.com",
+                uriMatches: ["https://webauthn.example.com": 3],
+                preservedRawData: decoded.items.first?.preservedRawData)
+            let encodedReq = try BitwardenCipherCodec.encodeCipherRequest(draft: roundtripDraft, keys: userKeys)
+            expect(
+                (encodedReq["lastKnownRevisionDate"] as? String) == "2026-12-27T01:00:00Z",
+                "encodeCipherRequest includes lastKnownRevisionDate")
+            let loginObj = encodedReq["login"] as? [String: Any]
+            let uriArr = loginObj?["uris"] as? [[String: Any]]
+            expect((uriArr?.first?["match"] as? Int) == 3, "encodeCipherRequest keeps URI match mode")
+            expect(
+                (loginObj?["fido2Credentials"] as? [[String: Any]])?.count == 1,
+                "encodeCipherRequest preserves fido2Credentials")
+
+            var syncStatus = 200
+            var failUpdateWithConflict = false
+            var lastUpdateMethod = ""
+            var lastDeleteFolderPath = ""
+            MockURLProtocol.handler = { req in
+                let urlStr = req.url?.absoluteString ?? ""
+                let okResp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+                if urlStr.hasSuffix("/api/accounts/prelogin") {
+                    return (okResp, try JSONSerialization.data(withJSONObject: ["kdf": 0, "kdfIterations": 1_000]))
+                }
+                if urlStr.hasSuffix("/identity/connect/token") {
+                    return (okResp, try JSONSerialization.data(withJSONObject: [
+                        "access_token": "tok_p3", "expires_in": 3600
+                    ]))
+                }
+                if urlStr.contains("/api/sync") {
+                    let resp = HTTPURLResponse(url: req.url!, statusCode: syncStatus, httpVersion: nil, headerFields: nil)!
+                    return (resp, syncStatus == 200 ? syncBytes : Data("{\"message\":\"err\"}".utf8))
+                }
+                if urlStr.contains("/api/ciphers/c-pk") && req.httpMethod == "PUT" && failUpdateWithConflict {
+                    let resp = HTTPURLResponse(url: req.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!
+                    return (resp, Data("{}".utf8))
+                }
+                if urlStr.contains("/api/folders/f1") && req.httpMethod == "PUT" {
+                    lastUpdateMethod = "PUT"
+                    return (okResp, Data("{}".utf8))
+                }
+                if urlStr.contains("/api/folders/f1") && req.httpMethod == "DELETE" {
+                    lastDeleteFolderPath = req.url?.path ?? ""
+                    return (okResp, Data("{}".utf8))
+                }
+                return (okResp, Data("{}".utf8))
+            }
+
+            let unlocked = await service.unlock(masterPassword: "P3Pass!")
+            expect(unlocked && service.canWrite, "Phase 3 service unlocked online and writable")
+
+            // Sync failure enters needsRefresh read-only state; retry clears it.
+            syncStatus = 500
+            let failedSync = await service.syncNow(silent: false)
+            expect(!failedSync && service.needsRefresh && !service.canWrite, "Failed sync pauses writes with needsRefresh")
+            syncStatus = 200
+            let recoveredSync = await service.syncNow(silent: false)
+            expect(recoveredSync && !service.needsRefresh && service.canWrite, "Retry sync restores write access")
+
+            // 409 conflict surfaced cleanly without crashing or unlocking stale edits.
+            if let item = service.items.first {
+                service.openEditor(for: item)
+                failUpdateWithConflict = true
+                let conflictSave = await service.saveDraft()
+                expect(!conflictSave && (service.errorMessage?.contains("changed") == true), "409 conflict reported cleanly")
+                failUpdateWithConflict = false
+                service.cancelForm()
+            }
+
+            // Folder rename and delete hit expected endpoints.
+            if let folder = service.folders.first {
+                service.beginCreateFolder(renaming: folder)
+                let renamed = await service.createFolder(name: "Renamed")
+                expect(renamed && lastUpdateMethod == "PUT", "Folder rename used PUT")
+                service.onConfirm = { _, _, _ in true }
+                await service.deleteFolder(folder)
+                expect(lastDeleteFolderPath == "/api/folders/f1", "Folder delete used DELETE")
+            }
+
+            // Lock during in-flight sync must not re-unlock the vault.
+            let syncTask = Task { await service.syncNow(silent: true) }
+            service.lockVault()
+            let afterLockResult = await syncTask.value
+            expect(
+                !afterLockResult && !service.isUnlocked && service.items.isEmpty,
+                "In-flight sync cannot restore unlocked state after lock")
+
+            // Offline read-only mode blocks writes.
+            let offlineOk = await service.unlockFromOfflineCache(masterPassword: "P3Pass!")
+            expect(offlineOk && service.isOfflineSession && !service.canWrite, "Offline session is strictly read-only")
+            service.beginCreateItem()
+            expect(service.editorDraft == nil, "Offline session refuses beginCreateItem")
+        } catch {
+            expect(false, "Phase 3 test threw: \(error)")
         }
     }
 

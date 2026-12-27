@@ -869,7 +869,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/DesignSystem/ChatTypography.swift \
                            Szcast/Features/AI/UI/ChatComposerTextView.swift \
                            $L/SearchRelevance.swift \
-                           Szcast/Features/TextInjection/Model/AutoTypePolicy.swift \
+                           Szcast/Features/TextInjection/Model/*.swift \
                            Szcast/Features/TextInjection/Service/*.swift \
                            Szcast/Features/Snippets/Model/*.swift \
                            Szcast/Platform/AccessibilityText.swift \
@@ -1179,7 +1179,7 @@ run slow snippets-test     $L/SearchRelevance.swift \
                            Szcast/Features/Snippets/UI/SnippetEditorSession.swift \
                            Szcast/Features/Snippets/UI/SnippetArgumentsState.swift \
                            Szcast/Features/Dictation/Model/DictationPasteMode.swift \
-                           Szcast/Features/TextInjection/Model/AutoTypePolicy.swift \
+                           Szcast/Features/TextInjection/Model/*.swift \
                            Szcast/Features/TextInjection/Service/*.swift
 run notes-test             Szcast/Platform/Signposts.swift \
                            $L/SearchRelevance.swift \

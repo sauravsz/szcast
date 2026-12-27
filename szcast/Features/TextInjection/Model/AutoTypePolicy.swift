@@ -1,7 +1,7 @@
 import Foundation
 
-enum AutoTypePolicy {
-    static func accepts(_ text: String) -> Bool {
+public enum AutoTypePolicy {
+    public static func accepts(_ text: String) -> Bool {
         guard !text.isEmpty, text.utf16.count <= 2_048,
             text.allSatisfy({ $0.utf16.count <= 16 }) else { return false }
         return !text.unicodeScalars.contains {
@@ -11,7 +11,7 @@ enum AutoTypePolicy {
     }
 
     @MainActor
-    static func deliver(
+    public static func deliver(
         _ text: String, valid: () -> Bool, send: (String) -> Bool,
         pause: () async throws -> Void = { try await Task.sleep(for: .milliseconds(25)) }
     ) async -> Bool {

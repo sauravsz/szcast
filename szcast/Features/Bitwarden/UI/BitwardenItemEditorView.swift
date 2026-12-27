@@ -133,6 +133,23 @@ struct BitwardenItemEditorView: View {
                         .scrollContentBackground(.hidden)
                         .frame(height: 52)
                 }
+                ForEach(websites, id: \.self) { site in
+                    HStack {
+                        Text(site).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Picker("Match", selection: matchMode(for: site)) {
+                            Text("Default").tag(-1)
+                            Text("Base domain").tag(0)
+                            Text("Host").tag(1)
+                            Text("Starts with").tag(2)
+                            Text("Exact").tag(3)
+                            Text("Regular expression").tag(4)
+                            Text("Never").tag(5)
+                        }
+                        .labelsHidden().frame(width: 145)
+                        .accessibilityLabel("Match for \(site)")
+                    }
+                }
                 labeledField(String(localized: "Authenticator Secret (TOTP or otpauth://)")) {
                     TextField("JBSWY3DPEHPK3PXP", text: draftBinding.totpInput)
                         .textFieldStyle(.plain)
@@ -232,6 +249,19 @@ struct BitwardenItemEditorView: View {
         }
     }
 
+    private var websites: [String] {
+        var seen = Set<String>()
+        return draftBinding.wrappedValue.urisText.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    private func matchMode(for site: String) -> Binding<Int> {
+        Binding(
+            get: { service.editorDraft?.uriMatches[site] ?? -1 },
+            set: { service.editorDraft?.uriMatches[site] = $0 < 0 ? nil : $0 })
+    }
+
     private var customFieldsEditor: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -302,7 +332,7 @@ struct BitwardenItemEditorView: View {
                 }
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
-            .disabled(service.isSaving)
+            .disabled(!service.canWrite)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 9)

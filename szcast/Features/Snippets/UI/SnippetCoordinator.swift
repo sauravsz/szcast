@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(TextDeliveryCore)
+import TextDeliveryCore
+#endif
 
 @MainActor
 @Observable

@@ -16,17 +16,32 @@ function locateLoginForm(origin, options) {
   function collectInputs() {
     const found = [...document.querySelectorAll('input')];
     const seen = new Set(found);
-    const all = document.querySelectorAll('*');
-    for (const el of all) {
-      if (!el.shadowRoot) continue;
-      for (const input of el.shadowRoot.querySelectorAll('input')) {
-        if (!seen.has(input)) {
-          seen.add(input);
-          found.push(input);
+    function visit(root) {
+      for (const el of root.querySelectorAll('*')) {
+        if (!el.shadowRoot || typeof el.shadowRoot.querySelectorAll !== 'function') continue;
+        for (const input of el.shadowRoot.querySelectorAll('input')) {
+          if (!seen.has(input)) {
+            seen.add(input);
+            found.push(input);
+          }
         }
+        visit(el.shadowRoot);
       }
     }
+    visit(document);
     return found;
+  }
+
+  function elementFromPointDeep(x, y) {
+    let hit = document.elementFromPoint(x, y);
+    const seen = new Set();
+    while (hit?.shadowRoot && typeof hit.shadowRoot.elementFromPoint === 'function' && !seen.has(hit)) {
+      seen.add(hit);
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    return hit;
   }
 
   function visible(field) {
@@ -40,32 +55,37 @@ function locateLoginForm(origin, options) {
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
-    const hit = document.elementFromPoint(x, y);
+    const hit = elementFromPointDeep(x, y);
     if (hit === field) return true;
     return Boolean(hit && field.labels && [...field.labels].includes(hit));
   }
 
   function sameOriginAction(form) {
-    const rawAction = attr(form, 'action');
-    if (rawAction && rawAction.trim()) {
+    const base = typeof document.baseURI === 'string' && document.baseURI ? document.baseURI : location.href;
+    function allows(raw) {
+      if (!raw || !raw.trim()) return true;
       try {
-        if (new URL(rawAction, location.href).origin !== origin) return false;
+        return new URL(raw, base).origin === origin;
       } catch {
         return false;
       }
     }
+    if (!allows(attr(form, 'action'))) return false;
     if (typeof form.querySelectorAll === 'function') {
       for (const btn of form.querySelectorAll('[formaction]')) {
-        const override = attr(btn, 'formaction');
-        if (!override || !override.trim()) continue;
-        try {
-          if (new URL(override, location.href).origin !== origin) return false;
-        } catch {
-          return false;
-        }
+        if (!allows(attr(btn, 'formaction'))) return false;
       }
     } else if (form.querySelector?.('[formaction]')) {
       return false;
+    }
+    const formId = attr(form, 'id');
+    if (formId && formId.trim() && typeof document.querySelectorAll === 'function') {
+      const escaped = typeof globalThis.CSS?.escape === 'function'
+        ? globalThis.CSS.escape(formId)
+        : formId.replace(/["\\]/g, '\\$&');
+      for (const btn of document.querySelectorAll('[form="' + escaped + '"][formaction]')) {
+        if (!allows(attr(btn, 'formaction'))) return false;
+      }
     }
     return true;
   }
@@ -179,17 +199,32 @@ function inspectForm(origin) {
   function collectInputs() {
     const found = [...document.querySelectorAll('input')];
     const seen = new Set(found);
-    const all = document.querySelectorAll('*');
-    for (const el of all) {
-      if (!el.shadowRoot) continue;
-      for (const input of el.shadowRoot.querySelectorAll('input')) {
-        if (!seen.has(input)) {
-          seen.add(input);
-          found.push(input);
+    function visit(root) {
+      for (const el of root.querySelectorAll('*')) {
+        if (!el.shadowRoot || typeof el.shadowRoot.querySelectorAll !== 'function') continue;
+        for (const input of el.shadowRoot.querySelectorAll('input')) {
+          if (!seen.has(input)) {
+            seen.add(input);
+            found.push(input);
+          }
         }
+        visit(el.shadowRoot);
       }
     }
+    visit(document);
     return found;
+  }
+
+  function elementFromPointDeep(x, y) {
+    let hit = document.elementFromPoint(x, y);
+    const seen = new Set();
+    while (hit?.shadowRoot && typeof hit.shadowRoot.elementFromPoint === 'function' && !seen.has(hit)) {
+      seen.add(hit);
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    return hit;
   }
 
   function visible(field) {
@@ -201,32 +236,37 @@ function inspectForm(origin) {
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     if (box.width <= 0 || box.height <= 0 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
-    const hit = document.elementFromPoint(x, y);
+    const hit = elementFromPointDeep(x, y);
     if (hit === field) return true;
     return Boolean(hit && field.labels && [...field.labels].includes(hit));
   }
 
   function sameOriginAction(form) {
-    const rawAction = attr(form, 'action');
-    if (rawAction && rawAction.trim()) {
+    const base = typeof document.baseURI === 'string' && document.baseURI ? document.baseURI : location.href;
+    function allows(raw) {
+      if (!raw || !raw.trim()) return true;
       try {
-        if (new URL(rawAction, location.href).origin !== origin) return false;
+        return new URL(raw, base).origin === origin;
       } catch {
         return false;
       }
     }
+    if (!allows(attr(form, 'action'))) return false;
     if (typeof form.querySelectorAll === 'function') {
       for (const btn of form.querySelectorAll('[formaction]')) {
-        const override = attr(btn, 'formaction');
-        if (!override || !override.trim()) continue;
-        try {
-          if (new URL(override, location.href).origin !== origin) return false;
-        } catch {
-          return false;
-        }
+        if (!allows(attr(btn, 'formaction'))) return false;
       }
     } else if (form.querySelector?.('[formaction]')) {
       return false;
+    }
+    const formId = attr(form, 'id');
+    if (formId && formId.trim() && typeof document.querySelectorAll === 'function') {
+      const escaped = typeof globalThis.CSS?.escape === 'function'
+        ? globalThis.CSS.escape(formId)
+        : formId.replace(/["\\]/g, '\\$&');
+      for (const btn of document.querySelectorAll('[form="' + escaped + '"][formaction]')) {
+        if (!allows(attr(btn, 'formaction'))) return false;
+      }
     }
     return true;
   }

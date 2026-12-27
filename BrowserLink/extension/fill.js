@@ -2,8 +2,12 @@
 
 // Isolated world only. Uses the native setter so controlled frameworks observe filled values.
 function fillLoginForm(origin, username, password) {
-  if (window !== window.top || location.origin !== origin || !window.isSecureContext ||
-      document.visibilityState !== 'visible') return 'changed';
+  function pageValid() {
+    return window === window.top && location.origin === origin && window.isSecureContext &&
+      document.visibilityState === 'visible';
+  }
+
+  if (!pageValid()) return 'changed';
 
   function attr(node, name) {
     if (typeof node?.getAttribute === 'function') return node.getAttribute(name);
@@ -14,17 +18,32 @@ function fillLoginForm(origin, username, password) {
   function collectInputs() {
     const found = [...document.querySelectorAll('input')];
     const seen = new Set(found);
-    const all = document.querySelectorAll('*');
-    for (const el of all) {
-      if (!el.shadowRoot) continue;
-      for (const input of el.shadowRoot.querySelectorAll('input')) {
-        if (!seen.has(input)) {
-          seen.add(input);
-          found.push(input);
+    function visit(root) {
+      for (const el of root.querySelectorAll('*')) {
+        if (!el.shadowRoot || typeof el.shadowRoot.querySelectorAll !== 'function') continue;
+        for (const input of el.shadowRoot.querySelectorAll('input')) {
+          if (!seen.has(input)) {
+            seen.add(input);
+            found.push(input);
+          }
         }
+        visit(el.shadowRoot);
       }
     }
+    visit(document);
     return found;
+  }
+
+  function elementFromPointDeep(x, y) {
+    let hit = document.elementFromPoint(x, y);
+    const seen = new Set();
+    while (hit?.shadowRoot && typeof hit.shadowRoot.elementFromPoint === 'function' && !seen.has(hit)) {
+      seen.add(hit);
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    return hit;
   }
 
   function visible(field) {
@@ -36,32 +55,37 @@ function fillLoginForm(origin, username, password) {
     const x = box.left + box.width / 2;
     const y = box.top + box.height / 2;
     if (box.width <= 0 || box.height <= 0 || x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
-    const hit = document.elementFromPoint(x, y);
+    const hit = elementFromPointDeep(x, y);
     if (hit === field) return true;
     return Boolean(hit && field.labels && [...field.labels].includes(hit));
   }
 
   function sameOriginAction(form) {
-    const rawAction = attr(form, 'action');
-    if (rawAction && rawAction.trim()) {
+    const base = typeof document.baseURI === 'string' && document.baseURI ? document.baseURI : location.href;
+    function allows(raw) {
+      if (!raw || !raw.trim()) return true;
       try {
-        if (new URL(rawAction, location.href).origin !== origin) return false;
+        return new URL(raw, base).origin === origin;
       } catch {
         return false;
       }
     }
+    if (!allows(attr(form, 'action'))) return false;
     if (typeof form.querySelectorAll === 'function') {
       for (const btn of form.querySelectorAll('[formaction]')) {
-        const override = attr(btn, 'formaction');
-        if (!override || !override.trim()) continue;
-        try {
-          if (new URL(override, location.href).origin !== origin) return false;
-        } catch {
-          return false;
-        }
+        if (!allows(attr(btn, 'formaction'))) return false;
       }
     } else if (form.querySelector?.('[formaction]')) {
       return false;
+    }
+    const formId = attr(form, 'id');
+    if (formId && formId.trim() && typeof document.querySelectorAll === 'function') {
+      const escaped = typeof globalThis.CSS?.escape === 'function'
+        ? globalThis.CSS.escape(formId)
+        : formId.replace(/["\\]/g, '\\$&');
+      for (const btn of document.querySelectorAll('[form="' + escaped + '"][formaction]')) {
+        if (!allows(attr(btn, 'formaction'))) return false;
+      }
     }
     return true;
   }
@@ -153,14 +177,35 @@ function fillLoginForm(origin, username, password) {
   if (picked.status === 'ambiguous') return 'ambiguous';
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
   if (!setter) return 'unsupported';
-  function apply(field, value) {
-    if (!field || typeof value !== 'string' || !value.length) return;
+  const usernameField = picked.username;
+  const passwordForm = passwordField.form ?? null;
+  const usernameForm = usernameField ? (usernameField.form ?? null) : null;
+  const usernameType = usernameField ? usernameField.type : null;
+  function targetValid(field, expectedForm, expectedType, isPassword) {
+    if (!pageValid() || !field || field.isConnected === false) return false;
+    if (field.type !== expectedType || (field.form ?? null) !== expectedForm) return false;
+    if (isPassword && (field.autocomplete ?? '').toLowerCase().includes('new-password')) return false;
+    if (!isPassword && isExcludedUsername(field)) return false;
+    if (!visible(field)) return false;
+    if (expectedForm && !sameOriginAction(expectedForm)) return false;
+    return true;
+  }
+  function pairValid() {
+    if (!targetValid(passwordField, passwordForm, 'password', true)) return false;
+    if (usernameField && usernameForm && usernameForm !== passwordForm && !sameOriginAction(usernameForm)) return false;
+    return true;
+  }
+  function apply(field, value, expectedForm, expectedType, isPassword) {
+    if (!field || typeof value !== 'string' || !value.length) return true;
+    if (!pairValid() || !targetValid(field, expectedForm, expectedType, isPassword)) return false;
     field.focus();
+    if (!pairValid() || !targetValid(field, expectedForm, expectedType, isPassword)) return false;
     setter.call(field, value);
     field.dispatchEvent(new Event('input', { bubbles: true }));
     field.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
   }
-  apply(picked.username, username);
-  apply(passwordField, password);
+  if (!apply(usernameField, username, usernameForm, usernameType, false)) return 'changed';
+  if (!apply(passwordField, password, passwordForm, 'password', true)) return 'changed';
   return 'filled';
 }

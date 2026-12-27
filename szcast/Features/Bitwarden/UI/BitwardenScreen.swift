@@ -704,16 +704,16 @@ private struct BitwardenSplitVaultView: View {
     var body: some View {
         VStack(spacing: 0) {
             topActionBar
+            if service.needsRefresh {
+                syncWarningBanner
+            }
             Divider().overlay(BitwardenPalette.borderSubtle)
-            HStack(spacing: 0) {
+            VaultColumns(divider: BitwardenPalette.borderSubtle) {
                 sidebarColumn
-                    .frame(width: 172)
-                Divider().overlay(BitwardenPalette.borderSubtle)
+            } list: {
                 itemListColumn
-                    .frame(width: 244)
-                Divider().overlay(BitwardenPalette.borderSubtle)
+            } inspector: {
                 inspectorColumn
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -728,8 +728,8 @@ private struct BitwardenSplitVaultView: View {
                     .foregroundStyle(BitwardenPalette.accentMutedText)
             }
 
-            if service.isOfflineSession {
-                Text(String(localized: "Offline"))
+            if service.isOfflineSession || service.needsRefresh {
+                Text(service.isOfflineSession ? String(localized: "Offline · Read only") : String(localized: "Sync required"))
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(BitwardenPalette.warning)
                     .padding(.horizontal, 6)
@@ -738,6 +738,17 @@ private struct BitwardenSplitVaultView: View {
             }
 
             Spacer(minLength: 0)
+            Menu {
+                Picker("Sort by", selection: $service.order) {
+                    ForEach(BitwardenOrder.allCases, id: \.self) { order in
+                        Text(order.title).tag(order)
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.arrow.down")
+            }
+            .fixedSize().accessibilityLabel("Sort items")
+            .help("Search with name:, user:, site:, folder:, is:favorite or has:passkey")
 
             Button {
                 Task { _ = await service.syncNow() }
@@ -752,7 +763,7 @@ private struct BitwardenSplitVaultView: View {
                 }
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
-            .disabled(service.isSyncing)
+            .disabled(service.isSyncing || service.isSaving)
             .help(String(localized: "Sync Vault (⌘R)"))
 
             Button {
@@ -761,6 +772,7 @@ private struct BitwardenSplitVaultView: View {
                 Label(String(localized: "New Item"), systemImage: "plus")
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
+            .disabled(!service.canWrite)
             .help(String(localized: "New Item (⌘N)"))
 
             Button {
@@ -773,6 +785,27 @@ private struct BitwardenSplitVaultView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(BitwardenPalette.surfaceElevated.opacity(0.6))
+    }
+
+    private var syncWarningBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11))
+                .foregroundStyle(BitwardenPalette.warning)
+            Text(service.errorMessage ?? String(localized: "Sync failed. Editing is paused until the vault syncs."))
+                .font(.system(size: 11))
+                .foregroundStyle(BitwardenPalette.textSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            Button(String(localized: "Retry")) {
+                Task { _ = await service.syncNow() }
+            }
+            .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
+            .disabled(service.isSyncing || service.isSaving)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(BitwardenPalette.warning.opacity(0.1))
     }
 
     private var sidebarColumn: some View {
@@ -799,6 +832,7 @@ private struct BitwardenSplitVaultView: View {
                             .foregroundStyle(BitwardenPalette.textSecondary)
                     }
                     .buttonStyle(.plain)
+                    .disabled(!service.canWrite)
                     .help(String(localized: "Create Folder"))
                 }
 
@@ -807,6 +841,29 @@ private struct BitwardenSplitVaultView: View {
                         .folder(folder.id, folder.name),
                         icon: "folder.fill",
                         count: service.folderItemCount(folder.id))
+                    .contextMenu {
+                        Button("Rename Folder…") { service.beginCreateFolder(renaming: folder) }
+                            .disabled(!service.canWrite)
+                        Button("Delete Folder…", role: .destructive) {
+                            Task { await service.deleteFolder(folder) }
+                        }
+                        .disabled(!service.canWrite)
+                    }
+                }
+
+                if !service.organizationNames.isEmpty {
+                    sectionLabel(String(localized: "Organizations"))
+                    ForEach(service.organizationNames.keys.sorted(), id: \.self) { id in
+                        filterRow(.organization(id, service.organizationNames[id] ?? id), icon: "building.2",
+                                  count: service.items.filter { !$0.isInTrash && $0.organizationId == id }.count)
+                    }
+                }
+                if !service.collections.isEmpty {
+                    sectionLabel(String(localized: "Collections"))
+                    ForEach(service.collections) { collection in
+                        filterRow(.collection(collection.id, collection.name), icon: "square.stack",
+                                  count: service.items.filter { !$0.isInTrash && $0.collectionIds.contains(collection.id) }.count)
+                    }
                 }
 
                 Divider()
@@ -833,48 +890,16 @@ private struct BitwardenSplitVaultView: View {
     }
 
     private func filterRow(_ filter: BitwardenFilter, icon: String, count: Int) -> some View {
-        let isSelected = service.activeFilter == filter
-        return Button {
-            service.setFilter(filter)
-        } label: {
-            HStack(spacing: 7) {
-                Image(systemName: icon)
-                    .font(.system(size: 11))
-                    .foregroundStyle(isSelected ? BitwardenPalette.accentMutedText : BitwardenPalette.textSecondary)
-                    .frame(width: 14)
-                Text(filter.title)
-                    .font(.system(size: 11.5, weight: isSelected ? .semibold : .regular))
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-                if count > 0 {
-                    Text("\(count)")
-                        .font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(BitwardenPalette.textMuted)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isSelected ? BitwardenPalette.rowSelected : Color.clear)
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+        VaultFilterRow(
+            name: filter.title, symbol: icon, count: count, selected: service.activeFilter == filter,
+            highlight: BitwardenPalette.rowSelected
+        ) { service.setFilter(filter) }
     }
 
     private var itemListColumn: some View {
         Group {
             if service.filteredItems.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 22))
-                        .foregroundStyle(BitwardenPalette.textMuted)
-                    Text(String(localized: "No matching items"))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(BitwardenPalette.textSecondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VaultEmptyState(symbol: "magnifyingglass", title: "No matching items")
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -908,15 +933,7 @@ private struct BitwardenSplitVaultView: View {
         if let item = service.selectedItem {
             BitwardenInspectorView(item: item, service: service)
         } else {
-            VStack(spacing: 8) {
-                Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 28))
-                    .foregroundStyle(BitwardenPalette.textMuted)
-                Text(String(localized: "Select an item to view details"))
-                    .font(.system(size: 12))
-                    .foregroundStyle(BitwardenPalette.textSecondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VaultEmptyState(symbol: "shield.lefthalf.filled", title: "Select an item to view details")
         }
     }
 }
@@ -940,6 +957,10 @@ private struct BitwardenListRow: View {
                     Text(item.name)
                         .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                         .lineLimit(1)
+                    if item.hasPasskey {
+                        Image(systemName: "person.badge.key").accessibilityLabel("Has a passkey")
+                            .help("Passkey stored in Bitwarden. Use Bitwarden to sign in.")
+                    }
                     if item.favorite {
                         Image(systemName: "star.fill")
                             .font(.system(size: 9))
@@ -987,6 +1008,22 @@ private struct BitwardenInspectorView: View {
 
                 if item.reprompt && !revealed {
                     repromptBanner
+                }
+
+                if item.hasPasskey {
+                    HStack(spacing: 8) {
+                        Image(systemName: "person.badge.key")
+                            .foregroundStyle(BitwardenPalette.accentMutedText)
+                        Text(String(localized: "Passkey stored in Bitwarden. Use Bitwarden to sign in."))
+                            .font(.system(size: 11))
+                            .foregroundStyle(BitwardenPalette.textSecondary)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(BitwardenPalette.accentSoft)
+                    )
                 }
 
                 switch item.type {
@@ -1064,6 +1101,7 @@ private struct BitwardenInspectorView: View {
                     .foregroundStyle(item.favorite ? BitwardenPalette.warning : BitwardenPalette.textSecondary)
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
+            .disabled(!service.canWrite || item.isInTrash)
             .help(String(localized: "Toggle Favorite"))
         }
     }
@@ -1289,6 +1327,7 @@ private struct BitwardenInspectorView: View {
                 .disabled(service.isSaving)
             }
         }
+        .disabled(!service.canWrite)
         .padding(.top, 4)
     }
 
@@ -1450,7 +1489,7 @@ private struct BitwardenNewFolderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "New Bitwarden Folder"))
+            Text(service.renamingFolder == nil ? String(localized: "New Bitwarden Folder") : String(localized: "Rename Folder"))
                 .font(.system(size: 15, weight: .semibold))
             TextField(String(localized: "Folder name"), text: $folderName)
                 .textFieldStyle(.plain)
@@ -1464,9 +1503,9 @@ private struct BitwardenNewFolderView: View {
                 Button(String(localized: "Cancel")) { service.cancelForm() }
                     .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
                 Spacer(minLength: 0)
-                Button(String(localized: "Create Folder")) { save() }
+                Button(service.renamingFolder == nil ? String(localized: "Create Folder") : String(localized: "Rename")) { save() }
                     .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
-                    .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || service.isSaving)
+                    .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !service.canWrite)
             }
         }
         .padding(18)
@@ -1475,7 +1514,10 @@ private struct BitwardenNewFolderView: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { nameFocused = true }
+        .onAppear {
+            folderName = service.renamingFolder?.name ?? ""
+            nameFocused = true
+        }
         .onChange(of: nameFocused) { _, focused in
             palette.noteEditingField(focused)
         }

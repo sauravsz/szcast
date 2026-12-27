@@ -9,6 +9,7 @@ enum BitwardenCipherCodec {
         let folders: [BitwardenFolder]
         let collections: [BitwardenCollection]
         let items: [BitwardenItem]
+        var organizationNames: [String: String] = [:]
     }
 
     static func decodeSync(
@@ -31,6 +32,7 @@ enum BitwardenCipherCodec {
 
         // Unwrap RSA private key + organization keys if present
         var orgKeys: [String: BitwardenCrypto.SymmetricKeyPair] = [:]
+        var organizationNames: [String: String] = [:]
         if let encryptedPrivateKey = stringValue(profile, keys: ["privateKey", "PrivateKey"]),
            !encryptedPrivateKey.isEmpty,
            let rsaPrivateKey = try? BitwardenCrypto.unwrapRSAPrivateKey(
@@ -44,6 +46,7 @@ enum BitwardenCipherCodec {
                        encryptedOrgKey: encOrgKey, privateKey: rsaPrivateKey)
                 {
                     orgKeys[orgId] = orgPair
+                    organizationNames[orgId] = stringValue(org, keys: ["name", "Name"]) ?? orgId
                 }
             }
         }
@@ -98,7 +101,7 @@ enum BitwardenCipherCodec {
             organizationKeys: orgKeys,
             folders: folders,
             collections: collections,
-            items: items)
+            items: items, organizationNames: organizationNames)
     }
 
     static func decodeCipher(
@@ -146,7 +149,8 @@ enum BitwardenCipherCodec {
         let favorite = (raw["favorite"] as? Bool) ?? (raw["Favorite"] as? Bool) ?? false
         let repromptVal = intValue(raw, keys: ["reprompt", "Reprompt"]) ?? 0
         let deletedDate = parseDate(stringValue(raw, keys: ["deletedDate", "DeletedDate"]))
-        let revisionDate = parseDate(stringValue(raw, keys: ["revisionDate", "RevisionDate"]))
+        let serverRevision = stringValue(raw, keys: ["revisionDate", "RevisionDate"])
+        let revisionDate = parseDate(serverRevision)
         let creationDate = parseDate(stringValue(raw, keys: ["creationDate", "CreationDate"]))
 
         var username = ""
@@ -254,7 +258,9 @@ enum BitwardenCipherCodec {
             deletedDate: deletedDate,
             revisionDate: revisionDate,
             creationDate: creationDate,
-            preservedRawData: preservedRawData)
+            preservedRawData: preservedRawData,
+            hasPasskey: (preserved["fido2Credentials"] as? [Any])?.isEmpty == false,
+            serverRevision: serverRevision)
     }
 
     static func encodeCipherRequest(
@@ -267,6 +273,9 @@ enum BitwardenCipherCodec {
             "favorite": draft.favorite,
             "reprompt": draft.reprompt ? 1 : 0
         ]
+        if draft.itemID != nil, let revision = draft.serverRevision {
+            payload["lastKnownRevisionDate"] = revision
+        }
         if let folderId = draft.folderId, !folderId.isEmpty {
             payload["folderId"] = folderId
         } else {

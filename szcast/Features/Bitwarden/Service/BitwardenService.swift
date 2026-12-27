@@ -43,6 +43,17 @@ final class BitwardenService {
     var filteredItems: [BitwardenItem] = []
     var folders: [BitwardenFolder] = []
     var collections: [BitwardenCollection] = []
+    private(set) var organizationNames: [String: String] = [:]
+    private(set) var renamingFolder: BitwardenFolder?
+    private(set) var needsRefresh = false
+    var order = BitwardenOrder.favorites { didSet { applyFilters() } }
+    private var session = BitwardenSession()
+
+    var canWrite: Bool {
+        BitwardenSession.mayWrite(
+            unlocked: isUnlocked, offline: isOfflineSession,
+            busy: isSyncing || isSaving || isLoading, needsRefresh: needsRefresh)
+    }
 
     var isUnlocked: Bool = false
     var isLoading: Bool = false
@@ -146,6 +157,7 @@ final class BitwardenService {
             return BitwardenServerPreset(rawValue: raw) ?? .us
         }
         set {
+            if newValue != serverPreset && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
             withMutation(keyPath: \.serverPreset) {
                 defaults.set(newValue.rawValue, forKey: serverPresetKey)
             }
@@ -158,6 +170,7 @@ final class BitwardenService {
             return defaults.string(forKey: customServerURLKey) ?? ""
         }
         set {
+            if newValue != customServerURL && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
             withMutation(keyPath: \.customServerURL) {
                 defaults.set(newValue, forKey: customServerURLKey)
             }
@@ -171,6 +184,7 @@ final class BitwardenService {
             return BitwardenAuthMethod(rawValue: raw) ?? .password
         }
         set {
+            if newValue != authMethod && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
             withMutation(keyPath: \.authMethod) {
                 defaults.set(newValue.rawValue, forKey: authMethodKey)
             }
@@ -183,6 +197,7 @@ final class BitwardenService {
             return defaults.string(forKey: emailKey) ?? ""
         }
         set {
+            if newValue != email && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
             withMutation(keyPath: \.email) {
                 defaults.set(newValue, forKey: emailKey)
             }
@@ -356,6 +371,10 @@ final class BitwardenService {
     }
 
     func lockVault() {
+        session.invalidate()
+        needsRefresh = false
+        renamingFolder = nil
+        organizationNames = [:]
         autoLockTask?.cancel()
         autoLockTask = nil
         autoLockDeadline = nil
@@ -374,6 +393,8 @@ final class BitwardenService {
         filteredItems = []
         folders = []
         collections = []
+        activeFilter = .all
+        searchQuery = ""
         isUnlocked = false
         isOfflineSession = false
         errorMessage = nil
@@ -397,6 +418,7 @@ final class BitwardenService {
     // MARK: - Unlock & Login
 
     func unlockWithTouchID() async -> Bool {
+        let ticket = session.generation
         touchIDErrorMessage = nil
         refreshCredentialPresence()
         guard touchIDEnabled, hasStoredPassword else {
@@ -421,11 +443,13 @@ final class BitwardenService {
         let reason = String(localized: "Unlock your Bitwarden vault in szcast.")
         do {
             let granted = try await context.evaluatePolicy(policy, localizedReason: reason)
+            guard session.accepts(ticket) else { return false }
             guard granted else {
                 touchIDErrorMessage = String(localized: "Touch ID authentication failed.")
                 return false
             }
         } catch {
+            guard session.accepts(ticket) else { return false }
             touchIDErrorMessage = error.localizedDescription
             return false
         }
@@ -440,8 +464,10 @@ final class BitwardenService {
 
         if cache.hasCache {
             let offlineOk = await unlockFromOfflineCache(masterPassword: storedPwd)
+            guard session.accepts(ticket) else { return false }
             if offlineOk {
                 Task { @MainActor [weak self] in
+                    guard self?.session.accepts(ticket) == true else { return }
                     _ = await self?.syncNow(silent: true)
                 }
                 return true
@@ -458,6 +484,8 @@ final class BitwardenService {
         twoFactorProvider: BitwardenTwoFactorMethod? = nil,
         rememberTwoFactor: Bool = false
     ) async -> Bool {
+        guard !isLoading else { return false }
+        let ticket = session.generation
         errorMessage = nil
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !masterPassword.isEmpty, !cleanEmail.isEmpty else {
@@ -486,9 +514,11 @@ final class BitwardenService {
             switch authMethod {
             case .password:
                 kdfConfig = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
+                guard session.accepts(ticket) else { return false }
                 saveCachedKdfConfig(kdfConfig)
                 let derived = try await Self.deriveKeysDetached(
                     password: masterPassword, email: cleanEmail, kdf: kdfConfig)
+                guard session.accepts(ticket) else { return false }
                 let savedTwoFactor = (twoFactorCode == nil)
                     ? (try? secretStore.secret(for: twoFactorTokenSecretAccount))
                     : nil
@@ -501,6 +531,7 @@ final class BitwardenService {
                     rememberedTwoFactorToken: savedTwoFactor,
                     deviceIdentifier: persistentDeviceID(),
                     endpoints: endpoints)
+                guard session.accepts(ticket) else { return false }
                 self.stretchedMasterKey = derived.stretchedKey
 
             case .apiKey:
@@ -520,15 +551,18 @@ final class BitwardenService {
                     clientSecret: csec,
                     deviceIdentifier: persistentDeviceID(),
                     endpoints: endpoints)
+                guard session.accepts(ticket) else { return false }
                 if let respKdf = authResponse.kdf {
                     kdfConfig = respKdf
                 } else {
                     kdfConfig = (try? await apiClient.prelogin(email: cleanEmail, endpoints: endpoints))
                         ?? loadCachedKdfConfig()
                 }
+                guard session.accepts(ticket) else { return false }
                 saveCachedKdfConfig(kdfConfig)
                 let derived = try await Self.deriveKeysDetached(
                     password: masterPassword, email: cleanEmail, kdf: kdfConfig)
+                guard session.accepts(ticket) else { return false }
                 self.stretchedMasterKey = derived.stretchedKey
             }
 
@@ -544,12 +578,14 @@ final class BitwardenService {
 
             let syncData = try await apiClient.fetchSync(
                 accessToken: authResponse.accessToken, endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
             guard let stretched = self.stretchedMasterKey else {
                 throw BitwardenError.cryptoFailed("Missing stretched master key.")
             }
 
             let decoded = try await Self.decodeSyncDetached(
                 data: syncData, stretchedMasterKey: stretched)
+            guard session.accepts(ticket) else { return false }
             try? cache.save(syncData: syncData)
 
             if touchIDEnabled {
@@ -564,6 +600,7 @@ final class BitwardenService {
             lastSyncDate = Date()
             return true
         } catch let bwErr as BitwardenError {
+            guard session.accepts(ticket) else { return false }
             switch bwErr {
             case .twoFactorRequired(let challenge):
                 if twoFactorCode == nil {
@@ -580,22 +617,26 @@ final class BitwardenService {
                 if cache.hasCache, await unlockFromOfflineCache(masterPassword: masterPassword) {
                     return true
                 }
+                guard session.accepts(ticket) else { return false }
                 errorMessage = bwErr.errorDescription
                 return false
             }
         } catch {
+            guard session.accepts(ticket) else { return false }
             if Self.isNetworkUnavailableError(error),
                cache.hasCache,
                await unlockFromOfflineCache(masterPassword: masterPassword)
             {
                 return true
             }
+            guard session.accepts(ticket) else { return false }
             errorMessage = error.localizedDescription
             return false
         }
     }
 
     func unlockFromOfflineCache(masterPassword: String) async -> Bool {
+        let ticket = session.generation
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !masterPassword.isEmpty, !cleanEmail.isEmpty else {
             errorMessage = BitwardenError.missingCredentials.errorDescription
@@ -612,6 +653,7 @@ final class BitwardenService {
                 password: masterPassword, email: cleanEmail, kdf: kdf)
             let decoded = try await Self.decodeSyncDetached(
                 data: cached.syncData, stretchedMasterKey: derived.stretchedKey)
+            guard session.accepts(ticket) else { return false }
             self.stretchedMasterKey = derived.stretchedKey
             if touchIDEnabled {
                 try? secretStore.setSecret(masterPassword, for: masterPasswordSecretAccount)
@@ -621,16 +663,24 @@ final class BitwardenService {
             lastSyncDate = cached.savedAt
             return true
         } catch let bwErr as BitwardenError {
+            guard session.accepts(ticket) else { return false }
             errorMessage = bwErr.errorDescription
             return false
         } catch {
+            guard session.accepts(ticket) else { return false }
             errorMessage = BitwardenError.invalidMasterPassword.errorDescription
             return false
         }
     }
 
     func syncNow(silent: Bool = false) async -> Bool {
-        guard !isSyncing else { return false }
+        guard !isSaving else { return false }
+        return await refresh(silent: silent)
+    }
+
+    private func refresh(silent: Bool) async -> Bool {
+        guard isUnlocked, !isSyncing else { return false }
+        let ticket = session.generation
         guard let endpoints = resolvedEndpoints else {
             if !silent { errorMessage = BitwardenError.invalidServerURL.errorDescription }
             return false
@@ -640,23 +690,28 @@ final class BitwardenService {
 
         do {
             let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
             let syncData = try await apiClient.fetchSync(accessToken: token, endpoints: endpoints)
-            try? cache.save(syncData: syncData)
-
-            if let stretched = stretchedMasterKey {
+            guard session.accepts(ticket), let stretched = stretchedMasterKey else { return false }
+            do {
                 let decoded = try await Self.decodeSyncDetached(
                     data: syncData, stretchedMasterKey: stretched)
+                guard session.accepts(ticket), isUnlocked else { return false }
+                try? cache.save(syncData: syncData)
                 applyDecodedSync(
                     decoded,
                     masterPassword: sessionMasterPassword ?? "",
                     isOffline: false)
             }
+            needsRefresh = false
             lastSyncDate = Date()
             if !silent {
                 onShowMessage?(String(localized: "Bitwarden vault synced"))
             }
             return true
         } catch {
+            guard session.accepts(ticket) else { return false }
+            needsRefresh = true
             if !silent {
                 errorMessage = error.localizedDescription
                 onShowError?(error.localizedDescription)
@@ -914,7 +969,8 @@ final class BitwardenService {
     // MARK: - CRUD & Folders
 
     func beginCreateItem(defaultType: BitwardenItem.ItemType = .login) {
-        guard isUnlocked else { return }
+        guard canWrite else { return }
+        renamingFolder = nil
         var defaultFolder: String?
         if case .folder(let fid, _) = activeFilter {
             defaultFolder = fid
@@ -932,7 +988,8 @@ final class BitwardenService {
     }
 
     func openEditor(for item: BitwardenItem, bypassReprompt: Bool = false) {
-        guard isUnlocked else { return }
+        guard canWrite, current(item) else { return }
+        renamingFolder = nil
         if !bypassReprompt, item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
             pendingReprompt = PendingReprompt(
                 itemID: item.id, itemName: item.name, action: .editItem)
@@ -940,6 +997,7 @@ final class BitwardenService {
         }
         editorDraft = BitwardenItemDraft(
             itemID: item.id,
+            serverRevision: item.serverRevision,
             organizationId: item.organizationId,
             folderId: item.folderId,
             collectionIds: item.collectionIds,
@@ -966,13 +1024,42 @@ final class BitwardenService {
     }
 
     func cancelForm() {
+        guard !isSaving else { return }
+        renamingFolder = nil
         activeFormMode = .none
         editorDraft = nil
         errorMessage = nil
     }
 
+    private func current(_ item: BitwardenItem) -> Bool {
+        items.contains { $0.id == item.id && $0.serverRevision == item.serverRevision && $0.isInTrash == item.isInTrash }
+    }
+
+    private func changedElsewhere() -> Bool {
+        errorMessage = String(localized: "This item changed. Sync, then reopen it before editing.")
+        if let errorMessage { onShowError?(errorMessage) }
+        return false
+    }
+
+    private func finishWrite(_ ticket: UUID) async -> Bool {
+        guard session.accepts(ticket) else { return false }
+        let refreshed = await refresh(silent: true)
+        guard session.accepts(ticket) else { return false }
+        if !refreshed {
+            needsRefresh = true
+            onShowError?(String(localized: "Saved on the server. Sync again to refresh this view."))
+        }
+        return true
+    }
+
     func saveDraft() async -> Bool {
         guard let draft = editorDraft else { return false }
+        guard canWrite else { return false }
+        if let id = draft.itemID {
+            guard let live = items.first(where: { $0.id == id }), !live.isInTrash,
+                live.serverRevision == draft.serverRevision else { return changedElsewhere() }
+        }
+        let ticket = session.generation
         let trimmedName = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
             errorMessage = String(localized: "Item name is required.")
@@ -993,6 +1080,7 @@ final class BitwardenService {
 
         do {
             let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
             var cleanDraft = draft
             cleanDraft.name = trimmedName
             let payload = try BitwardenCipherCodec.encodeCipherRequest(draft: cleanDraft, keys: keys)
@@ -1014,7 +1102,7 @@ final class BitwardenService {
                 ?? (responseDict["Id"] as? String)
                 ?? draft.itemID
 
-            _ = await syncNow(silent: true)
+            guard await finishWrite(ticket) else { return false }
             if let targetID = createdOrUpdatedID {
                 let updated = items.first { $0.id == targetID }
                 selectedItem = updated
@@ -1028,6 +1116,7 @@ final class BitwardenService {
                     : String(localized: "Bitwarden item updated"))
             return true
         } catch {
+            guard session.accepts(ticket) else { return false }
             errorMessage = error.localizedDescription
             onShowError?(error.localizedDescription)
             return false
@@ -1035,8 +1124,13 @@ final class BitwardenService {
     }
 
     func toggleFavorite(for item: BitwardenItem) async -> Bool {
+        guard canWrite, !item.isInTrash, current(item) else { return false }
+        let ticket = session.generation
+        isSaving = true
+        defer { isSaving = false }
         let draft = BitwardenItemDraft(
             itemID: item.id,
+            serverRevision: item.serverRevision,
             organizationId: item.organizationId,
             folderId: item.folderId,
             collectionIds: item.collectionIds,
@@ -1064,13 +1158,15 @@ final class BitwardenService {
 
         do {
             let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
             let payload = try BitwardenCipherCodec.encodeCipherRequest(draft: draft, keys: keys)
             _ = try await apiClient.updateCipher(
                 id: item.id, payload: payload, accessToken: token, endpoints: endpoints)
-            _ = await syncNow(silent: true)
+            guard await finishWrite(ticket) else { return false }
             selectedItem = items.first { $0.id == item.id }
             return true
         } catch {
+            guard session.accepts(ticket) else { return false }
             onShowError?(error.localizedDescription)
             return false
         }
@@ -1078,17 +1174,21 @@ final class BitwardenService {
 
     func deleteItem(_ item: BitwardenItem) async -> Bool {
         guard let endpoints = resolvedEndpoints else { return false }
-        if item.isInTrash, let onConfirm {
+        guard canWrite, current(item) else { return false }
+        let ticket = session.generation
+        if item.isInTrash {
+            guard let onConfirm else { return false }
             let confirmed = await onConfirm(
                 String(localized: "Delete Permanently?"),
                 String(localized: "Permanently delete \"\(item.name)\"? This cannot be undone."),
                 String(localized: "Delete"))
-            if !confirmed { return false }
+            guard confirmed, session.accepts(ticket), canWrite, current(item) else { return false }
         }
         isSaving = true
         defer { isSaving = false }
         do {
             let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
             if item.isInTrash {
                 try await apiClient.deleteCipherPermanently(
                     id: item.id, accessToken: token, endpoints: endpoints)
@@ -1096,7 +1196,7 @@ final class BitwardenService {
                 try await apiClient.softDeleteCipher(
                     id: item.id, accessToken: token, endpoints: endpoints)
             }
-            _ = await syncNow(silent: true)
+            guard await finishWrite(ticket) else { return false }
             if resumedItem?.id == item.id {
                 resumedItem = nil
             }
@@ -1106,6 +1206,7 @@ final class BitwardenService {
                     : String(localized: "Moved to Trash"))
             return true
         } catch {
+            guard session.accepts(ticket) else { return false }
             errorMessage = error.localizedDescription
             onShowError?(error.localizedDescription)
             return false
@@ -1113,29 +1214,36 @@ final class BitwardenService {
     }
 
     func restoreItem(_ item: BitwardenItem) async -> Bool {
+        guard canWrite, item.isInTrash, current(item) else { return false }
+        let ticket = session.generation
         guard let endpoints = resolvedEndpoints else { return false }
         isSaving = true
         defer { isSaving = false }
         do {
             let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
             try await apiClient.restoreCipher(id: item.id, accessToken: token, endpoints: endpoints)
-            _ = await syncNow(silent: true)
+            guard await finishWrite(ticket) else { return false }
             selectedItem = items.first { $0.id == item.id }
             onShowMessage?(String(localized: "Restored item"))
             return true
         } catch {
+            guard session.accepts(ticket) else { return false }
             onShowError?(error.localizedDescription)
             return false
         }
     }
 
-    func beginCreateFolder() {
-        guard isUnlocked else { return }
+    func beginCreateFolder(renaming folder: BitwardenFolder? = nil) {
+        guard canWrite else { return }
+        renamingFolder = folder
         activeFormMode = .createFolder
         recordActivity()
     }
 
     func createFolder(name: String) async -> Bool {
+        guard canWrite else { return false }
+        let ticket = session.generation
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let keys = userKeys,
@@ -1146,24 +1254,57 @@ final class BitwardenService {
         defer { isSaving = false }
         do {
             let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
             guard let encName = try BitwardenCrypto.encryptEncString(trimmed, keys: keys) else {
                 return false
             }
-            let createdID = try await apiClient.createFolder(
-                encryptedName: encName, accessToken: token, endpoints: endpoints)
-            _ = await syncNow(silent: true)
+            let createdID: String?
+            let renaming = renamingFolder
+            if let folder = renaming {
+                guard folders.contains(folder) else { return false }
+                try await apiClient.renameFolder(
+                    id: folder.id, encryptedName: encName, accessToken: token, endpoints: endpoints)
+                createdID = folder.id
+            } else {
+                createdID = try await apiClient.createFolder(
+                    encryptedName: encName, accessToken: token, endpoints: endpoints)
+            }
+            guard await finishWrite(ticket) else { return false }
             activeFormMode = .none
+            renamingFolder = nil
             if let createdID,
                let folder = folders.first(where: { $0.id == createdID })
             {
                 activeFilter = .folder(folder.id, folder.name)
             }
-            onShowMessage?(String(localized: "Folder created"))
+            onShowMessage?(renaming == nil ? String(localized: "Folder created") : String(localized: "Folder renamed"))
             return true
         } catch {
+            guard session.accepts(ticket) else { return false }
             errorMessage = error.localizedDescription
             onShowError?(error.localizedDescription)
             return false
+        }
+    }
+
+    func deleteFolder(_ folder: BitwardenFolder) async {
+        guard canWrite, folders.contains(folder), let onConfirm, let endpoints = resolvedEndpoints else { return }
+        let ticket = session.generation
+        guard await onConfirm(
+            String(localized: "Delete folder?"),
+            String(localized: "Items in “\(folder.name)” will be kept without a folder."),
+            String(localized: "Delete")), session.accepts(ticket), canWrite, folders.contains(folder) else { return }
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            let token = try await ensureAccessToken(endpoints: endpoints)
+            guard session.accepts(ticket) else { return }
+            try await apiClient.deleteFolder(id: folder.id, accessToken: token, endpoints: endpoints)
+            guard await finishWrite(ticket) else { return }
+            if case .folder(let id, _) = activeFilter, id == folder.id { activeFilter = .all }
+        } catch {
+            guard session.accepts(ticket) else { return }
+            onShowError?(error.localizedDescription)
         }
     }
 
@@ -1184,8 +1325,10 @@ final class BitwardenService {
         }
         folders = decoded.folders
         collections = decoded.collections
+        organizationNames = decoded.organizationNames
         items = decoded.items
         isUnlocked = true
+        needsRefresh = false
         isOfflineSession = isOffline
         hasCachedOfflineVault = cache.hasCache
         errorMessage = nil
@@ -1213,37 +1356,28 @@ final class BitwardenService {
                 return !item.isInTrash && item.type == .identity
             case .folder(let id, _):
                 return !item.isInTrash && item.folderId == id
+            case .collection(let id, _):
+                return !item.isInTrash && item.collectionIds.contains(id)
+            case .organization(let id, _):
+                return !item.isInTrash && item.organizationId == id
             case .trash:
                 return item.isInTrash
             }
         }
 
         if !query.isEmpty {
-            let terms = query.lowercased().split(separator: " ").map(String.init)
-            list = list.filter { item in
-                let haystack = [
-                    item.name,
-                    item.username,
-                    item.primaryURI,
-                    item.folderName ?? "",
-                    item.notes,
-                    item.identity?.fullName ?? "",
-                    item.identity?.email ?? "",
-                    item.card?.brand ?? ""
-                ].joined(separator: " ").lowercased()
-                return terms.allSatisfy { haystack.contains($0) }
-            }
+            let search = BitwardenQuery(query)
+            list = list.filter(search.matches)
         }
 
+        list.sort(by: order.precedes)
         filteredItems = list
         if let sel = selectedItem, let match = list.first(where: { $0.id == sel.id }) {
             selectedItem = match
         } else {
             selectedItem = list.first
         }
-        if let res = resumedItem, let match = items.first(where: { $0.id == res.id }) {
-            resumedItem = match
-        }
+        if let id = resumedItem?.id { resumedItem = items.first { $0.id == id && !$0.isInTrash } }
     }
 
     private func encryptionKeys(forOrganizationID orgID: String?) -> BitwardenCrypto.SymmetricKeyPair? {

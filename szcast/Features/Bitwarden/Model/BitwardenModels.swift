@@ -261,6 +261,8 @@ struct BitwardenItem: Identifiable, Hashable, Sendable {
     var creationDate: Date?
     var preservedRawData: Data? = nil
 
+    var hasPasskey = false
+    var serverRevision: String?
     var isInTrash: Bool { deletedDate != nil }
     var primaryURI: String { uris.first?.uri ?? "" }
 
@@ -296,6 +298,7 @@ struct BitwardenItemDraft: Equatable, Sendable {
     }
 
     var itemID: String?
+    var serverRevision: String?
     var organizationId: String?
     var folderId: String?
     var collectionIds: [String] = []
@@ -324,6 +327,8 @@ enum BitwardenFilter: Hashable, Sendable {
     case cards
     case identities
     case folder(String, String)
+    case collection(String, String)
+    case organization(String, String)
     case trash
 
     var title: String {
@@ -335,7 +340,7 @@ enum BitwardenFilter: Hashable, Sendable {
         case .notes: String(localized: "Secure Notes")
         case .cards: String(localized: "Cards")
         case .identities: String(localized: "Identities")
-        case .folder(_, let name): name
+        case .folder(_, let name), .collection(_, let name), .organization(_, let name): name
         case .trash: String(localized: "Trash")
         }
     }

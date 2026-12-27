@@ -51,6 +51,7 @@ targets:
       - path: Szcast
         # Helper-only sources: compiling them in would link Vision and PDFKit into the app.
         excludes:
+          - Features/TextInjection/Model
           - Features/Clipboard/Service/ClipboardTextExtractor.swift
           - Features/Clipboard/Service/ClipboardTextHelper.swift
           - Features/Dictation/CLI
@@ -69,6 +70,8 @@ targets:
       - path: NOTICE.md
         buildPhase: resources
     dependencies:
+      - target: TextDeliveryCore
+        embed: false
       - target: DictationHelper
         link: false
         embed: false
@@ -121,6 +124,17 @@ targets:
         # Debug is its own channel, so a local build never corrupts the installed app's state.
         Debug:
           PRODUCT_NAME: szcast Dev
+
+  TextDeliveryCore:
+    type: library.static
+    platform: macOS
+    sources:
+      - path: Szcast/Features/TextInjection/Model
+    settings:
+      base:
+        DEFINES_MODULE: YES
+        PRODUCT_MODULE_NAME: TextDeliveryCore
+        SKIP_INSTALL: YES
 
   BrowserLinkHost:
     type: tool

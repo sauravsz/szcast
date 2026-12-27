@@ -168,6 +168,9 @@ struct BitwardenAPIClient: Sendable {
         let request = authorizedRequest(url: url, method: "PUT", accessToken: accessToken, body: body)
         let (data, response) = try await perform(request)
         if response.statusCode == 401 { throw BitwardenError.sessionExpired }
+        if response.statusCode == 409 || response.statusCode == 412 {
+            throw BitwardenError.serverError(String(localized: "Item changed on the server. Sync and reopen it."))
+        }
         guard (200..<300).contains(response.statusCode) else {
             throw parseServerError(data: data, statusCode: response.statusCode)
         }
@@ -219,6 +222,19 @@ struct BitwardenAPIClient: Sendable {
         }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return (json["id"] as? String) ?? (json["Id"] as? String)
+    }
+
+    func renameFolder(
+        id: String, encryptedName: String, accessToken: String, endpoints: BitwardenServerEndpoints
+    ) async throws {
+        let url = endpoints.apiBaseURL.appending(path: "folders").appending(component: id)
+        let body = try JSONSerialization.data(withJSONObject: ["name": encryptedName])
+        let request = authorizedRequest(url: url, method: "PUT", accessToken: accessToken, body: body)
+        let (data, response) = try await perform(request)
+        if response.statusCode == 401 { throw BitwardenError.sessionExpired }
+        guard (200..<300).contains(response.statusCode) else {
+            throw parseServerError(data: data, statusCode: response.statusCode)
+        }
     }
 
     func deleteFolder(id: String, accessToken: String, endpoints: BitwardenServerEndpoints) async throws {

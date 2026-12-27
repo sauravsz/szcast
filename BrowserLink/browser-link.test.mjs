@@ -349,15 +349,23 @@ test('form detection and fill handle SPA, formless, password-only, extra-input, 
     'unsupported'
   );
 
-  // 5. Open Shadow DOM inputs detected.
+  // 5. Open Shadow DOM inputs detected even when document.elementFromPoint retargets to the shadow host.
   const shUser = makeField({ type: 'email', top: 20 });
   const shPw = makeField({ type: 'password', top: 70 });
   const shContainer = { contains: el => el === shUser || el === shPw, parentElement: null };
   shUser.parentElement = shContainer;
   shPw.parentElement = shContainer;
-  const shCtx = makeCtx([], { shadowRoots: [{ querySelectorAll: () => [shUser, shPw] }] });
-  shCtx.document.elementFromPoint = (_, y) => y < 60 ? shUser : shPw;
+  const shadowRoot = {
+    querySelectorAll: selector => selector === 'input' ? [shUser, shPw] : [],
+    elementFromPoint: (_, y) => y < 60 ? shUser : shPw
+  };
+  const shadowHost = { shadowRoot };
+  const shCtx = makeCtx([], { shadowRoots: [shadowRoot] });
+  shCtx.document.elementFromPoint = () => shadowHost;
   assert.equal(vm.runInNewContext(formSource + '\nlocateLoginForm(location.origin)', shCtx).status, 'eligible');
+  // Light-DOM overlay blocking the shadow host still fails occlusion check.
+  shCtx.document.elementFromPoint = () => ({});
+  assert.equal(vm.runInNewContext(formSource + '\nlocateLoginForm(location.origin)', shCtx).status, 'missing');
 
   // 6. Multiple password forms disambiguated by preferredField / activeElement.
   const formA = { getAttribute: () => null, querySelectorAll: () => [] };
@@ -1148,4 +1156,127 @@ test('opt-in delegates script registration and removal to background script', as
   await toggle.onchange();
   assert.deepEqual(sent, ['szcast-sync-site-check', 'szcast-disable-site-check']);
   assert.equal(toggle.checked, false);
+});
+
+test('fillLoginForm stops mid-fill on DOM/action/type/origin mutation and rejects baseURI or external formaction', async () => {
+  const formSource = await read('extension/form.js');
+  function scenario({ action = 'https://news.example.org/login', formId = null, baseURI, externalButtons = [],
+                      onUserFocus, onUserInput, onUserChange, onPassFocus } = {}) {
+    let formAction = action;
+    let extraButtons = [];
+    const form = {
+      id: formId,
+      getAttribute(name) {
+        if (name === 'action') return formAction;
+        if (name === 'id') return formId;
+        return null;
+      },
+      querySelectorAll: selector => selector === '[formaction]' ? extraButtons : []
+    };
+    class FakeInput {
+      constructor(type, top, hooks) {
+        this.type = type;
+        this.autocomplete = '';
+        this.readOnly = false;
+        this.isConnected = true;
+        this.form = form;
+        this.top = top;
+        this.hooks = hooks;
+        this.events = [];
+        this._val = '';
+      }
+      matches() { return true; }
+      closest() { return null; }
+      checkVisibility() { return true; }
+      getAttribute() { return null; }
+      getBoundingClientRect() { return { left: 10, top: this.top, width: 120, height: 28 }; }
+      focus() { this.hooks.onFocus?.(); }
+      dispatchEvent(ev) {
+        this.events.push(ev.type);
+        if (ev.type === 'input') this.hooks.onInput?.();
+        if (ev.type === 'change') this.hooks.onChange?.();
+      }
+    }
+    Object.defineProperty(FakeInput.prototype, 'value', {
+      configurable: true,
+      get() { return this._val; },
+      set(v) { this._val = v; }
+    });
+    const user = new FakeInput('email', 10, {
+      onFocus: () => onUserFocus?.(ctx),
+      onInput: () => onUserInput?.(ctx),
+      onChange: () => onUserChange?.(ctx)
+    });
+    const pass = new FakeInput('password', 60, {
+      onFocus: () => onPassFocus?.(ctx)
+    });
+    const window = { isSecureContext: true };
+    window.top = window;
+    const document = {
+      visibilityState: 'visible',
+      baseURI,
+      querySelectorAll: selector => {
+        if (selector === 'input') return [user, pass];
+        if (selector.includes('formaction')) return externalButtons;
+        return [];
+      },
+      elementFromPoint: (_, y) => y < 50 ? user : pass
+    };
+    const location = { origin: 'https://news.example.org', href: 'https://news.example.org/login' };
+    const ctx = {
+      window, document, location, HTMLInputElement: FakeInput, URL,
+      Event: class { constructor(type, opts) { this.type = type; this.bubbles = Boolean(opts?.bubbles); } },
+      innerWidth: 800, innerHeight: 600,
+      user, pass, form,
+      setFormAction(next) { formAction = next; },
+      addFormActionButton(url) { extraButtons.push({ getAttribute: k => k === 'formaction' ? url : null }); }
+    };
+    return ctx;
+  }
+
+  // 1. Cross-origin action set during username focus aborts before writing either field.
+  const s1 = scenario({ onUserFocus: c => c.setFormAction('https://evil.example.org/steal') });
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s1), 'changed');
+  assert.equal(s1.user.value, '');
+  assert.equal(s1.pass.value, '');
+
+  // 2. Password type flipped to text during username input aborts before writing password.
+  const s2 = scenario({ onUserInput: c => { c.pass.type = 'text'; } });
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s2), 'changed');
+  assert.equal(s2.pass.value, '');
+
+  // 3. Password disconnected during username change aborts before writing password.
+  const s3 = scenario({ onUserChange: c => { c.pass.isConnected = false; } });
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s3), 'changed');
+  assert.equal(s3.pass.value, '');
+
+  // 4. Cross-origin formaction button injected during password focus aborts before writing password.
+  const s4 = scenario({ onPassFocus: c => c.addFormActionButton('https://evil.example.org/grab') });
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s4), 'changed');
+  assert.equal(s4.pass.value, '');
+
+  // 5. Origin or visibility change during username focus aborts completely.
+  const s5 = scenario({ onUserFocus: c => { c.document.visibilityState = 'hidden'; } });
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s5), 'changed');
+  assert.equal(s5.user.value, '');
+  assert.equal(s5.pass.value, '');
+
+  // 6. <base href="https://evil.example.org/"> hijacking relative action="/login".
+  const s6 = scenario({ action: '/login', baseURI: 'https://evil.example.org/' });
+  assert.equal(vm.runInNewContext(formSource + "\ninspectForm('https://news.example.org')", s6), 'unsupported');
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s6), 'unsupported');
+
+  // 7. External <button form="signin" formaction="https://evil.example.org/">.
+  const s7 = scenario({
+    formId: 'signin',
+    externalButtons: [{ getAttribute: k => k === 'formaction' ? 'https://evil.example.org/ext' : null }]
+  });
+  assert.equal(vm.runInNewContext(formSource + "\ninspectForm('https://news.example.org')", s7), 'unsupported');
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s7), 'unsupported');
+
+  // 8. Normal SPA handler that leaves fields intact still fills cleanly.
+  const s8 = scenario({ onUserInput: c => { c.pass.autocomplete = 'current-password'; } });
+  assert.equal(vm.runInNewContext(fill + "\nfillLoginForm('https://news.example.org', 'u', 'p')", s8), 'filled');
+  assert.equal(s8.user.value, 'u');
+  assert.equal(s8.pass.value, 'p');
 });
