@@ -1122,6 +1122,8 @@ run window-file-test       Szcast/Features/WindowManagement/Model/WindowCommand.
                            Szcast/Features/Settings/Model/SettingsFileJSON.swift \
                            Szcast/Features/Settings/Model/SettingsFileIdentity.swift \
                            Szcast/Platform/LocalizedResource.swift
+run command-workflow-test  Szcast/Features/CustomCommands/Model/CustomCommand.swift \
+                           Szcast/Features/CustomCommands/Service/CommandWorkflow.swift
 run custom-command-test    Szcast/Platform/PseudoTerminal.swift \
                            Szcast/Platform/ProcessExit.swift \
                            Szcast/Features/CustomCommands/Model/CustomCommand.swift \

@@ -22,6 +22,14 @@ enum AppleShortcutRunner {
         }
     }
 
+    static func workflowOutput(id: UUID) async throws -> String {
+        let result = try await invoke(["run", id.uuidString], timeout: nil)
+        try Task.checkCancellation()
+        if !result.succeeded, wasCancelled(result) { throw CancellationError() }
+        guard result.succeeded else { throw Failure(errorDescription: String(localized: "Shortcut failed.")) }
+        return result.output.trimmingCharacters(in: .newlines)
+    }
+
     /// Dismissing one of the shortcut's own prompts stops it; the tool never localizes this line.
     private static func wasCancelled(_ result: ToolRunner.Result) -> Bool {
         result.output.trimmingCharacters(in: .whitespacesAndNewlines)

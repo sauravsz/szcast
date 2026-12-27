@@ -6,6 +6,18 @@ import Observation
 @Observable
 final class CustomCommandCoordinator {
     private(set) var editor: CustomCommandEditorSession?
+    var workflowDraft: CustomCommand?
+    private(set) var runningWorkflow: CustomCommand?
+    private(set) var workflowStep = 0
+    private(set) var workflowHistory: [WorkflowRun] = []
+    @ObservationIgnored private var workflowTask: Task<Void, Never>?
+
+    struct WorkflowRun: Identifiable {
+        let id = UUID()
+        let date = Date()
+        let name: String
+        let result: String
+    }
     private let store: CustomCommandStore
     private let settings: AppSettings
     private let appIndex: AppIndex
@@ -61,6 +73,9 @@ final class CustomCommandCoordinator {
     // MARK: - Feature presence
 
     func applyCustomCommandsPresence() {
+        if let runningWorkflow, !settings.customCommandsEnabled || store.command(id: runningWorkflow.id) != runningWorkflow {
+            cancelWorkflow()
+        }
         if !settings.customCommandsEnabled {
             if core.palette.mode == .customCommandEditor { cancelCustomCommandEditing() }
             if core.palette.mode == .customCommands {
@@ -83,6 +98,12 @@ final class CustomCommandCoordinator {
 
     func editCustomCommand(_ command: CustomCommand?) {
         guard settings.customCommandsEnabled else { return }
+        if let command, command.workflow != nil {
+            if paletteCoordinator.isVisible { paletteCoordinator.hidePalette(restoreFocus: false) }
+            workflowDraft = command
+            settingsCoordinator.showSettings(tab: .commands, revealing: .section(.commandsCustomCommands))
+            return
+        }
         editor = CustomCommandEditorSession(command: command)
         paletteCoordinator.showPalette(mode: .customCommandEditor)
     }
@@ -265,11 +286,142 @@ final class CustomCommandCoordinator {
         // Also the feature switch: with it off a registered hotkey must run nothing.
         guard settings.customCommandsEnabled else { return }
         guard let command = store.command(id: id), command.isEnabled else { return }
+        if let steps = command.workflow {
+            startWorkflow(command, steps: steps)
+            return
+        }
         guard let arguments = command.positionalValues(from: values) else {
             paletteCoordinator.showArguments(of: AppEntry(command), values: values)
             return
         }
         perform(command, arguments: arguments)
+    }
+
+    func cancelWorkflow() {
+        workflowTask?.cancel()
+    }
+
+    private func startWorkflow(_ command: CustomCommand, steps: [WorkflowStep]) {
+        if paletteCoordinator.isVisible { paletteCoordinator.hidePalette(restoreFocus: false) }
+        guard runningWorkflow == nil else {
+            core.showMessage(String(localized: "A workflow is already running. See Settings → Commands."), tone: .neutral)
+            return
+        }
+        runningWorkflow = command
+        workflowStep = 0
+        workflowTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                runningWorkflow = nil
+                workflowTask = nil
+            }
+            do {
+                try Task.checkCancellation()
+                if command.requiresConfirmation {
+                    guard await core.confirm(
+                        title: command.name, message: String(localized: "Run this workflow?"),
+                        symbol: command.symbol, confirmTitle: String(localized: "Run"), tone: .neutral, confirmRole: .standard
+                    ) else { throw CancellationError() }
+                }
+                let failures = try await CommandWorkflow.run(steps, progress: { self.workflowStep = $0 }) { step in
+                    try await self.performWorkflowStep(step)
+                }
+                try Task.checkCancellation()
+                let summary = failures == 0
+                    ? String(localized: "Completed") : String(localized: "Finished with errors: \(failures)")
+                finishWorkflow(command, summary, success: failures == 0)
+            } catch {
+                let summary = Task.isCancelled || error is CancellationError
+                    ? String(localized: "Cancelled")
+                    : String(localized: "Stopped at step \(workflowStep): \(error.localizedDescription)")
+                finishWorkflow(command, summary, success: false)
+            }
+        }
+    }
+
+    private func finishWorkflow(_ command: CustomCommand, _ summary: String, success: Bool) {
+        workflowHistory.insert(WorkflowRun(name: command.name, result: summary), at: 0)
+        workflowHistory = Array(workflowHistory.prefix(30))
+        core.showMessage("\(command.name): \(summary)", tone: success ? .success : .neutral)
+    }
+
+    private func performWorkflowStep(_ step: WorkflowStep) async throws -> String {
+        try Task.checkCancellation()
+        guard settings.customCommandsEnabled else { throw CancellationError() }
+        switch step.kind {
+        case .command:
+            return try await runWorkflowCommand(step)
+        case .application:
+            guard let entry = appIndex.apps.first(where: { $0.kind == .application && $0.id == step.value }),
+                entry.url.isFileURL, entry.url.pathExtension == "app" else {
+                throw CommandWorkflow.Failure(String(localized: "App unavailable."))
+            }
+            do {
+                _ = try await NSWorkspace.shared.openApplication(at: entry.url, configuration: .init())
+            } catch {
+                throw CommandWorkflow.Failure(String(localized: "Could not open the app."))
+            }
+        case .web:
+            guard let url = URL(string: step.value), NSWorkspace.shared.open(url) else {
+                throw CommandWorkflow.Failure(String(localized: "Could not open the website."))
+            }
+        case .shortcut:
+            guard settings.appleShortcutsEnabled, let id = UUID(uuidString: step.value) else {
+                throw CommandWorkflow.Failure(String(localized: "Apple Shortcuts is unavailable."))
+            }
+            do {
+                return try await AppleShortcutRunner.workflowOutput(id: id)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                throw CommandWorkflow.Failure(String(localized: "Shortcut failed or is missing."))
+            }
+        default: throw CommandWorkflow.Failure(String(localized: "Unsupported step."))
+        }
+        return ""
+    }
+
+    private func runWorkflowCommand(_ step: WorkflowStep) async throws -> String {
+        guard let id = UUID(uuidString: step.value), let command = store.command(id: id),
+            command.isEnabled, command.workflow == nil, step.arguments.count == command.arguments.count
+        else { throw CommandWorkflow.Failure(String(localized: "Command unavailable or changed. Check its inputs.")) }
+        let fields = Dictionary(uniqueKeysWithValues: step.arguments.enumerated().map {
+            (CustomCommandArgument.fieldID(at: $0.offset), $0.element)
+        })
+        guard let arguments = command.positionalValues(from: fields) else {
+            throw CommandWorkflow.Failure(String(localized: "Missing command input."))
+        }
+        if command.requiresConfirmation {
+            guard await core.confirm(
+                title: command.name, message: command.command, symbol: command.symbol,
+                confirmTitle: String(localized: "Run"), tone: .neutral, confirmRole: .standard
+            ) else { throw CancellationError() }
+        }
+        try Task.checkCancellation()
+        guard settings.customCommandsEnabled, store.command(id: id) == command else { throw CancellationError() }
+        let session = ShellCommandRunner.stream(
+            command.command, arguments: arguments, loadingShellEnvironment: command.loadsShellEnvironment,
+            workingDirectory: command.workingDirectory)
+        return try await withTaskCancellationHandler {
+            var output = ""
+            for await event in session.events {
+                try Task.checkCancellation()
+                switch event {
+                case .output(let chunk):
+                    guard output.utf8.count + chunk.utf8.count <= CommandWorkflow.maxBytes else {
+                        session.stop()
+                        throw CommandWorkflow.Failure(String(localized: "Command output exceeds 16 KB."))
+                    }
+                    output += chunk
+                case .finished(let result):
+                    guard result.succeeded else { throw CommandWorkflow.Failure(String(localized: "Command failed.")) }
+                    return output.trimmingCharacters(in: .newlines)
+                }
+            }
+            throw CancellationError()
+        } onCancel: {
+            session.stop()
+        }
     }
 
     /// The launcher fallback: a one-off shell line, streamed into the window every run uses.

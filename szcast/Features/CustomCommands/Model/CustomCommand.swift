@@ -29,6 +29,42 @@ struct CustomCommandArgument: Codable, Hashable, Sendable {
     }
 }
 
+struct WorkflowStep: Identifiable, Codable, Hashable, Sendable {
+    enum Kind: String, Codable, CaseIterable, Sendable {
+        case text, command, application, web, shortcut, delay, condition, otherwise, end
+
+        var title: String {
+            switch self {
+            case .text: String(localized: "Set Text")
+            case .command: String(localized: "Run Command")
+            case .application: String(localized: "Open App")
+            case .web: String(localized: "Open Website")
+            case .shortcut: String(localized: "Run Apple Shortcut")
+            case .delay: String(localized: "Wait")
+            case .condition: String(localized: "If")
+            case .otherwise: String(localized: "Otherwise")
+            case .end: String(localized: "End If")
+            }
+        }
+
+        var producesValue: Bool { self == .text || self == .command || self == .shortcut }
+        var isAction: Bool { producesValue || self == .application || self == .web }
+    }
+
+    enum Comparison: String, Codable, CaseIterable, Sendable {
+        case equals, differs, contains, empty
+    }
+
+    var id = UUID()
+    var kind: Kind
+    var value = ""
+    var arguments: [String] = []
+    var comparison: Comparison = .equals
+    var expected = ""
+    var output = ""
+    var continueOnError = false
+}
+
 struct CustomCommand: Codable, Hashable, Identifiable, Sendable {
     static let entryIDPrefix = "custom-command:"
     /// One glyph for every custom command, so every surface reads as the same thing.
@@ -52,6 +88,13 @@ struct CustomCommand: Codable, Hashable, Identifiable, Sendable {
     var workingDirectory: String?
     /// The launcher glyph; nil falls back to the shared terminal symbol.
     var iconSymbol: String?
+    var workflow: [WorkflowStep]?
+
+    var hasValidBody: Bool {
+        guard let workflow else { return !command.isEmpty }
+        return command.isEmpty && arguments.isEmpty && (1...64).contains(workflow.count)
+            && Set(workflow.map(\.id)).count == workflow.count
+    }
 
     init(
         id: UUID = UUID(), name: String, command: String, isEnabled: Bool = true,
@@ -96,7 +139,7 @@ struct CustomCommand: Codable, Hashable, Identifiable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case id, name, command, isEnabled, showsInRootSearch, loadsShellEnvironment
         case requiresConfirmation, showsConfirmation, arguments, showsOutput, workingDirectory
-        case iconSymbol
+        case iconSymbol, workflow
     }
 
     init(from decoder: Decoder) throws {
@@ -118,6 +161,10 @@ struct CustomCommand: Codable, Hashable, Identifiable, Sendable {
         showsOutput = try container.decodeIfPresent(Bool.self, forKey: .showsOutput) ?? false
         workingDirectory = try container.decodeIfPresent(String.self, forKey: .workingDirectory)
         iconSymbol = try container.decodeIfPresent(String.self, forKey: .iconSymbol)
+        // A damaged workflow must never become a shell command or invalidate unrelated commands.
+        if container.contains(.workflow) {
+            workflow = (try? container.decode([WorkflowStep].self, forKey: .workflow)) ?? []
+        }
     }
 }
 
@@ -253,7 +300,7 @@ final class CustomCommandStore {
         value.workingDirectory = draft.workingDirectory?.cleanedPathComponent
         value.iconSymbol = draft.iconSymbol?.cleanedPathComponent
         guard !value.name.isEmpty else { throw CustomCommandValidationError.emptyName }
-        guard !value.command.isEmpty else { throw CustomCommandValidationError.emptyCommand }
+        guard value.hasValidBody else { throw CustomCommandValidationError.emptyCommand }
         guard !value.name.contains("\0"), !value.command.contains("\0") else {
             throw CustomCommandValidationError.invalidCharacter
         }
@@ -291,7 +338,7 @@ final class CustomCommandStore {
             cleaned.workingDirectory = value.workingDirectory?.cleanedPathComponent
             cleaned.iconSymbol = value.iconSymbol?.cleanedPathComponent
             let foldedName = cleaned.name.folding(options: [.caseInsensitive], locale: .current)
-            guard !cleaned.name.isEmpty, !cleaned.command.isEmpty, !cleaned.name.contains("\0"),
+            guard !cleaned.name.isEmpty, cleaned.hasValidBody, !cleaned.name.contains("\0"),
                 !cleaned.command.contains("\0"), ids.insert(cleaned.id).inserted,
                 names.insert(foldedName).inserted
             else { continue }

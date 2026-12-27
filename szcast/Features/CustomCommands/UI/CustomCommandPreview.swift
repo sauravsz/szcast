@@ -22,6 +22,9 @@ struct CustomCommandPreview: View {
     }
 
     private func information(for command: CustomCommand) -> [InfoRow] {
+        if let steps = command.workflow {
+            return [InfoRow(label: String(localized: "Workflow"), value: String(localized: "\(steps.count) steps"))]
+        }
         var rows = [
             InfoRow(
                 label: String(localized: "Run In"),
@@ -54,7 +57,7 @@ struct CustomCommandPreview: View {
         if let command {
             VStack(alignment: .leading, spacing: 0) {
                 ScrollView {
-                    Text(command.command)
+                    Text(command.workflow?.map { $0.kind.title }.joined(separator: " → ") ?? command.command)
                         .font(metrics.typography.rowTitle.monospaced())
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .topLeading)

@@ -37,9 +37,11 @@ struct CommandsSettingsView: View {
             )
             .help("Runs as you in /bin/zsh or a #! interpreter. Use full executable paths.")
 
+            WorkflowLibrary(commands: store.commands.filter { $0.workflow != nil })
+
             DashboardSettingsCard(
                 title: "Custom Script Commands",
-                trailingText: "\(store.commands.count)"
+                trailingText: "\(sortedCommands.count)"
             ) {
                 ForEach(Array(CommandCatalog.entries(ownedBy: .commands).enumerated()), id: \.element.id) { index, entry in
                     if index > 0 {
@@ -50,7 +52,7 @@ struct CommandsSettingsView: View {
 
                 DashboardDivider()
 
-                if store.commands.isEmpty {
+                if sortedCommands.isEmpty {
                     Text("No custom commands yet.")
                         .dashboardFont(size: 13)
                         .foregroundStyle(DashboardPalette.muted)
@@ -98,7 +100,7 @@ struct CommandsSettingsView: View {
     }
 
     private var sortedCommands: [CustomCommand] {
-        store.commands.sorted {
+        store.commands.filter { $0.workflow == nil }.sorted {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
@@ -153,7 +155,7 @@ private struct SuggestedHotKeysSection: View {
     }
 }
 
-private struct CustomCommandSettingsRow: View {
+struct CustomCommandSettingsRow: View {
     let command: CustomCommand
     let showsInLauncher: Bool
     @Binding var isEnabled: Bool
@@ -161,7 +163,8 @@ private struct CustomCommandSettingsRow: View {
     let onDelete: () -> Void
 
     var body: some View {
-        SettingsRow(title: command.name, subtitle: command.command) {
+        let subtitle = command.workflow.map { String(localized: "Workflow · \($0.count) steps") } ?? command.command
+        SettingsRow(title: command.name, subtitle: subtitle) {
             Image(systemName: command.symbol)
         } trailing: {
             if !command.showsInRootSearch {
@@ -178,11 +181,15 @@ private struct CustomCommandSettingsRow: View {
             ShortcutRecorder(action: .customCommand(id: command.id))
                 .settingsEnabled(command.isEnabled)
 
+            if command.workflow != nil {
+                WorkflowRunButton(command: command)
+            }
+
             Button(action: onEdit) {
                 Image(systemName: "pencil")
             }
             .buttonStyle(.plain)
-            .help("Edit Custom Command")
+            .help("Edit")
             .accessibilityLabel("Edit \(command.name)")
 
             Button(action: onDelete) {
@@ -190,7 +197,7 @@ private struct CustomCommandSettingsRow: View {
                     .foregroundStyle(.red)
             }
             .buttonStyle(.plain)
-            .help("Delete Custom Command")
+            .help("Delete")
             .accessibilityLabel("Delete \(command.name)")
 
             Toggle("", isOn: $isEnabled)
