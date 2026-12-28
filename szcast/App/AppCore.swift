@@ -430,6 +430,13 @@ final class AppCore {
         paletteCoordinator: paletteCoordinator, settingsCoordinator: settingsCoordinator,
         core: self)
     @ObservationIgnored private(set) lazy var sensoryCoordinator = SensoryCoordinator(settings: settings)
+    @ObservationIgnored private(set) lazy var eyeBreakCoordinator = EyeBreakCoordinator(
+        settings: settings, focus: focusTimerCoordinator,
+        meetingInProgress: { [weak self] in
+            guard let self, self.settings.notetakerEnabled else { return false }
+            return self.meetingNotetaker.isRecording || self.meetingNotetaker.callDetector.activeCall != nil
+        },
+        notify: { [weak self] in self?.showMessage($0) })
     @ObservationIgnored private(set) lazy var focusTimerCoordinator = FocusTimerCoordinator(
         settings: settings, sensory: sensoryCoordinator,
         showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
@@ -479,6 +486,9 @@ final class AppCore {
     }()
     @ObservationIgnored private(set) lazy var keeSZService: KeeSZService = {
         let service = KeeSZService()
+        service.onAutofill = { [weak self] id, modified, generation in
+            self?.autofillCoordinator.requestKeeSZ(id: id, modified: modified, generation: generation)
+        }
         service.onHidePalette = { [weak self] in
             self?.paletteCoordinator.hidePalette(restoreFocus: false)
         }
@@ -499,8 +509,15 @@ final class AppCore {
         return service
     }()
     @ObservationIgnored private var browserLinkBridge: BrowserLinkBridge?
+    @ObservationIgnored private(set) lazy var autofillCoordinator = AutofillCoordinator(core: self)
+    @ObservationIgnored private(set) lazy var usageCounter = UsageCounter(settings: settings) { [weak self] in
+        self?.showMessage(String(localized: "Daily usage count is on. Turn it off in Settings → General."), tone: .neutral)
+    }
     @ObservationIgnored private(set) lazy var bitwardenService: BitwardenService = {
         let service = BitwardenService()
+        service.onAutofill = { [weak self] id, revision, generation in
+            self?.autofillCoordinator.request(id: id, revision: revision, generation: generation)
+        }
         service.onHidePalette = { [weak self] in
             self?.paletteCoordinator.hidePalette(restoreFocus: false)
         }
@@ -886,11 +903,11 @@ final class AppCore {
             }
             hotKeys.start(
                 customCommandIDs: Set(customCommands.commands.map(\.id)),
-                quicklinkIDs: Set(quicklinks.quicklinks.map(\.id)),
+                quicklinkIDs: quicklinks.isAvailable ? Set(quicklinks.quicklinks.map(\.id)) : nil,
                 windowLayoutIDs: Set(windowLayouts.layouts.map(\.id)),
                 windowRoomIDs: Set(rooms.rooms.map(\.id)),
                 customWindowSizeIDs: Set(customWindowSizes.sizes.map(\.id)),
-                quickActionIDs: Set(customQuickActions.actions.map(\.id)))
+                quickActionIDs: customQuickActions.isAvailable ? Set(customQuickActions.actions.map(\.id)) : nil)
             trackHotKeyAllowance()
             // After `hotKeys.start`: Secure Input equivalents are built from the loaded bindings.
             hyperKey.onProblem = { [weak self] in self?.showMessage($0, tone: .danger) }
@@ -959,6 +976,8 @@ final class AppCore {
             } else if launchedByUser {
                 paletteCoordinator.showPalette(mode: .launcher)
             }
+            usageCounter.start()
+            eyeBreakCoordinator.start()
             backupScheduler.start()
             reportInstall(updateChecker.takeInstallReport())
         }
@@ -1034,9 +1053,10 @@ final class AppCore {
         // Snippets load after `start()`; observing `snippets` re-registers them once they arrive.
         case .snippet(let id):
             return settings.snippetsEnabled && snippetsStore.isSnippetEffectivelyEnabled(id: id)
-        case .quickAction: return settings.quickActionsEnabled
+        case .quickAction: return settings.quickActionsEnabled && customQuickActions.isAvailable
         case .quicklink(let id):
-            return settings.quicklinksEnabled && quicklinks.quicklink(id: id)?.isEnabled == true
+            return settings.quicklinksEnabled && quicklinks.isAvailable
+                && quicklinks.quicklink(id: id)?.isEnabled == true
         case .appleShortcut: return settings.appleShortcutsEnabled
         case .extensionCommand: return settings.extensionsEnabled
         case .togglePalette, .app, .settingsPane, .systemAction: return true
@@ -1159,6 +1179,9 @@ final class AppCore {
         settingsFile?.flush()
         clipboardTextIndexer?.stop()
         // HID remaps first: they outlive the process.
+        usageCounter.stop()
+        autofillCoordinator.stop()
+        eyeBreakCoordinator.stop()
         hyperKey.prepareForTermination()
         dictationKey.prepareForTermination()
         windowLayoutCoordinator.prepareForTermination()
@@ -1646,10 +1669,18 @@ final class AppCore {
         appIndex.setWindowCommandsVisible(visible)
     }
 
+    func isAutofillProviderEnabled(_ provider: AutofillProvider) -> Bool {
+        switch provider {
+        case .bitwarden: settings.bitwardenEnabled
+        case .keesz: settings.keeszEnabled
+        }
+    }
+
     func applyExtendedFeaturesPresence() {
         appIndex.setCommandsVisible([.totp], settings.totpEnabled)
         appIndex.setCommandsVisible([.keesz], settings.keeszEnabled)
         appIndex.setCommandsVisible([.bitwarden], settings.bitwardenEnabled)
+        appIndex.setCommandsVisible([.autofillLogin], settings.keeszEnabled || settings.bitwardenEnabled)
         appIndex.setCommandsVisible([.generateDuckAddress], settings.duckDuckGoEmailEnabled)
         appIndex.setCommandsVisible(
             [

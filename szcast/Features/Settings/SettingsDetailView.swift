@@ -4,6 +4,9 @@ struct SettingsDetailView: View {
     @Environment(SettingsNavigationState.self) private var navigation
     @Environment(AppSettings.self) private var settings
 
+    // Apply the same limit to scrolling pages, custom panes and fixed tab bars.
+    private static let columnWidth: CGFloat = 960
+
     var body: some View {
         _ = settings.appThemePreset
         _ = settings.settingsFontFamily
@@ -29,6 +32,11 @@ struct SettingsDetailView: View {
             case .widgets: WidgetsSettingsView()
             case .windowManagement: WindowManagementSettingsView()
             case .displayTweaks: DisplayTweaksSettingsView()
+            case .eyeBreaks:
+                DashboardSettingsPage(tab: .eyeBreaks) {
+                    DashboardPageHeader("Eye Breaks")
+                    EyeBreakSettingsSection()
+                }
             case .cleanKeyboard: CleanKeyboardSettingsView()
             case .clipboard: ClipboardSettingsView()
             case .emoji: EmojiSettingsView()
@@ -39,6 +47,7 @@ struct SettingsDetailView: View {
             case .about: AboutView()
             case .totp: TOTPSettingsView()
             case .duckDuckGoEmail: DuckDuckGoEmailSettingsView()
+            case .autofill: AutofillSettingsView()
             case .keesz: KeeSZSettingsView()
             case .bitwarden: BitwardenSettingsView()
             case .stats: StatsSettingsView()
@@ -47,7 +56,8 @@ struct SettingsDetailView: View {
             }
         }
         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: Self.columnWidth, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(DashboardPalette.canvas)
         // One host for every pane, above their scroll views so a callout is never clipped.
         .shortcutRecorderPopoverHost()

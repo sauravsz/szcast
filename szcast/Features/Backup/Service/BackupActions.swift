@@ -10,7 +10,7 @@ extension UTType {
 enum BackupActions {
     struct RaycastOutcome {
         var summary: SettingsBackup.ApplySummary
-        var clipboardImported: Int
+        var clipboardImported: Int?
         var snippetsImported: Int
         var snippetsNeedEnabling: Bool
         /// Set when the snippet files couldn't be written; the rest of the import still applied.
@@ -301,8 +301,11 @@ enum BackupActions {
     static func raycastText(_ outcome: RaycastOutcome) -> String {
         var parts: [String] = []
         if let applied = appliedText(outcome.summary) { parts.append(applied) }
-        if outcome.clipboardImported > 0 {
-            parts.append(String(localized: "Imported \(outcome.clipboardImported) clipboard entries."))
+        if let count = outcome.clipboardImported {
+            if count > 0 { parts.append(String(localized: "Imported \(count) clipboard entries.")) }
+        } else {
+            let failure = String(localized: "Import Failed")
+            parts.append("\(BackupCategory.clipboard.descriptor.label): \(failure)")
         }
         if outcome.snippetsImported > 0 {
             parts.append(String(localized: "Imported \(outcome.snippetsImported) snippets."))

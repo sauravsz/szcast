@@ -88,6 +88,11 @@ struct MenuBarMenu: View {
                 Task { @MainActor in await core.dialogs.manageBrowserSites() }
             }
         }
+        if core.settings.eyeBreaksEnabled {
+            Menu("Eye Breaks") {
+                EyeBreakMenu(coordinator: core.eyeBreakCoordinator)
+            }
+        }
         Button("Check for Updates…") { core.updateCoordinator.checkForUpdates() }
         Button("Settings…") { core.settingsCoordinator.showSettings() }
             .keyboardShortcut(",")

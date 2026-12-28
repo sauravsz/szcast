@@ -24,7 +24,8 @@ enum BitwardenCrypto {
             throw BitwardenError.missingCredentials
         }
         let passwordBytes = Array(password.utf8)
-        let saltBytes = Array(normalizedEmail.utf8)
+        guard kdf.isSupported else { throw BitwardenError.invalidPrelogin }
+        let saltBytes = Array((kdf.salt ?? normalizedEmail).utf8)
 
         switch kdf.kdf {
         case 0:

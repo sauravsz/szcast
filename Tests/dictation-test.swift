@@ -1057,26 +1057,22 @@ struct DictationTest {
         )
 
         // Voice Profile Milestones
-        assertTrue(DictationVoiceMilestones.unlockWords == 150, "Voice Profile unlocks at 150 words")
-        assertTrue(DictationVoiceMilestones.stableWords == 500, "Voice Profile stabilizes at 500 words")
-        assertTrue(DictationVoiceMilestones.isEarlyRead(totalWords: 150), "150 words is marked Early read")
-        assertTrue(!DictationVoiceMilestones.isEarlyRead(totalWords: 500), "500 words exits Early read")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 149) == 150, "Target before 150 is 150")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 150) == 500, "Target after 150 is 500")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 500) == 1_500, "Target after 500 is 1,500")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 1_500) == 3_000, "Target after 1,500 is 3,000")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 3_000) == 6_000, "Target after 3,000 is 6,000")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 6_000) == 10_000, "Target after 6,000 is 10,000")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 10_000) == 20_000, "Target after 10,000 is 20,000")
-        assertTrue(DictationVoiceMilestones.nextTarget(afterWords: 45_000) == 50_000, "Target steps by +10,000 beyond 10k")
-        assertTrue(
-            !DictationVoiceMilestones.shouldRefresh(totalWords: 149, existingProfile: nil),
-            "Should not unlock before 150 words"
-        )
-        assertTrue(
-            DictationVoiceMilestones.shouldRefresh(totalWords: 150, existingProfile: nil),
-            "Should unlock at 150 words"
-        )
+        typealias Milestones = DictationVoiceMilestones
+        assertTrue(!Milestones.shouldRefresh(totalWords: 4_999, existingProfile: nil), "No early reveal")
+        assertTrue(Milestones.shouldRefresh(totalWords: 5_000, existingProfile: nil), "First reveal at 5k")
+        let traits = DictationVoiceTrait.allCases
+        for (index, trait) in traits.enumerated() {
+            let boundary = (index + 1) * 5_000
+            assertTrue(trait.threshold == boundary, "One trait per 5,000 words")
+            assertTrue(DictationVoiceTrait.next(after: boundary - 1) == trait, "Right before reveal")
+            assertTrue(DictationVoiceTrait.next(after: boundary) != trait, "Revealed at boundary")
+            assertTrue(Milestones.nextTarget(afterWords: boundary - 1) == boundary, "Aligned target")
+            assertTrue(Milestones.nextTarget(afterWords: boundary) == boundary + 5_000, "Next interval")
+        }
+        assertTrue(DictationVoiceTrait.next(after: 30_000) == nil, "All traits unlocked")
+        assertTrue(Milestones.nextTarget(afterWords: 41_001) == 45_000, "Keep refreshing after all traits")
+        assertTrue(Milestones.progressFraction(totalWords: 7_500, nextTarget: 10_000) == 0.5, "Halfway")
+        assertTrue(Milestones.progressFraction(totalWords: 5_000, nextTarget: 10_000) == 0, "New interval")
 
         // Voice Analyzer + KeeSZ / secret redaction + NLP topics + multi-day catchphrase
         let fixedCalendar = Calendar(identifier: .gregorian)
@@ -1190,7 +1186,7 @@ struct DictationTest {
             databaseURL: vpRoot.appending(path: "vp.sqlite3"),
             audioDirectory: vpRoot.appending(path: "Audio", directoryHint: .isDirectory)
         )
-        let longBody = Array(repeating: "managing Obsidian vaults and Antigravity workflows", count: 25).joined(separator: " ")
+        let longBody = Array(repeating: "managing Obsidian vaults and Antigravity workflows", count: 220).joined(separator: " ")
         for idx in 0..<4 {
             tStore.upsert(
                 TranscriptRecord(
@@ -1212,7 +1208,7 @@ struct DictationTest {
         )
         let projectedWords = tStore.totalDictationWordCount()
         assertTrue(
-            projectedWords >= 500 && projectedWords < 700,
+            projectedWords >= 5_000 && projectedWords < 5_800,
             "TranscriptStore counts dictations while excluding meetings: \(projectedWords)"
         )
 
@@ -1227,8 +1223,8 @@ struct DictationTest {
             try? await Task.sleep(for: .milliseconds(25))
         }
         assertTrue(
-            vpStore.profile != nil && vpStore.profile?.nextMilestoneWords == 1_500,
-            "VoiceProfileStore generates and advances milestone target after 500 words"
+            vpStore.profile?.nextMilestoneWords == 10_000,
+            "Voice Profile aligns to 10k after the first unlock"
         )
         try? await Task.sleep(for: .milliseconds(60))
         let reloadedVPStore = DictationVoiceProfileStore(fileURL: vpFileURL)
@@ -1237,6 +1233,32 @@ struct DictationTest {
                 && reloadedVPStore.profile?.mostCorrectedWord == "Subramanian",
             "VoiceProfileStore persists and reloads generated profile from disk"
         )
+        assertTrue(reloadedVPStore.revealedProfile == nil, "Cached profiles require a live word count")
+        if var sample = reloadedVPStore.profile {
+            sample.catchphrase = "example phrase"
+            sample.mostUsedWord = "example"
+            sample.mostCorrectedWord = "corrected"
+            sample.peakTimeTitle = "Monday"
+            sample.topicPhrases = ["topic"]
+            sample.profileBlurb = "Full narrative"
+            assertTrue(sample.revealed(at: 4_999) == nil, "Hide legacy profiles below the threshold")
+            let first = sample.revealed(at: 5_000)
+            assertTrue(first?.archetype == sample.archetype && first?.catchphrase == nil, "Style only")
+            assertTrue(first?.profileBlurb != sample.profileBlurb, "No later traits in generated copy")
+            assertTrue(sample.revealed(at: 10_000)?.catchphrase == "example phrase", "Phrase at 10k")
+            assertTrue(sample.revealed(at: 14_999)?.mostUsedWord == nil, "Vocabulary stays hidden")
+            assertTrue(sample.revealed(at: 15_000)?.mostUsedWord == "example", "Vocabulary at 15k")
+            assertTrue(sample.revealed(at: 19_999)?.mostCorrectedWord == nil, "Corrections stay hidden")
+            assertTrue(sample.revealed(at: 20_000)?.mostCorrectedWord == "corrected", "Corrections at 20k")
+            assertTrue(sample.revealed(at: 24_999)?.peakTimeTitle == "", "Peak stays hidden")
+            assertTrue(sample.revealed(at: 25_000)?.peakTimeTitle == "Monday", "Peak at 25k")
+            assertTrue(sample.revealed(at: 29_999)?.topicPhrases == [], "Topics stay hidden")
+            assertTrue(sample.revealed(at: 30_000) == sample, "Full profile at 30k")
+            assertTrue(!Milestones.shouldRefresh(totalWords: 9_999, existingProfile: sample), "No repeat")
+            assertTrue(Milestones.shouldRefresh(totalWords: 10_000, existingProfile: sample), "Refresh at 10k")
+            sample.nextMilestoneWords = 6_000
+            assertTrue(Milestones.shouldRefresh(totalWords: 5_500, existingProfile: sample), "Legacy schedule")
+        }
         // Hysteresis keeps the current archetype past 500 words when the challenger margin is under +0.15.
         // 2 Xcode (40%) + 3 Notes (60%), medianWords=12, noon, slow duration (10 WPM), unedited:
         // architect = 0.40 * 1.45 + 0.1 = 0.68; taskJuggler = 0.20 + 0.60 * 0.7 = 0.62 (gap 0.06 < 0.15).

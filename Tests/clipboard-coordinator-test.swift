@@ -258,6 +258,8 @@ struct ClipboardCoordinatorTests {
 }
 
 // Platform effects are recorded so the shipped coordinator cannot write to the user's clipboard.
+final class PalettePanel: NSPanel {}
+
 @MainActor
 final class AppCore {
     let learningStore: BehaviorLearningStore

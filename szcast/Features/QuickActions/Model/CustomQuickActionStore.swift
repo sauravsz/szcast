@@ -24,15 +24,15 @@ final class CustomQuickActionStore {
     }
 
     func load() {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-        // A file that exists but won't read is authored data: report, never write over it.
-        guard let data = try? Data(contentsOf: fileURL),
-            let decoded = try? JSONDecoder().decode([CustomQuickAction].self, from: data)
-        else {
-            isAvailable = false
+        do {
+            let data = try Data(contentsOf: fileURL)
+            actions = Self.sanitized(try JSONDecoder().decode([CustomQuickAction].self, from: data))
+            isAvailable = true
+        } catch CocoaError.fileReadNoSuchFile {
             return
+        } catch {
+            isAvailable = false
         }
-        actions = Self.sanitized(decoded)
     }
 
     func action(id: UUID) -> CustomQuickAction? {

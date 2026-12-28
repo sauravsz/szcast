@@ -78,7 +78,7 @@ final class CallDetectionMonitor {
         }
     }
 
-    private static func currentExternalCall() -> DetectedCall? {
+    static func currentExternalCall() -> DetectedCall? {
         let myPID = ProcessInfo.processInfo.processIdentifier
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioHardwarePropertyProcessObjectList,

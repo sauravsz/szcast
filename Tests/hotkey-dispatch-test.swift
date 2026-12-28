@@ -15,9 +15,33 @@ struct HotKeyDispatchTest {
     static func main() {
         for includesShift in [false, true] { dispatch(includesShift: includesShift) }
         allowance()
+        autofillDefaults()
         registrationStatusTracking()
         print("\(checks) dispatch checks; \(failures) failures")
         if failures > 0 { exit(1) }
+    }
+
+    static func autofillDefaults() {
+        let action = HotKeyAction.command(.autofillLogin)
+        let expected = HotKeyBinding.combo(KeyShortcut(
+            carbonKeyCode: kVK_ANSI_L, carbonModifiers: KeyShortcut.carbonModifiers(from: [.command, .shift])))
+        for occupied in [false, true] {
+            let domain = "szcast.autofill-defaults.\(UUID())"
+            let defaults = UserDefaults(suiteName: domain)!
+            defer { defaults.removePersistentDomain(forName: domain) }
+            let manager = HotKeyManager(defaults: defaults)
+            if occupied { manager.setBinding(expected, for: .togglePalette) }
+            manager.seedDefaultsIfNeeded()
+            if occupied {
+                check("Autofill respects an existing shortcut", manager.binding(for: action) == nil)
+                check("Existing binding unchanged", manager.binding(for: .togglePalette) == expected)
+            } else {
+                check("Autofill has a default shortcut", manager.binding(for: action) == expected)
+                manager.setBinding(nil, for: action)
+                manager.seedDefaultsIfNeeded()
+                check("Clearing the Autofill shortcut persists", manager.binding(for: action) == nil)
+            }
+        }
     }
 
     static func dispatch(includesShift: Bool) {
@@ -135,10 +159,11 @@ struct HotKeyDispatchTest {
         let center = HotKeyCenter.current!
         var refused: Set<HotKeyAction> = []
         manager.allowsAction = { !refused.contains($0) }
+        let quickAction = HotKeyAction.quickAction(id: UUID())
         let actions: [HotKeyAction] = [
             .command(.sample), .customCommand(id: UUID()), .windowCommand(id: .sample),
             .windowLayout(id: UUID()), .windowRoom(id: UUID()), .customWindowSize(id: UUID()),
-            .quicklink(id: UUID()), .quickAction(id: UUID()), .appleShortcut(id: UUID()),
+            .quicklink(id: UUID()), quickAction, .appleShortcut(id: UUID()),
             .snippet(id: "sample"), .extensionCommand(entryID: "sample"), .dictation
         ]
         for (offset, action) in actions.enumerated() {
@@ -172,6 +197,14 @@ struct HotKeyDispatchTest {
         manager.applyAllowance()
         check("re-allowed action gets its Secure Input equivalent", center.entries[equivalentID] != nil)
 
+        let unavailable = HotKeyManager(defaults: defaults)
+        unavailable.allowsAction = { _ in false }
+        unavailable.start(
+            customCommandIDs: [], quicklinkIDs: nil, windowLayoutIDs: [], windowRoomIDs: [],
+            customWindowSizeIDs: [], quickActionIDs: nil)
+        check("unavailable quicklinks preserve bindings", defaults.string(forKey: late.defaultsKey) != nil)
+        check("unavailable actions preserve bindings", defaults.string(forKey: quickAction.defaultsKey) != nil)
+
         let snippet = HotKeyAction.snippet(id: "sample")
         let relaunched = HotKeyManager(defaults: defaults)
         let relaunchedCenter = HotKeyCenter.current!
@@ -180,6 +213,8 @@ struct HotKeyDispatchTest {
         relaunched.start(
             customCommandIDs: [], quicklinkIDs: [], windowLayoutIDs: [], windowRoomIDs: [],
             customWindowSizeIDs: [], quickActionIDs: [])
+        check("empty quicklinks prune bindings", defaults.string(forKey: late.defaultsKey) == nil)
+        check("empty actions prune bindings", defaults.string(forKey: quickAction.defaultsKey) == nil)
         check("snippet waits at launch", relaunchedCenter.entries[snippet.defaultsKey] == nil)
         snippetsLoaded = true
         relaunched.applyAllowance()

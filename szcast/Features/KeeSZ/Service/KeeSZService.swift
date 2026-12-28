@@ -146,11 +146,13 @@ final class KeeSZService {
     var onShowError: ((String) -> Void)?
     var onConfirm: ((String, String, String) async -> Bool)?
     var onVaultLocked: (() -> Void)?
+    var onAutofill: ((String, Date?, UInt64) -> Void)?
 
     var resumedEntry: KeeSZEntry?
     var selectedEntry: KeeSZEntry?
     var entries: [KeeSZEntry] = []
     var filteredEntries: [KeeSZEntry] = []
+    private(set) var autofillPicker: AutofillPicker?
     var isLoading: Bool = false
     var isSaving: Bool = false
     var errorMessage: String?
@@ -460,6 +462,7 @@ final class KeeSZService {
 
     func lockVault() {
         unlockGeneration &+= 1
+        autofillPicker = nil
         sessionPassword = nil
         unlockedKeyfileDigest = nil
         unlockedVault = nil
@@ -658,22 +661,115 @@ final class KeeSZService {
         return false
     }
 
+    func setAutofillPicker(_ state: AutofillPicker?) {
+        guard state != autofillPicker else { return }
+        let finishingDetection = autofillPicker == .resolving && state != nil
+        autofillPicker = state
+        if !finishingDetection {
+            resumedEntry = nil
+            selectedEntry = nil
+        }
+        filteredEntries = searchResults(query: "")
+    }
+
+    var isPickingLogin: Bool { autofillPicker != nil && resumedEntry == nil }
+
+    private func additionalSites(_ entry: KeeSZEntry) -> [String] {
+        entry.customFields.compactMap { field in
+            guard !field.isProtected, AutofillSiteField.isSite(field.key),
+                  let url = URL(string: field.value), AutofillDestination.origin(url) == field.value else { return nil }
+            return field.value
+        }
+    }
+
+    func matchesAutofill(_ entry: KeeSZEntry, at destination: AutofillDestination) -> Bool {
+        guard !entry.isInRecycleBin, !Self.isRecycleBinPath(entry.path, group: entry.group),
+              !entry.password.isEmpty else { return false }
+        return destination.accepts(entry.url.trimmingCharacters(in: .whitespacesAndNewlines), match: nil)
+            || additionalSites(entry).contains { destination.accepts($0, match: nil) }
+    }
+
+    func shouldFill(_ entry: KeeSZEntry) -> Bool {
+        guard let destination = autofillPicker?.destination else { return false }
+        return matchesAutofill(entry, at: destination)
+    }
+
+    func activateSuggestion(_ entry: KeeSZEntry) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isPickingLogin, isUnlocked, !isFormActive,
+              let live = activeEntries.first(where: { $0.id == entry.id }),
+              live.lastModificationTime == entry.lastModificationTime else { return }
+        selectedEntry = live
+        if shouldFill(live) {
+            requestAutofill(for: live)
+        } else {
+            recordActivity()
+            resumedEntry = live
+        }
+    }
+
+    func editAddingSite(_ site: String, id: String, modified: Date?) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isFormActive, !isSaving, !isLoading,
+              autofillPicker?.webOrigin == site, resumedEntry?.id == id,
+              let live = activeEntries.first(where: { $0.id == id }), live.lastModificationTime == modified,
+              !shouldFill(live), !live.password.isEmpty else { return }
+        beginEditEntry(live)
+        guard var draft = editorDraft, draft.entryUUID?.uuidString == live.uuid else { return }
+        if draft.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            draft.url = site
+        } else {
+            let key = AutofillSiteField.nextKey(used: draft.customFields.map(\.key))
+            draft.customFields.append(CustomFieldDraft(key: key, value: site, isProtected: false))
+        }
+        editorDraft = draft
+    }
+
+    func requestAutofill(for entry: KeeSZEntry) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isFormActive,
+              let live = entries.first(where: { $0.id == entry.id }),
+              !live.isInRecycleBin, !Self.isRecycleBinPath(live.path, group: live.group),
+              !live.password.isEmpty else { return }
+        recordActivity()
+        onAutofill?(live.id, live.lastModificationTime, unlockGeneration)
+    }
+
+    func authorizedEntry(
+        id: String,
+        modified: Date?,
+        generation: UInt64,
+        destination: AutofillDestination
+    ) -> KeeSZEntry? {
+        enforceAutoLockDeadlineIfNeeded()
+        guard unlockGeneration == generation, isUnlocked, !isFormActive,
+              let entry = entries.first(where: { $0.id == id }),
+              entry.lastModificationTime == modified,
+              matchesAutofill(entry, at: destination) else { return nil }
+        return entry
+    }
+
     func filterEntries(query: String) {
         recordActivity()
-        let base = entries(matchingFilter: activeFilter)
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            filteredEntries = base
-            return
+        filteredEntries = searchResults(query: query)
+    }
+
+    func searchResults(query rawQuery: String) -> [KeeSZEntry] {
+        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        var list = autofillPicker == nil ? entries(matchingFilter: activeFilter) : activeEntries.filter { !$0.password.isEmpty }
+        if !query.isEmpty {
+            list = list.filter { entry in
+                entry.title.localizedCaseInsensitiveContains(query)
+                    || entry.path.localizedCaseInsensitiveContains(query)
+                    || (entry.group?.localizedCaseInsensitiveContains(query) ?? false)
+                    || entry.username.localizedCaseInsensitiveContains(query)
+                    || entry.url.localizedCaseInsensitiveContains(query)
+                    || entry.tags.contains { $0.localizedCaseInsensitiveContains(query) }
+                    || additionalSites(entry).contains { $0.localizedCaseInsensitiveContains(query) }
+            }
         }
-        let needle = trimmed.lowercased()
-        filteredEntries = base.filter { entry in
-            entry.title.lowercased().contains(needle)
-                || entry.username.lowercased().contains(needle)
-                || entry.url.lowercased().contains(needle)
-                || (entry.group?.lowercased().contains(needle) ?? false)
-                || entry.tags.contains { $0.lowercased().contains(needle) }
-        }
+        guard let autofillPicker else { return list }
+        return autofillPicker.results(list, query: query) { matchesAutofill($0, at: $1) }
     }
 
     func cachedEntry(for path: String) -> KeeSZEntry? {
@@ -1470,7 +1566,7 @@ final class KeeSZService {
     private func applyVaultSnapshot(_ vault: KdbxVault) {
         let projected = vault.projectedEntries(includeRecycleBin: true)
         entries = projected
-        filteredEntries = entries(matchingFilter: activeFilter)
+        filteredEntries = searchResults(query: "")
         if let sel = selectedEntry, let uuid = sel.uuid {
             selectedEntry = entries.first { $0.uuid == uuid }
         }

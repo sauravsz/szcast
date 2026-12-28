@@ -159,6 +159,8 @@ extension SettingsAnchor {
     static let systemsReaderAccount = Self(tab: .systemsReader, title: "Account & API Key")
     static let systemsReaderCommands = Self(tab: .systemsReader, title: "Commands")
 
+    static let autofillProvider = Self(tab: .autofill, title: "Autofill")
+    static let autofillCommands = Self(tab: .autofill, title: "Commands")
     static let keeszVault = Self(tab: .keesz, title: "KeeSZ")
     static let keeszCommands = Self(tab: .keesz, title: "Commands")
     static let keeszDatabase = Self(tab: .keesz, title: "Database & Master Password")
@@ -172,6 +174,7 @@ extension SettingsAnchor {
     static let statsPerformance = Self(tab: .stats, title: "Performance")
 
     static let extendedFeatures = Self(tab: .extendedFeatures, title: "Extended Features")
+    static let extendedEyeBreaks = Self(tab: .extendedFeatures, title: "Eye Breaks")
 
     static let changelogReleases = Self(tab: .changelog, title: "Releases")
 

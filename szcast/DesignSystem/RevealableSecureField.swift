@@ -5,6 +5,8 @@ struct RevealableSecureField: View {
     let title: String
     @Binding var text: String
     var prompt: Text?
+    var focusTrigger: Int = 0
+    var onFocusChange: ((Bool) -> Void)?
 
     @State private var isRevealed = false
     @State private var carriedSelection: NSRange?
@@ -38,9 +40,18 @@ struct RevealableSecureField: View {
             if isEmpty, isRevealed { setRevealed(false) }
         }
         .onChange(of: focusedField) { _, field in
+            onFocusChange?(field != nil)
             guard field != nil, let selection = carriedSelection else { return }
             carriedSelection = nil
             restore(selection)
+        }
+        .onChange(of: focusTrigger) { _, trigger in
+            guard trigger > 0 else { return }
+            focusedField = isRevealed ? .plain : .secure
+        }
+        .onAppear {
+            guard focusTrigger > 0 else { return }
+            focusedField = isRevealed ? .plain : .secure
         }
     }
 

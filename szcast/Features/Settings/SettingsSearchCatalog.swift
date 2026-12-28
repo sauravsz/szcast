@@ -133,7 +133,7 @@ enum SettingsSearchCatalog {
         + appleShortcuts + clipboard + snippets + fileSearch + widgets + windowManagement
         + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
         + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
-        + systemsReader + keesz + bitwarden + stats + extendedFeatures + changelog + about
+        + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + changelog + about
 
     private static let general: [SettingsSearchEntry] = [
         .init(pane: .general, keywords: ["preferences", "settings", "fallbacks", "navigation", "permissions"]),
@@ -143,6 +143,9 @@ enum SettingsSearchCatalog {
         .init(
             .generalGeneral, "Launch at login",
             keywords: ["startup", "login item", "start", "boot"]),
+        .init(
+            .generalGeneral, "Share daily usage count",
+            keywords: ["privacy", "analytics", "telemetry", "daily", "installation", "opt out"]),
         .init(
             .generalGeneral, "Show in menu bar",
             keywords: ["menubar", "status item", "icon", "hide"]),
@@ -898,6 +901,15 @@ enum SettingsSearchCatalog {
             keywords: ["sr_live", "api key", "bearer", "instance url", "inbox", "later"])
     ]
 
+    private static let autofill: [SettingsSearchEntry] = [
+        .init(
+            pane: .autofill,
+            keywords: ["autofill", "login", "password", "provider", "bitwarden", "keesz", "browser", "shortcut"]),
+        .init(
+            .autofillProvider, "Autofill Provider",
+            keywords: ["autofill", "provider", "default", "bitwarden", "keesz", "login", "cmd shift l"])
+    ]
+
     private static let keesz: [SettingsSearchEntry] = [
         .init(
             pane: .keesz,
@@ -959,6 +971,9 @@ enum SettingsSearchCatalog {
     ]
 
     private static let extendedFeatures: [SettingsSearchEntry] = [
+        .init(
+            pane: .eyeBreaks,
+            keywords: ["lookaway", "20-20-20", "break reminder", "blink", "posture", "strict", "screen time"]),
         .init(
             pane: .extendedFeatures,
             keywords: ["extended", "features", "plugins", "integrations", "power tools", "optional", "hub"]),

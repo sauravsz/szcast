@@ -44,7 +44,7 @@ struct NotetakerSettingsView: View {
                         .font(.caption.weight(.medium))
                     Spacer()
                 }
-                .padding(.horizontal, Theme.Spacing.xxl)
+                .padding(.horizontal, 24)
                 .padding(.vertical, Theme.Spacing.md)
                 .background(DashboardPalette.rauschSoft)
                 Divider()
@@ -106,8 +106,8 @@ struct NotetakerSettingsView: View {
 
         return VStack(alignment: .leading, spacing: 0) {
             flowHeaderBar
-                .padding(.horizontal, Theme.Spacing.xxl)
-                .padding(.top, Theme.Spacing.xl)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
                 .padding(.bottom, Theme.Spacing.lg)
 
             FlowUpcomingCard(
@@ -119,7 +119,7 @@ struct NotetakerSettingsView: View {
                 onEnableCallDetection: { settings.notetakerDetectCalls = true },
                 onConfigureAI: { providersPresented = true }
             )
-            .padding(.horizontal, Theme.Spacing.xxl)
+            .padding(.horizontal, 24)
             .padding(.bottom, Theme.Spacing.lg)
 
             FlowUnderlineTabBar(
@@ -128,7 +128,7 @@ struct NotetakerSettingsView: View {
                 searchQuery: $coordinator.searchQuery,
                 isSearchExpanded: $coordinator.isSearchExpanded
             )
-            .padding(.horizontal, Theme.Spacing.xxl)
+            .padding(.horizontal, 24)
 
             Divider()
         }
@@ -263,7 +263,7 @@ struct NotetakerSettingsView: View {
             }
             .buttonStyle(.brandPrimary(compact: true))
         }
-        .padding(.horizontal, Theme.Spacing.xxl)
+        .padding(.horizontal, 24)
         .padding(.vertical, Theme.Spacing.md)
     }
 
@@ -736,7 +736,7 @@ private struct LiveMeetingStatusBar: View {
                 )
             }
         }
-        .padding(.horizontal, Theme.Spacing.xxl)
+        .padding(.horizontal, 24)
         .padding(.vertical, Theme.Spacing.md)
         .background(Color.red.opacity(0.08))
     }

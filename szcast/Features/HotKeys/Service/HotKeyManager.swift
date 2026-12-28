@@ -135,8 +135,8 @@ final class HotKeyManager {
     }
 
     func start(
-        customCommandIDs: Set<UUID>, quicklinkIDs: Set<UUID>, windowLayoutIDs: Set<UUID>,
-        windowRoomIDs: Set<UUID>, customWindowSizeIDs: Set<UUID>, quickActionIDs: Set<UUID>
+        customCommandIDs: Set<UUID>, quicklinkIDs: Set<UUID>?, windowLayoutIDs: Set<UUID>,
+        windowRoomIDs: Set<UUID>, customWindowSizeIDs: Set<UUID>, quickActionIDs: Set<UUID>?
     ) {
         prune(key: boundCustomCommandKey, live: customCommandIDs) { .customCommand(id: $0) }
         prune(key: boundQuicklinkKey, live: quicklinkIDs) { .quicklink(id: $0) }
@@ -256,6 +256,19 @@ final class HotKeyManager {
             }
         }
         seedSwitchModelHotKeyIfNeeded()
+        seedAutofillHotKeyIfNeeded()
+    }
+
+    private func seedAutofillHotKeyIfNeeded() {
+        let key = "szcastAutofillHotKeySeeded"
+        guard !defaults.bool(forKey: key) else { return }
+        let action = HotKeyAction.command(.autofillLogin)
+        let binding = HotKeyBinding.combo(KeyShortcut(
+            carbonKeyCode: kVK_ANSI_L, carbonModifiers: KeyShortcut.carbonModifiers(from: [.command, .shift])))
+        if bindings[action] == nil, conflictOwner(of: binding, excluding: action) == nil {
+            setBinding(binding, for: action)
+        }
+        defaults.set(true, forKey: key)
     }
 
     private func seedSwitchModelHotKeyIfNeeded() {
@@ -628,8 +641,9 @@ final class HotKeyManager {
         defaults.set(Array(set), forKey: key)
     }
 
-    /// Drops bindings whose item is gone, deleted while szcast wasn't running.
-    private func prune(key: String, live: Set<UUID>, action: (UUID) -> HotKeyAction) {
+    /// Only a complete library read can establish that an item was deleted.
+    private func prune(key: String, live: Set<UUID>?, action: (UUID) -> HotKeyAction) {
+        guard let live else { return }
         let stored = Set(boundIDs(key: key))
         for id in stored.subtracting(live) {
             defaults.removeObject(forKey: action(id).defaultsKey)

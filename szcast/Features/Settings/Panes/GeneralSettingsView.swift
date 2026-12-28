@@ -58,6 +58,24 @@ struct GeneralSettingsView: View {
                 DashboardDivider()
 
                 DashboardLabeledRow {
+                    VStack(alignment: .leading, spacing: 4) {
+                        SettingsRowTitle(.generalGeneral, "Share daily usage count")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
+                        Text("Sends a random installation ID and app version once per active day. No vault or activity details.")
+                            .foregroundStyle(DashboardPalette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } control: {
+                    Toggle("Share daily usage count", isOn: $settings.usageCountEnabled)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(DashboardPalette.switchTint)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
                     SettingsRowTitle(.generalGeneral, "Automatically check for updates")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)

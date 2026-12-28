@@ -31,7 +31,7 @@ struct AboutView: View {
     var body: some View {
         _ = core.settings.appThemePreset
         return VStack(spacing: 0) {
-            DashboardSettingsPage(tab: .about, spacing: 20, maxContentWidth: 720) {
+            DashboardSettingsPage(tab: .about) {
                 hero
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)

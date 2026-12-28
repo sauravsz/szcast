@@ -1,0 +1,320 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class AutofillCoordinator {
+    private struct Login {
+        let name: String
+        let username: String
+        let password: String
+        let totpConfig: KdbxTotpParser.Config?
+    }
+
+    private unowned let core: AppCore
+    private let clipboard = AutofillClipboard()
+    private var operation: Task<Void, Never>?
+    private var detection: Task<Void, Never>?
+    private var siteCheck: Task<Void, Never>?
+    private var explicitPicker = false
+    private var activeProvider: AutofillProvider?
+
+    init(core: AppCore) { self.core = core }
+
+    func openPicker() {
+        guard operation == nil else { return }
+        let provider = core.settings.autofillProvider
+        guard core.isAutofillProviderEnabled(provider) else {
+            core.settingsCoordinator.showSettings(tab: .autofill)
+            let name = provider.displayName
+            core.showMessage(
+                String(localized: "Enable \(name) or choose another Autofill provider in Settings."),
+                tone: .danger)
+            return
+        }
+        guard canOpenPicker(for: provider) else { return }
+        explicitPicker = true
+        defer { explicitPicker = false }
+        core.paletteCoordinator.showPalette(mode: mode(for: provider), seeding: "")
+    }
+
+    func paletteWillShow(target: NSRunningApplication?) {
+        closePicker()
+        guard let provider = provider(for: core.palette.mode),
+              core.isAutofillProviderEnabled(provider),
+              canOpenPicker(for: provider) else { return }
+        let browser = AutofillBrowser(rawValue: target?.bundleIdentifier ?? "")
+        guard explicitPicker || (provider == core.settings.autofillProvider && browser != nil && core.palette.query.isEmpty) else {
+            return
+        }
+        enforceAutoLock(for: provider)
+        activeProvider = provider
+        setPicker(.resolving, on: provider)
+        core.palette.selection = 0
+        guard let target else {
+            setPicker(.unavailable, on: provider)
+            return
+        }
+        detection = Task { [weak self] in
+            let site = await AutofillTarget.suggestion(for: target)
+            guard let self, !Task.isCancelled, activeProvider == provider,
+                  core.isAutofillProviderEnabled(provider),
+                  core.paletteCoordinator.isShowing(mode(for: provider)),
+                  core.paletteCoordinator.targetApp == target,
+                  currentPicker(on: provider) == .resolving else { return }
+            setPicker(site.map(AutofillPicker.matches) ?? .unavailable, on: provider)
+            core.palette.selection = 0
+        }
+    }
+
+    func addSiteAction(
+        for provider: AutofillProvider, edit: @escaping @MainActor (String) -> Void
+    ) -> PopoverMenuItem? {
+        guard activeProvider == provider, let origin = currentPicker(on: provider)?.webOrigin,
+              let app = core.paletteCoordinator.targetApp else { return nil }
+        return PopoverMenuItem(
+            title: String(localized: "Add Current Site to Login"), icon: .symbol("globe"), detail: origin
+        ) { [weak self] in
+            guard let self, activeProvider == provider, currentPicker(on: provider)?.webOrigin == origin else { return }
+            siteCheck?.cancel()
+            siteCheck = Task { [weak self] in
+                let page = await AutofillTarget.suggestion(for: app)
+                guard let self, !Task.isCancelled, activeProvider == provider,
+                      core.isAutofillProviderEnabled(provider), core.paletteCoordinator.isShowing(mode(for: provider)),
+                      core.paletteCoordinator.targetApp == app, currentPicker(on: provider)?.webOrigin == origin else { return }
+                guard case .web(let url)? = page, AutofillDestination.origin(url) == origin else {
+                    core.showMessage(String(localized: "The active page changed. Reopen Autofill Login."), tone: .danger)
+                    return
+                }
+                edit(origin)
+            }
+        }
+    }
+
+    func closePicker() {
+        siteCheck?.cancel()
+        siteCheck = nil
+        detection?.cancel()
+        detection = nil
+        guard let provider = activeProvider else { return }
+        activeProvider = nil
+        setPicker(nil, on: provider)
+    }
+
+    func stop() {
+        closePicker()
+        operation?.cancel()
+        operation = nil
+        clipboard.clearIfOwned()
+    }
+
+    func request(id: String, revision: String?, generation: UUID) {
+        guard let target = verifiedTarget(for: .bitwarden) else { return }
+        guard let name = core.bitwardenService.authorizedLogin(
+            id: id, revision: revision, generation: generation, destination: target.destination)?.name else {
+            core.showMessage(String(localized: "No matching login URI for \(target.destination.label)."), tone: .danger)
+            return
+        }
+        fill(provider: .bitwarden, target: target.target, app: target.app, expectedName: name) {
+            [weak self] in
+            guard let self,
+                  let item = core.bitwardenService.authorizedLogin(
+                    id: id, revision: revision, generation: generation, destination: target.destination)
+            else { return nil }
+            return Login(name: item.name, username: item.username, password: item.password, totpConfig: item.totpConfig)
+        }
+    }
+
+    func requestKeeSZ(id: String, modified: Date?, generation: UInt64) {
+        guard let target = verifiedTarget(for: .keesz) else { return }
+        guard let name = core.keeSZService.authorizedEntry(
+            id: id, modified: modified, generation: generation, destination: target.destination)?.title else {
+            core.showMessage(String(localized: "No matching login URI for \(target.destination.label)."), tone: .danger)
+            return
+        }
+        fill(provider: .keesz, target: target.target, app: target.app, expectedName: name) {
+            [weak self] in
+            guard let self,
+                  let entry = core.keeSZService.authorizedEntry(
+                    id: id, modified: modified, generation: generation, destination: target.destination)
+            else { return nil }
+            return Login(name: entry.title, username: entry.username, password: entry.password, totpConfig: entry.totpConfig)
+        }
+    }
+
+    private func verifiedTarget(for provider: AutofillProvider)
+        -> (app: NSRunningApplication, target: AutofillTarget, destination: AutofillDestination)?
+    {
+        guard operation == nil, core.isAutofillProviderEnabled(provider),
+              core.paletteCoordinator.isShowing(mode(for: provider)) else { return nil }
+        guard let app = core.paletteCoordinator.targetApp, let target = AutofillTarget.capture(app) else {
+            core.showMessage(String(localized: "Focus a supported login form and allow Accessibility access."), tone: .danger)
+            return nil
+        }
+        if let picker = currentPicker(on: provider), picker != .matches(target.destination) {
+            core.showMessage(String(localized: "The active page changed. Reopen Autofill Login."), tone: .danger)
+            return nil
+        }
+        return (app, target, target.destination)
+    }
+
+    private func fill(
+        provider: AutofillProvider,
+        target: AutofillTarget,
+        app: NSRunningApplication,
+        expectedName: String,
+        authorize: @escaping @MainActor () -> Login?
+    ) {
+        let initialChangeCount = clipboard.changeCount
+        let deadline = ContinuousClock.now + .seconds(45)
+        operation = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { operation = nil } }
+            guard ContinuousClock.now < deadline,
+                  core.isAutofillProviderEnabled(provider),
+                  core.paletteCoordinator.isShowing(mode(for: provider)),
+                  core.paletteCoordinator.targetApp == app else { return }
+            core.paletteCoordinator.hidePalette()
+            for _ in 0..<20 {
+                if NSWorkspace.shared.frontmostApplication == app { break }
+                if let active = NSWorkspace.shared.frontmostApplication, active != NSRunningApplication.current { break }
+                do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            guard ContinuousClock.now < deadline, core.isAutofillProviderEnabled(provider),
+                  let item = authorize(),
+                  item.name == expectedName, target.fill(username: item.username, password: item.password) else {
+                core.showMessage(String(localized: "Autofill stopped. Check the form and try again."), tone: .danger)
+                return
+            }
+            if let config = item.totpConfig {
+                clipboard.copyIfUnchanged(since: initialChangeCount) {
+                    KdbxTotpParser.tokenInfo(for: config, at: Date()).currentCode
+                }
+            }
+        }
+    }
+
+    private func canOpenPicker(for provider: AutofillProvider) -> Bool {
+        switch provider {
+        case .bitwarden:
+            !core.bitwardenService.isFormActive && core.bitwardenService.pendingReprompt == nil
+        case .keesz:
+            !core.keeSZService.isFormActive
+        }
+    }
+
+    private func enforceAutoLock(for provider: AutofillProvider) {
+        switch provider {
+        case .bitwarden: core.bitwardenService.enforceAutoLockDeadlineIfNeeded()
+        case .keesz: core.keeSZService.enforceAutoLockDeadlineIfNeeded()
+        }
+    }
+
+    private func currentPicker(on provider: AutofillProvider) -> AutofillPicker? {
+        switch provider {
+        case .bitwarden: core.bitwardenService.autofillPicker
+        case .keesz: core.keeSZService.autofillPicker
+        }
+    }
+
+    private func setPicker(_ state: AutofillPicker?, on provider: AutofillProvider) {
+        switch provider {
+        case .bitwarden: core.bitwardenService.setAutofillPicker(state)
+        case .keesz: core.keeSZService.setAutofillPicker(state)
+        }
+    }
+
+    private func mode(for provider: AutofillProvider) -> PaletteMode {
+        switch provider {
+        case .bitwarden: .bitwarden
+        case .keesz: .keesz
+        }
+    }
+
+    private func provider(for mode: PaletteMode) -> AutofillProvider? {
+        switch mode {
+        case .bitwarden: .bitwarden
+        case .keesz: .keesz
+        default: nil
+        }
+    }
+}
+
+struct AutofillSettingsView: View {
+    @Environment(AppCore.self) private var core
+    @Environment(AppSettings.self) private var settings
+
+    private var selectedProvider: AutofillProvider { settings.autofillProvider }
+    private var isSelectedEnabled: Bool { core.isAutofillProviderEnabled(selectedProvider) }
+
+    var body: some View {
+        @Bindable var settings = settings
+        DashboardSettingsPage(tab: .autofill) {
+            DashboardPageHeader(
+                "Autofill",
+                subtitle: "Choose which vault handles Autofill Login and its global shortcut."
+            )
+
+            DashboardSettingsCard(anchor: .autofillProvider) {
+                DashboardLabeledRow {
+                    VStack(alignment: .leading, spacing: 4) {
+                        SettingsRowTitle(.autofillProvider, "Autofill Provider")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
+                        Text("Opens directly when you trigger Autofill Login.")
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                } control: {
+                    Picker(String(localized: "Autofill Provider"), selection: $settings.autofillProvider) {
+                        ForEach(AutofillProvider.allCases) { provider in
+                            Text(verbatim: provider.displayName).tag(provider)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 180)
+                }
+
+                if !isSelectedEnabled {
+                    DashboardDivider()
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(Color.orange)
+                            .accessibilityHidden(true)
+                        Text(selectedProvider == .keesz
+                            ? "KeeSZ is currently turned off."
+                            : "Bitwarden is currently turned off.")
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.muted)
+                        Spacer(minLength: 8)
+                        Button(selectedProvider == .keesz
+                            ? String(localized: "Enable KeeSZ")
+                            : String(localized: "Enable Bitwarden")) {
+                            switch selectedProvider {
+                            case .bitwarden: settings.bitwardenEnabled = true
+                            case .keesz: settings.keeszEnabled = true
+                            }
+                            core.applyExtendedFeaturesPresence()
+                        }
+                        .buttonStyle(DashboardActionButtonStyle(kind: .secondary, compact: true))
+                    }
+                }
+
+                DashboardDivider()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Type to search all logins.")
+                    Text("Return fills a matching login or opens another login for review.")
+                    Text("Save the exact HTTPS site or macosapp://bundle.id on the login.")
+                    Text("If a 2FA code is available, Autofill copies it to the clipboard and clears it after 30 seconds unless you copy something else.")
+                }
+                .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                .foregroundStyle(DashboardPalette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            FeatureCommandsCard(owner: .autofill, anchor: .autofillCommands)
+        }
+    }
+}

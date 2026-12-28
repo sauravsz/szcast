@@ -1058,7 +1058,6 @@ struct DashboardSettingsPage<Content: View>: View {
     @Environment(\.paletteThemePreset) private var themePreset
     let tab: SettingsTab
     var spacing: CGFloat = 20
-    var maxContentWidth: CGFloat? = 960
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -1069,7 +1068,6 @@ struct DashboardSettingsPage<Content: View>: View {
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
-            .frame(maxWidth: maxContentWidth, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

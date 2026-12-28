@@ -94,6 +94,7 @@ extension SettingsTab {
             .saveClipboardToSystemsReader,
             .saveSelectionToSystemsReader
         ]
+        case .autofill: [.autofillLogin]
         case .keesz: [.keesz]
         case .bitwarden: [.bitwarden]
         case .stats: [.systemStats, .wrapped2026]

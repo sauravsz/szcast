@@ -6,7 +6,26 @@ struct CalcTests {
     static var failures = 0
     static var passes = 0
 
-    static func main() {
+    static func historyCopyText() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = CalculatorHistoryStore(directory: directory)
+        let answer = CalcResult(expression: "24px", payload: .value(display: "24 px", copyText: "24px"))
+        let first = store.record(answer)
+        let again = store.record(answer)
+        precondition(first?.copyText == "24px" && again?.id == first?.id && store.entries.count == 1)
+        let restored = CalculatorHistoryStore(directory: directory)
+        precondition(restored.entries.first?.copyText == "24px")
+        let legacy = """
+            {"id":"\(UUID().uuidString)","expression":"2^10","result":"1,024","createdAt":0}
+            """
+        let old = try JSONDecoder().decode(CalcHistoryEntry.self, from: Data(legacy.utf8))
+        precondition(old.copyText == "1024")
+    }
+
+    static func main() throws {
+        try historyCopyText()
         expectDisplay("2+2", "4")
         expectDisplay("5*7", "35")
         expectDisplay("100/4", "25")

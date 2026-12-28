@@ -192,6 +192,38 @@ final class AppSettings {
         didSet { LaunchAtLogin.set(launchAtLogin) }
     }
 
+    var usageCountEnabled: Bool {
+        didSet { defaults.set(usageCountEnabled, forKey: Key.usageCountEnabled.rawValue) }
+    }
+
+    var eyeBreaksEnabled: Bool {
+        didSet { defaults.set(eyeBreaksEnabled, forKey: Key.eyeBreaksEnabled.rawValue) }
+    }
+
+    var eyeBreakInterval: Int {
+        didSet { defaults.set(eyeBreakInterval, forKey: Key.eyeBreakInterval.rawValue) }
+    }
+
+    var eyeBreakDuration: Int {
+        didSet { defaults.set(eyeBreakDuration, forKey: Key.eyeBreakDuration.rawValue) }
+    }
+
+    var eyeBreakStrict: Bool {
+        didSet { defaults.set(eyeBreakStrict, forKey: Key.eyeBreakStrict.rawValue) }
+    }
+
+    var eyeBreakSmartPause: Bool {
+        didSet { defaults.set(eyeBreakSmartPause, forKey: Key.eyeBreakSmartPause.rawValue) }
+    }
+
+    var eyeBreakBlinkMinutes: Int {
+        didSet { defaults.set(eyeBreakBlinkMinutes, forKey: Key.eyeBreakBlinkMinutes.rawValue) }
+    }
+
+    var eyeBreakPostureMinutes: Int {
+        didSet { defaults.set(eyeBreakPostureMinutes, forKey: Key.eyeBreakPostureMinutes.rawValue) }
+    }
+
     /// The launcher icon's visibility; dragging the icon out of the menu bar turns it off.
     var showInMenuBar: Bool {
         didSet { defaults.set(showInMenuBar, forKey: Key.showInMenuBar.rawValue) }
@@ -342,6 +374,9 @@ final class AppSettings {
     /// Whether Bitwarden vault extension is enabled.
     var bitwardenEnabled: Bool {
         didSet { defaults.set(bitwardenEnabled, forKey: Key.bitwardenEnabled.rawValue) }
+    }
+    var autofillProvider: AutofillProvider {
+        didSet { defaults.set(autofillProvider.rawValue, forKey: Key.autofillProvider.rawValue) }
     }
 
     /// Whether DuckDuckGo Email Protection address generator is enabled.
@@ -1351,8 +1386,14 @@ final class AppSettings {
         BundledFontDefaults.applyIfNeeded(defaults: defaults)
 
         totpEnabled = defaults.bool(forKey: Key.totpEnabled.rawValue)
-        keeszEnabled = defaults.bool(forKey: Key.keeszEnabled.rawValue)
-        bitwardenEnabled = defaults.bool(forKey: Key.bitwardenEnabled.rawValue)
+        let initialKeeSZEnabled = defaults.bool(forKey: Key.keeszEnabled.rawValue)
+        let initialBitwardenEnabled = defaults.bool(forKey: Key.bitwardenEnabled.rawValue)
+        keeszEnabled = initialKeeSZEnabled
+        bitwardenEnabled = initialBitwardenEnabled
+        autofillProvider = AutofillProvider.resolvedDefault(
+            storedRawValue: defaults.string(forKey: Key.autofillProvider.rawValue),
+            bitwardenEnabled: initialBitwardenEnabled,
+            keeszEnabled: initialKeeSZEnabled)
         duckDuckGoEmailEnabled = defaults.bool(forKey: Key.duckDuckGoEmailEnabled.rawValue)
         systemsReaderEnabled =
             defaults.object(forKey: Key.systemsReaderEnabled.rawValue) == nil
@@ -1428,6 +1469,18 @@ final class AppSettings {
             defaults.string(forKey: Key.clipboardDefaultAction.rawValue)
             .flatMap(ClipboardDefaultAction.init) ?? .paste
         launchAtLogin = LaunchAtLogin.isEnabled
+        usageCountEnabled = defaults.object(forKey: Key.usageCountEnabled.rawValue) as? Bool ?? true
+        eyeBreaksEnabled = defaults.object(forKey: Key.eyeBreaksEnabled.rawValue) as? Bool ?? false
+        let eyeBreakIntervalValue = defaults.integer(forKey: Key.eyeBreakInterval.rawValue)
+        eyeBreakInterval = (1...120).contains(eyeBreakIntervalValue) ? eyeBreakIntervalValue : 20
+        let eyeBreakDurationValue = defaults.integer(forKey: Key.eyeBreakDuration.rawValue)
+        eyeBreakDuration = (10...120).contains(eyeBreakDurationValue) ? eyeBreakDurationValue : 20
+        eyeBreakStrict = defaults.object(forKey: Key.eyeBreakStrict.rawValue) as? Bool ?? false
+        eyeBreakSmartPause = defaults.object(forKey: Key.eyeBreakSmartPause.rawValue) as? Bool ?? true
+        let eyeBreakBlinkMinutesValue = defaults.integer(forKey: Key.eyeBreakBlinkMinutes.rawValue)
+        eyeBreakBlinkMinutes = (0...60).contains(eyeBreakBlinkMinutesValue) ? eyeBreakBlinkMinutesValue : 0
+        let eyeBreakPostureMinutesValue = defaults.integer(forKey: Key.eyeBreakPostureMinutes.rawValue)
+        eyeBreakPostureMinutes = (0...60).contains(eyeBreakPostureMinutesValue) ? eyeBreakPostureMinutesValue : 0
         showInMenuBar =
             defaults.object(forKey: Key.showInMenuBar.rawValue) == nil
             || defaults.bool(forKey: Key.showInMenuBar.rawValue)

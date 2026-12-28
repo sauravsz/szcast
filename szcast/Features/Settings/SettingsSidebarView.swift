@@ -9,17 +9,27 @@ struct SettingsSidebarView: View {
     @State private var searching = false
 
     private var results: [SettingsSearchEntry] {
-        SettingsSearchCatalog.results(for: query).filter { isTabVisible($0.tab) }
+        SettingsSearchCatalog.results(for: query).compactMap { entry in
+            if entry.tab == .eyeBreaks && !settings.eyeBreaksEnabled {
+                return SettingsSearchEntry(group: .extendedEyeBreaks, "Eye Breaks")
+            }
+            if entry.tab == .autofill && !(settings.keeszEnabled || settings.bitwardenEnabled) {
+                return SettingsSearchEntry(group: .extendedFeatures, "Autofill")
+            }
+            return isTabVisible(entry.tab) ? entry : nil
+        }
     }
 
     private func isTabVisible(_ tab: SettingsTab) -> Bool {
         switch tab {
         case .totp: return settings.totpEnabled
+        case .autofill: return settings.keeszEnabled || settings.bitwardenEnabled
         case .keesz: return settings.keeszEnabled
         case .bitwarden: return settings.bitwardenEnabled
         case .duckDuckGoEmail: return settings.duckDuckGoEmailEnabled
         case .systemsReader: return settings.systemsReaderEnabled
         case .displayTweaks: return settings.displayTweaksEnabled
+        case .eyeBreaks: return settings.eyeBreaksEnabled
         case .calendar: return settings.calendarEnabled
         case .cleanKeyboard: return settings.cleanKeyboardEnabled
         case .appleShortcuts: return settings.appleShortcutsEnabled

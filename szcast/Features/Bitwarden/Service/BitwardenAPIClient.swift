@@ -12,30 +12,56 @@ struct BitwardenAPIClient: Sendable {
         let twoFactorToken: String?
     }
 
+    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+        nonisolated func urlSession(
+            _ session: URLSession, task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+            completionHandler: @escaping @Sendable (URLRequest?) -> Void
+        ) {
+            completionHandler(nil)
+        }
+    }
+
+    private static let desktopClient = "desktop"
+    private static let macOSDevice = "7"
     private let session: URLSession
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.timeoutIntervalForRequest = 30
+            self.session = URLSession(configuration: config)
+        }
     }
 
     // MARK: - Prelogin & Authentication
 
     func prelogin(email: String, endpoints: BitwardenServerEndpoints) async throws -> BitwardenKdfConfig {
-        let url = endpoints.apiBaseURL.appending(path: "accounts/prelogin")
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(
-            withJSONObject: ["email": email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()])
-
-        let (data, response) = try await perform(request)
-        guard (200..<300).contains(response.statusCode) else {
-            throw parseServerError(data: data, statusCode: response.statusCode)
+        let normalized = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalized.isEmpty else { throw BitwardenError.missingCredentials }
+        let body = try JSONSerialization.data(withJSONObject: ["email": normalized])
+        for url in endpoints.passwordPreloginURLs {
+            try Task.checkCancellation()
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+            let (data, response) = try await perform(request)
+            // Older self-hosted versions may expose only the previous route.
+            if [404, 405].contains(response.statusCode) { continue }
+            guard (200..<300).contains(response.statusCode) else {
+                throw parseServerError(data: data, statusCode: response.statusCode)
+            }
+            guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let config = parseKdfConfig(from: json) else { throw BitwardenError.invalidPrelogin }
+            return config
         }
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return .defaultPBKDF2
-        }
-        return parseKdfConfig(from: json) ?? .defaultPBKDF2
+        throw BitwardenError.preloginNotFound
     }
 
     func loginWithPassword(
@@ -53,8 +79,8 @@ struct BitwardenAPIClient: Sendable {
             ("username", email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()),
             ("password", masterPasswordHash),
             ("scope", "api offline_access"),
-            ("client_id", "connector"),
-            ("deviceType", "3"),
+            ("client_id", Self.desktopClient),
+            ("deviceType", Self.macOSDevice),
             ("deviceIdentifier", deviceIdentifier),
             ("deviceName", "szcast")
         ]
@@ -90,7 +116,7 @@ struct BitwardenAPIClient: Sendable {
             ("client_id", clientID.trimmingCharacters(in: .whitespacesAndNewlines)),
             ("client_secret", clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)),
             ("scope", "api"),
-            ("deviceType", "3"),
+            ("deviceType", Self.macOSDevice),
             ("deviceIdentifier", deviceIdentifier),
             ("deviceName", "szcast")
         ]
@@ -104,7 +130,7 @@ struct BitwardenAPIClient: Sendable {
         let params: [(String, String)] = [
             ("grant_type", "refresh_token"),
             ("refresh_token", refreshToken),
-            ("client_id", "connector")
+            ("client_id", Self.desktopClient)
         ]
         return try await performTokenRequest(params: params, emailHint: nil, endpoints: endpoints)
     }
@@ -268,6 +294,10 @@ struct BitwardenAPIClient: Sendable {
             throw parseServerError(data: data, statusCode: response.statusCode)
         }
 
+        if params.contains(where: { $0.0 == "grant_type" && $0.1 == "refresh_token" }),
+           response.statusCode == 401 || json["error"] as? String == "invalid_grant" {
+            throw BitwardenError.sessionExpired
+        }
         if let challenge = parseTwoFactorChallenge(json: json, emailHint: emailHint) {
             throw BitwardenError.twoFactorRequired(challenge)
         }
@@ -281,6 +311,7 @@ struct BitwardenAPIClient: Sendable {
         }
         let refreshToken = json["refresh_token"] as? String
         let expiresIn = (json["expires_in"] as? NSNumber)?.doubleValue ?? 3600
+        guard expiresIn.isFinite, expiresIn > 0 else { throw BitwardenError.sessionExpired }
         let kdf = parseKdfConfig(from: json)
         let protectedKey = (json["Key"] as? String) ?? (json["key"] as? String)
         let encryptedPrivateKey = (json["PrivateKey"] as? String) ?? (json["privateKey"] as? String)
@@ -313,7 +344,11 @@ struct BitwardenAPIClient: Sendable {
     }
 
     private func perform(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let (data, rawResponse) = try await session.data(for: request)
+        var request = request
+        request.setValue(Self.macOSDevice, forHTTPHeaderField: "Device-Type")
+        request.setValue(Self.desktopClient, forHTTPHeaderField: "Bitwarden-Client-Name")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, rawResponse) = try await session.data(for: request, delegate: NoRedirects())
         guard let http = rawResponse as? HTTPURLResponse else {
             throw BitwardenError.serverError("Invalid HTTP response from Bitwarden server.")
         }
@@ -332,20 +367,28 @@ struct BitwardenAPIClient: Sendable {
     }
 
     private func parseKdfConfig(from json: [String: Any]) -> BitwardenKdfConfig? {
-        let kdf = (json["kdf"] as? NSNumber)?.intValue
-            ?? (json["Kdf"] as? NSNumber)?.intValue
-        guard let kdf else { return nil }
-        let iterations = (json["kdfIterations"] as? NSNumber)?.intValue
-            ?? (json["KdfIterations"] as? NSNumber)?.intValue ?? 600_000
-        let memory = (json["kdfMemory"] as? NSNumber)?.intValue
-            ?? (json["KdfMemory"] as? NSNumber)?.intValue
-        let parallelism = (json["kdfParallelism"] as? NSNumber)?.intValue
-            ?? (json["KdfParallelism"] as? NSNumber)?.intValue
-        return BitwardenKdfConfig(
-            kdf: kdf,
-            kdfIterations: iterations,
-            kdfMemory: memory,
-            kdfParallelism: parallelism)
+        let nested = json["kdfSettings"] ?? json["KdfSettings"]
+        guard nested == nil || nested is NSNull || nested is [String: Any] else { return nil }
+        let fields = nested as? [String: Any] ?? json
+        func number(_ key: String) -> Int? {
+            let camel = key.prefix(1).lowercased() + key.dropFirst()
+            guard let value = (fields[camel] ?? fields[key]) as? NSNumber,
+                  CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
+            return value as? Int
+        }
+        let modern = nested is [String: Any]
+        guard let kind = number(modern ? "KdfType" : "Kdf"),
+              let iterations = number(modern ? "Iterations" : "KdfIterations") else { return nil }
+        let salt = json["salt"] ?? json["Salt"]
+        if let salt, !(salt is NSNull) {
+            guard let string = salt as? String, !string.isEmpty, string.utf8.count <= 1024 else { return nil }
+        }
+        let config = BitwardenKdfConfig(
+            kdf: kind, kdfIterations: iterations,
+            kdfMemory: number(modern ? "Memory" : "KdfMemory"),
+            kdfParallelism: number(modern ? "Parallelism" : "KdfParallelism"),
+            salt: salt as? String)
+        return config.isSupported ? config : nil
     }
 
     private func parseTwoFactorChallenge(
@@ -356,7 +399,8 @@ struct BitwardenAPIClient: Sendable {
         let errorModel = json["ErrorModel"] as? [String: Any] ?? json["errorModel"] as? [String: Any]
         let errorModelMsg = (errorModel?["Message"] as? String)
             ?? (errorModel?["message"] as? String) ?? ""
-        if errorModelMsg.localizedCaseInsensitiveContains("new device verification") {
+        let description = json["error_description"] as? String ?? ""
+        if [errorModelMsg, description].contains(where: { $0.localizedCaseInsensitiveContains("new device verification") }) {
             return BitwardenTwoFactorChallenge(
                 providers: [.newDeviceOtp],
                 selectedProvider: .newDeviceOtp,
@@ -375,7 +419,10 @@ struct BitwardenAPIClient: Sendable {
                 }
             }
         }
-        guard !rawProviders.isEmpty else { return nil }
+        if rawProviders.isEmpty,
+           let map = (json["TwoFactorProviders2"] ?? json["twoFactorProviders2"]) as? [String: Any] {
+            rawProviders = map.keys.compactMap { Int($0) }.sorted()
+        }
         let providers = rawProviders.compactMap { BitwardenTwoFactorMethod(rawValue: $0) }
         guard !providers.isEmpty else { return nil }
         let preferred = providers.first(where: \.isCodeSupported) ?? providers[0]
@@ -398,6 +445,12 @@ struct BitwardenAPIClient: Sendable {
                     || combined.localizedCaseInsensitiveContains("username or password is incorrect")
                 {
                     return .invalidMasterPassword
+                }
+                if combined.localizedCaseInsensitiveContains("two-factor token is invalid")
+                    || combined.localizedCaseInsensitiveContains("invalid verification code")
+                    || combined.localizedCaseInsensitiveContains("two factor token is invalid")
+                {
+                    return .serverError(String(localized: "That code didn't work. Check the latest code and try again."))
                 }
                 return .serverError(combined)
             }

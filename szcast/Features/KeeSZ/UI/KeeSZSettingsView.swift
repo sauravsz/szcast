@@ -155,6 +155,13 @@ struct KeeSZSettingsView: View {
 
             DashboardSettingsCard(anchor: .keeszVault) {
                 shortcutRow(
+                    title: "Autofill Login",
+                    subtitle: "Fills the focused form with the selected login.",
+                    symbol: "rectangle.and.pencil.and.ellipsis",
+                    shortcut: "⌘F"
+                )
+                DashboardDivider()
+                shortcutRow(
                     title: "Copy Password",
                     subtitle: "Copies secret with concealment markers and dismisses launcher.",
                     symbol: "key.fill",

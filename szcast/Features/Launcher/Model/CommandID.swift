@@ -70,6 +70,9 @@ enum CommandID: String, CaseIterable, Sendable {
     case about = "command:about"
     case changelog = "command:changelog"
     case focusTimer = "command:focus-timer"
+    case eyeBreaks = "command:eye-breaks"
+    case takeEyeBreak = "command:take-eye-break"
+    case toggleEyeBreaks = "command:toggle-eye-breaks"
     case captureScreenText = "command:capture-screen-text"
     case askAIAboutScreenArea = "command:ask-ai-about-screen-area"
     case scanQRCode = "command:scan-qr-code"
@@ -83,6 +86,7 @@ enum CommandID: String, CaseIterable, Sendable {
     case cleanKeyboard = "command:clean-keyboard"
     case keesz = "command:keesz"
     case bitwarden = "command:bitwarden"
+    case autofillLogin = "command:autofill-login"
     case systemStats = "command:system-stats"
     case wrapped2026 = "command:wrapped-2026"
     case dictationInsights = "command:dictation-insights"
@@ -188,6 +192,9 @@ enum CommandID: String, CaseIterable, Sendable {
         case .about: return "About szcast"
         case .changelog: return "Changelog"
         case .focusTimer: return "Focus Timer"
+        case .eyeBreaks: return "Eye Breaks"
+        case .takeEyeBreak: return "Take an Eye Break"
+        case .toggleEyeBreaks: return "Pause or Resume Eye Breaks"
         case .captureScreenText: return "Capture Screen Text (OCR)"
         case .askAIAboutScreenArea: return "Ask AI About Screen Area"
         case .scanQRCode: return "Scan QR Code"
@@ -201,6 +208,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .cleanKeyboard: return "Clean Keyboard Mode"
         case .keesz: return "KeeSZ"
         case .bitwarden: return "Bitwarden"
+        case .autofillLogin: return "Autofill Login"
         case .systemStats: return "System Stats"
         case .wrapped2026: return "Wrapped 2026"
         case .dictationInsights: return "Dictation Insights"
@@ -281,6 +289,9 @@ enum CommandID: String, CaseIterable, Sendable {
         case .about: return "info.circle"
         case .changelog: return "clock.arrow.circlepath"
         case .focusTimer: return "timer"
+        case .eyeBreaks: return "eye"
+        case .takeEyeBreak: return "eye.closed"
+        case .toggleEyeBreaks: return "pause.circle"
         case .captureScreenText: return "text.viewfinder"
         case .askAIAboutScreenArea: return "viewfinder"
         case .scanQRCode: return "qrcode.viewfinder"
@@ -294,6 +305,7 @@ enum CommandID: String, CaseIterable, Sendable {
         case .cleanKeyboard: return "lock.shield"
         case .keesz: return "lock.fill"
         case .bitwarden: return "shield.lefthalf.filled"
+        case .autofillLogin: return "rectangle.and.pencil.and.ellipsis"
         case .systemStats: return "gauge.with.needle"
         case .wrapped2026: return "sparkles.rectangle.stack"
         case .dictationInsights: return "chart.bar.xaxis"
@@ -362,6 +374,8 @@ enum CommandID: String, CaseIterable, Sendable {
         case .aiChat: ["chat"]
         case .askAIAboutScreenArea: ["ask ai", "screen area", "screenshot", "screen ocr", "vision", "ask about screen", "marquee"]
         case .focusTimer: ["focus", "pomodoro", "timer"]
+        case .eyeBreaks, .takeEyeBreak, .toggleEyeBreaks: ["lookaway", "eye", "break", "rest", "20-20-20"]
+        case .autofillLogin: ["autofill", "login", "fill", "site", "password", "bitwarden", "keesz"]
         case .captureScreenText: ["ocr", "screen text", "grab text", "text recognition"]
         case .scanQRCode: ["qr", "scan qr", "barcode", "scan barcode"]
         case .cleanClipboardURL: ["clean url", "clean link", "sanitize url", "strip tracking"]

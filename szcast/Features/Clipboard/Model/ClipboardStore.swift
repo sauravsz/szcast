@@ -518,14 +518,14 @@ final class ClipboardStore {
 
     /// Bulk-insert from an import: original timestamps, external image paths, deduped.
     @discardableResult
-    func importEntries(_ entries: [ClipboardItem]) -> Int {
-        guard db != nil else { return 0 }
+    func importEntries(_ entries: [ClipboardItem]) -> Int? {
+        guard db != nil, nextCaptureRowID < Int64.max else { return nil }
         // Oldest first so newest ends up with the highest rowid (load orders by rowid DESC).
         let startingRowID = nextCaptureRowID + 1
         let inserted = Self.importStoredItems(
             inDatabaseAt: dbURL, startingRowID: startingRowID,
             entries.sorted { $0.createdAt < $1.createdAt })
-        load()
+        if let inserted, inserted > 0 { load() }
         return inserted
     }
 
@@ -1242,50 +1242,65 @@ final class ClipboardStore {
         db = nil
     }
 
-    /// A staged blob moves into `imagesDirectory`, making `owns` true so retention reclaims it.
+    /// Zero means all duplicates; nil means the batch did not commit.
+    @discardableResult
     nonisolated static func importStoredItems(
         inDatabaseAt url: URL, adoptingImagesInto imagesDirectory: URL? = nil,
-        startingRowID: Int64? = nil,
+        startingRowID: Int64? = nil, sourceIsComplete: () -> Bool = { true },
         _ items: some Sequence<ClipboardItem>
-    ) -> Int {
-        var keys: Set<Int> = []
-        forEachStoredItem(inDatabaseAt: url) { keys.insert(importKey($0)) }
-
+    ) -> Int? {
         var db: OpaquePointer?
-        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else {
+        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
             sqlite3_close_v2(db)
-            return 0
+            return nil
         }
         defer { sqlite3_close_v2(db) }
-        // A capture from the poller can hold the write lock; without this the import truncates.
         sqlite3_busy_timeout(db, 5_000)
+        guard !Task.isCancelled, sqlite3_exec(db, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else {
+            return nil
+        }
+        var adopted: [String] = []
+        var committed = false
+        defer {
+            if !committed {
+                for path in adopted { try? FileManager.default.removeItem(atPath: path) }
+                sqlite3_exec(db, "ROLLBACK", nil, nil, nil)
+            }
+        }
+        var keys: Set<Int> = []
+        let complete = forEachStoredItem(in: db) { keys.insert(importKey($0)) }
+        guard complete else { return nil }
         var stmt: OpaquePointer?
         let sql = startingRowID == nil ? insertSQL : insertWithRowIDSQL
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
-            return 0
-        }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return nil }
         defer { sqlite3_finalize(stmt) }
         var inserted = 0
-        var nextRowID = startingRowID
-        // One transaction for the batch: ~1 WAL commit rather than one per row.
-        sqlite3_exec(db, "BEGIN", nil, nil, nil)
         for staged in items {
+            guard !Task.isCancelled else { return nil }
             let item = adoptionTarget(staged, in: imagesDirectory)
-            guard keys.insert(importKey(item)).inserted else { continue }
-            if item.imagePath != staged.imagePath,
-                !moveBlob(from: staged.imagePath, to: item.imagePath)
-            {
-                continue
+            let isNew = keys.insert(importKey(item)).inserted
+            if let source = staged.imagePath, let path = item.imagePath, source != path {
+                if FileManager.default.fileExists(atPath: path) {
+                    guard matchesImage(at: path, source: source) else { return nil }
+                } else {
+                    guard copyBlob(from: source, to: path) else { return nil }
+                    adopted.append(path)
+                }
             }
-            if let assigned = nextRowID {
-                bindAndInsert(stmt, item, rowID: assigned)
-                nextRowID = assigned &+ 1
-            } else {
-                bindAndInsert(stmt, item)
+            guard isNew else { continue }
+            var rowID: Int64?
+            if let startingRowID {
+                let (assigned, overflow) = startingRowID.addingReportingOverflow(Int64(inserted))
+                guard !overflow else { return nil }
+                rowID = assigned
             }
+            guard bindAndInsert(stmt, item, rowID: rowID), sqlite3_changes(db) == 1 else { return nil }
             inserted += 1
         }
-        sqlite3_exec(db, "COMMIT", nil, nil, nil)
+        guard sourceIsComplete(), !Task.isCancelled,
+            sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK
+        else { return nil }
+        committed = true
         return inserted
     }
 
@@ -1310,13 +1325,26 @@ final class ClipboardStore {
             sourceBundleID: item.sourceBundleID, pinnedAt: item.pinnedAt)
     }
 
-    /// false leaves the row out, so none ever points into a staging tree about to be discarded.
-    nonisolated private static func moveBlob(from source: String?, to destination: String?) -> Bool {
-        guard let source, let destination else { return false }
-        let from = URL(fileURLWithPath: source)
-        let to = URL(fileURLWithPath: destination)
-        return (try? FileManager.default.moveItem(at: from, to: to)) != nil
-            || (try? FileManager.default.copyItem(at: from, to: to)) != nil
+    nonisolated private static func matchesImage(at path: String, source: String) -> Bool {
+        let url = URL(fileURLWithPath: path)
+        return (try? url.resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType) == .regular
+            && FileManager.default.contentsEqual(atPath: path, andPath: source)
+    }
+
+    /// Leave staging intact for retry; only a new, private copy belongs to this transaction.
+    nonisolated private static func copyBlob(from source: String, to destination: String) -> Bool {
+        let url = URL(fileURLWithPath: source)
+        let manager = FileManager.default
+        guard (try? url.resourceValues(forKeys: [.fileResourceTypeKey]).fileResourceType) == .regular,
+            (try? manager.copyItem(atPath: source, toPath: destination)) != nil
+        else { return false }
+        do {
+            try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: destination)
+            return true
+        } catch {
+            try? manager.removeItem(atPath: destination)
+            return false
+        }
     }
 
     /// Past the memory window, off-main. `READWRITE` because a WAL reader still writes `-shm`.
@@ -1329,16 +1357,31 @@ final class ClipboardStore {
             return
         }
         defer { sqlite3_close_v2(db) }
+        guard let db else { return }
+        _ = forEachStoredItem(in: db, skippingInvalidRows: true, body)
+    }
+
+    nonisolated private static func forEachStoredItem(
+        in db: OpaquePointer, skippingInvalidRows: Bool = false, _ body: (ClipboardItem) -> Void
+    ) -> Bool {
         var stmt: OpaquePointer?
         let sql = """
             SELECT id, kind, text, image_path, created_at, source_app, pinned_at
             FROM items ORDER BY rowid
             """
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return }
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            if let item = row(stmt) { body(item) }
+        var status = sqlite3_step(stmt)
+        while status == SQLITE_ROW {
+            if !skippingInvalidRows && Task.isCancelled { return false }
+            if let item = row(stmt) {
+                body(item)
+            } else if !skippingInvalidRows {
+                return false
+            }
+            status = sqlite3_step(stmt)
         }
+        return status == SQLITE_DONE
     }
 
     nonisolated private static func row(_ stmt: OpaquePointer?) -> ClipboardItem? {

@@ -25,6 +25,7 @@ struct NotesTests {
         try await testDisabledConflictAndRecoveryRace()
         try await testStoreRefreshPreservesDrafts()
         try await testSwitchAndPostSaveRefresh()
+        try await testRetryCommittedCreation()
         try await testRecoveryOwnership()
         try await testTrashConfirmationOwnership()
         try await testStoreRefreshRecoversFromFailures()
@@ -797,6 +798,24 @@ struct NotesTests {
             "a second write uses the committed revision even without a folder refresh",
             retried && !store.hasConflict && secondSave == "Next revision"
                 && store.activeID == b && store.source == "Untouched")
+    }
+
+    private static func testRetryCommittedCreation() async throws {
+        let root = temporaryRoot("retry-committed-creation")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let repo = try repository(in: root)
+        let first = try repo.create(title: "First", source: "Initial").id
+        let store = NotesStore(repository: repo, loadSelection: { first })
+        defer { store.stop() }
+        _ = await store.start()
+        store.beforeCreationPublication = { [weak store] in store?.updateSource("Late edit") }
+        let switched = await store.create(source: "New draft")
+        store.beforeCreationPublication = nil
+        check("a late edit stays in the original editor", !switched && store.activeID == first && store.isDirty)
+        let retried = await store.create(source: "New draft")
+        check("retry selects the committed file", retried && store.source == "New draft")
+        check("retry never creates a duplicate", try repo.list().count == 2)
+        check("retry saves the original draft", try repo.load(first).source == "Late edit")
     }
 
     private static func testStoreRefreshPreservesDrafts() async throws {

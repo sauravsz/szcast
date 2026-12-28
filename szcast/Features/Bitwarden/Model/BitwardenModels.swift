@@ -8,6 +8,14 @@ enum BitwardenServerPreset: String, CaseIterable, Identifiable, Sendable, Codabl
 
     var id: String { rawValue }
 
+    var shortDisplayName: String {
+        switch self {
+        case .us: String(localized: "US")
+        case .eu: String(localized: "EU")
+        case .custom: String(localized: "Self-hosted")
+        }
+    }
+
     var displayName: String {
         switch self {
         case .us: String(localized: "Bitwarden.com (US)")
@@ -39,6 +47,35 @@ struct BitwardenServerEndpoints: Equatable, Sendable {
     let identityBaseURL: URL
     let vaultBaseURL: URL
 
+    var hostLabel: String {
+        guard let host = vaultBaseURL.host, !host.isEmpty else {
+            return vaultBaseURL.absoluteString
+        }
+        if let port = vaultBaseURL.port {
+            return "\(host):\(port)"
+        }
+        return host
+    }
+
+    var passwordPreloginURLs: [URL] {
+        let legacy = "accounts/prelogin"
+        var urls = [identityBaseURL.appending(path: "accounts/prelogin/password"),
+                    identityBaseURL.appending(path: legacy)]
+        if identityBaseURL.host == apiBaseURL.host && identityBaseURL.path.hasSuffix("/identity") {
+            urls.append(apiBaseURL.appending(path: legacy))
+        }
+        return urls
+    }
+
+    private static let pastedLeafPaths = [
+        "/accounts/prelogin/password",
+        "/accounts/prelogin",
+        "/identity",
+        "/api",
+        "/admin",
+        "/login",
+    ]
+
     static func custom(from raw: String) -> BitwardenServerEndpoints? {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -54,12 +91,36 @@ struct BitwardenServerEndpoints: Equatable, Sendable {
         while trimmed.hasSuffix("/") && trimmed.count > 8 {
             trimmed.removeLast()
         }
-        guard let base = URL(string: trimmed),
-              let scheme = base.scheme?.lowercased(),
+        guard var components = URLComponents(string: trimmed),
+              let scheme = components.scheme?.lowercased(),
               scheme == "https" || scheme == "http",
-              base.host?.isEmpty == false,
-              let api = URL(string: "\(trimmed)/api"),
-              let identity = URL(string: "\(trimmed)/identity")
+              components.host?.isEmpty == false,
+              components.user == nil,
+              components.password == nil
+        else { return nil }
+        // Strip pasted Bitwarden/Vaultwarden leaf routes without touching reverse-proxy subpaths.
+        var path = components.path
+        while path.count > 1 && path.hasSuffix("/") {
+            path.removeLast()
+        }
+        let loweredPath = path.lowercased()
+        for leaf in pastedLeafPaths where loweredPath.hasSuffix(leaf) {
+            let cut = path.index(path.endIndex, offsetBy: -leaf.count)
+            path = String(path[..<cut])
+            break
+        }
+        while path.hasSuffix("/") {
+            path.removeLast()
+        }
+        components.path = path
+        components.query = nil
+        components.fragment = nil
+        guard let base = components.url else { return nil }
+        let baseString = base.absoluteString.hasSuffix("/")
+            ? String(base.absoluteString.dropLast())
+            : base.absoluteString
+        guard let api = URL(string: "\(baseString)/api"),
+              let identity = URL(string: "\(baseString)/identity")
         else { return nil }
         return BitwardenServerEndpoints(apiBaseURL: api, identityBaseURL: identity, vaultBaseURL: base)
     }
@@ -85,6 +146,18 @@ struct BitwardenKdfConfig: Equatable, Sendable, Codable {
     var kdfIterations: Int
     var kdfMemory: Int?
     var kdfParallelism: Int?
+    var salt: String? = nil
+
+    var isSupported: Bool {
+        switch kdf {
+        case 0: return (1...2_500_000).contains(kdfIterations)
+        case 1:
+            guard let kdfMemory, let kdfParallelism else { return false }
+            return (1...10).contains(kdfIterations) && (1...1024).contains(kdfMemory)
+                && (1...16).contains(kdfParallelism)
+        default: return false
+        }
+    }
 
     static let defaultPBKDF2 = BitwardenKdfConfig(
         kdf: 0, kdfIterations: 600_000, kdfMemory: nil, kdfParallelism: nil)
@@ -131,6 +204,65 @@ enum BitwardenTwoFactorMethod: Int, CaseIterable, Identifiable, Sendable, Hashab
         switch self {
         case .authenticator, .email, .yubikey, .recoveryCode, .newDeviceOtp: true
         default: false
+        }
+    }
+
+    var challengeTitle: String {
+        switch self {
+        case .authenticator: String(localized: "Enter your 6-digit code")
+        case .email: String(localized: "Check your email for a code")
+        case .newDeviceOtp: String(localized: "Verify this new Mac")
+        case .yubikey: String(localized: "Tap your YubiKey")
+        case .recoveryCode: String(localized: "Enter a recovery code")
+        default: String(localized: "Finish two-step sign-in")
+        }
+    }
+
+    var challengeHint: String {
+        switch self {
+        case .authenticator:
+            String(localized: "Open your authenticator app and enter the code for Bitwarden.")
+        case .email:
+            String(localized: "Your server sent a verification code to your email address.")
+        case .newDeviceOtp:
+            String(localized: "Check your email for the new device verification code.")
+        case .yubikey:
+            String(localized: "Click the box below, then tap your YubiKey.")
+        case .recoveryCode:
+            String(localized: "Enter one of the backup recovery codes saved for your account.")
+        default:
+            String(localized: "Choose another method above, or sign in with a Personal API Key.")
+        }
+    }
+
+    var codePlaceholder: String {
+        switch self {
+        case .authenticator: "123 456"
+        case .email, .newDeviceOtp: String(localized: "Verification code")
+        case .yubikey: String(localized: "YubiKey code")
+        case .recoveryCode: String(localized: "Recovery code")
+        default: ""
+        }
+    }
+
+    func sanitizeCode(_ raw: String) -> String {
+        switch self {
+        case .authenticator, .email, .newDeviceOtp, .recoveryCode:
+            return String(raw.filter { !$0.isWhitespace && $0 != "-" })
+        default:
+            return raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
+    func isValidCode(_ raw: String) -> Bool {
+        let cleaned = sanitizeCode(raw)
+        switch self {
+        case .authenticator:
+            return cleaned.count >= 6 && cleaned.allSatisfy(\.isNumber)
+        case .email, .newDeviceOtp, .yubikey, .recoveryCode:
+            return !cleaned.isEmpty
+        default:
+            return false
         }
     }
 }
@@ -351,6 +483,8 @@ enum BitwardenError: LocalizedError, Equatable {
     case invalidServerURL
     case missingCredentials
     case invalidMasterPassword
+    case preloginNotFound
+    case invalidPrelogin
     case sessionExpired
     case twoFactorRequired(BitwardenTwoFactorChallenge)
     case offlineCacheMissing
@@ -365,8 +499,12 @@ enum BitwardenError: LocalizedError, Equatable {
             return String(localized: "Enter a valid Bitwarden or Vaultwarden server URL.")
         case .missingCredentials:
             return String(localized: "Email and Master Password (or API Key) are required.")
+        case .preloginNotFound:
+            return String(localized: "Couldn't find Bitwarden sign-in on that server. Double-check the server address.")
+        case .invalidPrelogin:
+            return String(localized: "That server didn't respond like a Bitwarden or Vaultwarden server.")
         case .invalidMasterPassword:
-            return String(localized: "Incorrect Bitwarden master password.")
+            return String(localized: "Incorrect email or master password.")
         case .sessionExpired:
             return String(localized: "Bitwarden session expired. Sign in again to sync.")
         case .twoFactorRequired(let challenge):

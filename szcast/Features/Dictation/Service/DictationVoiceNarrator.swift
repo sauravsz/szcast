@@ -241,28 +241,23 @@ final class DictationVoiceProfileStore {
     }
 
     var isUnlocked: Bool {
-        profile != nil || totalWords >= DictationVoiceMilestones.unlockWords
+        totalWords >= DictationVoiceMilestones.unlockWords
+    }
+
+    var revealedProfile: DictationVoiceProfile? {
+        profile?.revealed(at: totalWords)
     }
 
     var nextMilestoneTarget: Int {
-        profile?.nextMilestoneWords ?? DictationVoiceMilestones.nextTarget(afterWords: totalWords)
+        DictationVoiceMilestones.nextTarget(afterWords: totalWords)
     }
 
     var wordsRemainingUntilNextUpdate: Int {
-        if let profile {
-            return max(0, profile.nextMilestoneWords - totalWords)
-        }
-        return max(0, DictationVoiceMilestones.unlockWords - totalWords)
+        nextMilestoneTarget - totalWords
     }
 
     var progressFraction: Double {
-        if let profile {
-            return DictationVoiceMilestones.progressFraction(
-                totalWords: totalWords,
-                nextTarget: profile.nextMilestoneWords
-            )
-        }
-        return min(1.0, max(0.02, Double(totalWords) / Double(DictationVoiceMilestones.unlockWords)))
+        DictationVoiceMilestones.progressFraction(totalWords: totalWords, nextTarget: nextMilestoneTarget)
     }
 
     func updateWordCount(_ words: Int) {

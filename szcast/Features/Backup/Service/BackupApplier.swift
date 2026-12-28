@@ -74,10 +74,23 @@ enum BackupApplier {
                         ?? BackupFormatError.unreadable.localizedDescription
                 }
             }
+            let clips = items.lazy.compactMap { item -> ClipboardItem? in
+                let clip = staged(item, in: bundle)
+                // File references from another Mac are intentionally skipped.
+                if clip == nil, item.kind != .file {
+                    firstProblem.withLock { problem in
+                        if problem == nil { problem = BackupFormatError.unreadable.localizedDescription }
+                    }
+                }
+                return clip
+            }
             let count = ClipboardStore.importStoredItems(
                 inDatabaseAt: store.dbURL, adoptingImagesInto: store.imagesDir,
-                items.lazy.compactMap { staged($0, in: bundle) })
-            return (count, firstProblem.withLock { $0 })
+                sourceIsComplete: { firstProblem.withLock { $0 == nil } }, clips)
+            guard let count else {
+                return (0, firstProblem.withLock { $0 } ?? String(localized: "Import Failed"))
+            }
+            return (count, nil)
         } catch {
             return (0, error.localizedDescription)
         }

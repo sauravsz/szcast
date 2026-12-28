@@ -31,7 +31,7 @@ struct DictationVoiceProfileSheet: View {
     @State private var showingShareSheet = false
 
     private var subtitleText: String {
-        if let profile = store.profile, store.isUnlocked {
+        if let profile = store.revealedProfile {
             let wordStr = VoiceProfileFormatters.words(store.totalWords)
             return String(localized: "\(profile.archetype.title) · \(wordStr) dictated words")
         }
@@ -51,7 +51,7 @@ struct DictationVoiceProfileSheet: View {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 16) {
                     DictationVoiceProfileSection(
-                        profile: store.profile,
+                        profile: store.revealedProfile,
                         totalWords: store.totalWords,
                         isGenerating: store.isGenerating,
                         nextMilestoneTarget: store.nextMilestoneTarget,
@@ -82,7 +82,7 @@ struct DictationVoiceProfileSheet: View {
             BundledFontCatalog.registerIfNeeded()
         }
         .sheet(isPresented: $showingShareSheet) {
-            if let profile = store.profile {
+            if let profile = store.revealedProfile {
                 DictationVoiceShareSheet(profile: profile)
             }
         }
@@ -112,7 +112,7 @@ struct DictationVoiceProfileSheet: View {
                 )
             }
 
-            if store.profile != nil {
+            if store.revealedProfile != nil {
                 VoiceProfileShareStampButton {
                     showingShareSheet = true
                 }
@@ -299,10 +299,35 @@ struct DictationVoiceProfileSection: View {
 
             if let profile, totalWords >= DictationVoiceMilestones.unlockWords {
                 unlockedGrid(for: profile)
-            } else if totalWords >= DictationVoiceMilestones.unlockWords, isGenerating {
-                generatingPlaceholderCard
+            } else if totalWords >= DictationVoiceMilestones.unlockWords {
+                if isGenerating {
+                    generatingPlaceholderCard
+                } else {
+                    Button("Retry Voice Profile", action: onRegenerate)
+                }
             } else {
                 lockedUnlockCard
+            }
+
+            if DictationVoiceTrait.next(after: totalWords) != nil {
+                SettingsInteractiveCard(isActive: false) {
+                    VStack(spacing: 12) {
+                        ForEach(DictationVoiceTrait.allCases, id: \.rawValue) { trait in
+                            if totalWords < trait.threshold {
+                                HStack {
+                                    Label(trait.title, systemImage: "lock")
+                                    Spacer()
+                                    let target = VoiceProfileFormatters.words(trait.threshold)
+                                    Text(String(localized: "\(target) words"))
+                                        .monospacedDigit()
+                                }
+                                .dashboardJakartaFont(size: 12, weight: .medium)
+                                .foregroundStyle(DashboardPalette.muted)
+                                .accessibilityElement(children: .combine)
+                            }
+                        }
+                    }
+                }
             }
 
             if showsPrivacyFooter {
@@ -323,7 +348,7 @@ struct DictationVoiceProfileSection: View {
                     Capsule()
                         .fill(DashboardPalette.rausch)
                         .frame(
-                            width: max(10, geo.size.width * CGFloat(progressFraction)),
+                            width: geo.size.width * CGFloat(progressFraction),
                             height: 5
                         )
                         .animation(.easeOut(duration: 0.3), value: progressFraction)
@@ -333,24 +358,17 @@ struct DictationVoiceProfileSection: View {
 
             HStack(spacing: 8) {
                 let wordsDone = VoiceProfileFormatters.words(totalWords)
-                let unlockGoal = VoiceProfileFormatters.words(DictationVoiceMilestones.unlockWords)
-                if let profile {
-                    let createdStr = VoiceProfileFormatters.createdDate.string(from: profile.createdAt)
-                    Text(String(localized: "Created \(createdStr)"))
-                        .dashboardJakartaFont(size: 11, weight: .medium)
-                        .foregroundStyle(DashboardPalette.muted)
-                } else {
-                    Text(String(localized: "\(wordsDone) / \(unlockGoal) dictated words"))
-                        .dashboardJakartaFont(size: 11, weight: .medium)
-                        .foregroundStyle(DashboardPalette.muted)
-                }
+                let target = VoiceProfileFormatters.words(nextMilestoneTarget)
+                Text(String(localized: "\(wordsDone) / \(target) dictated words"))
+                    .dashboardJakartaFont(size: 11, weight: .medium)
+                    .foregroundStyle(DashboardPalette.muted)
 
                 Spacer(minLength: 8)
 
                 HStack(spacing: 5) {
                     let remStr = VoiceProfileFormatters.words(wordsRemaining)
-                    if totalWords < DictationVoiceMilestones.unlockWords {
-                        Text(String(localized: "Unlocks in \(remStr) more words"))
+                    if let next = DictationVoiceTrait.next(after: totalWords) {
+                        Text(String(localized: "\(next.title) in \(remStr) words"))
                             .dashboardJakartaFont(size: 11, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                     } else {
@@ -385,8 +403,8 @@ struct DictationVoiceProfileSection: View {
             Text(
                 String(
                     localized: """
-                    Your profile unlocks at 150 dictated words (Early read until 500) and refreshes \
-                    at 500, 1,500, 3,000, 6,000, 10,000, and every 10,000 words thereafter on this Mac.
+                    Your first trait appears at 5,000 dictated words. Each additional 5,000 words reveals \
+                    another trait. Once all six are visible, your profile refreshes every 5,000 words.
                     """
                 )
             )
@@ -431,40 +449,45 @@ struct DictationVoiceProfileSection: View {
         VoiceProfileHeroCard(
             profile: profile,
             isGenerating: isGenerating,
-            isEarlyRead: DictationVoiceMilestones.isEarlyRead(totalWords: totalWords),
             maskPersonalWords: false
         )
 
         HStack(alignment: .top, spacing: 14) {
             VStack(spacing: 12) {
-                VoiceSignalMicroCard(
-                    label: String(localized: "CATCHPHRASE"),
-                    value: profile.catchphrase ?? String(localized: "Still emerging"),
-                    secondary: profile.catchphraseCount >= 2 ? "\(profile.catchphraseCount)x" : nil,
-                    isPlaceholder: profile.catchphrase == nil,
-                    isMasked: false
-                )
-
-                VoiceSignalMicroCard(
-                    label: String(localized: "MOST USED WORD"),
-                    value: profile.mostUsedWord ?? String(localized: "Building vocabulary"),
-                    secondary: profile.mostUsedWordCount >= 2 ? "\(profile.mostUsedWordCount)x" : nil,
-                    isPlaceholder: profile.mostUsedWord == nil,
-                    isMasked: false
-                )
-
-                VoiceSignalMicroCard(
-                    label: String(localized: "MOST CORRECTED WORD"),
-                    value: profile.mostCorrectedWord ?? String(localized: "No edits tracked yet"),
-                    secondary: correctedBadgeText(for: profile),
-                    isPlaceholder: profile.mostCorrectedWord == nil,
-                    isMasked: false
-                )
+                if totalWords >= DictationVoiceTrait.catchphrase.threshold {
+                    VoiceSignalMicroCard(
+                        label: String(localized: "CATCHPHRASE"),
+                        value: profile.catchphrase ?? String(localized: "Still emerging"),
+                        secondary: profile.catchphraseCount >= 2 ? "\(profile.catchphraseCount)x" : nil,
+                        isPlaceholder: profile.catchphrase == nil,
+                        isMasked: false
+                    )
+                }
+                if totalWords >= DictationVoiceTrait.vocabulary.threshold {
+                    VoiceSignalMicroCard(
+                        label: String(localized: "MOST USED WORD"),
+                        value: profile.mostUsedWord ?? String(localized: "Building vocabulary"),
+                        secondary: profile.mostUsedWordCount >= 2 ? "\(profile.mostUsedWordCount)x" : nil,
+                        isPlaceholder: profile.mostUsedWord == nil,
+                        isMasked: false
+                    )
+                }
+                if totalWords >= DictationVoiceTrait.corrections.threshold {
+                    VoiceSignalMicroCard(
+                        label: String(localized: "MOST CORRECTED WORD"),
+                        value: profile.mostCorrectedWord ?? String(localized: "No edits tracked yet"),
+                        secondary: correctedBadgeText(for: profile),
+                        isPlaceholder: profile.mostCorrectedWord == nil,
+                        isMasked: false
+                    )
+                }
             }
             .frame(maxWidth: .infinity)
 
-            VoicePeakTimePlaceCard(profile: profile)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if totalWords >= DictationVoiceTrait.peakActivity.threshold {
+                VoicePeakTimePlaceCard(profile: profile)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -518,14 +541,7 @@ struct DictationVoiceProfileSection: View {
                         .foregroundStyle(DashboardPalette.muted)
 
                     let remStr = VoiceProfileFormatters.words(wordsRemaining)
-                    Text(
-                        String(
-                            localized: """
-                            Dictate \(remStr) more words to uncover your speaking archetype, recurring \
-                            catchphrases, most corrected terms, and peak hours on this Mac.
-                            """
-                        )
-                    )
+                    Text(String(localized: "Dictate \(remStr) more words to reveal your speaking style."))
                     .dashboardJakartaFont(size: 13)
                     .foregroundStyle(DashboardPalette.body)
                     .lineSpacing(3)
@@ -548,7 +564,6 @@ struct DictationVoiceProfileSection: View {
 struct VoiceProfileHeroCard: View {
     let profile: DictationVoiceProfile
     var isGenerating: Bool = false
-    var isEarlyRead: Bool = false
     var maskPersonalWords: Bool = false
 
     private var sourceLabel: String {
@@ -583,10 +598,6 @@ struct VoiceProfileHeroCard: View {
                             .dashboardJakartaFont(size: 9.5, weight: .bold)
                             .tracking(0.8)
                             .foregroundStyle(DashboardPalette.muted)
-
-                        if isEarlyRead {
-                            DashboardStatusBadge(text: String(localized: "Early read"), style: .amberSoft)
-                        }
 
                         DashboardStatusBadge(text: sourceLabel, style: .neutral)
                     }
@@ -675,11 +686,13 @@ struct VoicePeakTimePlaceCard: View {
                     .tracking(0.8)
                     .foregroundStyle(DashboardPalette.muted)
 
-                Text(profile.peakPlaceBlurb)
-                    .dashboardJakartaFont(size: 13.5)
-                    .foregroundStyle(DashboardPalette.body)
-                    .lineSpacing(3.5)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !profile.peakPlaceBlurb.isEmpty {
+                    Text(profile.peakPlaceBlurb)
+                        .dashboardJakartaFont(size: 13.5)
+                        .foregroundStyle(DashboardPalette.body)
+                        .lineSpacing(3.5)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
 
                 Spacer(minLength: 4)
 

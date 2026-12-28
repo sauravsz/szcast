@@ -28,6 +28,7 @@ struct ClipboardTests {
         persistence()
         exportSeesPastTheMemoryWindow()
         importedImagesArriveOnce()
+        failedImportRollsBack()
         imageCopiesLeaveWithTheirBlob()
         orphanedCopiesAreSweptOnLoad()
         try await retiredImageCapturesStayRetired()
@@ -777,6 +778,36 @@ struct ClipboardTests {
             expect(
                 kept.allSatisfy { FileManager.default.fileExists(atPath: $0.path) },
                 "a live blob's copies survive the sweep")
+        }
+    }
+
+    static func failedImportRollsBack() {
+        withStore { store, dir in
+            let staged = dir.appendingPathComponent("import.png")
+            let bytes = Data("staged".utf8)
+            try? bytes.write(to: staged)
+            let image = ClipboardItem(imagePath: staged.path, sourceBundleID: nil)
+            let conflict = ClipboardItem(
+                id: image.id, kind: .text, text: "duplicate ID", imagePath: nil,
+                createdAt: Date(), sourceBundleID: nil)
+            let target = store.imagesDir.appendingPathComponent("import.png")
+            let failed = ClipboardStore.importStoredItems(
+                inDatabaseAt: store.dbURL, adoptingImagesInto: store.imagesDir, [image, conflict])
+            expect(failed == nil, "a failed insert is not a duplicate-only import")
+            store.load()
+            expect(store.items.isEmpty, "a late insert failure rolls back earlier rows")
+            expect(!FileManager.default.fileExists(atPath: target.path), "rollback removes adopted images")
+            expect((try? Data(contentsOf: staged)) == bytes, "rollback preserves the staged source")
+            let incomplete = ClipboardStore.importStoredItems(
+                inDatabaseAt: store.dbURL, sourceIsComplete: { false }, [conflict])
+            store.load()
+            expect(incomplete == nil && store.items.isEmpty, "a truncated input stream cannot commit")
+            let original = Data("existing".utf8)
+            try? original.write(to: target)
+            let collision = ClipboardStore.importStoredItems(
+                inDatabaseAt: store.dbURL, adoptingImagesInto: store.imagesDir, [image])
+            expect(collision == nil, "different image bytes cannot be merged by name")
+            expect((try? Data(contentsOf: target)) == original, "failed adoption preserves existing images")
         }
     }
 

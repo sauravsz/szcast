@@ -178,6 +178,7 @@ final class LauncherCoordinator {
 
     /// The one funnel a built-in command runs through, from a palette row or its global shortcut.
     func runCommand(_ id: CommandID, searchQuery: String? = nil) {
+        core.usageCounter.recordUse()
         switch id {
         case .quickAI:
             if let searchQuery, !searchQuery.isEmpty {
@@ -348,6 +349,26 @@ final class LauncherCoordinator {
             settingsCoordinator.showChangelog()
         case .focusTimer:
             paletteCoordinator.togglePalette(mode: .focusTimer, seeding: searchQuery)
+        case .eyeBreaks:
+            dismissPalette()
+            if core.settings.eyeBreaksEnabled {
+                settingsCoordinator.showSettings(tab: .eyeBreaks)
+            } else {
+                settingsCoordinator.showSettings(tab: .extendedFeatures, revealing: .section(.extendedEyeBreaks))
+            }
+        case .takeEyeBreak:
+            dismissPalette()
+            core.eyeBreakCoordinator.takeBreak()
+        case .toggleEyeBreaks:
+            dismissPalette()
+            if core.settings.eyeBreaksEnabled {
+                let coordinator = core.eyeBreakCoordinator
+                coordinator.togglePause()
+                core.showMessage(coordinator.schedule.paused
+                    ? String(localized: "Eye breaks paused") : String(localized: "Eye breaks resumed"))
+            } else {
+                settingsCoordinator.showSettings(tab: .extendedFeatures, revealing: .section(.extendedEyeBreaks))
+            }
         case .totp:
             guard core.settings.totpEnabled else { return }
             paletteCoordinator.togglePalette(mode: .totp, seeding: searchQuery)
@@ -457,6 +478,8 @@ final class LauncherCoordinator {
         case .keesz:
             guard core.settings.keeszEnabled else { return }
             paletteCoordinator.togglePalette(mode: .keesz, seeding: searchQuery)
+        case .autofillLogin:
+            core.autofillCoordinator.openPicker()
         case .bitwarden:
             guard core.settings.bitwardenEnabled else { return }
             paletteCoordinator.togglePalette(mode: .bitwarden, seeding: searchQuery)
@@ -701,6 +724,7 @@ final class LauncherCoordinator {
         case .totp: return .section(.totpCommands)
         case .duckDuckGoEmail: return .section(.duckDuckGoEmailCommands)
         case .systemsReader: return .section(.systemsReaderCommands)
+        case .autofill: return .section(.autofillCommands)
         case .keesz: return .section(.keeszCommands)
         case .bitwarden: return .section(.bitwardenCommands)
         case .stats: return .section(.stats)

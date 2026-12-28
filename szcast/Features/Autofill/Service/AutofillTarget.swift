@@ -1,0 +1,284 @@
+import AppKit
+import ApplicationServices
+import Security
+
+@MainActor
+struct AutofillTarget {
+    let destination: AutofillDestination
+    private let app: NSRunningApplication
+    private let window: AXUIElement
+    private let focus: AXUIElement
+    private let username: AXUIElement?
+    private let password: AXUIElement
+    private let webArea: AXUIElement?
+
+    static func suggestion(for app: NSRunningApplication) async -> AutofillDestination? {
+        guard !app.isTerminated, app.processIdentifier != getpid(), let bundle = app.bundleIdentifier,
+              AXIsProcessTrusted() else { return nil }
+        guard let browser = AutofillBrowser(rawValue: bundle) else {
+            return signed(app, team: nil) ? .application(bundle) : nil
+        }
+        guard signed(app, team: browser.team) else { return nil }
+        AccessibilityText.warmUp(app: app)
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                do { try await Task.sleep(for: .milliseconds(120)) } catch { return nil }
+            }
+            guard !Task.isCancelled, !app.isTerminated else { return nil }
+            if let destination = await readPage(pid: app.processIdentifier) { return destination }
+        }
+        return nil
+    }
+
+    @concurrent
+    private static func readPage(pid: pid_t) async -> AutofillDestination? {
+        let root = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(root, 0.12)
+        guard let window = element(root, kAXFocusedWindowAttribute) else { return nil }
+        let document = address(window, kAXDocumentAttribute)
+        var cursor = element(root, kAXFocusedUIElementAttribute)
+        var area: AXUIElement?
+        for _ in 0..<32 {
+            guard let node = cursor, !Task.isCancelled else { break }
+            if CFEqual(node, window) { break }
+            if role(node) == "AXWebArea" {
+                guard area == nil else { return nil }
+                area = node
+            }
+            cursor = element(node, kAXParentAttribute)
+        }
+        if let area {
+            guard let cursor, CFEqual(cursor, window) else { return nil }
+            return AutofillDestination.verifiedPage(
+                window: document, page: address(area, kAXURLAttribute), nested: false)
+        }
+        if document != nil {
+            return AutofillDestination.verifiedPage(window: document, page: nil, nested: false)
+        }
+        // With focus on browser chrome, accept just one visible top-level web area.
+        guard let page = uniquePage(in: window) else { return nil }
+        return AutofillDestination.verifiedPage(window: nil, page: page, nested: false)
+    }
+
+    nonisolated private static func uniquePage(in window: AXUIElement) -> URL? {
+        let deadline = ContinuousClock.now + .milliseconds(350)
+        var pending = [window]
+        var found: URL?
+        var budget = 120
+        while let node = pending.popLast() {
+            guard !Task.isCancelled, ContinuousClock.now < deadline, budget > 0 else { return nil }
+            budget -= 1
+            if attribute(node, "AXHidden") as? Bool == true { continue }
+            if role(node) == "AXWebArea" {
+                guard found == nil, let url = address(node, kAXURLAttribute) else { return nil }
+                found = url
+                continue
+            }
+            let key = kAXChildrenAttribute as CFString
+            var count = 0
+            guard AXUIElementGetAttributeValueCount(node, key, &count) == .success, count > 0 else { continue }
+            guard count <= budget - pending.count else { return nil }
+            var children: CFArray?
+            guard AXUIElementCopyAttributeValues(node, key, 0, count, &children) == .success,
+                  let nodes = children as? [AXUIElement] else { return nil }
+            pending.append(contentsOf: nodes)
+        }
+        return found
+    }
+
+    static func capture(_ app: NSRunningApplication) -> Self? {
+        guard AXIsProcessTrusted(), !app.isTerminated, app.processIdentifier != getpid(),
+              let bundle = app.bundleIdentifier else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.15)
+        guard let window = element(root, kAXFocusedWindowAttribute),
+              let focus = element(root, kAXFocusedUIElementAttribute),
+              belongs(focus, to: app) else { return nil }
+        let fieldFocused = role(focus) == kAXTextFieldRole
+        var parents: [AXUIElement] = []
+        var cursor = focus
+        var area: AXUIElement? = role(focus) == "AXWebArea" ? focus : nil
+        for _ in 0..<32 {
+            guard let next = element(cursor, kAXParentAttribute), belongs(next, to: app) else { return nil }
+            parents.append(next)
+            cursor = next
+            if CFEqual(cursor, window) { break }
+            if role(next) == "AXWebArea" {
+                guard area == nil else { return nil }
+                area = next
+            }
+        }
+        guard CFEqual(cursor, window) else { return nil }
+        let destination: AutofillDestination
+        if let browser = AutofillBrowser(rawValue: bundle) {
+            guard let area, signed(app, team: browser.team), let document = address(area, kAXURLAttribute),
+                  let verified = AutofillDestination.verifiedPage(
+                    window: address(window, kAXDocumentAttribute), page: document, nested: false)
+            else { return nil }
+            destination = verified
+        } else {
+            guard area == nil, signed(app, team: nil) else { return nil }
+            destination = .application(bundle)
+        }
+        let form: (AXUIElement?, AXUIElement)?
+        if fieldFocused {
+            form = group(around: focus, ancestors: parents, app: app)
+        } else if let area {
+            form = singleLogin(in: area, app: app)
+        } else {
+            return nil
+        }
+        guard let form else { return nil }
+        return Self(destination: destination, app: app, window: window, focus: focus,
+                    username: form.0, password: form.1, webArea: area)
+    }
+
+    private static func signed(_ app: NSRunningApplication, team: String?) -> Bool {
+        guard let bundle = app.bundleIdentifier,
+              bundle.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-".contains($0)) })
+        else { return false }
+        var code: SecCode?
+        let attributes = [kSecGuestAttributePid as String: NSNumber(value: app.processIdentifier)] as CFDictionary
+        guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess,
+              let code else { return false }
+        var rule = "identifier \"" + bundle + "\" and anchor apple generic"
+        if let team {
+            rule += team == "apple" ? " and anchor apple" : " and certificate leaf[subject.OU] = \"" + team + "\""
+        }
+        var requirement: SecRequirement?
+        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
+    }
+
+    func fill(username name: String, password secret: String) -> Bool {
+        guard !secret.isEmpty, stillFocused() else { return false }
+        if let username, !name.isEmpty {
+            guard Self.set(name, on: username), stillFocused() else { return false }
+        }
+        return Self.set(secret, on: password)
+    }
+
+    private func stillFocused() -> Bool {
+        guard NSWorkspace.shared.frontmostApplication == app, !app.isTerminated,
+              let live = Self.capture(app), live.destination == destination,
+              CFEqual(live.window, window), CFEqual(live.focus, focus), CFEqual(live.password, password),
+              Self.same(live.username, username), Self.same(live.webArea, webArea) else { return false }
+        return NSWorkspace.shared.frontmostApplication == app && !app.isTerminated
+    }
+
+    private static func same(_ lhs: AXUIElement?, _ rhs: AXUIElement?) -> Bool {
+        if let lhs, let rhs { return CFEqual(lhs, rhs) }
+        return lhs == nil && rhs == nil
+    }
+
+    // With no focused input, accept only a single complete sign-in form on the verified page.
+    private static func singleLogin(in area: AXUIElement, app: NSRunningApplication) -> (AXUIElement?, AXUIElement)? {
+        var budget = 80
+        var fields: [AXUIElement] = []
+        guard collect(area, depth: 0, budget: &budget, fields: &fields, app: app), fields.count == 2,
+              !secure(fields[0]), secure(fields[1]),
+              let first = enclosingForm(fields[0]), let second = enclosingForm(fields[1]), CFEqual(first, second)
+        else { return nil }
+        return (fields[0], fields[1])
+    }
+
+    private static func enclosingForm(_ field: AXUIElement) -> AXUIElement? {
+        var node = field
+        for _ in 0..<8 {
+            guard let parent = element(node, kAXParentAttribute), role(parent) != "AXWebArea" else { return nil }
+            if role(parent) == "AXForm" || attribute(parent, kAXSubroleAttribute) as? String == "AXLandmarkForm" {
+                return parent
+            }
+            node = parent
+        }
+        return nil
+    }
+
+    private static func group(around focus: AXUIElement, ancestors: [AXUIElement], app: NSRunningApplication)
+        -> (AXUIElement?, AXUIElement)? {
+        var single: AXUIElement?
+        for ancestor in ancestors.prefix(7) {
+            if role(ancestor) == "AXWebArea" {
+                if let pair = singleLogin(in: ancestor, app: app) { return pair }
+                break
+            }
+            var budget = 60
+            var fields: [AXUIElement] = []
+            guard collect(ancestor, depth: 0, budget: &budget, fields: &fields, app: app) else { break }
+            let plain = fields.indices.filter { !secure(fields[$0]) }
+            let protected = fields.indices.filter { secure(fields[$0]) }
+            if protected.count > 1 || plain.count > 1 { return nil }
+            if let index = fields.firstIndex(where: { CFEqual($0, focus) }),
+               let pair = AutofillFields(plain: plain, secure: protected, focused: index) {
+                if let login = pair.username { return (fields[login], fields[pair.password]) }
+                single = fields[pair.password]
+            }
+            if role(ancestor) == "AXForm" { break }
+        }
+        guard let single, CFEqual(single, focus) else { return nil }
+        return (nil, single)
+    }
+
+    private static func collect(_ node: AXUIElement, depth: Int, budget: inout Int,
+                                fields: inout [AXUIElement], app: NSRunningApplication) -> Bool {
+        budget -= 1
+        guard budget >= 0, depth < 9, belongs(node, to: app), let kind = role(node) else { return false }
+        if kind == kAXTextFieldRole {
+            guard (attribute(node, kAXEnabledAttribute) as? Bool) == true else { return false }
+            var canSet = DarwinBoolean(false)
+            guard AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &canSet) == .success,
+                  canSet.boolValue else { return false }
+            fields.append(node)
+            return fields.count <= 2
+        }
+        if kind == "AXWebArea" && depth > 0 { return false }
+        if [kAXStaticTextRole, kAXButtonRole, kAXImageRole, kAXCheckBoxRole, "AXLink"].contains(kind) { return true }
+        var count = 0
+        let key = kAXChildrenAttribute as CFString
+        let result = AXUIElementGetAttributeValueCount(node, key, &count)
+        if result == .attributeUnsupported || result == .noValue { return true }
+        guard result == .success, count <= budget else { return false }
+        if count == 0 { return true }
+        var children: CFArray?
+        guard AXUIElementCopyAttributeValues(node, key, 0, count, &children) == .success,
+              let nodes = children as? [AXUIElement], nodes.count == count else { return false }
+        for child in nodes where !collect(child, depth: depth + 1, budget: &budget, fields: &fields, app: app) {
+            return false
+        }
+        return true
+    }
+
+    private static func belongs(_ node: AXUIElement, to app: NSRunningApplication) -> Bool {
+        var pid: pid_t = 0
+        return AXUIElementGetPid(node, &pid) == .success && pid == app.processIdentifier
+    }
+
+    nonisolated private static func role(_ node: AXUIElement) -> String? { attribute(node, kAXRoleAttribute) as? String }
+
+    private static func secure(_ node: AXUIElement) -> Bool {
+        attribute(node, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole
+    }
+
+    nonisolated private static func address(_ node: AXUIElement, _ key: String) -> URL? {
+        let value = attribute(node, key)
+        if let url = value as? URL { return url }
+        guard let text = value as? String else { return nil }
+        return URL(string: text)
+    }
+
+    nonisolated private static func element(_ node: AXUIElement, _ key: String) -> AXUIElement? {
+        guard let value = attribute(node, key), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        return unsafeDowncast(value, to: AXUIElement.self)
+    }
+
+    nonisolated private static func attribute(_ node: AXUIElement, _ key: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(node, key as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    private static func set(_ text: String, on field: AXUIElement) -> Bool {
+        AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, text as CFString) == .success
+    }
+}

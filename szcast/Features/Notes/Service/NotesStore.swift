@@ -20,6 +20,7 @@ final class NotesStore {
     @ObservationIgnored var onWriteSnapshot: (@MainActor () -> Void)?
     @ObservationIgnored var beforeRenamePublication: (@MainActor () async -> Void)?
     @ObservationIgnored var beforeSelectionPublication: (@MainActor () async -> Void)?
+    @ObservationIgnored var beforeCreationPublication: (@MainActor () async -> Void)?
     @ObservationIgnored var beforeTrashPublication: (@MainActor () async -> Void)?
     @ObservationIgnored var beforeDailyNotePublication: (@MainActor () async -> Void)?
     @ObservationIgnored var onSaveWait: (@MainActor () -> Void)?
@@ -56,6 +57,9 @@ final class NotesStore {
     @ObservationIgnored private var renamingID: NoteID?
     @ObservationIgnored private var renameGeneration = 0
     @ObservationIgnored private var sourceRevision = 0
+    // A late edit can veto selection after the new file was already committed.
+    @ObservationIgnored private var pendingCreation: NoteDocument?
+    @ObservationIgnored private var creating = false
     @ObservationIgnored private var loadedRevision: NoteRevision?
     private let refreshAfterSave: @Sendable (NotesRepository) -> [NoteSummary]?
 
@@ -65,6 +69,8 @@ final class NotesStore {
         let epoch: Int
         let revision: Int
     }
+
+    private var selection: (Int, NoteID?, Int) { (repositoryGeneration, activeID, editorEpoch) }
 
     private var editorStamp: EditorStamp {
         EditorStamp(repository: repositoryGeneration, id: activeID, epoch: editorEpoch, revision: sourceRevision)
@@ -249,26 +255,47 @@ final class NotesStore {
 
     @discardableResult
     func create(source: String = "") async -> Bool {
-        guard await flush(), saveConflict == nil else { return false }
+        guard !creating, !Task.isCancelled else { return false }
+        creating = true
+        defer { creating = false }
+        if let pendingCreation, pendingCreation.source == source,
+            summaries.contains(where: { $0.id == pendingCreation.id })
+        {
+            return await select(pendingCreation.id)
+        }
+        let destination = selection
+        let generation = renameGeneration
+        guard await flush(), saveConflict == nil, !Task.isCancelled,
+            destination == selection, generation == renameGeneration
+        else { return false }
         cancelSearch()
         let original = editorStamp
-        let generation = renameGeneration
         let repository = repository
         let result = await detached {
             let loaded = try repository.createWithRevision(source: source)
-            return (loaded, try repository.list())
+            return (loaded, try? repository.list())
         } recover: {
             repository.notesDirectory
         }
-        guard !Task.isCancelled, original.repository == repositoryGeneration else { return false }
+        await beforeCreationPublication?()
+        guard original.repository == repositoryGeneration else { return false }
         switch result {
         case .success(let payload):
-            let updatedSummaries = generation == renameGeneration ? payload.1 : summaries
-            guard original == editorStamp else {
+            let document = payload.0.document
+            let listing = generation == renameGeneration && destination == selection ? payload.1 : nil
+            var updatedSummaries = listing ?? summaries
+            if !updatedSummaries.contains(where: { $0.id == document.id }) {
+                let summary = NoteSummary(
+                    id: document.id, title: (document.id.rawValue as NSString).deletingPathExtension,
+                    firstLine: nil, modifiedAt: Date())
+                updatedSummaries.insert(summary, at: 0)
+            }
+            guard original == editorStamp, generation == renameGeneration, !Task.isCancelled else {
+                pendingCreation = document
                 summaries = updatedSummaries
                 return false
             }
-            apply(payload.0.document, revision: payload.0.revision, summaries: updatedSummaries)
+            apply(document, revision: payload.0.revision, summaries: updatedSummaries)
             return true
         case .failure(let failure):
             publish(.operation(failure))
@@ -295,7 +322,10 @@ final class NotesStore {
             return await select(existing.id)
         }
         let generation = renameGeneration
-        guard await flush(), generation == renameGeneration, saveConflict == nil else { return false }
+        let destination = selection
+        guard await flush(), generation == renameGeneration, destination == selection,
+            !Task.isCancelled, saveConflict == nil
+        else { return false }
         cancelSearch()
         let original = editorStamp
         let repository = repository
@@ -357,8 +387,11 @@ final class NotesStore {
     ) async -> Bool {
         guard id != activeID else { return true }
         let generation = renameGeneration
-        guard id != renamingID, await flush(), saveConflict == nil else { return false }
-        guard permitsApply(), generation == renameGeneration else { return false }
+        let destination = selection
+        guard id != renamingID, !Task.isCancelled, await flush(), saveConflict == nil else { return false }
+        guard permitsApply(), generation == renameGeneration, destination == selection,
+            !Task.isCancelled, !isDirty
+        else { return false }
         cancelSearch()
         let original = editorStamp
         let repository = repository
@@ -422,6 +455,7 @@ final class NotesStore {
         switch result {
         case .success(let payload):
             if let refreshed = payload.1 { summaries = refreshed }
+            if pendingCreation?.id == id { pendingCreation = nil }
             if id == activeID {
                 activeID = payload.0
                 saveSelection(payload.0)
@@ -488,6 +522,7 @@ final class NotesStore {
         switch result {
         case .success(let payload):
             cancelSearch()
+            if pendingCreation?.id == id { pendingCreation = nil }
             // An empty collection is a legal resting state; only creating brings a note back.
             if replacesActive {
                 guard original == editorStamp else {
@@ -663,6 +698,7 @@ final class NotesStore {
         revision: NoteRevision?,
         summaries: [NoteSummary]
     ) {
+        pendingCreation = nil
         self.summaries = summaries
         activeID = document?.id
         source = document?.source ?? ""

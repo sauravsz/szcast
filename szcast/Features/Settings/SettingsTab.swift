@@ -1,8 +1,9 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
-        clipboard, snippets, fileSearch, widgets, windowManagement, displayTweaks, cleanKeyboard, notes, calendar, emoji,
+        clipboard, snippets, fileSearch, widgets, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
+        notes, calendar, emoji,
         dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp,
-        duckDuckGoEmail, keesz, bitwarden, stats, systemsReader, extendedFeatures
+        duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
 
@@ -36,6 +37,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .widgets: "widgets"
         case .windowManagement: "window-management"
         case .displayTweaks: "display-tweaks"
+        case .eyeBreaks: "eye-breaks"
         case .notes: "notes"
         case .calendar: "calendar"
         case .emoji: "emoji"
@@ -51,6 +53,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .totp: "totp"
         case .duckDuckGoEmail: "duckduckgo-email"
         case .cleanKeyboard: "clean-keyboard"
+        case .autofill: "autofill"
         case .keesz: "keesz"
         case .bitwarden: "bitwarden"
         case .stats: "stats"
@@ -80,6 +83,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .snippets: return String(localized: "Snippets")
         case .windowManagement: return String(localized: "Window Management")
         case .displayTweaks: return String(localized: "Display Tweaks")
+        case .eyeBreaks: return String(localized: "Eye Breaks")
         case .cleanKeyboard: return String(localized: "Clean Keyboard")
         case .clipboard: return String(localized: "Clipboard")
         case .emoji: return String(localized: "Emoji & Symbols")
@@ -90,6 +94,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .about: return String(localized: "About")
         case .totp: return String(localized: "TOTP")
         case .duckDuckGoEmail: return String(localized: "DuckDuckGo Email")
+        case .autofill: return String(localized: "Autofill")
         case .keesz: return String(localized: "KeeSZ")
         case .bitwarden: return String(localized: "Bitwarden")
         case .stats: return String(localized: "System Stats")
@@ -119,6 +124,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .snippets: return "curlybraces"
         case .windowManagement: return "macwindow"
         case .displayTweaks: return "sun.max"
+        case .eyeBreaks: return "eye"
         case .cleanKeyboard: return "keyboard"
         case .clipboard: return "doc.on.clipboard"
         case .emoji: return "face.smiling"
@@ -129,6 +135,7 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .about: return "info.circle"
         case .totp: return "key.fill"
         case .duckDuckGoEmail: return "envelope.badge.shield.half.filled"
+        case .autofill: return "lock.shield"
         case .keesz: return "lock.fill"
         case .bitwarden: return "shield.lefthalf.filled"
         case .stats: return "gauge.with.needle"
@@ -179,8 +186,10 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .calendar,
                 .cleanKeyboard,
                 .displayTweaks,
+                .eyeBreaks,
                 .duckDuckGoEmail,
                 .totp,
+                .autofill,
                 .keesz,
                 .bitwarden,
                 .stats,

@@ -98,46 +98,102 @@ struct DictationVoiceProfile: Codable, Sendable, Equatable {
     var generationSource: DictationVoiceGenerationSource
 }
 
-enum DictationVoiceMilestones {
-    static let unlockWords = 150
-    static let stableWords = 500
-    static let hysteresisMargin = 0.15
-    private static let steppedThresholds = [150, 500, 1_500, 3_000, 6_000, 10_000]
+enum DictationVoiceTrait: Int, CaseIterable, Sendable {
+    case archetype = 1
+    case catchphrase
+    case vocabulary
+    case corrections
+    case peakActivity
+    case topics
 
-    static func isEarlyRead(totalWords: Int) -> Bool {
-        totalWords >= unlockWords && totalWords < stableWords
+    var threshold: Int { rawValue * DictationVoiceMilestones.unlockWords }
+
+    var title: String {
+        switch self {
+        case .archetype: String(localized: "Speaking style")
+        case .catchphrase: String(localized: "Catchphrase")
+        case .vocabulary: String(localized: "Most used word")
+        case .corrections: String(localized: "Most corrected word")
+        case .peakActivity: String(localized: "Peak time and app")
+        case .topics: String(localized: "Recurring topics")
+        }
     }
+
+    static func next(after words: Int) -> Self? {
+        allCases.first { words < $0.threshold }
+    }
+}
+
+extension DictationVoiceProfile {
+    /// Both the live profile and its share image use this projection. Generated prose
+    /// can mention several signals at once, so keep it out until the final reveal.
+    func revealed(at words: Int) -> Self? {
+        guard words >= DictationVoiceTrait.archetype.threshold else { return nil }
+        var result = self
+        if words < DictationVoiceTrait.catchphrase.threshold {
+            result.catchphrase = nil
+            result.catchphraseCount = 0
+        }
+        if words < DictationVoiceTrait.vocabulary.threshold {
+            result.mostUsedWord = nil
+            result.mostUsedWordCount = 0
+        }
+        if words < DictationVoiceTrait.corrections.threshold {
+            result.mostCorrectedWord = nil
+            result.mostCorrectedFrom = nil
+            result.mostCorrectedCount = 0
+        }
+        if words < DictationVoiceTrait.peakActivity.threshold {
+            result.peakTimeTitle = ""
+            result.peakAppName = nil
+            result.peakAppBundleID = nil
+        }
+        if words < DictationVoiceTrait.topics.threshold {
+            result.topicPhrases = []
+            result.peakPlaceBlurb = ""
+            result.profileBlurb = archetype.summary
+        }
+        return result
+    }
+}
+
+private extension DictationVoiceArchetype {
+    var summary: String {
+        switch self {
+        case .taskJuggler: String(localized: "You move between tasks in short bursts of dictation.")
+        case .architect: String(localized: "You use dictation to work through technical ideas.")
+        case .rewriteSpecialist: String(localized: "You refine your wording as you go.")
+        case .ideaMachine: String(localized: "You capture ideas in quick, frequent takes.")
+        case .wordsmith: String(localized: "You tend to develop a thought in one long take.")
+        case .speedDemon: String(localized: "You speak at a brisk pace.")
+        case .nightOwl: String(localized: "You tend to dictate later in the day.")
+        case .earlyBird: String(localized: "You tend to dictate early in the day.")
+        }
+    }
+}
+
+enum DictationVoiceMilestones {
+    static let unlockWords = 5_000
+    static let stableWords = 500  // Analyzer hysteresis, independent of profile visibility.
+    static let hysteresisMargin = 0.15
 
     static func nextTarget(afterWords totalWords: Int) -> Int {
-        for threshold in steppedThresholds where threshold > totalWords {
-            return threshold
-        }
-        let beyond = max(0, totalWords - 10_000)
-        let stepCount = (beyond / 10_000) + 1
-        return 10_000 + stepCount * 10_000
-    }
-
-    static func previousFloor(forTarget target: Int) -> Int {
-        if target <= unlockWords { return 0 }
-        if let idx = steppedThresholds.firstIndex(of: target), idx > 0 {
-            return steppedThresholds[idx - 1]
-        }
-        if target > 10_000 {
-            return max(10_000, target - 10_000)
-        }
-        return unlockWords
+        let words = max(0, totalWords)
+        let remaining = unlockWords - words % unlockWords
+        return words + min(remaining, Int.max - words)
     }
 
     static func progressFraction(totalWords: Int, nextTarget: Int) -> Double {
-        let floor = previousFloor(forTarget: nextTarget)
-        let span = max(1, nextTarget - floor)
-        let covered = max(0, totalWords - floor)
-        return min(1.0, max(0.02, Double(covered) / Double(span)))
+        let floor = max(0, nextTarget - unlockWords)
+        return min(1, Double(max(0, max(0, totalWords) - floor)) / Double(unlockWords))
     }
 
     static func shouldRefresh(totalWords: Int, existingProfile: DictationVoiceProfile?) -> Bool {
         guard totalWords >= unlockWords else { return false }
         guard let existingProfile else { return true }
-        return totalWords >= existingProfile.nextMilestoneWords
+        // Older profiles persisted a different schedule. Migrate once, without losing history.
+        let target = nextTarget(afterWords: existingProfile.wordsAtGeneration)
+        return existingProfile.wordsAtGeneration < unlockWords
+            || existingProfile.nextMilestoneWords != target || totalWords >= target
     }
 }

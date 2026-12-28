@@ -189,7 +189,7 @@ struct KeeSZScreen: PaletteScreen {
     }
 
     var hidesSearchField: Bool {
-        service.isFormActive
+        service.isFormActive || (service.autofillPicker != nil && service.resumedEntry != nil)
     }
 
     var actsWithoutRows: Bool {
@@ -210,6 +210,13 @@ struct KeeSZScreen: PaletteScreen {
     }
 
     var primaryActionTitle: String {
+        if service.isPickingLogin {
+            let items = filteredItems
+            if items.indices.contains(vm.selection), !service.shouldFill(items[vm.selection]) {
+                return String(localized: "Open Account")
+            }
+            return String(localized: "Autofill Login")
+        }
         if service.resumedEntry != nil {
             return String(localized: "Copy Password")
         }
@@ -217,16 +224,37 @@ struct KeeSZScreen: PaletteScreen {
     }
 
     func hasActions(at selection: Int) -> Bool {
-        guard service.isConfigured, service.isUnlocked, !service.isFormActive else { return false }
+        guard service.isConfigured, service.isUnlocked, !service.isFormActive,
+              !service.isPickingLogin else { return false }
         return service.resumedEntry != nil || filteredItems.indices.contains(selection)
     }
 
     func actions(at selection: Int) -> PopoverMenuContent? {
-        guard service.isConfigured, service.isUnlocked, !service.isFormActive else { return nil }
+        guard service.isConfigured, service.isUnlocked, !service.isFormActive,
+              !service.isPickingLogin else { return nil }
         let entry = Self.activeEntry(service: service, query: vm.query, selection: selection)
         guard let entry else { return nil }
 
         var menuItems: [PopoverMenuItem] = []
+        if let id = entry.uuid, !entry.isInRecycleBin, !entry.password.isEmpty,
+           !service.isSaving, !service.isLoading, !service.shouldFill(entry),
+           let action = core.autofillCoordinator.addSiteAction(for: .keesz, edit: {
+               [weak service, modified = entry.lastModificationTime] site in
+               service?.editAddingSite(site, id: id, modified: modified)
+           }) {
+            menuItems.append(action)
+        }
+        if !entry.isInRecycleBin && !entry.password.isEmpty {
+            menuItems.append(
+                PopoverMenuItem(
+                    title: String(localized: "Autofill Login"),
+                    systemImage: "rectangle.and.pencil.and.ellipsis",
+                    shortcut: "⌘F"
+                ) {
+                    service.requestAutofill(for: entry)
+                }
+            )
+        }
         if service.resumedEntry == nil {
             menuItems.append(
                 PopoverMenuItem(
@@ -340,20 +368,8 @@ struct KeeSZScreen: PaletteScreen {
         return PopoverMenuContent(header: entry.title, items: menuItems)
     }
 
-    static func filteredEntries(service: KeeSZService, query rawQuery: String) -> [KeeSZEntry] {
-        let base = service.entries(matchingFilter: service.activeFilter)
-        let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if query.isEmpty {
-            return base
-        }
-        return base.filter { entry in
-            entry.title.localizedCaseInsensitiveContains(query)
-                || entry.path.localizedCaseInsensitiveContains(query)
-                || (entry.group?.localizedCaseInsensitiveContains(query) ?? false)
-                || entry.username.localizedCaseInsensitiveContains(query)
-                || entry.url.localizedCaseInsensitiveContains(query)
-                || entry.tags.contains { $0.localizedCaseInsensitiveContains(query) }
-        }
+    static func filteredEntries(service: KeeSZService, query: String) -> [KeeSZEntry] {
+        service.searchResults(query: query)
     }
 
     static func activeEntry(service: KeeSZService, query: String, selection: Int) -> KeeSZEntry? {
@@ -361,7 +377,9 @@ struct KeeSZScreen: PaletteScreen {
             return resumed
         }
         let items = filteredEntries(service: service, query: query)
-        guard !items.isEmpty else { return service.selectedEntry }
+        guard !items.isEmpty else {
+            return service.autofillPicker == nil ? service.selectedEntry : nil
+        }
         let clamped = min(max(selection, 0), items.count - 1)
         return items[clamped]
     }
@@ -386,6 +404,12 @@ struct KeeSZScreen: PaletteScreen {
 
     func activate(at selection: Int) {
         if service.isFormActive { return }
+        if service.isPickingLogin {
+            let items = filteredItems
+            guard items.indices.contains(selection) else { return }
+            service.activateSuggestion(items[selection])
+            return
+        }
         if let resumed = service.resumedEntry {
             service.handleShortcutCopyPassword(entry: resumed)
             return
@@ -399,7 +423,7 @@ struct KeeSZScreen: PaletteScreen {
     }
 
     func secondary(at selection: Int) -> Bool {
-        if service.isFormActive { return false }
+        if service.isFormActive || service.autofillPicker != nil { return false }
         if let resumed = service.resumedEntry {
             service.handleShortcutCopyUsername(entry: resumed)
             return true
@@ -429,6 +453,13 @@ struct KeeSZScreen: PaletteScreen {
                     KeeSZUnlockView(service: service, core: core)
                 } else if let draft = service.editorDraft {
                     VaultEntryEditorView(draft: draft, service: service)
+                } else if let picker = service.autofillPicker, service.isPickingLogin {
+                    KeeSZSuggestionList(service: service, picker: picker, entries: filteredItems, vm: vm) {
+                        core.autofillCoordinator.closePicker()
+                        service.activeFilter = .all
+                        vm.query = ""
+                        vm.selection = 0
+                    }
                 } else if let resumed = service.resumedEntry {
                     KeeSZEntryDetailView(entry: resumed, service: service)
                 } else {
@@ -445,6 +476,110 @@ struct KeeSZScreen: PaletteScreen {
         }
         .task {
             await service.ensureUnlockedIfPossible()
+        }
+        .onDisappear {
+            if vm.mode != .keesz { core.autofillCoordinator.closePicker() }
+        }
+    }
+}
+
+private struct KeeSZSuggestionList: View {
+    let service: KeeSZService
+    let picker: AutofillPicker
+    let entries: [KeeSZEntry]
+    @Bindable var vm: PaletteState
+    let showAll: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.shield")
+                    .foregroundStyle(VaultPalette.amber)
+                    .accessibilityHidden(true)
+                if case .matches(let destination) = picker {
+                    Text(verbatim: destination.label)
+                        .font(.headline)
+                        .foregroundStyle(VaultPalette.strongWhite)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(destination.label)
+                } else {
+                    Text("Autofill Login")
+                        .font(.headline)
+                        .foregroundStyle(VaultPalette.strongWhite)
+                }
+                Spacer()
+                if AutofillPicker.isSearching(vm.query) {
+                    Text("All Logins").font(.subheadline).foregroundStyle(VaultPalette.silver)
+                } else {
+                    Button("Show All Logins", action: showAll)
+                        .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+                }
+            }
+            Rectangle().fill(VaultPalette.hairline).frame(height: 1)
+            let searching = AutofillPicker.isSearching(vm.query)
+            switch picker {
+            case .resolving where !searching:
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .unavailable where !searching:
+                ContentUnavailableView {
+                    Label("Couldn’t verify the active site", systemImage: "globe")
+                } description: {
+                    Text("Open an HTTPS login page and allow Accessibility access for szcast.")
+                }
+                .foregroundStyle(VaultPalette.silver)
+            default:
+                if entries.isEmpty {
+                    ContentUnavailableView {
+                        Label("No matching logins", systemImage: "key")
+                    } description: {
+                        if !searching {
+                            Text("Type to search all logins.")
+                        } else {
+                            Text("Try a different search.")
+                        }
+                    }
+                    .foregroundStyle(VaultPalette.silver)
+                } else {
+                    matches
+                }
+            }
+        }
+        .padding(16)
+    }
+
+    private var matches: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
+                        VaultEntryRow(
+                            entry: entry,
+                            isSelected: vm.selection == index,
+                            siteMatch: AutofillPicker.isSearching(vm.query) && service.shouldFill(entry),
+                            onSelect: {
+                                vm.selection = index
+                                service.selectedEntry = entry
+                            },
+                            onOpen: {
+                                vm.selection = index
+                                service.activateSuggestion(entry)
+                            }
+                        )
+                        .id(entry.id)
+                    }
+                }
+            }
+            .onChange(of: vm.query) { _, _ in
+                vm.selection = 0
+                if let first = entries.first { proxy.scrollTo(first.id, anchor: .top) }
+            }
+            .onChange(of: vm.selection) { _, index in
+                guard entries.indices.contains(index) else { return }
+                proxy.scrollTo(entries[index].id)
+            }
         }
     }
 }
@@ -1265,6 +1400,7 @@ private struct KeeSZEntryListView: View {
 private struct VaultEntryRow: View {
     let entry: KeeSZEntry
     let isSelected: Bool
+    var siteMatch = false
     let onSelect: () -> Void
     let onOpen: () -> Void
 
@@ -1309,6 +1445,12 @@ private struct VaultEntryRow: View {
 
             Spacer(minLength: 4)
 
+            if siteMatch {
+                Image(systemName: "checkmark.shield")
+                    .foregroundStyle(VaultPalette.amber)
+                    .accessibilityLabel("Autofill Login")
+                    .help("Autofill Login")
+            }
             if entry.totpConfig != nil {
                 Text("2FA")
                     .font(.system(size: 9, weight: .bold))
@@ -1494,6 +1636,21 @@ private struct VaultItemInspector: View {
 
     private var actionPillRow: some View {
         HStack(spacing: 8) {
+            if !displayedEntry.isInRecycleBin && !displayedEntry.password.isEmpty {
+                Button {
+                    service.requestAutofill(for: displayedEntry)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "rectangle.and.pencil.and.ellipsis")
+                        Text(String(localized: "Autofill Login"))
+                        Text("⌘F")
+                            .font(.caption2.weight(.semibold).monospaced())
+                            .opacity(0.85)
+                    }
+                }
+                .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+            }
+
             Button {
                 service.handleShortcutCopyPassword(entry: displayedEntry)
             } label: {

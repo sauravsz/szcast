@@ -17,6 +17,18 @@ Press **⌘ Space** to open apps, find files, paste something you copied earlier
 - **Passwords & privacy:** Connect Bitwarden or your own Vaultwarden server, open KeePass vaults in KeeSZ with Touch ID unlock, keep offline two-factor codes (**Hyper+T**) with QR scanning, and create disposable `@duck.com` email aliases.
 - **Mac tools & extensions:** Snap windows into place or rooms, adjust brightness and warmth per monitor, copy text or QR codes from your screen (**⌥⇧2**), lock keys while cleaning your keyboard, check live system stats, run Raycast Store extensions, and pick from six adaptive themes.
 
+## Autofill and privacy
+
+For Bitwarden, choose **US**, **EU**, or **Self-hosted** and sign in right in **Settings → Bitwarden** or in the **Bitwarden** launcher screen, including any two-step verification. For self-hosted servers, **Test** checks connectivity, not your password.
+
+Choose Bitwarden or KeeSZ in **Settings → Autofill**. Focus the login form, press **⌘⇧L**, select a matching login, and press **Return** to fill it immediately. Type to search all logins in the selected vault. Current-site matches come first. Return opens other logins without filling. To link one, use **⌘K → Add Current Site to Login**, review the HTTPS address, and save. Clear the search to return to site suggestions. Autofill never submits the form. Vault unlock and item-specific authentication still apply.
+
+Autofill requires macOS Accessibility access and writable login fields. Save the exact HTTPS origin or `macosapp://com.example.App` for a signed Mac app. Mismatched destinations and ambiguous forms are refused.
+
+Usernames and passwords go directly into the form. After a successful fill, an available one-time code is copied locally for the next screen. The copy is marked as sensitive and transient so szcast skips it in clipboard history. It clears after 30 seconds or when szcast quits, unless you’ve copied something else.
+
+**Settings → General → Share daily usage count** is on by default. After a first-use notice and a five-minute delay, release builds send a random per-installation ID and app version on days the launcher, a command or Settings is used. The counter keeps rolling estimates for 30 UTC days, not IDs, URLs, logins, or command names. Vercel handles network metadata such as IP addresses. Turning this off cancels pending reports and clears the local ID.
+
 ## Quick Install
 
 Requires **macOS 26 or later**.

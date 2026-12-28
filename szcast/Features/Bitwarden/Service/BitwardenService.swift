@@ -18,12 +18,14 @@ final class BitwardenService {
     struct PendingReprompt: Equatable, Sendable {
         enum Action: Equatable, Sendable {
             case copyPassword
+            case autofill
             case copyTotp
             case copyCardNumber
             case copyCardCode
             case copyCustomField(Int)
             case revealSecrets
             case editItem
+            case addSite(String, String?)
         }
 
         let itemID: String
@@ -36,11 +38,22 @@ final class BitwardenService {
     var onShowError: ((String) -> Void)?
     var onConfirm: ((String, String, String) async -> Bool)?
     var onVaultLocked: (() -> Void)?
+    var onAutofill: ((String, String?, UUID) -> Void)?
 
     var resumedItem: BitwardenItem?
     var selectedItem: BitwardenItem?
     var items: [BitwardenItem] = []
     var filteredItems: [BitwardenItem] = []
+    private(set) var autofillPicker: AutofillPicker?
+
+    func setAutofillPicker(_ state: AutofillPicker?) {
+        guard state != autofillPicker else { return }
+        let finishingDetection = autofillPicker == .resolving && state != nil
+        autofillPicker = state
+        if !finishingDetection { resumedItem = nil }
+        selectedItem = nil
+        applyFilters()
+    }
     var folders: [BitwardenFolder] = []
     var collections: [BitwardenCollection] = []
     private(set) var organizationNames: [String: String] = [:]
@@ -110,6 +123,7 @@ final class BitwardenService {
     @ObservationIgnored private let deviceIDKey = "bitwarden.deviceIdentifier"
     @ObservationIgnored private let lastSyncDateKey = "bitwarden.lastSyncDate"
     @ObservationIgnored private let kdfConfigKey = "bitwarden.kdfConfig"
+    @ObservationIgnored private let twoFactorTokenOwnerKey = "bitwarden.twoFactorTokenOwner"
 
     @ObservationIgnored private let masterPasswordSecretAccount = "masterPassword"
     @ObservationIgnored private let apiClientIDSecretAccount = "apiClientId"
@@ -117,6 +131,15 @@ final class BitwardenService {
     @ObservationIgnored private let refreshTokenSecretAccount = "refreshToken"
     @ObservationIgnored private let twoFactorTokenSecretAccount = "twoFactorToken"
 
+    private struct PendingAuthContext {
+        let endpoints: BitwardenServerEndpoints
+        let email: String
+        let masterPassword: String
+        let kdfConfig: BitwardenKdfConfig
+        let derived: DerivedKeyMaterial
+    }
+
+    @ObservationIgnored private var pendingAuthContext: PendingAuthContext?
     @ObservationIgnored private var stretchedMasterKey: BitwardenCrypto.SymmetricKeyPair?
     @ObservationIgnored private var userKeys: BitwardenCrypto.SymmetricKeyPair?
     @ObservationIgnored private var organizationKeys: [String: BitwardenCrypto.SymmetricKeyPair] = [:]
@@ -157,7 +180,11 @@ final class BitwardenService {
             return BitwardenServerPreset(rawValue: raw) ?? .us
         }
         set {
-            if newValue != serverPreset && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
+            if newValue != serverPreset {
+                pendingTwoFactor = nil
+                pendingAuthContext = nil
+                if isUnlocked || isLoading || isAuthenticatingTouchID { lockVault() }
+            }
             withMutation(keyPath: \.serverPreset) {
                 defaults.set(newValue.rawValue, forKey: serverPresetKey)
             }
@@ -170,7 +197,13 @@ final class BitwardenService {
             return defaults.string(forKey: customServerURLKey) ?? ""
         }
         set {
-            if newValue != customServerURL && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
+            let trimmedNew = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmedOld = customServerURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedNew != trimmedOld {
+                pendingTwoFactor = nil
+                pendingAuthContext = nil
+                if isUnlocked || isLoading || isAuthenticatingTouchID { lockVault() }
+            }
             withMutation(keyPath: \.customServerURL) {
                 defaults.set(newValue, forKey: customServerURLKey)
             }
@@ -184,7 +217,11 @@ final class BitwardenService {
             return BitwardenAuthMethod(rawValue: raw) ?? .password
         }
         set {
-            if newValue != authMethod && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
+            if newValue != authMethod {
+                pendingTwoFactor = nil
+                pendingAuthContext = nil
+                if isUnlocked || isLoading || isAuthenticatingTouchID { lockVault() }
+            }
             withMutation(keyPath: \.authMethod) {
                 defaults.set(newValue.rawValue, forKey: authMethodKey)
             }
@@ -197,7 +234,13 @@ final class BitwardenService {
             return defaults.string(forKey: emailKey) ?? ""
         }
         set {
-            if newValue != email && (isUnlocked || isLoading || isAuthenticatingTouchID) { lockVault() }
+            let normalizedNew = newValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let normalizedOld = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if normalizedNew != normalizedOld {
+                pendingTwoFactor = nil
+                pendingAuthContext = nil
+                if isUnlocked || isLoading || isAuthenticatingTouchID { lockVault() }
+            }
             withMutation(keyPath: \.email) {
                 defaults.set(newValue, forKey: emailKey)
             }
@@ -280,6 +323,14 @@ final class BitwardenService {
         serverPreset.endpoints(customBaseURL: customServerURL)
     }
 
+    var activeServerLabel: String {
+        switch serverPreset {
+        case .us: "bitwarden.com"
+        case .eu: "bitwarden.eu"
+        case .custom: resolvedEndpoints?.hostLabel ?? String(localized: "Self-hosted")
+        }
+    }
+
     var activeItemsCount: Int {
         items.filter { !$0.isInTrash }.count
     }
@@ -359,7 +410,7 @@ final class BitwardenService {
             return
         }
         resetAutoLockTimer()
-        if resumeOnReopen, let current = selectedItem {
+        if autofillPicker == nil, resumeOnReopen, let current = selectedItem {
             resumedItem = current
         } else {
             resumedItem = nil
@@ -370,8 +421,19 @@ final class BitwardenService {
         resumedItem = nil
     }
 
+    func cancelTwoFactor() {
+        pendingTwoFactor = nil
+        pendingAuthContext = nil
+        errorMessage = nil
+    }
+
     func lockVault() {
         session.invalidate()
+        accessToken = nil
+        accessTokenExpiresAt = nil
+        pendingTwoFactor = nil
+        pendingAuthContext = nil
+        autofillPicker = nil
         needsRefresh = false
         renamingFolder = nil
         organizationNames = [:]
@@ -403,15 +465,13 @@ final class BitwardenService {
 
     func signOut() {
         lockVault()
-        accessToken = nil
-        accessTokenExpiresAt = nil
-        pendingTwoFactor = nil
         cache.clear()
         hasCachedOfflineVault = false
         clearSavedMasterPassword()
         clearSavedAPIKeyCredentials()
         try? secretStore.removeSecret(for: refreshTokenSecretAccount)
         try? secretStore.removeSecret(for: twoFactorTokenSecretAccount)
+        defaults.removeObject(forKey: twoFactorTokenOwnerKey)
         lastSyncDate = nil
     }
 
@@ -488,12 +548,23 @@ final class BitwardenService {
         let ticket = session.generation
         errorMessage = nil
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !masterPassword.isEmpty, !cleanEmail.isEmpty else {
-            errorMessage = BitwardenError.missingCredentials.errorDescription
-            return false
-        }
         guard let endpoints = resolvedEndpoints else {
             errorMessage = BitwardenError.invalidServerURL.errorDescription
+            return false
+        }
+        let cachedAuth: PendingAuthContext? = {
+            guard let ctx = pendingAuthContext,
+                  pendingTwoFactor != nil,
+                  authMethod == .password,
+                  ctx.endpoints == endpoints,
+                  ctx.email.caseInsensitiveCompare(cleanEmail) == .orderedSame,
+                  masterPassword.isEmpty || ctx.masterPassword == masterPassword
+            else { return nil }
+            return ctx
+        }()
+        let effectivePassword = masterPassword.isEmpty ? (cachedAuth?.masterPassword ?? "") : masterPassword
+        guard !effectivePassword.isEmpty, !cleanEmail.isEmpty else {
+            errorMessage = BitwardenError.missingCredentials.errorDescription
             return false
         }
 
@@ -507,32 +578,51 @@ final class BitwardenService {
             try? saveAPIKeyCredentials(clientID: id, clientSecret: secret)
         }
 
+        let owner = twoFactorTokenOwner(endpoints: endpoints, email: cleanEmail)
+        var usedSavedTwoFactor = false
+        var passwordKdfConfig: BitwardenKdfConfig?
+        var passwordDerived: DerivedKeyMaterial?
+        let activeProvider = twoFactorProvider ?? selectedTwoFactorProvider
+        let sanitizedTwoFactorCode: String? = twoFactorCode.flatMap { raw in
+            let cleaned = activeProvider.sanitizeCode(raw)
+            return cleaned.isEmpty ? nil : cleaned
+        }
+
         do {
             let kdfConfig: BitwardenKdfConfig
             let authResponse: BitwardenAPIClient.AuthResponse
+            let derived: DerivedKeyMaterial
 
             switch authMethod {
             case .password:
-                kdfConfig = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
-                guard session.accepts(ticket) else { return false }
-                saveCachedKdfConfig(kdfConfig)
-                let derived = try await Self.deriveKeysDetached(
-                    password: masterPassword, email: cleanEmail, kdf: kdfConfig)
-                guard session.accepts(ticket) else { return false }
-                let savedTwoFactor = (twoFactorCode == nil)
+                // Reuse derived key material while answering a 2FA challenge so retries feel instant.
+                if let cachedAuth {
+                    kdfConfig = cachedAuth.kdfConfig
+                    derived = cachedAuth.derived
+                } else {
+                    kdfConfig = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
+                    guard session.accepts(ticket) else { return false }
+                    derived = try await Self.deriveKeysDetached(
+                        password: effectivePassword, email: cleanEmail, kdf: kdfConfig)
+                    guard session.accepts(ticket) else { return false }
+                }
+                passwordKdfConfig = kdfConfig
+                passwordDerived = derived
+                let savedOwner = defaults.string(forKey: twoFactorTokenOwnerKey)
+                let savedTwoFactor: String? = (sanitizedTwoFactorCode == nil && (savedOwner == nil || savedOwner == owner))
                     ? (try? secretStore.secret(for: twoFactorTokenSecretAccount))
                     : nil
+                usedSavedTwoFactor = !(savedTwoFactor ?? "").isEmpty
                 authResponse = try await apiClient.loginWithPassword(
                     email: cleanEmail,
                     masterPasswordHash: derived.passwordHash,
-                    twoFactorCode: twoFactorCode,
-                    twoFactorProvider: twoFactorProvider,
+                    twoFactorCode: sanitizedTwoFactorCode,
+                    twoFactorProvider: activeProvider,
                     rememberTwoFactor: rememberTwoFactor,
                     rememberedTwoFactorToken: savedTwoFactor,
                     deviceIdentifier: persistentDeviceID(),
                     endpoints: endpoints)
                 guard session.accepts(ticket) else { return false }
-                self.stretchedMasterKey = derived.stretchedKey
 
             case .apiKey:
                 let stored = loadSavedAPIKeyCredentials()
@@ -555,47 +645,48 @@ final class BitwardenService {
                 if let respKdf = authResponse.kdf {
                     kdfConfig = respKdf
                 } else {
-                    kdfConfig = (try? await apiClient.prelogin(email: cleanEmail, endpoints: endpoints))
-                        ?? loadCachedKdfConfig()
+                    kdfConfig = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
                 }
                 guard session.accepts(ticket) else { return false }
-                saveCachedKdfConfig(kdfConfig)
-                let derived = try await Self.deriveKeysDetached(
-                    password: masterPassword, email: cleanEmail, kdf: kdfConfig)
+                derived = try await Self.deriveKeysDetached(
+                    password: effectivePassword, email: cleanEmail, kdf: kdfConfig)
                 guard session.accepts(ticket) else { return false }
-                self.stretchedMasterKey = derived.stretchedKey
             }
 
-            self.accessToken = authResponse.accessToken
-            self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, authResponse.expiresIn - 30))
+            let syncData = try await apiClient.fetchSync(
+                accessToken: authResponse.accessToken, endpoints: endpoints)
+            guard session.accepts(ticket) else { return false }
+            let decoded = try await Self.decodeSyncDetached(
+                data: syncData, stretchedMasterKey: derived.stretchedKey)
+            guard session.accepts(ticket) else { return false }
+
+            // A server probe or failed sign-in must not replace a working offline configuration.
+            self.stretchedMasterKey = derived.stretchedKey
+            installAccessToken(authResponse)
             if let refresh = authResponse.refreshToken, !refresh.isEmpty {
                 try? secretStore.setSecret(refresh, for: refreshTokenSecretAccount)
             }
             if let twoFactorToken = authResponse.twoFactorToken, !twoFactorToken.isEmpty {
                 try? secretStore.setSecret(twoFactorToken, for: twoFactorTokenSecretAccount)
+                defaults.set(owner, forKey: twoFactorTokenOwnerKey)
             }
             self.pendingTwoFactor = nil
-
-            let syncData = try await apiClient.fetchSync(
-                accessToken: authResponse.accessToken, endpoints: endpoints)
-            guard session.accepts(ticket) else { return false }
-            guard let stretched = self.stretchedMasterKey else {
-                throw BitwardenError.cryptoFailed("Missing stretched master key.")
+            self.pendingAuthContext = nil
+            do {
+                try cache.save(syncData: syncData)
+                saveCachedKdfConfig(kdfConfig)
+            } catch {
+                logger.debug("Bitwarden offline cache could not be updated.")
             }
 
-            let decoded = try await Self.decodeSyncDetached(
-                data: syncData, stretchedMasterKey: stretched)
-            guard session.accepts(ticket) else { return false }
-            try? cache.save(syncData: syncData)
-
             if touchIDEnabled {
-                try? secretStore.setSecret(masterPassword, for: masterPasswordSecretAccount)
+                try? secretStore.setSecret(effectivePassword, for: masterPasswordSecretAccount)
                 hasStoredPassword = true
             }
 
             applyDecodedSync(
                 decoded,
-                masterPassword: masterPassword,
+                masterPassword: effectivePassword,
                 isOffline: false)
             lastSyncDate = Date()
             return true
@@ -603,21 +694,26 @@ final class BitwardenService {
             guard session.accepts(ticket) else { return false }
             switch bwErr {
             case .twoFactorRequired(let challenge):
-                if twoFactorCode == nil {
+                if usedSavedTwoFactor {
                     try? secretStore.removeSecret(for: twoFactorTokenSecretAccount)
+                    defaults.removeObject(forKey: twoFactorTokenOwnerKey)
+                }
+                if let passwordKdfConfig, let passwordDerived {
+                    pendingAuthContext = PendingAuthContext(
+                        endpoints: endpoints,
+                        email: cleanEmail,
+                        masterPassword: effectivePassword,
+                        kdfConfig: passwordKdfConfig,
+                        derived: passwordDerived)
                 }
                 pendingTwoFactor = challenge
-                selectedTwoFactorProvider = challenge.selectedProvider
-                errorMessage = bwErr.errorDescription
-                return false
-            case .invalidMasterPassword:
-                errorMessage = bwErr.errorDescription
+                if sanitizedTwoFactorCode == nil || !challenge.providers.contains(selectedTwoFactorProvider) {
+                    selectedTwoFactorProvider = challenge.selectedProvider
+                }
+                // Moving from password to 2FA is step 2, not a sign-in error.
+                errorMessage = sanitizedTwoFactorCode == nil ? nil : bwErr.errorDescription
                 return false
             default:
-                if cache.hasCache, await unlockFromOfflineCache(masterPassword: masterPassword) {
-                    return true
-                }
-                guard session.accepts(ticket) else { return false }
                 errorMessage = bwErr.errorDescription
                 return false
             }
@@ -625,12 +721,12 @@ final class BitwardenService {
             guard session.accepts(ticket) else { return false }
             if Self.isNetworkUnavailableError(error),
                cache.hasCache,
-               await unlockFromOfflineCache(masterPassword: masterPassword)
+               await unlockFromOfflineCache(masterPassword: effectivePassword)
             {
                 return true
             }
             guard session.accepts(ticket) else { return false }
-            errorMessage = error.localizedDescription
+            errorMessage = Self.friendlyNetworkMessage(for: error, serverLabel: endpoints.hostLabel)
             return false
         }
     }
@@ -712,11 +808,15 @@ final class BitwardenService {
         } catch {
             guard session.accepts(ticket) else { return false }
             needsRefresh = true
+            if let failure = error as? BitwardenError, failure == .sessionExpired {
+                accessToken = nil
+                accessTokenExpiresAt = nil
+            }
             if !silent {
                 errorMessage = error.localizedDescription
                 onShowError?(error.localizedDescription)
             }
-            logger.debug("Bitwarden sync failed: \(error.localizedDescription)")
+            logger.debug("Bitwarden sync failed.")
             return false
         }
     }
@@ -731,10 +831,16 @@ final class BitwardenService {
         }
         do {
             let config = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
-            saveCachedKdfConfig(config)
+            guard !Task.isCancelled, resolvedEndpoints == endpoints,
+                  email.trimmingCharacters(in: .whitespacesAndNewlines) == cleanEmail else {
+                return .failure(CancellationError())
+            }
             return .success(config)
+        } catch let bwError as BitwardenError {
+            return .failure(bwError)
         } catch {
-            return .failure(error)
+            return .failure(BitwardenError.serverError(
+                Self.friendlyNetworkMessage(for: error, serverLabel: endpoints.hostLabel)))
         }
     }
 
@@ -823,6 +929,8 @@ final class BitwardenService {
         switch action {
         case .revealSecrets:
             revealedItemIDs.insert(item.id)
+        case .autofill:
+            requestAutofill(for: item)
         case .copyPassword:
             if resumeOnReopen { resumedItem = item }
             copySecretToPasteboard(item.password, label: String(localized: "Password"))
@@ -842,6 +950,8 @@ final class BitwardenService {
             }
         case .editItem:
             openEditor(for: item, bypassReprompt: true)
+        case .addSite(let site, let revision):
+            editAddingSite(site, id: item.id, revision: revision)
         }
     }
 
@@ -861,6 +971,78 @@ final class BitwardenService {
         recordActivity()
         onHidePalette?()
         onShowMessage?(String(localized: "Copied username"))
+    }
+
+    var isPickingLogin: Bool { autofillPicker != nil && resumedItem == nil }
+
+    func shouldFill(_ item: BitwardenItem) -> Bool {
+        guard let destination = autofillPicker?.destination else { return false }
+        return matchesAutofill(item, at: destination)
+    }
+
+    func activateSuggestion(_ item: BitwardenItem) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isPickingLogin, isUnlocked, !isFormActive, pendingReprompt == nil,
+              let live = filteredItems.first(where: { $0.id == item.id }),
+              live.serverRevision == item.serverRevision, live.type == .login, !live.isInTrash else { return }
+        selectItem(live)
+        if shouldFill(live) {
+            requestAutofill(for: live)
+        } else {
+            resumedItem = live
+        }
+    }
+
+    func canAddSite(to item: BitwardenItem) -> Bool {
+        guard canWrite, item.type == .login, !item.isInTrash, !shouldFill(item),
+              let site = autofillPicker?.webOrigin else { return false }
+        // Never override a narrower or disabled match rule for an existing origin.
+        return !item.uris.contains { saved in
+            guard let url = URL(string: saved.uri.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
+            return AutofillDestination.origin(url) == site
+        }
+    }
+
+    func editAddingSite(_ site: String, id: String, revision: String?) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard !isFormActive, pendingReprompt == nil, autofillPicker?.webOrigin == site,
+              resumedItem?.id == id, let item = items.first(where: { $0.id == id }),
+              item.serverRevision == revision, canAddSite(to: item) else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(id) {
+            pendingReprompt = PendingReprompt(itemID: id, itemName: item.name, action: .addSite(site, revision))
+            return
+        }
+        openEditor(for: item)
+        guard var draft = editorDraft, draft.itemID == id else { return }
+        draft.urisText += (draft.urisText.isEmpty ? "" : "\n") + site
+        draft.uriMatches[site] = 1
+        editorDraft = draft
+    }
+
+    func requestAutofill(for item: BitwardenItem) {
+        enforceAutoLockDeadlineIfNeeded()
+        guard isUnlocked, !isFormActive, pendingReprompt == nil, current(item),
+              item.type == .login, !item.isInTrash, !item.password.isEmpty else { return }
+        if item.reprompt && !repromptAuthorizedIDs.contains(item.id) {
+            pendingReprompt = PendingReprompt(itemID: item.id, itemName: item.name, action: .autofill)
+            return
+        }
+        onAutofill?(item.id, item.serverRevision, session.generation)
+    }
+
+    func authorizedLogin(id: String, revision: String?, generation: UUID,
+                         destination: AutofillDestination) -> BitwardenItem? {
+        enforceAutoLockDeadlineIfNeeded()
+        guard session.accepts(generation), isUnlocked, !isFormActive, pendingReprompt == nil,
+              let item = items.first(where: { $0.id == id }), item.serverRevision == revision,
+              !item.reprompt || repromptAuthorizedIDs.contains(item.id),
+              matchesAutofill(item, at: destination) else { return nil }
+        return item
+    }
+
+    private func matchesAutofill(_ item: BitwardenItem, at destination: AutofillDestination) -> Bool {
+        !item.isInTrash && item.type == .login && !item.password.isEmpty
+            && item.uris.contains { destination.accepts($0.uri, match: $0.match) }
     }
 
     func copyPassword(for item: BitwardenItem) {
@@ -1339,6 +1521,9 @@ final class BitwardenService {
     private func applyFilters() {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         var list = items.filter { item in
+            if autofillPicker != nil {
+                return item.type == .login && !item.isInTrash
+            }
             switch activeFilter {
             case .all:
                 return !item.isInTrash
@@ -1371,8 +1556,11 @@ final class BitwardenService {
         }
 
         list.sort(by: order.precedes)
+        if let autofillPicker {
+            list = autofillPicker.results(list, query: query) { matchesAutofill($0, at: $1) }
+        }
         filteredItems = list
-        if let sel = selectedItem, let match = list.first(where: { $0.id == sel.id }) {
+        if autofillPicker == nil, let sel = selectedItem, let match = list.first(where: { $0.id == sel.id }) {
             selectedItem = match
         } else {
             selectedItem = list.first
@@ -1387,24 +1575,30 @@ final class BitwardenService {
         return userKeys
     }
 
+    private func installAccessToken(_ response: BitwardenAPIClient.AuthResponse) {
+        accessToken = response.accessToken
+        let lifetime = response.expiresIn
+        accessTokenExpiresAt = Date().addingTimeInterval(lifetime - min(30, lifetime / 2))
+    }
+
     private func ensureAccessToken(endpoints: BitwardenServerEndpoints) async throws -> String {
+        let ticket = session.generation
         if let token = accessToken, let exp = accessTokenExpiresAt, exp > Date() {
             return token
         }
 
-        if let refresh = try? secretStore.secret(for: refreshTokenSecretAccount), !refresh.isEmpty {
-            if let resp = try? await apiClient.refreshAccessToken(
-                refreshToken: refresh, endpoints: endpoints)
-            {
-                self.accessToken = resp.accessToken
-                self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, resp.expiresIn - 30))
-                if let nextRefresh = resp.refreshToken, !nextRefresh.isEmpty {
-                    try? secretStore.setSecret(nextRefresh, for: refreshTokenSecretAccount)
-                }
-                return resp.accessToken
+        if authMethod == .password,
+           let refresh = try? secretStore.secret(for: refreshTokenSecretAccount), !refresh.isEmpty {
+            let response = try await apiClient.refreshAccessToken(refreshToken: refresh, endpoints: endpoints)
+            guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
+            installAccessToken(response)
+            if let nextRefresh = response.refreshToken, !nextRefresh.isEmpty {
+                try? secretStore.setSecret(nextRefresh, for: refreshTokenSecretAccount)
             }
+            return response.accessToken
         }
 
+        guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
         if authMethod == .apiKey {
             let creds = loadSavedAPIKeyCredentials()
             if !creds.clientID.isEmpty, !creds.clientSecret.isEmpty {
@@ -1413,8 +1607,8 @@ final class BitwardenService {
                     clientSecret: creds.clientSecret,
                     deviceIdentifier: persistentDeviceID(),
                     endpoints: endpoints)
-                self.accessToken = resp.accessToken
-                self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, resp.expiresIn - 30))
+                guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
+                installAccessToken(resp)
                 return resp.accessToken
             }
         }
@@ -1422,14 +1616,16 @@ final class BitwardenService {
         if let pwd = sessionMasterPassword, !pwd.isEmpty, authMethod == .password {
             let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
             let kdf = try await apiClient.prelogin(email: cleanEmail, endpoints: endpoints)
+            guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
             let derived = try await Self.deriveKeysDetached(password: pwd, email: cleanEmail, kdf: kdf)
+            guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
             let resp = try await apiClient.loginWithPassword(
                 email: cleanEmail,
                 masterPasswordHash: derived.passwordHash,
                 deviceIdentifier: persistentDeviceID(),
                 endpoints: endpoints)
-            self.accessToken = resp.accessToken
-            self.accessTokenExpiresAt = Date().addingTimeInterval(max(60, resp.expiresIn - 30))
+            guard session.accepts(ticket) else { throw BitwardenError.sessionExpired }
+            installAccessToken(resp)
             if let nextRefresh = resp.refreshToken, !nextRefresh.isEmpty {
                 try? secretStore.setSecret(nextRefresh, for: refreshTokenSecretAccount)
             }
@@ -1619,6 +1815,36 @@ final class BitwardenService {
         try await Task.detached(priority: .userInitiated) {
             try BitwardenCipherCodec.decodeSync(data: data, stretchedMasterKey: stretchedMasterKey)
         }.value
+    }
+
+    private func twoFactorTokenOwner(endpoints: BitwardenServerEndpoints, email: String) -> String {
+        let base = endpoints.vaultBaseURL.absoluteString.lowercased()
+        let user = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "\(base)|\(user)"
+    }
+
+    nonisolated static func friendlyNetworkMessage(for error: Error, serverLabel: String) -> String {
+        if let bwError = error as? BitwardenError, let desc = bwError.errorDescription {
+            return desc
+        }
+        guard let urlError = error as? URLError else {
+            return error.localizedDescription
+        }
+        switch urlError.code {
+        case .notConnectedToInternet:
+            return String(localized: "You're offline. Check your internet connection and try again.")
+        case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost:
+            return String(localized: "Couldn't reach \(serverLabel). Double-check the server address.")
+        case .timedOut:
+            return String(localized: "\(serverLabel) took too long to respond. Try again in a moment.")
+        case .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .secureConnectionFailed:
+            return String(localized: "Couldn't verify the security certificate for \(serverLabel).")
+        case .networkConnectionLost:
+            return String(localized: "Connection to \(serverLabel) dropped. Try again.")
+        default:
+            return urlError.localizedDescription
+        }
     }
 
     private nonisolated static func isNetworkUnavailableError(_ error: Error) -> Bool {

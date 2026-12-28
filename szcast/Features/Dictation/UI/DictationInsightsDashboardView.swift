@@ -122,40 +122,57 @@ struct DictationInsightsDashboardView: View {
     var body: some View {
         _ = settings.appThemePreset
         let vpStore = coordinator.voiceProfileStore
-        return ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 16) {
-                headerBand
+        return GeometryReader { bounds in
+            let pairLayout = bounds.size.width >= 750
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: 16))
+                : AnyLayout(VStackLayout(spacing: 16))
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 16) {
+                    headerBand
+                    TotalWordsHeroCard(metrics: cachedMetrics)
 
-                // Row 1: Editorial Rating Hero + Craft + Volume Bento Row
-                heroBentoRow
+                    VoiceProfileSummaryCard(
+                        profile: vpStore.revealedProfile,
+                        totalWords: vpStore.totalWords,
+                        wordsRemaining: vpStore.wordsRemainingUntilNextUpdate,
+                        progressFraction: vpStore.progressFraction,
+                        isGenerating: vpStore.isGenerating
+                    ) {
+                        coordinator.refreshVoiceProfileIfEligible()
+                        showingVoiceProfileSheet = true
+                    }
 
-                // Row 2: Interactive Speech Cadence Bars
-                SpeechCadenceSectionCard(
-                    cadence: cachedMetrics.dailyCadence,
-                    dailyAverage: cachedMetrics.dailyAverageWords,
-                    currentStreak: cachedMetrics.currentStreak,
-                    subtitle: selectedWindow.cadenceSubtitle
-                )
+                    SpeechCadenceSectionCard(
+                        cadence: cachedMetrics.dailyCadence,
+                        dailyAverage: cachedMetrics.dailyAverageWords,
+                        currentStreak: cachedMetrics.currentStreak,
+                        subtitle: selectedWindow.cadenceSubtitle
+                    )
 
-                // Row 3: Interactive Voice Profile Archetype Card
-                VoiceProfileSummaryCard(
-                    profile: vpStore.profile,
-                    totalWords: vpStore.totalWords,
-                    wordsRemaining: vpStore.wordsRemainingUntilNextUpdate,
-                    progressFraction: vpStore.progressFraction,
-                    isGenerating: vpStore.isGenerating
-                ) {
-                    coordinator.refreshVoiceProfileIfEligible()
-                    showingVoiceProfileSheet = true
+                    pairLayout {
+                        SpeakingPaceTileCard(metrics: cachedMetrics)
+                        CleanupImpactTileCard(
+                            metrics: cachedMetrics,
+                            s1Enabled: settings.dictationS1Enabled,
+                            polishProvider: settings.dictationPolishProvider
+                        )
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    pairLayout {
+                        DesktopWorkflowCard(entries: cachedMetrics.appUsage)
+                        RecentTransformationsCard(
+                            items: cachedMetrics.recentTransformations,
+                            historyStore: coordinator.historyStore,
+                            audioPlayer: audioPlayer
+                        )
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-
-                // Row 4: Workflow by App & Recent Captures
-                bottomBentoRow
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 18)
-            .frame(maxWidth: 1120, alignment: .topLeading)
-            .frame(maxWidth: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .environment(\.settingsFontFamily, BundledFontCatalog.plusJakartaSans)
@@ -226,30 +243,9 @@ struct DictationInsightsDashboardView: View {
 
     private var headerBand: some View {
         HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Dictation Intelligence")
-                    .dashboardJakartaFont(size: 22, weight: .medium)
-                    .tracking(-0.44)
-                    .foregroundStyle(DashboardPalette.ink)
-                    .lineLimit(1)
-                Text("Velocity, neural polish & desktop flow.")
-                    .dashboardJakartaFont(size: 12)
-                    .foregroundStyle(DashboardPalette.muted)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-            }
-
-            Spacer(minLength: 8)
-
-            // Unified search-bar-pill toolbar + coral-rose orb CTA
+            EngineStatusChip(isEnabled: settings.dictationEnabled, summary: engineSummary)
+            Spacer(minLength: 4)
             HStack(spacing: 5) {
-                EngineStatusChip(
-                    isEnabled: settings.dictationEnabled,
-                    summary: engineSummary
-                )
-
-                hairlineDivider
-
                 HStack(spacing: 2) {
                     ForEach(DashboardTimeWindow.allCases) { window in
                         TimeWindowPillButton(
@@ -312,53 +308,6 @@ struct DictationInsightsDashboardView: View {
             guard !Task.isCancelled else { return }
             withAnimation(DashboardMetricsMotion.gentle) { copiedNotice = false }
         }
-    }
-
-    // MARK: - Row 1: Total Words Hero + Pace & Cleanup Stack
-
-    private var heroBentoRow: some View {
-        let vpStore = coordinator.voiceProfileStore
-        return HStack(alignment: .top, spacing: 14) {
-            TotalWordsHeroCard(
-                metrics: cachedMetrics,
-                lifetimeWords: vpStore.totalWords,
-                nextMilestoneTarget: vpStore.nextMilestoneTarget,
-                wordsRemaining: vpStore.wordsRemainingUntilNextUpdate,
-                progressFraction: vpStore.progressFraction
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            VStack(spacing: 12) {
-                SpeakingPaceTileCard(metrics: cachedMetrics)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                CleanupImpactTileCard(
-                    metrics: cachedMetrics,
-                    s1Enabled: settings.dictationS1Enabled,
-                    polishProvider: settings.dictationPolishProvider
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .frame(minWidth: 280, idealWidth: 340, maxWidth: 390)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    // MARK: - Row 3: Workflow & Recent Normalizations
-
-    private var bottomBentoRow: some View {
-        HStack(alignment: .top, spacing: 12) {
-            DesktopWorkflowCard(entries: cachedMetrics.appUsage)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            RecentTransformationsCard(
-                items: cachedMetrics.recentTransformations,
-                historyStore: coordinator.historyStore,
-                audioPlayer: audioPlayer
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -584,19 +533,6 @@ private struct HoverableStatRow<Trailing: View>: View {
 
 private struct TotalWordsHeroCard: View {
     let metrics: DictationIntelligenceMetrics
-    let lifetimeWords: Int
-    let nextMilestoneTarget: Int
-    let wordsRemaining: Int
-    let progressFraction: Double
-
-    private var milestoneLabel: String {
-        let remStr = DashboardFormatters.number(wordsRemaining)
-        if lifetimeWords < DictationVoiceMilestones.unlockWords {
-            return String(localized: "\(remStr) words to unlock Voice Profile")
-        }
-        let targetStr = DashboardFormatters.number(nextMilestoneTarget)
-        return String(localized: "\(remStr) words until \(targetStr) update")
-    }
 
     var body: some View {
         DashboardInteractiveCard(highlightBorderOnHover: true) {
@@ -662,38 +598,6 @@ private struct TotalWordsHeroCard: View {
                     .foregroundStyle(DashboardPalette.body)
                     .lineLimit(1)
                 }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(DashboardPalette.surfaceSoft)
-                                .frame(height: 6)
-                            Capsule()
-                                .fill(DashboardPalette.rausch)
-                                .frame(
-                                    width: max(8, geo.size.width * CGFloat(progressFraction)),
-                                    height: 6
-                                )
-                        }
-                    }
-                    .frame(height: 6)
-
-                    HStack(spacing: 8) {
-                        Text(milestoneLabel)
-                            .dashboardJakartaFont(size: 11, weight: .medium)
-                            .foregroundStyle(DashboardPalette.muted)
-                            .lineLimit(1)
-
-                        Spacer(minLength: 4)
-
-                        if DictationVoiceMilestones.isEarlyRead(totalWords: lifetimeWords) {
-                            DashboardStatusBadge(text: String(localized: "Early read"), style: .amberSoft)
-                        }
-                    }
-                }
-
-                Spacer(minLength: 2)
 
                 DashboardDivider()
 
@@ -894,13 +798,7 @@ private struct VoiceProfileSummaryCard: View {
         if isUnlocked {
             return String(localized: "Analyzing spoken cadence, recurring catchphrases, and workflows on-device.")
         }
-        let remStr = DashboardFormatters.number(wordsRemaining)
-        return String(
-            localized: """
-                Dictate \(remStr) more words to uncover your speaking archetype, recurring \
-                catchphrases, most corrected terms, and peak hours on this Mac.
-                """
-        )
+        return String(localized: "Your speaking style appears at 5,000 words. A new trait follows every 5,000 words.")
     }
 
     var body: some View {
@@ -940,20 +838,14 @@ private struct VoiceProfileSummaryCard: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .multilineTextAlignment(.leading)
 
-                        if !isUnlocked {
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    Capsule()
-                                        .fill(DashboardPalette.surfaceSoft)
-                                        .frame(height: 4)
-                                    Capsule()
-                                        .fill(DashboardPalette.rausch)
-                                        .frame(width: max(8, geo.size.width * CGFloat(progressFraction)), height: 4)
-                                }
-                            }
-                            .frame(maxWidth: 260, maxHeight: 4)
-                            .padding(.top, 2)
-                        }
+                        ProgressView(value: progressFraction)
+                            .progressViewStyle(.linear)
+                            .tint(DashboardPalette.rausch)
+                            .accessibilityLabel("Voice Profile progress")
+                        Text(progressLabel)
+                            .dashboardJakartaFont(size: 11, weight: .medium)
+                            .foregroundStyle(DashboardPalette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     Spacer(minLength: 12)
@@ -967,6 +859,7 @@ private struct VoiceProfileSummaryCard: View {
         .animation(DashboardMetricsMotion.pop, value: isHovered)
         .help(accessibilityPrompt)
         .accessibilityLabel(accessibilityPrompt)
+        .accessibilityValue(progressLabel)
     }
 
     @ViewBuilder
@@ -985,33 +878,29 @@ private struct VoiceProfileSummaryCard: View {
                     .controlSize(.small)
             }
         } else {
-            VoiceArchetypeArtwork(archetype: .taskJuggler)
-                .frame(width: 96, height: 96)
-                .scaleEffect(64.0 / 96.0)
+            Image(systemName: "waveform")
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(DashboardPalette.rausch)
                 .frame(width: 64, height: 64)
-                .opacity(0.75)
+                .background(DashboardPalette.rauschSoft, in: Circle())
         }
     }
 
-    @ViewBuilder
-    private var statusPill: some View {
-        if profile != nil, isUnlocked {
-            if DictationVoiceMilestones.isEarlyRead(totalWords: totalWords) {
-                DashboardStatusBadge(text: String(localized: "Early read"), style: .amberSoft)
-            }
-            let remStr = DashboardFormatters.number(wordsRemaining)
-            DashboardStatusBadge(
-                text: String(localized: "Next update in \(remStr) more words"),
-                style: .neutral
-            )
-        } else if !isUnlocked {
-            let wordsDone = DashboardFormatters.number(totalWords)
-            let unlockGoal = DashboardFormatters.number(DictationVoiceMilestones.unlockWords)
-            DashboardStatusBadge(
-                text: String(localized: "\(wordsDone) / \(unlockGoal) dictated words"),
-                style: .neutral
-            )
+    private var progressLabel: String {
+        let remaining = DashboardFormatters.number(wordsRemaining)
+        if let next = DictationVoiceTrait.next(after: totalWords) {
+            return String(localized: "\(next.title) in \(remaining) words")
         }
+        return String(localized: "Next update in \(remaining) more words")
+    }
+
+    private var statusPill: some View {
+        let traits = DictationVoiceTrait.allCases
+        let unlocked = traits.filter { totalWords >= $0.threshold }.count
+        return DashboardStatusBadge(
+            text: String(localized: "\(unlocked) of \(traits.count) traits"),
+            style: .neutral
+        )
     }
 
     private var trailingOpenBadge: some View {

@@ -83,10 +83,18 @@ struct BitwardenScreen: PaletteScreen {
     @Bindable var vm: PaletteState
 
     var rows: [BitwardenItem] {
-        service.isUnlocked && !service.isFormActive ? service.filteredItems : []
+        guard service.isUnlocked, !service.isFormActive else { return [] }
+        if let resumed = service.resumedItem { return [resumed] }
+        return service.filteredItems
     }
 
     var primaryActionTitle: String {
+        if service.isPickingLogin {
+            if let item = targetItem(at: vm.selection), !service.shouldFill(item) {
+                return String(localized: "Open Account")
+            }
+            return String(localized: "Autofill Login")
+        }
         guard let item = targetItem(at: vm.selection) else {
             return String(localized: "Copy Username")
         }
@@ -100,15 +108,20 @@ struct BitwardenScreen: PaletteScreen {
     }
 
     func hasPrimaryAction(at selection: Int) -> Bool {
-        service.isUnlocked && !service.isFormActive && targetItem(at: selection) != nil
+        service.isUnlocked && !service.isFormActive && service.pendingReprompt == nil && targetItem(at: selection) != nil
     }
 
     func hasActions(at selection: Int) -> Bool {
-        service.isUnlocked && !service.isFormActive
+        service.isUnlocked && !service.isFormActive && service.pendingReprompt == nil && !service.isPickingLogin
     }
 
     func activate(at selection: Int) {
-        guard let item = targetItem(at: selection) else { return }
+        guard service.pendingReprompt == nil, let item = targetItem(at: selection) else { return }
+        if service.isPickingLogin {
+            guard service.searchQuery == vm.query else { return }
+            service.activateSuggestion(item)
+            return
+        }
         if item.type == .card, let number = item.card?.number, !number.isEmpty {
             service.copyCardNumber(for: item)
         } else if !item.username.isEmpty {
@@ -119,7 +132,7 @@ struct BitwardenScreen: PaletteScreen {
     }
 
     func secondary(at selection: Int) -> Bool {
-        guard let item = targetItem(at: selection) else { return false }
+        guard service.autofillPicker == nil, let item = targetItem(at: selection) else { return false }
         if !item.password.isEmpty {
             service.copyPassword(for: item)
             return true
@@ -153,11 +166,23 @@ struct BitwardenScreen: PaletteScreen {
     }
 
     func actions(at selection: Int) -> PopoverMenuContent? {
-        guard service.isUnlocked, !service.isFormActive else { return nil }
+        guard hasActions(at: selection) else { return nil }
         let item = targetItem(at: selection)
         var menuItems: [PopoverMenuItem] = []
 
         if let item {
+            if service.canAddSite(to: item),
+               let action = core.autofillCoordinator.addSiteAction(for: .bitwarden, edit: {
+                   [weak service, id = item.id, revision = item.serverRevision] site in
+                   service?.editAddingSite(site, id: id, revision: revision)
+               }) {
+                menuItems.append(action)
+            }
+            if item.type == .login, !item.isInTrash, !item.password.isEmpty {
+                menuItems.append(PopoverMenuItem(
+                    title: String(localized: "Autofill Login"), systemImage: "rectangle.and.pencil.and.ellipsis",
+                    shortcut: "⌘F") { service.requestAutofill(for: item) })
+            }
             if !item.username.isEmpty {
                 menuItems.append(
                     PopoverMenuItem(
@@ -276,6 +301,9 @@ private struct BitwardenPaletteContainerView: View {
                 service.searchQuery = vm.query
             }
         }
+        .onDisappear {
+            if vm.mode != .bitwarden { core.autofillCoordinator.closePicker() }
+        }
         .onChange(of: vm.query) { _, next in
             if service.searchQuery != next {
                 service.searchQuery = next
@@ -305,7 +333,14 @@ private struct BitwardenPaletteContainerView: View {
         case .createItem, .editItem:
             BitwardenItemEditorView(service: service)
         case .none:
-            if let resumed = service.resumedItem {
+            if let picker = service.autofillPicker, service.isPickingLogin {
+                BitwardenSuggestionList(service: service, picker: picker, vm: vm) {
+                    core.autofillCoordinator.closePicker()
+                    service.setFilter(.logins)
+                    vm.query = ""
+                    vm.selection = 0
+                }
+            } else if let resumed = service.resumedItem {
                 BitwardenResumedCard(
                     item: resumed,
                     service: service,
@@ -323,46 +358,15 @@ private struct BitwardenUnlockView: View {
     @Bindable var service: BitwardenService
     let core: AppCore
 
-    @State private var passwordInput: String = ""
-    @State private var apiClientIDInput: String = ""
-    @State private var apiClientSecretInput: String = ""
-    @State private var twoFactorCodeInput: String = ""
-    @State private var rememberTwoFactor: Bool = true
-    private enum FocusField: Hashable {
-        case serverURL, email, clientID, clientSecret, password, twoFactorCode
-    }
-
-    @State private var showPasswordLoginForm: Bool = false
-    @FocusState private var focusedField: FocusField?
-
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
                 headerBanner
-
-                if service.canAttemptTouchIDUnlock() && !showPasswordLoginForm && service.pendingTwoFactor == nil {
-                    touchIDCard
-                } else {
-                    signInCard
-                }
+                BitwardenSignInView(service: service, core: core, presentation: .palette)
             }
             .padding(20)
             .frame(maxWidth: 460)
             .frame(maxWidth: .infinity)
-        }
-        .onAppear {
-            if apiClientIDInput.isEmpty && apiClientSecretInput.isEmpty {
-                let creds = service.loadSavedAPIKeyCredentials()
-                apiClientIDInput = creds.clientID
-                apiClientSecretInput = creds.clientSecret
-            }
-            focusedField = service.canAttemptTouchIDUnlock() ? nil : .password
-        }
-        .onChange(of: focusedField) { _, field in
-            core.palette.noteEditingField(field != nil)
-        }
-        .onDisappear {
-            core.palette.noteEditingField(false)
         }
     }
 
@@ -401,298 +405,11 @@ private struct BitwardenUnlockView: View {
     }
 
     private var subtitleText: String {
-        if !service.email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return "\(service.email) · \(service.serverPreset.displayName)"
+        let trimmedEmail = service.email.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedEmail.isEmpty {
+            return "\(trimmedEmail) · \(service.activeServerLabel)"
         }
         return String(localized: "Connect to Bitwarden or self-hosted Vaultwarden.")
-    }
-
-    private var touchIDCard: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "touchid")
-                .font(.system(size: 32, weight: .regular))
-                .foregroundStyle(BitwardenPalette.accentMutedText)
-                .padding(.top, 6)
-
-            Text(String(localized: "Unlock Bitwarden with Touch ID"))
-                .font(.system(size: 14, weight: .semibold))
-
-            if let touchIDError = service.touchIDErrorMessage {
-                Text(touchIDError)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(BitwardenPalette.danger)
-                    .multilineTextAlignment(.center)
-            }
-
-            HStack(spacing: 10) {
-                Button {
-                    Task { _ = await service.unlockWithTouchID() }
-                } label: {
-                    Label(String(localized: "Touch ID Unlock"), systemImage: "touchid")
-                }
-                .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
-                .disabled(service.isAuthenticatingTouchID || service.isLoading)
-
-                Button {
-                    showPasswordLoginForm = true
-                    focusedField = .password
-                } label: {
-                    Text(String(localized: "Use Master Password"))
-                }
-                .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(BitwardenPalette.surfaceElevated)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1)
-        )
-    }
-
-    private var signInCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Server & Auth Method pickers
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(String(localized: "Server"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(BitwardenPalette.textSecondary)
-                    Picker("", selection: $service.serverPreset) {
-                        ForEach(BitwardenServerPreset.allCases) { preset in
-                            Text(preset.displayName).tag(preset)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
-                Spacer(minLength: 8)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(String(localized: "Login Method"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(BitwardenPalette.textSecondary)
-                    Picker("", selection: $service.authMethod) {
-                        ForEach(BitwardenAuthMethod.allCases) { method in
-                            Text(method.displayName).tag(method)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
-            }
-
-            if service.serverPreset == .custom {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(String(localized: "Vaultwarden / Custom Server URL"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(BitwardenPalette.textSecondary)
-                    TextField("https://vaultwarden.example.com", text: $service.customServerURL)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12))
-                        .focused($focusedField, equals: .serverURL)
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "Account Email"))
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(BitwardenPalette.textSecondary)
-                TextField("you@example.com", text: $service.email)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .focused($focusedField, equals: .email)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
-            }
-
-            if service.authMethod == .apiKey {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(String(localized: "API Client ID"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(BitwardenPalette.textSecondary)
-                    TextField("user.xxxxxxxx-xxxx-...", text: $apiClientIDInput)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 12, design: .monospaced))
-                        .focused($focusedField, equals: .clientID)
-                        .padding(8)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(String(localized: "API Client Secret"))
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(BitwardenPalette.textSecondary)
-                    RevealableSecureField(
-                        title: String(localized: "API Client Secret"),
-                        text: $apiClientSecretInput,
-                        prompt: Text("client_secret"))
-                    .focused($focusedField, equals: .clientSecret)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(String(localized: "Master Password"))
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(BitwardenPalette.textSecondary)
-                RevealableSecureField(
-                    title: String(localized: "Master Password"),
-                    text: $passwordInput,
-                    prompt: Text(String(localized: "Enter master password")))
-                .focused($focusedField, equals: .password)
-                .onSubmit { submitUnlock() }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
-            }
-
-            if let challenge = service.pendingTwoFactor {
-                twoFactorSection(challenge: challenge)
-            }
-
-            if let errorMessage = service.errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(BitwardenPalette.danger)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 8) {
-                Button {
-                    submitUnlock()
-                } label: {
-                    if service.isLoading {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.small)
-                            Text(String(localized: "Unlocking…"))
-                        }
-                    } else {
-                        Text(service.pendingTwoFactor != nil
-                            ? String(localized: "Verify & Unlock")
-                            : String(localized: "Unlock Vault"))
-                    }
-                }
-                .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
-                .disabled(service.isLoading || passwordInput.isEmpty)
-
-                if service.hasCachedOfflineVault {
-                    Button(String(localized: "Unlock Offline")) {
-                        Task { _ = await service.unlockFromOfflineCache(masterPassword: passwordInput) }
-                    }
-                    .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
-                    .disabled(service.isLoading || passwordInput.isEmpty)
-                }
-
-                Spacer(minLength: 0)
-
-                if service.canAttemptTouchIDUnlock() {
-                    Button {
-                        showPasswordLoginForm = false
-                        Task { _ = await service.unlockWithTouchID() }
-                    } label: {
-                        Image(systemName: "touchid")
-                    }
-                    .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
-                    .help(String(localized: "Unlock with Touch ID"))
-                }
-
-                Button(String(localized: "Settings")) {
-                    core.settingsCoordinator.showSettings(tab: .bitwarden)
-                }
-                .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
-            }
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(BitwardenPalette.surfaceElevated)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1)
-        )
-    }
-
-    @ViewBuilder
-    private func twoFactorSection(challenge: BitwardenTwoFactorChallenge) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(challenge.isNewDeviceVerification
-                    ? String(localized: "New Device Email Verification")
-                    : String(localized: "Two-Step Verification"))
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(BitwardenPalette.warning)
-                Spacer(minLength: 0)
-                if challenge.providers.count > 1 {
-                    Picker("", selection: $service.selectedTwoFactorProvider) {
-                        ForEach(challenge.providers) { method in
-                            Text(method.displayName).tag(method)
-                        }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                }
-            }
-
-            if !service.selectedTwoFactorProvider.isCodeSupported {
-                Text(String(localized: "Switch 2FA method or use Personal API Key in Settings for Passkey/Duo accounts."))
-                    .font(.system(size: 11))
-                    .foregroundStyle(BitwardenPalette.textSecondary)
-            } else {
-                TextField(String(localized: "6-digit or email verification code"), text: $twoFactorCodeInput)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 13, weight: .medium, design: .monospaced))
-                    .focused($focusedField, equals: .twoFactorCode)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.warning.opacity(0.45), lineWidth: 1))
-                    .onSubmit { submitUnlock() }
-
-                if !challenge.isNewDeviceVerification {
-                    Toggle(String(localized: "Remember this device for 30 days"), isOn: $rememberTwoFactor)
-                        .toggleStyle(.checkbox)
-                        .font(.system(size: 11))
-                        .foregroundStyle(BitwardenPalette.textSecondary)
-                }
-            }
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(BitwardenPalette.warning.opacity(0.08))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(BitwardenPalette.warning.opacity(0.28), lineWidth: 1)
-        )
-    }
-
-    private func submitUnlock() {
-        let code = twoFactorCodeInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let provider = service.pendingTwoFactor != nil ? service.selectedTwoFactorProvider : nil
-        Task {
-            let ok = await service.unlock(
-                masterPassword: passwordInput,
-                apiClientID: service.authMethod == .apiKey ? apiClientIDInput : nil,
-                apiClientSecret: service.authMethod == .apiKey ? apiClientSecretInput : nil,
-                twoFactorCode: code.isEmpty ? nil : code,
-                twoFactorProvider: provider,
-                rememberTwoFactor: rememberTwoFactor)
-            if ok {
-                passwordInput = ""
-                twoFactorCodeInput = ""
-            }
-        }
     }
 }
 
@@ -938,9 +655,102 @@ private struct BitwardenSplitVaultView: View {
     }
 }
 
+private struct BitwardenSuggestionList: View {
+    @Bindable var service: BitwardenService
+    let picker: AutofillPicker
+    @Bindable var vm: PaletteState
+    let showAll: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "lock.shield")
+                    .foregroundStyle(BitwardenPalette.accentMutedText)
+                    .accessibilityHidden(true)
+                if case .matches(let destination) = picker {
+                    Text(verbatim: destination.label)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(destination.label)
+                } else {
+                    Text("Autofill Login").font(.headline)
+                }
+                Spacer()
+                if AutofillPicker.isSearching(service.searchQuery) {
+                    Text("All Logins").font(.subheadline).foregroundStyle(BitwardenPalette.textSecondary)
+                } else {
+                    Button("Show All Logins", action: showAll)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                }
+            }
+            Divider()
+            let searching = AutofillPicker.isSearching(service.searchQuery)
+            switch picker {
+            case .resolving where !searching:
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .unavailable where !searching:
+                ContentUnavailableView {
+                    Label("Couldn’t verify the active site", systemImage: "globe")
+                } description: {
+                    Text("Open an HTTPS login page and allow Accessibility access for szcast.")
+                }
+            default:
+                if service.filteredItems.isEmpty {
+                    ContentUnavailableView {
+                        Label("No matching logins", systemImage: "key")
+                    } description: {
+                        if !searching {
+                            Text("Type to search all logins.")
+                        } else {
+                            Text("Try a different search.")
+                        }
+                    }
+                } else {
+                    matches
+                }
+            }
+        }
+        .padding(16)
+    }
+
+    private var matches: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    ForEach(service.filteredItems) { item in
+                        Button {
+                            guard service.searchQuery == vm.query else { return }
+                            service.activateSuggestion(item)
+                        } label: {
+                            BitwardenListRow(
+                                item: item, isSelected: service.selectedItem?.id == item.id,
+                                siteMatch: AutofillPicker.isSearching(service.searchQuery) && service.shouldFill(item))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .id(item.id)
+                    }
+                }
+            }
+            .onChange(of: service.searchQuery) { _, _ in
+                vm.selection = 0
+                if let first = service.filteredItems.first { proxy.scrollTo(first.id, anchor: .top) }
+            }
+            .onChange(of: service.selectedItem?.id) { _, id in
+                guard let id, let index = service.filteredItems.firstIndex(where: { $0.id == id }) else { return }
+                vm.selection = index
+                proxy.scrollTo(id)
+            }
+        }
+    }
+}
+
 private struct BitwardenListRow: View {
     let item: BitwardenItem
     let isSelected: Bool
+    var siteMatch = false
 
     var body: some View {
         HStack(spacing: 9) {
@@ -978,6 +788,12 @@ private struct BitwardenListRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            if siteMatch {
+                Image(systemName: "checkmark.shield")
+                    .foregroundStyle(BitwardenPalette.accentMutedText)
+                    .accessibilityLabel("Autofill Login")
+                    .help("Autofill Login")
+            }
             if item.totpConfig != nil {
                 Image(systemName: "clock.badge.checkmark")
                     .font(.system(size: 10.5))
@@ -1129,6 +945,14 @@ private struct BitwardenInspectorView: View {
     @ViewBuilder
     private func loginFields(revealed: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !item.isInTrash, !item.password.isEmpty {
+                Button {
+                    service.requestAutofill(for: item)
+                } label: {
+                    Label("Autofill Login", systemImage: "rectangle.and.pencil.and.ellipsis")
+                }
+                .buttonStyle(.bordered)
+            }
             if !item.username.isEmpty {
                     fieldCard(
                     label: String(localized: "Username"),

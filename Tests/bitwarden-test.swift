@@ -307,6 +307,7 @@ struct BitwardenTests {
             var trashedCipherIDs: [String] = []
             var restoredCipherIDs: [String] = []
             var purgedCipherIDs: [String] = []
+            var preloginCount = 0
             var networkOffline = false
             var currentSyncBytes = syncBytes
 
@@ -320,7 +321,8 @@ struct BitwardenTests {
                 let badResp = HTTPURLResponse(
                     url: req.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
 
-                if urlStr.hasSuffix("/api/accounts/prelogin") {
+                if urlStr.hasSuffix("/identity/accounts/prelogin/password") {
+                    preloginCount += 1
                     let body = try JSONSerialization.data(withJSONObject: [
                         "kdf": 0, "kdfIterations": 1_000
                     ])
@@ -381,14 +383,25 @@ struct BitwardenTests {
             let initialUnlock = await service.unlock(masterPassword: "MasterPassword123!")
             expect(!initialUnlock, "Login stops for 2FA challenge")
             expect(service.pendingTwoFactor?.providers.contains(.authenticator) == true, "Authenticator 2FA offered")
+            expect(service.errorMessage == nil, "2FA prompt does not show a red error")
+            let preloginAfterStepOne = preloginCount
 
-            // 2. Complete unlock with 2FA code
+            // 2. Verify Back/cancel resets step 2 cleanly, then re-enter step 2
+            service.cancelTwoFactor()
+            expect(service.pendingTwoFactor == nil && service.errorMessage == nil, "cancelTwoFactor clears state")
+            let secondPrompt = await service.unlock(masterPassword: "MasterPassword123!")
+            expect(!secondPrompt && service.pendingTwoFactor != nil, "Second login stops for 2FA again")
+            let preloginBeforeStepTwo = preloginCount
+            expect(preloginBeforeStepTwo == preloginAfterStepOne + 1, "Fresh login calls prelogin once")
+
+            // 3. Complete unlock with spaced 2FA code and cached password/derived key
             let twoFactorUnlock = await service.unlock(
-                masterPassword: "MasterPassword123!",
-                twoFactorCode: "654321",
+                masterPassword: "",
+                twoFactorCode: "654 321",
                 twoFactorProvider: .authenticator,
                 rememberTwoFactor: true)
             expect(twoFactorUnlock && service.isUnlocked, "2FA login unlocks vault")
+            expect(preloginCount == preloginBeforeStepTwo, "2FA submission reuses prelogin and derived key")
             expect(service.hasCachedOfflineVault, "Offline vault flag set after sync")
             expect(service.pendingTwoFactor == nil, "2FA challenge cleared")
             expect(service.activeItemsCount == 3, "Non-trash active items counted")
@@ -565,7 +578,7 @@ struct BitwardenTests {
                 let urlStr = req.url?.absoluteString ?? ""
                 let okResp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
                 let badResp = HTTPURLResponse(url: req.url!, statusCode: 400, httpVersion: nil, headerFields: nil)!
-                if urlStr.hasSuffix("/api/accounts/prelogin") {
+                if urlStr.hasSuffix("/identity/accounts/prelogin/password") {
                     return (okResp, try JSONSerialization.data(withJSONObject: [
                         "kdf": 1, "kdfIterations": 2, "kdfMemory": 16, "kdfParallelism": 1
                     ]))
@@ -762,7 +775,7 @@ struct BitwardenTests {
             MockURLProtocol.handler = { req in
                 let urlStr = req.url?.absoluteString ?? ""
                 let okResp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
-                if urlStr.hasSuffix("/api/accounts/prelogin") {
+                if urlStr.hasSuffix("/identity/accounts/prelogin/password") {
                     return (okResp, try JSONSerialization.data(withJSONObject: ["kdf": 0, "kdfIterations": 1_000]))
                 }
                 if urlStr.hasSuffix("/identity/connect/token") {

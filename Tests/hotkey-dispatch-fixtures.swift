@@ -10,6 +10,7 @@ enum CommandID: String, CaseIterable, Sendable {
     case cleanKeyboard
     case keesz
     case switchTranscriptionModel
+    case autofillLogin
     var name: String { rawValue }
     var hotKeyAction: HotKeyAction? { .command(self) }
 }

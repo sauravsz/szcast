@@ -247,6 +247,14 @@ enum SettingsBackupCoverage {
             "Audio cues are a local preference on this Mac.",
         AppSettingsKey.confettiEnabled.rawValue:
             "Visual celebrations are a local preference on this Mac.",
+        AppSettingsKey.usageCountEnabled.rawValue: "An import must not re-enable usage reporting.",
+        AppSettingsKey.eyeBreaksEnabled.rawValue: "Eye break preferences are local to this Mac.",
+        AppSettingsKey.eyeBreakInterval.rawValue: "Eye break preferences are local to this Mac.",
+        AppSettingsKey.eyeBreakDuration.rawValue: "Eye break preferences are local to this Mac.",
+        AppSettingsKey.eyeBreakStrict.rawValue: "Eye break preferences are local to this Mac.",
+        AppSettingsKey.eyeBreakSmartPause.rawValue: "Eye break preferences are local to this Mac.",
+        AppSettingsKey.eyeBreakBlinkMinutes.rawValue: "Eye break preferences are local to this Mac.",
+        AppSettingsKey.eyeBreakPostureMinutes.rawValue: "Eye break preferences are local to this Mac.",
         AppSettingsKey.focusTimerWorkDuration.rawValue:
             "Focus timer session duration is a local preference on this Mac.",
         AppSettingsKey.focusTimerShortBreak.rawValue:
@@ -413,6 +421,8 @@ enum SettingsBackupCoverage {
             "Extended feature toggle state.",
         AppSettingsKey.bitwardenEnabled.rawValue:
             "Extended feature toggle state.",
+        AppSettingsKey.autofillProvider.rawValue:
+            "Autofill provider is a local preference tied to which vault is set up on this Mac.",
         AppSettingsKey.duckDuckGoEmailEnabled.rawValue:
             "Extended feature toggle state.",
         AppSettingsKey.systemsReaderEnabled.rawValue:

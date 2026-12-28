@@ -16,7 +16,7 @@ struct ExtendedFeaturesSettingsView: View {
 
             DashboardAnchorHeader(
                 anchor: .extendedFeatures,
-                trailingText: "\(enabledCount) of 10 active"
+                trailingText: "\(featureStates.filter(\.self).count) of \(featureStates.count) active"
             )
             .overlay(alignment: .leading) {
                 SettingsRowTitle(.extendedFeatures, "Extended Features Hub")
@@ -92,6 +92,18 @@ struct ExtendedFeaturesSettingsView: View {
                     ),
                     targetTab: .displayTweaks
                 )
+
+                featureCard(
+                    title: String(localized: "Eye Breaks"),
+                    help: String(localized: "Automatic eye breaks"),
+                    systemImage: "eye",
+                    isOn: Binding(
+                        get: { settings.eyeBreaksEnabled },
+                        set: { settings.eyeBreaksEnabled = $0 }
+                    ),
+                    targetTab: .eyeBreaks
+                )
+                .settingsAnchor(.extendedEyeBreaks)
 
                 // 5. DuckDuckGo Email
                 featureCard(
@@ -192,19 +204,20 @@ struct ExtendedFeaturesSettingsView: View {
         }
     }
 
-    private var enabledCount: Int {
+    private var featureStates: [Bool] {
         [
             settings.appleShortcutsEnabled,
             settings.calendarEnabled,
             settings.cleanKeyboardEnabled,
             settings.displayTweaksEnabled,
+            settings.eyeBreaksEnabled,
             settings.duckDuckGoEmailEnabled,
             settings.totpEnabled,
             settings.keeszEnabled,
             settings.bitwardenEnabled,
             settings.statsEnabled,
             settings.systemsReaderEnabled
-        ].filter(\.self).count
+        ]
     }
 
     @ViewBuilder

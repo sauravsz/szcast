@@ -523,7 +523,9 @@ run launcher-settings-file-test \
                            Szcast/Platform/LocalizedResource.swift
 run apple-shortcut-test    Szcast/Features/AppleShortcuts/Model/*.swift
 run url-sanitizer-test     Szcast/Platform/URLSanitizer.swift
-run calc-test              Szcast/Features/Calculator/Model/*.swift Szcast/Platform/URLSanitizer.swift
+run calc-test              Szcast/Features/Calculator/Model/*.swift Szcast/Platform/URLSanitizer.swift \
+                           Szcast/Features/Calculator/Service/CalculatorHistoryStore.swift \
+                           Szcast/Platform/AppPaths.swift Szcast/Platform/Memo.swift
 run weather-test           Szcast/Features/Weather/Model/*.swift Szcast/Features/Weather/Service/*.swift
 run travel-test            Szcast/Features/Travel/Model/*.swift Szcast/Features/Travel/Service/*.swift
 run flight-test            Szcast/Features/Flights/Model/*.swift Szcast/Features/Flights/Service/*.swift
@@ -533,8 +535,9 @@ run -O totp-test           Szcast/Features/TOTP/Model/*.swift Szcast/Features/TO
 run duckduckgo-email-test  Szcast/Features/DuckDuckGoEmail/Service/*.swift Szcast/Platform/KeychainSecretStore.swift
 run systems-reader-test    Szcast/Features/SystemsReader/Model/*.swift Szcast/Features/SystemsReader/Service/*.swift Szcast/Platform/AccessibilityText.swift Szcast/Platform/FrontmostApp.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Features/Settings/AppSettingsKey.swift
 run clean-keyboard-test    Szcast/Features/CleanKeyboard/Service/*.swift
-run -O keesz-test          Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/KeeSZ/Service/*.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/ProcessExit.swift
-run -O bitwarden-test      Szcast/Features/Bitwarden/Model/*.swift Szcast/Features/Bitwarden/Service/*.swift Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/TOTP/Model/TOTPCrypto.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/Backup/Service/Scrypt.swift Szcast/Features/Learning/Model/LearningModels.swift Szcast/Features/Learning/Model/SuffixQueryMatcher.swift Szcast/Features/Launcher/Model/SearchRelevance.swift Szcast/Features/AI/Model/AgentWorkspaceContext.swift Szcast/Features/AI/Model/ChatPrompt.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/AppPaths.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/ProcessExit.swift
+run -O keesz-test          Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/KeeSZ/Service/*.swift Szcast/Features/Autofill/Model/*.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/ProcessExit.swift
+run -O bitwarden-test      Szcast/Features/Autofill/Model/*.swift Szcast/Features/Bitwarden/Model/*.swift Szcast/Features/Bitwarden/Service/*.swift Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/TOTP/Model/TOTPCrypto.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/Backup/Service/Scrypt.swift Szcast/Features/Learning/Model/LearningModels.swift Szcast/Features/Learning/Model/SuffixQueryMatcher.swift Szcast/Features/Launcher/Model/SearchRelevance.swift Szcast/Features/AI/Model/AgentWorkspaceContext.swift Szcast/Features/AI/Model/ChatPrompt.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/AppPaths.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/ProcessExit.swift
+run bitwarden-auth-test    Szcast/Features/Bitwarden/Model/BitwardenModels.swift Szcast/Features/Bitwarden/Service/BitwardenAPIClient.swift
 run stats-feature-test     Szcast/Features/Stats/Model/*.swift Szcast/Features/Stats/Service/*.swift \
                            Szcast/Features/Stats/UI/StatsMenuBarRenderer.swift Szcast/Platform/ProcessExit.swift \
                            Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
@@ -1696,6 +1699,10 @@ run slow mcp-stdio-test    Szcast/Platform/ExecutableLocator.swift \
                            Szcast/Features/AI/Model/JSONValue.swift \
                            Szcast/Features/MCP/Model/*.swift \
                            Szcast/Features/MCP/Service/*.swift
+run autofill-policy-test   szcast/Features/Autofill/Model/*.swift
+run autofill-clipboard-test szcast/Features/Autofill/Service/AutofillClipboard.swift
+run usage-day-test         szcast/Features/UsageCount/Model/*.swift
+run eye-break-test         szcast/Features/EyeBreaks/Model/*.swift
 run focus-timer-test       szcast/Features/FocusTimer/Model/*.swift \
                            szcast/Features/FocusTimer/Service/*.swift
 run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \

@@ -94,6 +94,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        core.usageCounter.recordUse()
         Signposts.interval("PaletteWindowController.show") {
             isPoppedToRoot = false
             let selectQuery = preservedFocusToken == core.palette.focusToken
@@ -103,7 +104,11 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             // Summoned over one of our own windows: there is no external paste or focus target.
             let frontmost = FrontmostApp.current
             let ownPID = NSRunningApplication.current.processIdentifier
-            previousApp = frontmost?.processIdentifier == ownPID ? nil : frontmost
+            if !((core.palette.mode == .bitwarden || core.palette.mode == .keesz)
+                && isVisible && frontmost?.processIdentifier == ownPID) {
+                previousApp = frontmost?.processIdentifier == ownPID ? nil : frontmost
+            }
+            core.autofillCoordinator.paletteWillShow(target: previousApp)
             // Recorded even when another app is frontmost: our panels take key without activating.
             let key = NSApp.keyWindow
             // A mode switch re-shows the palette while it holds key; keep what it recorded then.
@@ -206,6 +211,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         guard core.palette.mode == .keesz, !core.palette.menuOpen else { return false }
         let service = core.keeSZService
         guard service.isConfigured, service.isUnlocked, !service.isFormActive else { return false }
+        if service.isPickingLogin, character.lowercased() != "f" { return false }
 
         switch character.lowercased() {
         case "n":
@@ -223,6 +229,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         else { return false }
 
         switch character.lowercased() {
+        case "f":
+            service.requestAutofill(for: target)
+            return true
         case "c":
             service.handleShortcutCopyPassword(entry: target)
             return true
@@ -247,6 +256,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         guard core.palette.mode == .bitwarden, !core.palette.menuOpen else { return false }
         let service = core.bitwardenService
         guard service.isUnlocked, !service.isFormActive, service.pendingReprompt == nil else { return false }
+        if service.isPickingLogin, character.lowercased() != "f" { return false }
 
         switch character.lowercased() {
         case "n":
@@ -266,6 +276,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             service: service, selection: core.palette.selection)
         else { return false }
         switch character.lowercased() {
+        case "f":
+            service.requestAutofill(for: target)
+            return true
         case "c":
             service.copyPassword(for: target)
             return true
@@ -297,6 +310,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide(restoreFocus: Bool) {
+        core.autofillCoordinator.closePicker()
         // A hide and re-show can coalesce into one SwiftUI visibility update.
         panel?.onDismissMenu?()
         NotesPanel.refusesInheritedKey = previousOwnWindow?.isVisible != true
