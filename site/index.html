@@ -27,6 +27,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="assets/feature-index.css" />
 <script type="module" src="assets/feature-index.js"></script>
+<script type="module" src="assets/usage.js"></script>
 <style>
   /* ── Authentically Matched szcast Theme Tokens ──────────── */
   :root,
@@ -1572,6 +1573,35 @@
   }
 
   /* ── Ruled Architectural Spec & Privacy Grid ─────────────── */
+  .usage-strip {
+    display: grid;
+    grid-template-columns: minmax(240px, 1fr) minmax(420px, 1.4fr);
+    align-items: center;
+    gap: 24px;
+    border-block: 1px solid var(--hairline);
+    margin: 0 0 32px;
+    padding: 24px 0;
+  }
+  .usage-strip h3 { margin: 0; font-size: 18px; letter-spacing: -.025em; color: var(--ink); }
+  .usage-strip p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .usage-strip dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
+  .usage-strip dl > div { display: flex; flex-direction: column-reverse; text-align: center; gap: 6px; }
+  .usage-strip dl > div + div { border-left: 1px solid var(--hairline); }
+  .usage-strip dt { color: var(--body); font-size: 13px; }
+  .usage-strip dd {
+    margin: 0;
+    color: var(--ink);
+    font-size: clamp(24px, 3vw, 36px);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+    letter-spacing: -.04em;
+  }
+  .usage-strip dl > div:first-child dd { color: var(--accent); }
+  @media (max-width: 800px) {
+    .usage-strip { grid-template-columns: minmax(0, 1fr); text-align: center; gap: 20px; }
+    .usage-strip dt { font-size: 12px; }
+  }
   .ruled-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -3050,6 +3080,17 @@
         <p>Your voice recordings, meeting notes, password files, and adaptive search habits stay on your drive — never sent to analytics servers.</p>
       </div>
 
+      <div id="usage" class="usage-strip" role="group" aria-labelledby="usage-title">
+        <div>
+          <h3 id="usage-title">Estimated active installations</h3>
+          <p id="usage-date" aria-live="polite">Daily counts use UTC.</p>
+        </div>
+        <dl>
+          <div><dt>Today</dt><dd data-count="today">—</dd></div>
+          <div><dt>Last 7 days</dt><dd data-count="last7">—</dd></div>
+          <div><dt>Last 30 days</dt><dd data-count="last30">—</dd></div>
+        </dl>
+      </div>
       <div class="ruled-grid">
         <div class="ruled-col">
           <article class="rc-card">
@@ -3095,7 +3136,8 @@
 
         <div class="ruled-col">
           <article class="rc-card">
-            <h3 class="rc-bar mono">Zero hidden telemetry</h3>
+            <h3 class="rc-bar mono">Daily usage count</h3>
+            <p class="rc-body">On by default. On active days, szcast sends a random installation ID and app version to estimate how many Macs use the app. The counter keeps 30 days of aggregate estimates, not individual histories. Turn it off in Settings → General → Share daily usage count.</p>
             <p class="rc-body">No tracking pixels, no forced accounts, and no meeting bots. Bitwarden, KeeSZ vaults, and TOTP codes stay isolated from background scanners and AI context readers.</p>
             <div class="rc-art" id="planes-art">
               <svg class="svg-scrub" viewBox="0 0 360 236" width="100%" style="max-width:340px" aria-hidden="true">

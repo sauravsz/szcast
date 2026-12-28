@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handle, publicCounts, record, report, update, validPing } from '../lib/usage.mjs';
+
+const day = 86_400_000;
+const now = Date.UTC(2026, 11, 25);
+const ping = { installation: '00000000-1234-4567-8123-000000000001', version: '2.0.5' };
+const other = { ...ping, installation: '00000000-1234-4567-8123-000000000002' };
+const request = (data, method = 'POST', extra = {}) => {
+  const body = typeof data === 'string' ? data : JSON.stringify(data);
+  const headers = { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(body)), ...extra };
+  return new Request('https://example.test/api/usage', { method, headers, body: method === 'GET' ? null : body });
+};
+
+test('public totals match the CLI and roll over at midnight UTC without a new ping', async () => {
+  const days = record(record({}, other.installation, now - 7 * day), ping.installation, now);
+  const store = { read: () => ({ days, etag: 'private' }) };
+  const get = new Request('https://example.test/api/active-installations');
+  const before = await publicCounts(get, store, now + day - 2_000);
+  assert.equal(before.status, 200);
+  assert.equal(before.headers.get('Vercel-CDN-Cache-Control'), 'public, max-age=2');
+  assert.deepEqual(await before.json(), { date: '2026-12-25', today: 1, last7: 1, last30: 2 });
+  const after = await publicCounts(get, store, now + day);
+  assert.deepEqual(await after.json(), { date: '2026-12-26', today: 0, last7: 1, last30: 2 });
+  assert.equal((await publicCounts(new Request(get, { method: 'POST' }), store, now)).status, 405);
+  assert.equal((await publicCounts(new Request(get, { method: 'HEAD' }), store, now)).body, null);
+});
+
+test('empty counter reports zero; storage failures do not masquerade as zero', async () => {
+  const get = new Request('https://example.test/api/active-installations');
+  const empty = await publicCounts(get, { read: () => null }, now);
+  assert.deepEqual(await empty.json(), { date: '2026-12-25', today: 0, last7: 0, last30: 0 });
+  for (const read of [() => { throw new Error('private'); }, () => ({ days: null })]) {
+    const failed = await publicCounts(get, { read }, now);
+    assert.equal(failed.status, 503);
+    assert.equal(await failed.text(), '');
+    assert.equal(failed.headers.get('cache-control'), 'no-store');
+  }
+});
+
+test('strict input and no read route', async () => {
+  assert.ok(validPing(ping));
+  for (const [data, method, extra, code] of [
+    [ping, 'GET', {}, 405], [ping, 'POST', { origin: 'https://example.test' }, 403],
+    [ping, 'POST', { 'Content-Type': 'text/plain' }, 415], ['x'.repeat(170), 'POST', {}, 413],
+    ['bad', 'POST', {}, 400], [{ ...ping, version: 'invalid' }, 'POST', {}, 400],
+    [{ ...ping, extra: true }, 'POST', {}, 400], [{ ...ping, installation: 'foo' }, 'POST', {}, 400]
+  ]) assert.equal((await handle(request(data, method, extra), {}, now)).status, code);
+});
+
+test('retries are idempotent, no ID or per-device events are stored', async () => {
+  let saved, writes = 0;
+  const store = { read: () => saved, write: days => { saved = { days, etag: ++writes }; return true; } };
+  for (const version of ['2.0.5', '2.0.6']) {
+    const reply = await handle(request({ ...ping, version }), store, now);
+    assert.equal(reply.status, 204);
+    assert.equal(await reply.text(), '');
+  }
+  assert.equal(writes, 1);
+  assert.ok(!JSON.stringify(saved).includes(ping.installation));
+  assert.equal(report(saved.days, now).totals[1], 1);
+  assert.equal((await handle(request(ping), {}, now)).status, 503);
+});
+
+test('rolling windows count the same installation only once and expire old days', () => {
+  let days = record({}, ping.installation, now - 31 * day);
+  days = record(days, other.installation, now - 8 * day);
+  days = record(days, ping.installation, now - 6 * day);
+  days = record(days, ping.installation, now);
+  assert.deepEqual(report(days, now).totals, { 1: 1, 7: 1, 30: 2 });
+  assert.equal(Object.keys(days).length, 3);
+  assert.equal(report(days, now + 30 * day).totals[30], 0);
+});
+
+test('concurrent updates re-read before retrying a conditional write', async () => {
+  let saved = null;
+  const store = {
+    read: () => saved,
+    write(days, etag) {
+      if (saved?.etag !== etag) return false;
+      saved = { days, etag: (etag ?? 0) + 1 };
+      return true;
+    }
+  };
+  await Promise.all([update(store, ping, now), update(store, other, now)]);
+  assert.equal(report(saved.days, now).totals[1], 2);
+});

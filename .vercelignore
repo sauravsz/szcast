@@ -1,0 +1,24 @@
+# The deployable surface is site/, api/, lib/ and the Node configuration.
+.git
+.github
+.vscode
+.vercel
+.DS_Store
+**/.DS_Store
+*.md
+*.yml
+*.xcodeproj
+*.swift
+*.entitlements
+.swift-format
+.enviouswispr-synced
+.macparakeet-synced
+.env*
+LICENSE
+BrowserLink
+Scripts
+Tests
+build
+docs
+szcast
+node_modules

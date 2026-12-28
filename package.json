@@ -1,0 +1,9 @@
+{
+  "name": "szcast-usage",
+  "private": true,
+  "scripts": {
+    "test:usage": "node --test Tests/usage.test.mjs",
+    "usage": "node Scripts/usage-report.mjs"
+  },
+  "dependencies": { "@vercel/blob": "3.0.1" }
+}
