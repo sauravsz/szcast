@@ -6,6 +6,13 @@ Press **⌘ Space** to open apps, find files, paste something you copied earlier
 
 [Download](https://github.com/sauravsz/szcast/releases/latest) · [Website & Interactive Previews](https://szcast.vercel.app) · [Docs](docs/README.md)
 
+<a href="https://szcast.vercel.app/#usage">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://szcast.vercel.app/api/active-installations?format=svg&amp;theme=dark" />
+    <img alt="Estimated active installations (UTC)" src="https://szcast.vercel.app/api/active-installations?format=svg&amp;theme=light" width="640" />
+  </picture>
+</a>
+
 ![The szcast launcher showing a “Who am I?” search](docs/screenshot.png)
 
 ## What You Get

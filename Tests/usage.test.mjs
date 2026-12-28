@@ -85,3 +85,39 @@ test('concurrent updates re-read before retrying a conditional write', async () 
   await Promise.all([update(store, ping, now), update(store, other, now)]);
   assert.equal(report(saved.days, now).totals[1], 2);
 });
+
+test('SVG badge renders light and dark themes, supports HEAD, and shows dashes on failure', async () => {
+  const days = record(record({}, other.installation, now - 7 * day), ping.installation, now);
+  const store = { read: () => ({ days, etag: 'private' }) };
+  const lightReq = new Request('https://example.test/api/active-installations?format=svg&theme=light');
+  const light = await publicCounts(lightReq, store, now + day - 2_000);
+  assert.equal(light.status, 200);
+  assert.equal(light.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
+  assert.equal(light.headers.get('cache-control'), 'public, max-age=2, s-maxage=2');
+  assert.equal(light.headers.get('x-content-type-options'), 'nosniff');
+  const lightSvg = await light.text();
+  assert.match(lightSvg, /fill="#ffffff"/);
+  assert.match(lightSvg, /Dec 25, 2026 · UTC/);
+  assert.match(lightSvg, /Today 1, Last 7 days 1, Last 30 days 2/);
+
+  const darkReq = new Request('https://example.test/api/active-installations?format=svg&theme=dark');
+  const darkSvg = await (await publicCounts(darkReq, store, now)).text();
+  assert.match(darkSvg, /fill="#0d1117"/);
+
+  const injected = new Request('https://example.test/api/active-installations?format=svg&theme=%22%3E%3Cscript%3E');
+  const safeSvg = await (await publicCounts(injected, store, now)).text();
+  assert.match(safeSvg, /fill="#ffffff"/);
+  assert.ok(!safeSvg.includes('<script>'));
+
+  const head = await publicCounts(new Request(lightReq, { method: 'HEAD' }), store, now);
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get('content-type'), 'image/svg+xml; charset=utf-8');
+  assert.equal(head.body, null);
+
+  const failed = await publicCounts(lightReq, { read: () => { throw new Error('private'); } }, now);
+  assert.equal(failed.status, 503);
+  assert.equal(failed.headers.get('cache-control'), 'no-store');
+  const failedSvg = await failed.text();
+  assert.match(failedSvg, /Temporarily unavailable/);
+  assert.ok(!failedSvg.includes('>0<'));
+});
