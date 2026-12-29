@@ -107,10 +107,10 @@ feature's doc, under its own `## Invariants`.
   per `VisibilityStore` category — never re-derive a category by sniffing an entry ID. Which _pane_
   lists a command is a separate fact, and `SettingsTab.ownedCommands` is the only place that states it.
 - **Generated files are never hand-edited.** `EmojiData.generated.swift` and
-  `Resources/EmojiKeywords/` come from `node Scripts/gen-emoji.js`, `CurrencyData.generated.swift` from `node Scripts/gen-currencies.js`,
-  `CountryZoneData.generated.swift` from `node Scripts/gen-countries.js`, and
-  `Resources/RaycastRuntime.generated.js` from `Scripts/raycast-runtime/build.mjs` — the runtime is
-  committed so building the app never needs Node.
+  `Resources/EmojiKeywords/` come from `node Scripts/gen-emoji.js`,
+  `CountryZoneData.generated.swift` comes from `node Scripts/gen-countries.js`, and
+  `Resources/RaycastRuntime.generated.js` comes from `Scripts/raycast-runtime/build.mjs` — the runtime is
+  committed so building the app never needs Node. (`CurrencyData.generated.swift` is checked in as generated data; its original generator script is no longer in `Scripts/`.)
 - **`DesignSystem/Scrolling/EdgeDissolve.swift` and `ThinScrollbar.swift` are off-limits.** Both are
   tuned by eye against the palette's floating bars, so any edit is a visual regression. Needing to touch
   one to fix a scroll bug means the real fix belongs elsewhere.

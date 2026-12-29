@@ -192,26 +192,11 @@ struct QuicklinkPreview: View {
 
 /// The "Information" block; everything in it is already in memory, so nothing is gathered off-main.
 private struct QuicklinkInfoSection: View {
-    @Environment(\.metrics) private var metrics
     let quicklink: Quicklink
     @Environment(HotKeyManager.self) private var hotKeys
     @Environment(AppIndex.self) private var appIndex
 
-    private struct InfoRow: Identifiable {
-        let label: String
-        let value: Text
-        var id: String { label }
-
-        init(label: String, value: String) {
-            self.label = label
-            self.value = Text(value)
-        }
-
-        init(label: String, keycaps: [String]) {
-            self.label = label
-            value = KeyCapChip.inlineText(keycaps)
-        }
-    }
+    private typealias InfoRow = MetadataInfoSection.Row
 
     /// Relative day plus exact time; shared, `DateFormatter` being expensive to build.
     @MainActor private static let createdFormatter: DateFormatter = {
@@ -244,24 +229,6 @@ private struct QuicklinkInfoSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
-            Text("Information")
-                .font(metrics.typography.sectionHeader)
-                .foregroundStyle(.secondary)
-            VStack(spacing: 0) {
-                let rows = self.rows
-                ForEach(rows) { row in
-                    if row.id != rows.first?.id { Divider() }
-                    HStack(spacing: metrics.spacing.sm) {
-                        Text(row.label).foregroundStyle(.secondary)
-                        Spacer(minLength: metrics.spacing.lg)
-                        row.value.lineLimit(1).truncationMode(.middle)
-                    }
-                    .font(metrics.typography.keyCap)
-                    .padding(.vertical, metrics.spacing.xs)
-                }
-            }
-        }
-        .padding(.vertical, metrics.spacing.md)
+        MetadataInfoSection(rows: rows)
     }
 }

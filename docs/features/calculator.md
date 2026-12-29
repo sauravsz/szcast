@@ -34,7 +34,7 @@ in (see Currency below).
   the same query answer differently on two Macs, and the only supported source for them is EventKit,
   whose Full Calendar Access grant a calculator must never provoke mid-keystroke. `workdays` is
   therefore an ordinary time unit, and `calendarEnabled` stays the Calendar feature's own consent.
-- **`CurrencyData.generated.swift` is emitted by `node Scripts/gen-currencies.js`** and never hand-edited.
+- **`CurrencyData.generated.swift` is checked in as generated data** (its original `Scripts/gen-currencies.js` script is no longer in the repo) and never hand-edited.
   Four currency tables are hand-maintained, all in `CalcCurrency`: `contested`, the nouns several
   currencies share (`dollars`, `pounds`); `isoNames`, the standard's own names where CLDR substitutes
   a different one (ISO 4217 calls CNY "Yuan Renminbi"); `signCodes`, the codes daily use spells from
@@ -745,8 +745,8 @@ A currency pair also outranks a typed-arithmetic error. Typed arithmetic reads `
 `100 / (4 usd)` and `-5 pounds to eur` as weight; the pair reads 25 USD, and pounds sterling as
 `5 pounds to eur` already does. A unit-only side keeps its error: `10 lb to gbp` cannot convert.
 
-The table is **generated except for the judgement calls**. `node Scripts/gen-currencies.js` joins three
-sources on the ISO code and emits `CurrencyData.generated.swift`:
+The table is **generated except for the judgement calls**. It joins three
+sources on the ISO code into `CurrencyData.generated.swift` (the original `Scripts/gen-currencies.js` script is no longer in the repo):
 
 - **The fiat rate feed** decides which currencies exist — the same feed the rates come from, so the
   table can never list something the app can't price.

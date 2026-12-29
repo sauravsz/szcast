@@ -175,20 +175,6 @@ struct SettingsScopeRow: View {
 }
 
 extension View {
-    func settingsOptionSegment(isSelected: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.barControl, style: .continuous)
-        return
-            self
-            .frame(
-                width: Theme.Size.settingsControlHeight,
-                height: Theme.Size.settingsControlHeight
-            )
-            .contentShape(shape)
-            .background {
-                shape.fill(isSelected ? Theme.Colors.controlSurface : Color.clear)
-            }
-    }
-
     /// Dims as well as disables; `.disabled` alone leaves the title at full strength.
     func settingsEnabled(_ isEnabled: Bool) -> some View {
         disabled(!isEnabled).opacity(isEnabled ? 1 : 0.45)
@@ -336,51 +322,6 @@ private struct SettingsEditorPanelSurface: ViewModifier {
             .background(WindowDragBackground())
             .background(DashboardPalette.surfaceCard, in: shape)
             .overlay(shape.strokeBorder(DashboardPalette.hairline, lineWidth: 1))
-    }
-}
-
-struct FeatureSwitchSection: View {
-    let anchor: SettingsAnchor
-    let enableTitle: LocalizedStringResource
-    var enableSubtitle: LocalizedStringResource?
-    @Binding var isEnabled: Bool
-    @Binding var showsInLauncher: Bool
-    var showsIcon = false
-    var showsHeader = true
-    /// Optional line under both switches, for a behaviour the toggles do not make obvious.
-    var footer: LocalizedStringResource?
-
-    var body: some View {
-        if showsHeader {
-            section
-        } else {
-            section.settingsAnchor(anchor)
-        }
-    }
-
-    private var section: some View {
-        Section {
-            Toggle(isOn: $isEnabled) {
-                if showsIcon, let enableSubtitle {
-                    SettingsFeatureToggleLabel(
-                        anchor: anchor, title: enableTitle, subtitle: enableSubtitle)
-                } else {
-                    SettingsRowTitle(anchor, enableTitle)
-                    if let enableSubtitle { Text(enableSubtitle) }
-                }
-            }
-            Toggle("Show in launcher", isOn: $showsInLauncher)
-                // The switch above stays live so the feature can always be turned back on.
-                .settingsEnabled(isEnabled)
-        } header: {
-            if showsHeader { SettingsSectionHeader(anchor) }
-        } footer: {
-            if let footer {
-                Text(footer)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
     }
 }
 
@@ -1186,7 +1127,7 @@ struct DashboardSettingsCard<Content: View>: View {
     }
 }
 
-/// Card replacement for legacy `FeatureSwitchSection`: feature toggle + optional "Show in launcher" row.
+/// Card of a feature toggle plus optional "Show in launcher" row.
 struct DashboardFeatureSwitchCard: View {
     @Environment(\.paletteThemePreset) private var themePreset
     let anchor: SettingsAnchor
@@ -1271,41 +1212,7 @@ struct DashboardFeatureSwitchCard: View {
     }
 }
 
-/// Card replacement for `LauncherCategorySwitchSection`.
-struct LauncherCategorySwitchCard: View {
-    @Environment(\.paletteThemePreset) private var themePreset
-    let anchor: SettingsAnchor
-    let title: LocalizedStringResource
-    let subtitle: LocalizedStringResource
-    @Binding var showsInLauncher: Bool
-
-    var body: some View {
-        _ = themePreset
-        return DashboardSettingsCard(
-            anchor: anchor,
-            trailingText: showsInLauncher ? String(localized: "Shown") : String(localized: "Hidden")
-        ) {
-            HStack(spacing: 12) {
-                SettingsTabIcon(
-                    systemImage: anchor.tab.systemImage,
-                    tint: showsInLauncher ? DashboardPalette.rausch : DashboardPalette.muted
-                )
-                SettingsFeatureToggleLabel(
-                    anchor: anchor,
-                    title: title,
-                    subtitle: subtitle
-                )
-                Spacer(minLength: 12)
-                Toggle("", isOn: $showsInLauncher)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(DashboardPalette.switchTint)
-            }
-        }
-    }
-}
-
-/// Card replacement for `FeatureCommandsSection`.
+/// Card of launcher command rows owned by a settings pane.
 struct FeatureCommandsCard: View {
     let owner: SettingsTab
     let anchor: SettingsAnchor

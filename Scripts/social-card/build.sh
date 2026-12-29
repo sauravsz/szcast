@@ -20,8 +20,7 @@ trap cleanup EXIT
 if [[ -z "${CHROME:-}" ]]; then
   for candidate in \
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" \
-    "/Applications/Chromium.app/Contents/MacOS/Chromium" \
-    "$HOME/.omp/puppeteer/chrome/mac_arm-150.0.7871.24/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+    "/Applications/Chromium.app/Contents/MacOS/Chromium"
   do
     [[ -x "$candidate" ]] && CHROME="$candidate" && break
   done

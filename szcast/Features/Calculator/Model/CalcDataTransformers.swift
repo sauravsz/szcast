@@ -165,16 +165,6 @@ enum CalcDataTransformers {
         return nil
     }
 
-    private static func parseUnixTimestamp(_ string: String) -> TimeInterval? {
-        let clean = string.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let num = Double(clean) else { return nil }
-        // If > 1e11, it's milliseconds
-        if num > 100_000_000_000 {
-            return num / 1000.0
-        }
-        return num
-    }
-
     private static func base64Padded(_ str: String) -> String {
         let remainder = str.count % 4
         if remainder == 0 { return str }

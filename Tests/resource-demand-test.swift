@@ -587,7 +587,7 @@ typealias Quicklink = OtherEntry<QuicklinkTag>
 typealias AppleShortcut = OtherEntry<ShortcutTag>
 
 struct SystemAction: Sendable {
-    enum ID: String, Sendable { case fixture }
+    enum ID: String, Sendable { case fixture, cleanKeyboard }
     var id = ID.fixture
     var entryID = ""
     var name = ""

@@ -116,21 +116,6 @@ struct VaultPillButtonStyle: ButtonStyle {
     }
 }
 
-struct VaultKeyCap: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption2.weight(.semibold).monospaced())
-            .foregroundStyle(VaultPalette.silver)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(VaultPalette.graphiteWell)
-            .clipShape(Capsule())
-            .overlay(Capsule().stroke(VaultPalette.hairline, lineWidth: 1))
-    }
-}
-
 private struct VaultEntryAvatar: View {
     let title: String
     let group: String?

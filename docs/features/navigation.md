@@ -153,7 +153,7 @@ window's app quit between the sweep and the ↵.
   menu is identical under every app, so it would pad every snapshot with the same ~50 rows;
   [menu-search.md](menu-search.md) owns how it is applied.
 - **Both ride in the pane's own `Search Menu Bar Items` section, beside the command row itself.**
-  `FeatureCommandsSection` takes `excluding: [.searchMenuItems]` and the section draws that one
+  `FeatureCommandsCard` takes `excluding: [.searchMenuItems]` and the section draws that one
   command through `FeatureCommandRow`, so a command added to `ownedCommands` later still appears
   under `Commands` without a second edit. A list of excluded apps in a box of its own read as
   belonging to the pane rather than to one command, which is what this section exists to fix;
@@ -163,7 +163,7 @@ window's app quit between the sweep and the ↵.
   already required for paste — which is the call `windowManagementEnabled` made, and the opposite of
   `snippetsEnabled`.
 - **There is deliberately no "Show in launcher" switch.** The per-command checkboxes in
-  `FeatureCommandsSection` already are one, and a second would be a switch over rows the pane lists.
+  `FeatureCommandsCard` already are one, and a second would be a switch over rows the pane lists.
 
 ## Testing
 

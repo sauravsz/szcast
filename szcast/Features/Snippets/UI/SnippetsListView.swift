@@ -350,17 +350,12 @@ private struct SnippetFolderPreview: View {
 }
 
 private struct SnippetFolderInfoSection: View {
-    @Environment(\.metrics) private var metrics
     let folder: SnippetFolder
     let snippetCount: Int
     let subfolderCount: Int
     let effectivePrefix: String
 
-    private struct InfoRow: Identifiable {
-        let label: String
-        let value: String
-        var id: String { label }
-    }
+    private typealias InfoRow = MetadataInfoSection.Row
 
     private var rows: [InfoRow] {
         var rows = [
@@ -380,50 +375,17 @@ private struct SnippetFolderInfoSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
-            Text("Information")
-                .font(metrics.typography.sectionHeader)
-                .foregroundStyle(.secondary)
-            VStack(spacing: 0) {
-                let rows = self.rows
-                ForEach(rows) { row in
-                    if row.id != rows.first?.id { Divider() }
-                    HStack(spacing: metrics.spacing.sm) {
-                        Text(row.label).foregroundStyle(.secondary)
-                        Spacer(minLength: metrics.spacing.lg)
-                        Text(row.value).lineLimit(1).truncationMode(.middle)
-                    }
-                    .font(metrics.typography.keyCap)
-                    .padding(.vertical, metrics.spacing.xs)
-                }
-            }
-        }
-        .padding(.vertical, metrics.spacing.md)
+        MetadataInfoSection(rows: rows)
     }
 }
 
 /// The "Information" block; everything in it is already in memory, so nothing is gathered off-main.
 private struct SnippetInfoSection: View {
-    @Environment(\.metrics) private var metrics
     @Environment(HotKeyManager.self) private var hotKeys
     let record: StoredSnippet
     let effectiveKeyword: String?
 
-    private struct InfoRow: Identifiable {
-        let label: String
-        let value: Text
-        var id: String { label }
-
-        init(label: String, value: String) {
-            self.label = label
-            self.value = Text(value)
-        }
-
-        init(label: String, keycaps: [String]) {
-            self.label = label
-            value = KeyCapChip.inlineText(keycaps)
-        }
-    }
+    private typealias InfoRow = MetadataInfoSection.Row
 
     private var rows: [InfoRow] {
         var rows = [InfoRow(label: String(localized: "Name"), value: record.snippet.name)]
@@ -449,24 +411,6 @@ private struct SnippetInfoSection: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
-            Text("Information")
-                .font(metrics.typography.sectionHeader)
-                .foregroundStyle(.secondary)
-            VStack(spacing: 0) {
-                let rows = self.rows
-                ForEach(rows) { row in
-                    if row.id != rows.first?.id { Divider() }
-                    HStack(spacing: metrics.spacing.sm) {
-                        Text(row.label).foregroundStyle(.secondary)
-                        Spacer(minLength: metrics.spacing.lg)
-                        row.value.lineLimit(1).truncationMode(.middle)
-                    }
-                    .font(metrics.typography.keyCap)
-                    .padding(.vertical, metrics.spacing.xs)
-                }
-            }
-        }
-        .padding(.vertical, metrics.spacing.md)
+        MetadataInfoSection(rows: rows)
     }
 }

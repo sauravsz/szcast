@@ -266,20 +266,3 @@ struct StatsProcessRowView: View {
         .padding(.vertical, 1.5)
     }
 }
-
-struct StatsStatusBadge: View {
-    let text: String
-    let isGood: Bool
-
-    var body: some View {
-        Text(verbatim: text)
-            .font(.system(size: 10, weight: .semibold))
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 2)
-            .background(
-                RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    .fill(isGood ? StatsPopoverStyle.green : StatsPopoverStyle.red)
-            )
-    }
-}

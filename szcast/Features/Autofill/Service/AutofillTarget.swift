@@ -87,50 +87,62 @@ struct AutofillTarget {
     }
 
     static func capture(_ app: NSRunningApplication) -> Self? {
-        guard AXIsProcessTrusted(), !app.isTerminated, app.processIdentifier != getpid(),
-              let bundle = app.bundleIdentifier else { return nil }
+        try? captureResult(app).get()
+    }
+
+    static func captureResult(_ app: NSRunningApplication) -> Result<Self, AutofillCaptureFailure> {
+        guard AXIsProcessTrusted() else { return .failure(.accessibilityDenied) }
+        guard !app.isTerminated, app.processIdentifier != getpid(),
+              let bundle = app.bundleIdentifier else { return .failure(.untrustedApp) }
         let root = AXUIElementCreateApplication(app.processIdentifier)
         AXUIElementSetMessagingTimeout(root, 0.15)
         guard let window = element(root, kAXFocusedWindowAttribute),
               let focus = element(root, kAXFocusedUIElementAttribute),
-              belongs(focus, to: app) else { return nil }
-        let fieldFocused = role(focus) == kAXTextFieldRole
+              belongs(focus, to: app) else { return .failure(.noLoginForm) }
+        let fieldFocused = isTextInput(focus)
         var parents: [AXUIElement] = []
         var cursor = focus
         var area: AXUIElement? = role(focus) == "AXWebArea" ? focus : nil
-        for _ in 0..<32 {
-            guard let next = element(cursor, kAXParentAttribute), belongs(next, to: app) else { return nil }
+        for _ in 0..<48 {
+            guard let next = element(cursor, kAXParentAttribute), belongs(next, to: app) else {
+                return .failure(.unverifiedPage)
+            }
             parents.append(next)
             cursor = next
             if CFEqual(cursor, window) { break }
             if role(next) == "AXWebArea" {
-                guard area == nil else { return nil }
+                guard area == nil else { return .failure(.unverifiedPage) }
                 area = next
             }
         }
-        guard CFEqual(cursor, window) else { return nil }
+        guard CFEqual(cursor, window) else { return .failure(.unverifiedPage) }
         let destination: AutofillDestination
         if let browser = AutofillBrowser(rawValue: bundle) {
-            guard let area, signed(app, team: browser.team), let document = address(area, kAXURLAttribute),
+            guard signed(app, team: browser.team) else { return .failure(.untrustedApp) }
+            guard let area, let document = address(area, kAXURLAttribute),
                   let verified = AutofillDestination.verifiedPage(
                     window: address(window, kAXDocumentAttribute), page: document, nested: false)
-            else { return nil }
+            else { return .failure(.unverifiedPage) }
             destination = verified
         } else {
-            guard area == nil, signed(app, team: nil) else { return nil }
+            guard area == nil, signed(app, team: nil) else { return .failure(.untrustedApp) }
             destination = .application(bundle)
         }
-        let form: (AXUIElement?, AXUIElement)?
+        let formResult: Result<(AXUIElement?, AXUIElement), AutofillCaptureFailure>
         if fieldFocused {
-            form = group(around: focus, ancestors: parents, app: app)
+            formResult = group(around: focus, ancestors: parents, app: app)
         } else if let area {
-            form = singleLogin(in: area, app: app)
+            formResult = singleLogin(in: area, app: app)
         } else {
-            return nil
+            return .failure(.noLoginForm)
         }
-        guard let form else { return nil }
-        return Self(destination: destination, app: app, window: window, focus: focus,
-                    username: form.0, password: form.1, webArea: area)
+        switch formResult {
+        case .success(let form):
+            return .success(Self(destination: destination, app: app, window: window, focus: focus,
+                                 username: form.0, password: form.1, webArea: area))
+        case .failure(let failure):
+            return .failure(failure)
+        }
     }
 
     private static func signed(_ app: NSRunningApplication, team: String?) -> Bool {
@@ -173,19 +185,25 @@ struct AutofillTarget {
     }
 
     // With no focused input, accept only a single complete sign-in form on the verified page.
-    private static func singleLogin(in area: AXUIElement, app: NSRunningApplication) -> (AXUIElement?, AXUIElement)? {
-        var budget = 80
+    private static func singleLogin(in area: AXUIElement, app: NSRunningApplication)
+        -> Result<(AXUIElement?, AXUIElement), AutofillCaptureFailure>
+    {
+        var budget = 600
         var fields: [AXUIElement] = []
-        guard collect(area, depth: 0, budget: &budget, fields: &fields, app: app), fields.count == 2,
+        guard collect(area, depth: 0, maxDepth: 24, budget: &budget, fields: &fields, app: app) else {
+            return .failure(fields.count > 2 ? .ambiguousForm : .noLoginForm)
+        }
+        if fields.count > 2 { return .failure(.ambiguousForm) }
+        guard fields.count == 2,
               !secure(fields[0]), secure(fields[1]),
               let first = enclosingForm(fields[0]), let second = enclosingForm(fields[1]), CFEqual(first, second)
-        else { return nil }
-        return (fields[0], fields[1])
+        else { return .failure(.noLoginForm) }
+        return .success((fields[0], fields[1]))
     }
 
     private static func enclosingForm(_ field: AXUIElement) -> AXUIElement? {
         var node = field
-        for _ in 0..<8 {
+        for _ in 0..<16 {
             guard let parent = element(node, kAXParentAttribute), role(parent) != "AXWebArea" else { return nil }
             if role(parent) == "AXForm" || attribute(parent, kAXSubroleAttribute) as? String == "AXLandmarkForm" {
                 return parent
@@ -196,44 +214,52 @@ struct AutofillTarget {
     }
 
     private static func group(around focus: AXUIElement, ancestors: [AXUIElement], app: NSRunningApplication)
-        -> (AXUIElement?, AXUIElement)? {
+        -> Result<(AXUIElement?, AXUIElement), AutofillCaptureFailure>
+    {
         var single: AXUIElement?
-        for ancestor in ancestors.prefix(7) {
+        for ancestor in ancestors.prefix(16) {
             if role(ancestor) == "AXWebArea" {
-                if let pair = singleLogin(in: ancestor, app: app) { return pair }
+                if case .success(let pair) = singleLogin(in: ancestor, app: app) { return .success(pair) }
                 break
             }
-            var budget = 60
+            var budget = 250
             var fields: [AXUIElement] = []
-            guard collect(ancestor, depth: 0, budget: &budget, fields: &fields, app: app) else { break }
+            guard collect(ancestor, depth: 0, maxDepth: 16, budget: &budget, fields: &fields, app: app) else {
+                if fields.count > 2 { return .failure(.ambiguousForm) }
+                break
+            }
             let plain = fields.indices.filter { !secure(fields[$0]) }
             let protected = fields.indices.filter { secure(fields[$0]) }
-            if protected.count > 1 || plain.count > 1 { return nil }
+            if protected.count > 1 || plain.count > 1 { return .failure(.ambiguousForm) }
             if let index = fields.firstIndex(where: { CFEqual($0, focus) }),
                let pair = AutofillFields(plain: plain, secure: protected, focused: index) {
-                if let login = pair.username { return (fields[login], fields[pair.password]) }
+                if let login = pair.username { return .success((fields[login], fields[pair.password])) }
                 single = fields[pair.password]
             }
             if role(ancestor) == "AXForm" { break }
         }
-        guard let single, CFEqual(single, focus) else { return nil }
-        return (nil, single)
+        guard let single, CFEqual(single, focus) else { return .failure(.noLoginForm) }
+        return .success((nil, single))
     }
 
-    private static func collect(_ node: AXUIElement, depth: Int, budget: inout Int,
+    private static func collect(_ node: AXUIElement, depth: Int, maxDepth: Int, budget: inout Int,
                                 fields: inout [AXUIElement], app: NSRunningApplication) -> Bool {
         budget -= 1
-        guard budget >= 0, depth < 9, belongs(node, to: app), let kind = role(node) else { return false }
-        if kind == kAXTextFieldRole {
-            guard (attribute(node, kAXEnabledAttribute) as? Bool) == true else { return false }
+        guard budget >= 0, depth < maxDepth, belongs(node, to: app), let kind = role(node) else { return false }
+        if depth > 0, attribute(node, "AXHidden") as? Bool == true { return true }
+        if isTextInputRole(kind) {
+            guard (attribute(node, kAXEnabledAttribute) as? Bool) == true else { return true }
             var canSet = DarwinBoolean(false)
             guard AXUIElementIsAttributeSettable(node, kAXValueAttribute as CFString, &canSet) == .success,
-                  canSet.boolValue else { return false }
+                  canSet.boolValue else { return true }
             fields.append(node)
             return fields.count <= 2
         }
         if kind == "AXWebArea" && depth > 0 { return false }
-        if [kAXStaticTextRole, kAXButtonRole, kAXImageRole, kAXCheckBoxRole, "AXLink"].contains(kind) { return true }
+        if [kAXStaticTextRole, kAXButtonRole, kAXImageRole, kAXCheckBoxRole, "AXLink",
+            "AXMenuButton", "AXRadioButton", "AXPopUpButton"].contains(kind) {
+            return true
+        }
         var count = 0
         let key = kAXChildrenAttribute as CFString
         let result = AXUIElementGetAttributeValueCount(node, key, &count)
@@ -243,10 +269,20 @@ struct AutofillTarget {
         var children: CFArray?
         guard AXUIElementCopyAttributeValues(node, key, 0, count, &children) == .success,
               let nodes = children as? [AXUIElement], nodes.count == count else { return false }
-        for child in nodes where !collect(child, depth: depth + 1, budget: &budget, fields: &fields, app: app) {
+        for child in nodes where !collect(child, depth: depth + 1, maxDepth: maxDepth,
+                                          budget: &budget, fields: &fields, app: app) {
             return false
         }
         return true
+    }
+
+    private static func isTextInput(_ node: AXUIElement) -> Bool {
+        guard let kind = role(node) else { return false }
+        return isTextInputRole(kind)
+    }
+
+    private static func isTextInputRole(_ kind: String) -> Bool {
+        kind == kAXTextFieldRole || kind == "AXComboBox"
     }
 
     private static func belongs(_ node: AXUIElement, to app: NSRunningApplication) -> Bool {

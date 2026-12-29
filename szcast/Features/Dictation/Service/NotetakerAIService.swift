@@ -698,52 +698,13 @@ enum NotetakerAIService {
         fallbackTitle: String,
         providerLabel: String
     ) -> StructuredNotes {
-        var title = fallbackTitle
-        var summaryLines = [String]()
-        var actions = [String]()
-        var decisions = [String]()
-        var openQuestions = [String]()
-        enum Section { case none, summary, actions, decisions, questions }
-        var section: Section = .none
-
-        for line in raw.components(separatedBy: .newlines) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            let upper = trimmed.uppercased()
-            if upper.hasPrefix("TITLE:") {
-                let candidate = String(trimmed.dropFirst(6)).trimmingCharacters(in: .whitespaces)
-                if !candidate.isEmpty { title = candidate }
-                section = .none
-            } else if upper.hasPrefix("SUMMARY:") {
-                let rest = String(trimmed.dropFirst(8)).trimmingCharacters(in: .whitespaces)
-                if !rest.isEmpty { summaryLines.append(rest) }
-                section = .summary
-            } else if upper.hasPrefix("ACTION ITEMS:") {
-                section = .actions
-            } else if upper.hasPrefix("DECISIONS:") {
-                section = .decisions
-            } else if upper.hasPrefix("OPEN QUESTIONS:") {
-                section = .questions
-            } else if !trimmed.isEmpty {
-                let bullet = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "-*•[] "))
-                switch section {
-                case .none, .summary:
-                    summaryLines.append(trimmed)
-                case .actions:
-                    if bullet.lowercased() != "none", !bullet.isEmpty { actions.append(bullet) }
-                case .decisions:
-                    if bullet.lowercased() != "none", !bullet.isEmpty { decisions.append(bullet) }
-                case .questions:
-                    if bullet.lowercased() != "none", !bullet.isEmpty { openQuestions.append(bullet) }
-                }
-            }
-        }
-
+        let parsed = TranscriptSummaryParser.parse(raw, fallbackTitle: fallbackTitle)
         return StructuredNotes(
-            title: title,
-            summary: summaryLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines),
-            actionItems: actions,
-            decisions: decisions,
-            openQuestions: openQuestions,
+            title: parsed.title,
+            summary: parsed.summary,
+            actionItems: parsed.actionItems,
+            decisions: parsed.decisions,
+            openQuestions: parsed.openQuestions,
             providerLabel: providerLabel
         )
     }

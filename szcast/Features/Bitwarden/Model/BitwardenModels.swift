@@ -146,7 +146,7 @@ struct BitwardenKdfConfig: Equatable, Sendable, Codable {
     var kdfIterations: Int
     var kdfMemory: Int?
     var kdfParallelism: Int?
-    var salt: String? = nil
+    var salt: String?
 
     var isSupported: Bool {
         switch kdf {
@@ -391,7 +391,7 @@ struct BitwardenItem: Identifiable, Hashable, Sendable {
     var deletedDate: Date?
     var revisionDate: Date?
     var creationDate: Date?
-    var preservedRawData: Data? = nil
+    var preservedRawData: Data?
 
     var hasPasskey = false
     var serverRevision: String?
@@ -447,7 +447,7 @@ struct BitwardenItemDraft: Equatable, Sendable {
     var fields: [CustomFieldDraft] = []
     var favorite: Bool = false
     var reprompt: Bool = false
-    var preservedRawData: Data? = nil
+    var preservedRawData: Data?
 }
 
 enum BitwardenFilter: Hashable, Sendable {

@@ -1,8 +1,8 @@
 import Foundation
 
 enum AutofillProvider: String, CaseIterable, Identifiable, Sendable {
-    case bitwarden = "bitwarden"
-    case keesz = "keesz"
+    case bitwarden
+    case keesz
 
     var id: String { rawValue }
 
@@ -162,4 +162,12 @@ struct AutofillFields: Equatable, Sendable {
         username = plain.first
         password = field
     }
+}
+
+enum AutofillCaptureFailure: Error, Equatable, Sendable {
+    case accessibilityDenied
+    case untrustedApp
+    case unverifiedPage
+    case ambiguousForm
+    case noLoginForm
 }

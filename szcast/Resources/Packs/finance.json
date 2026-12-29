@@ -1,0 +1,63 @@
+{
+  "ARR": [
+    "a r r"
+  ],
+  "CAC": [
+    "c a c",
+    "customer acquisition cost"
+  ],
+  "CAGR": [
+    "kager",
+    "cager",
+    "c a g r"
+  ],
+  "CAPEX": [
+    "cap ex",
+    "cap-ex"
+  ],
+  "DCF": [
+    "d c f",
+    "discounted cash flow"
+  ],
+  "EBITDA": [
+    "ebita",
+    "ebit da",
+    "e bit da"
+  ],
+  "IRR": [
+    "i r r"
+  ],
+  "LTV": [
+    "l t v"
+  ],
+  "MRR": [
+    "m r r"
+  ],
+  "NPV": [
+    "n p v"
+  ],
+  "OPEX": [
+    "op ex",
+    "op-ex"
+  ],
+  "P&L": [
+    "p and l",
+    "p n l"
+  ],
+  "QoQ": [
+    "q o q",
+    "quarter over quarter"
+  ],
+  "ROIC": [
+    "r o i c",
+    "roic"
+  ],
+  "WACC": [
+    "wack",
+    "w a c c"
+  ],
+  "YoY": [
+    "y o y",
+    "year over year"
+  ]
+}

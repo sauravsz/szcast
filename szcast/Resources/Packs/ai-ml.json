@@ -1,0 +1,70 @@
+{
+  "Antigravity": [
+    "anti gravity",
+    "anti-gravity"
+  ],
+  "Claude": [
+    "clod",
+    "claud",
+    "cloud code"
+  ],
+  "CoreML": [
+    "core ml",
+    "core m l",
+    "core mail"
+  ],
+  "GGUF": [
+    "g g u f",
+    "g guf"
+  ],
+  "LangChain": [
+    "lang chain",
+    "long chain"
+  ],
+  "LLM": [
+    "l l m",
+    "large language model"
+  ],
+  "LoRA": [
+    "lora",
+    "low rank adapter"
+  ],
+  "MCP": [
+    "m c p",
+    "mcp server"
+  ],
+  "Nemotron": [
+    "nemo tron",
+    "nimotron"
+  ],
+  "Parakeet": [
+    "para keet",
+    "para kit"
+  ],
+  "PyTorch": [
+    "pie torch",
+    "py torch",
+    "pi torch"
+  ],
+  "Qwen": [
+    "kwin",
+    "qwen 3",
+    "quinn"
+  ],
+  "RAG": [
+    "r a g",
+    "rag pipeline"
+  ],
+  "Silero": [
+    "salero",
+    "silero vad"
+  ],
+  "vDSP": [
+    "v dsp",
+    "v d s p"
+  ],
+  "Whisper": [
+    "wisper",
+    "whispr"
+  ]
+}

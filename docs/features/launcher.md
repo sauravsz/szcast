@@ -666,7 +666,7 @@ is what keeps them out of Settings › Commands while they stay in the launcher'
 
 `SettingsTab.ownedCommands` names, per pane, the commands that pane lists itself. `CommandID.owner`
 inverts it once into a lookup, `CommandCatalog.makeEntry` stamps the answer onto `AppEntry.settingsOwner`,
-and three places read it: `FeatureCommandsSection` draws the pane's rows from it,
+and three places read it: `FeatureCommandsCard` draws the pane's rows from it,
 `LauncherItemsSection` filters an owned row out of Settings › Commands, and `VisibilityStore` skips the
 category gate for it in both `isVisible` and `allowsHotKey`. Stamping the entry rather than sniffing its
 id is what keeps "which pane owns this" out of the entry-ID namespace.

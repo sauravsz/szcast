@@ -77,6 +77,10 @@ struct AutofillPolicyTest {
             storedRawValue: "unknown", bitwardenEnabled: false, keeszEnabled: true) == .keesz)
         precondition(AutofillProvider.resolvedDefault(
             storedRawValue: "unknown", bitwardenEnabled: true, keeszEnabled: true) == .bitwarden)
+        let failures: [AutofillCaptureFailure] = [
+            .accessibilityDenied, .untrustedApp, .unverifiedPage, .ambiguousForm, .noLoginForm
+        ]
+        precondition(Set(failures.map { "\($0)" }).count == 5)
         print("PASS  Autofill policy")
     }
 }

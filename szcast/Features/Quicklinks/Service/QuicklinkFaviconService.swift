@@ -102,63 +102,23 @@ public enum QuicklinkFaviconService {
     // MARK: - Network Fetching
 
     private static func downloadFavicon(forHost host: String) async -> Data? {
-        var googleComponents = URLComponents(string: "https://www.google.com/s2/favicons")
-        googleComponents?.queryItems = [
-            URLQueryItem(name: "domain", value: host),
-            URLQueryItem(name: "sz", value: "128")
-        ]
-        var ddgComponents = URLComponents()
-        ddgComponents.scheme = "https"
-        ddgComponents.host = "icons.duckduckgo.com"
-        ddgComponents.path = "/ip3/\(host).ico"
-        var directComponents = URLComponents()
-        directComponents.scheme = "https"
-        directComponents.host = host
-        directComponents.path = "/favicon.ico"
-
-        let candidateURLs: [URL] = [
-            googleComponents?.url,
-            ddgComponents.url,
-            directComponents.url
-        ].compactMap { $0 }
-
-        for url in candidateURLs {
-            if let data = await fetchImageData(from: url),
-                let image = NSImage(data: data),
+        await FaviconDownloader.download(
+            forHost: host,
+            timeout: 6,
+            userAgent: """
+                Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 \
+                Safari/605.1.15
+                """,
+            minByteCount: 1
+        ) { data in
+            guard let image = NSImage(data: data),
                 image.isValid,
                 image.size.width > 0,
                 image.size.height > 0
-            {
-                if let png = pngRepresentation(from: image) {
-                    return png
-                }
-            }
-        }
-        return nil
-    }
-
-    private static func fetchImageData(from url: URL) async -> Data? {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 6
-        request.setValue(
-            """
-            Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 \
-            Safari/605.1.15
-            """,
-            forHTTPHeaderField: "User-Agent"
-        )
-
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  !data.isEmpty
             else {
                 return nil
             }
-            return data
-        } catch {
-            return nil
+            return pngRepresentation(from: image)
         }
     }
 

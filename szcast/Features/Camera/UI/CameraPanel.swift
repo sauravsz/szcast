@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 /// A camera surface's panel; keys go through `sendEvent`, so ↵ and Esc need no focused subview.
-final class CameraPanel: NSPanel, AnimatedPanel {
+final class CameraPanel: FloatingPanel {
     enum Action {
         case primary
         case cancel
@@ -10,29 +10,6 @@ final class CameraPanel: NSPanel, AnimatedPanel {
 
     var onAction: ((Action) -> Void)?
     private var clickMonitors: [Any] = []
-
-    init(content: NSView) {
-        super.init(
-            contentRect: NSRect(origin: .zero, size: content.frame.size),
-            styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        isFloatingPanel = true
-        // Above the palette, below a dialog: a confirmation must still land on top of it.
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        isMovableByWindowBackground = true
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        followMotion()
-        isReleasedWhenClosed = false
-        isRestorable = false
-        contentView = content
-    }
 
     override func sendEvent(_ event: NSEvent) {
         guard event.type == .keyDown, let onAction else {
@@ -117,7 +94,4 @@ final class CameraPanel: NSPanel, AnimatedPanel {
     }
 
     private static let centerLift: CGFloat = 0.08
-
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
 }

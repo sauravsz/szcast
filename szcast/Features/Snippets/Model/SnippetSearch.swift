@@ -218,13 +218,6 @@ enum SnippetSearch {
         return band + totalScore
     }
 
-    /// Extracts non-empty lines trimmed for inspection.
-    static func extractLines(_ text: String) -> [String] {
-        text.components(separatedBy: .newlines)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
-
     /// Extracts rich tokens from text.
     static func extractContentTokens(_ text: String) -> [String] {
         var result: [String] = []
@@ -252,10 +245,5 @@ enum SnippetSearch {
         }
 
         return result
-    }
-
-    /// Backward-compatible alias for existing callers/tests.
-    static func extractContentWords(_ text: String) -> [String] {
-        extractContentTokens(text)
     }
 }

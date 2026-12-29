@@ -2007,6 +2007,13 @@ final class DictationDictionaryStore {
         packTerms[pack]?.count ?? 0
     }
 
+    private static func packResourceName(for pack: VocabularyPackType) -> String {
+        switch pack {
+        case .aiMl: return "ai-ml"
+        default: return pack.rawValue
+        }
+    }
+
     private func loadPacks() {
         let bundlePacksURL = Bundle.main.url(forResource: "Packs", withExtension: nil)
             ?? Bundle.main.resourceURL?.appendingPathComponent("Packs")
@@ -2026,12 +2033,13 @@ final class DictationDictionaryStore {
 
         for pack in VocabularyPackType.allCases {
             var loaded = false
-            let filename = "\(pack.rawValue).json"
+            let resourceName = Self.packResourceName(for: pack)
+            let filename = "\(resourceName).json"
 
             let candidates: [URL?] = [
                 bundlePacksURL?.appendingPathComponent(filename),
-                Bundle.main.url(forResource: pack.rawValue, withExtension: "json", subdirectory: "Packs"),
-                Bundle.main.url(forResource: pack.rawValue, withExtension: "json"),
+                Bundle.main.url(forResource: resourceName, withExtension: "json", subdirectory: "Packs"),
+                Bundle.main.url(forResource: resourceName, withExtension: "json"),
                 devTreeURL?.appendingPathComponent(filename),
                 appSupportPacksURL.appendingPathComponent(filename)
             ]
@@ -2049,97 +2057,9 @@ final class DictationDictionaryStore {
             }
 
             if !loaded {
-                packTerms[pack] = Self.starterPackTerms(for: pack)
+                packTerms[pack] = [:]
+                Self.logger.warning("Vocabulary pack '\(pack.rawValue)' (\(filename)) not found in bundle or disk")
             }
-        }
-    }
-
-    private static func starterPackTerms(for pack: VocabularyPackType) -> [String: [String]] {
-        switch pack {
-        case .tech:
-            return [
-                "AngularJS": ["angularge", "ingiolarge", "ingiolarts"],
-                "async": ["esync", "isinc", "isync", "osinc"],
-                "autoscaling": ["autosculum", "autoskalong"],
-                "Bazel": ["basel", "bayzel"],
-                "Blazor": ["blazer", "blazor"],
-                "PostgreSQL": ["postgres queue l", "post gres q l"],
-                "Kubernetes": ["coobernetties", "coober netties"],
-                "GraphQL": ["graph q l", "graph queue l"],
-                "DevOps": ["dev ops", "dev-ops"],
-                "Xcode": ["ex code", "x code"]
-            ]
-        case .aiMl:
-            return [
-                "PyTorch": ["pie torch", "py torch", "pi torch"],
-                "CoreML": ["core ml", "core m l", "core mail"],
-                "Claude": ["clod", "claud", "cloud code"],
-                "Antigravity": ["anti gravity", "anti-gravity"],
-                "Parakeet": ["para keet", "para kit"],
-                "Nemotron": ["nemo tron", "nimotron"],
-                "Qwen": ["kwin", "qwen 3", "quinn"],
-                "LangChain": ["lang chain", "long chain"],
-                "RAG": ["r a g", "rag pipeline"],
-                "LoRA": ["lora", "low rank adapter"],
-                "GGUF": ["g g u f", "g guf"],
-                "MCP": ["m c p", "mcp server"],
-                "Whisper": ["wisper", "whispr"],
-                "vDSP": ["v dsp", "v d s p"],
-                "Silero": ["salero", "silero vad"],
-                "LLM": ["l l m", "large language model"]
-            ]
-        case .finance:
-            return [
-                "EBITDA": ["ebita", "ebit da", "e bit da"],
-                "WACC": ["wack", "w a c c"],
-                "CAGR": ["kager", "cager", "c a g r"],
-                "DCF": ["d c f", "discounted cash flow"],
-                "ROIC": ["r o i c", "roic"],
-                "CAPEX": ["cap ex", "cap-ex"],
-                "OPEX": ["op ex", "op-ex"],
-                "ARR": ["a r r"],
-                "MRR": ["m r r"],
-                "NPV": ["n p v"],
-                "IRR": ["i r r"],
-                "LTV": ["l t v"],
-                "CAC": ["c a c", "customer acquisition cost"],
-                "YoY": ["y o y", "year over year"],
-                "QoQ": ["q o q", "quarter over quarter"],
-                "P&L": ["p and l", "p n l"]
-            ]
-        case .medical:
-            return [
-                "acetaminophen": ["acidaminophan", "acidaminophen"],
-                "amoxicillin": ["amaxicylin", "amaxisillin"],
-                "Celexa": ["celex", "selexa"],
-                "Fosamax": ["fosemax", "phosamax"],
-                "Humira": ["humera", "hewmera"],
-                "ibuprofen": ["eyebuprofen", "ibiprofen"]
-            ]
-        case .legal:
-            return [
-                "FERPA": ["furpa", "ferpah"],
-                "NLRB": ["nl rb", "n l r b"],
-                "accord": ["archord", "eccord"],
-                "appellate": ["epilati", "ipolate"],
-                "affidavit": ["afadavit", "affadavit"]
-            ]
-        case .brands:
-            return [
-                "adidas": ["addides", "adidos"],
-                "Adyen": ["adeyan", "adiane", "adyne"],
-                "Aetna": ["ayatna", "eatner", "oatna"],
-                "ASUS": ["asus", "eissus", "ay-soos"],
-                "Raycast": ["ray cast", "recast"],
-                "szcast": ["sz cast", "s z cast"]
-            ]
-        case .names:
-            return [
-                "Acosta": ["acosto", "acusti", "ecosta"],
-                "Adeline": ["edline", "odline"],
-                "Aguirre": ["aguary", "agwara", "aquari"],
-                "Saurav": ["sourab", "sourav", "saurabh"]
-            ]
         }
     }
 }

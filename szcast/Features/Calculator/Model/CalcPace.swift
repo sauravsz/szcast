@@ -60,41 +60,6 @@ enum CalcPace {
         )
     }
 
-    // MARK: - Speed to Pace (`10 km/h in min/km` or `6 mph in min/mile`)
-
-    private static func parseSpeedToPace(_ query: String) -> CalcResult? {
-        let parts = splitConnector(query)
-        guard let left = parts?.left, let right = parts?.right else { return nil }
-
-        guard let speed = parseSpeed(left) else { return nil }
-        guard let targetPaceUnit = parsePaceUnit(right) else { return nil }
-
-        guard speed.metersPerSecond > 0 else { return nil }
-        let secondsPerMeter = 1.0 / speed.metersPerSecond
-
-        let totalSeconds: Double
-        let unitSuffix: String
-        switch targetPaceUnit {
-        case .perKm:
-            totalSeconds = secondsPerMeter * 1000.0
-            unitSuffix = "min/km"
-        case .perMile:
-            totalSeconds = secondsPerMeter * 1609.344
-            unitSuffix = "min/mi"
-        }
-
-        let paceDisplay = formatPace(seconds: totalSeconds)
-        let display = "\(paceDisplay) \(unitSuffix)"
-
-        return CalcResult(
-            expression: query,
-            sourceBadge: String(localized: "Speed"),
-            targetBadge: String(localized: "Pace"),
-            payload: .value(display: display, copyText: display),
-            canChain: true
-        )
-    }
-
     // MARK: - Pace & Distance (`5:00 min/km for 10 km` or `10 km at 5:00 min/km`)
 
     private static func parsePaceAndDistance(_ query: String) -> CalcResult? {

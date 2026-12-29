@@ -190,46 +190,13 @@ enum SnippetFaviconService {
     }
 
     private static func downloadFavicon(forHost host: String) async -> Data? {
-        var googleComponents = URLComponents(string: "https://www.google.com/s2/favicons")
-        googleComponents?.queryItems = [
-            URLQueryItem(name: "domain", value: host),
-            URLQueryItem(name: "sz", value: "128")
-        ]
-        var ddgComponents = URLComponents()
-        ddgComponents.scheme = "https"
-        ddgComponents.host = "icons.duckduckgo.com"
-        ddgComponents.path = "/ip3/\(host).ico"
-        var directComponents = URLComponents()
-        directComponents.scheme = "https"
-        directComponents.host = host
-        directComponents.path = "/favicon.ico"
-
-        let candidateURLs: [URL] = [
-            googleComponents?.url,
-            ddgComponents.url,
-            directComponents.url
-        ].compactMap { $0 }
-
-        for url in candidateURLs {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 5
-            request.setValue(
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
-                forHTTPHeaderField: "User-Agent"
-            )
-
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  let httpResponse = response as? HTTPURLResponse,
-                  (200...299).contains(httpResponse.statusCode),
-                  data.count > 100 else {
-                continue
-            }
-
-            if let converted = convertToPNG(data) {
-                return converted
-            }
-        }
-        return nil
+        await FaviconDownloader.download(
+            forHost: host,
+            timeout: 5,
+            userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
+            minByteCount: 101,
+            convert: convertToPNG
+        )
     }
 
     private static func convertToPNG(_ rawData: Data) -> Data? {

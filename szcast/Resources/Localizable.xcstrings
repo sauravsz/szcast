@@ -1,6 +1,266 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Allow Accessibility access for szcast in System Settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube szcast in den Systemeinstellungen den Zugriff auf Bedienungshilfen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permite el acceso de Accesibilidad para szcast en Ajustes del Sistema."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez l’accès d’accessibilité pour szcast dans Réglages Système."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システム設定で szcast のアクセシビリティアクセスを許可してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템 설정에서 szcast의 손쉬운 사용 접근을 허용하세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permita o acesso de Acessibilidade para o szcast em Ajustes do Sistema."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Разрешите доступ к Универсальному доступу для szcast в Системных настройках."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在系统设置中允许 szcast 使用辅助功能。"
+          }
+        }
+      }
+    },
+    "This app or browser couldn’t be verified for Autofill." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese App oder dieser Browser konnte für Autom. ausfüllen nicht überprüft werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo verificar esta app o navegador para Autorrelleno."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette app ou ce navigateur n’a pas pu être vérifié pour le remplissage automatique."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリまたはブラウザは自動入力向けに検証できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 앱 또는 브라우저는 자동 완성용으로 확인할 수 없습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível verificar este app ou navegador para Preenchimento Automático."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось проверить это приложение или браузер для автозаполнения."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法验证此应用或浏览器以进行自动填充。"
+          }
+        }
+      }
+    },
+    "Couldn’t verify the active HTTPS page URL." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die URL der aktiven HTTPS-Seite konnte nicht überprüft werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo verificar la URL de la página HTTPS activa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de vérifier l’URL de la page HTTPS active."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アクティブな HTTPS ページの URL を確認できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "활성 HTTPS 페이지 URL을 확인할 수 없습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível verificar o URL da página HTTPS ativa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось проверить URL активной HTTPS-страницы."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法验证当前 HTTPS 页面 URL。"
+          }
+        }
+      }
+    },
+    "Multiple login or password fields found on this page." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dieser Seite wurden mehrere Anmelde- oder Passwortfelder gefunden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se encontraron varios campos de inicio de sesión o contraseña en esta página."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plusieurs champs de connexion ou de mot de passe ont été trouvés sur cette page."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このページに複数のログインまたはパスワード欄が見つかりました。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 페이지에서 여러 로그인 또는 비밀번호 필드가 발견되었습니다."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vários campos de login ou senha foram encontrados nesta página."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этой странице найдено несколько полей входа или пароля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此页面上找到多个登录或密码字段。"
+          }
+        }
+      }
+    },
+    "No editable login form found. Focus the username or password field." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein bearbeitbares Anmeldeformular gefunden. Fokussiere das Benutzername- oder Passwortfeld."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró ningún formulario de inicio de sesión editable. Enfoca el campo de usuario o contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun formulaire de connexion modifiable trouvé. Placez le curseur dans le champ identifiant ou mot de passe."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集可能なログインフォームが見つかりません。ユーザー名またはパスワード欄にフォーカスしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "편집 가능한 로그인 양식을 찾을 수 없습니다. 사용자 이름 또는 비밀번호 필드에 포커스를 두세요."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum formulário de login editável encontrado. Foque no campo de usuário ou senha."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Редактируемая форма входа не найдена. Поставьте фокус в поле логина или пароля."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未找到可编辑的登录表单。请将光标置于用户名或密码字段。"
+          }
+        }
+      }
+    },
     "": {},
     "!@#": {
       "shouldTranslate": false
@@ -115377,58 +115637,6 @@
         }
       }
     },
-    "Install szcast-cli into PATH for terminal transcription and 8-format export.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli in PATH für Terminal-Transkription und 8-Format-Export installieren."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instala szcast-cli en PATH para transcripción en terminal y exportación en 8 formatos."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installez szcast-cli dans PATH pour la transcription en terminal et l’export en 8 formats."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ターミナルでの文字起こしと8形式での書き出し用に szcast-cli を PATH にインストールします。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "터미널 전사 및 8가지 형식 내보내기를 위해 szcast-cli를 PATH에 설치합니다."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Instale szcast-cli no PATH para transcrição no terminal e exportação em 8 formatos."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Установите szcast-cli в PATH для расшифровки из терминала и экспорта в 8 форматов."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将 szcast-cli 安装到 PATH，以支持终端转录和 8 种格式导出。"
-          }
-        }
-      }
-    },
     "Install the Codex CLI to use your Codex account.": {
       "localizations": {
         "de": {
@@ -152197,58 +152405,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "打开笔记文件夹  ⌘O"
-          }
-        }
-      }
-    },
-    "Open Notetaker for meetings & transcripts, or install szcast-cli into PATH.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notetaker für Meetings und Transkripte öffnen oder szcast-cli in PATH installieren."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abre Notetaker para reuniones y transcripciones, o instala szcast-cli en PATH."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrez Notetaker pour les réunions et transcriptions, ou installez szcast-cli dans PATH."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "会議や文字起こし用に Notetaker を開くか、szcast-cli を PATH にインストールします。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "회의 및 전사를 위해 Notetaker를 열거나 PATH에 szcast-cli를 설치합니다."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abra o Notetaker para reuniões e transcrições ou instale szcast-cli no PATH."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Откройте Notetaker для встреч и расшифровок или установите szcast-cli в PATH."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "打开 Notetaker 处理会议与转录，或将 szcast-cli 安装到 PATH。"
           }
         }
       }
@@ -247910,58 +248066,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "安全输入开启时，szcast 的 Hyper 快捷键使用右侧 Control。"
-          }
-        }
-      }
-    },
-    "szcast-cli installed at %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli installiert unter %@"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli instalado en %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli installé dans %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli を %@ にインストールしました"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli가 %@에 설치됨"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli instalado em %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli установлен в %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "szcast-cli 已安装到 %@"
           }
         }
       }

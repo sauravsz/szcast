@@ -1,4 +1,3 @@
-import AVKit
 import SwiftUI
 
 struct FilePreviewStage: View {
@@ -27,7 +26,12 @@ struct FilePreviewStage: View {
         let kind = ClipboardFileKind.of(path: path, isDirectory: probe?.isDirectory ?? false)
         switch probe {
         case .some(let probe) where !probe.exists: MissingFileStage()
-        case .some where kind.isPlayable: MediaPreviewPlayer(url: url, isAudio: kind == .audio)
+        case .some where kind.isPlayable:
+            FileSearchMediaPlayer(url: url)
+                .background { if kind == .audio { AudioPoster(url: url) } }
+                // A cap, not a height: a fixed one outgrows the pane and pushes the panel taller.
+                .frame(maxHeight: metrics.size.clipboardMediaHeight)
+                .clipShape(RoundedRectangle(cornerRadius: metrics.radius.card, style: .continuous))
         default:
             FileThumbnailStage(
                 url: url, maxPixel: metrics.size.clipboardPreviewPixel, glyph: kind.systemImage)
@@ -100,70 +104,6 @@ private struct FileThumbnailStage: View {
         }
     }
 }
-
-/// Owns the `AVPlayer`. Never autoplays: arrow-keying a list must not start twenty decodes.
-private struct MediaPreviewPlayer: View {
-    @Environment(\.metrics) private var metrics
-    let url: URL
-    let isAudio: Bool
-
-    @Environment(PaletteState.self) private var palette
-    @State private var player: AVPlayer?
-
-    /// One key for both teardown triggers, so no `onChange` races the task.
-    private struct PlaybackKey: Equatable {
-        let url: URL
-        let isVisible: Bool
-    }
-
-    var body: some View {
-        PlayerSurface(player: player)
-            .background { if isAudio { AudioPoster(url: url) } }
-            // A cap, not a height: a fixed one outgrows the pane and pushes the panel taller.
-            .frame(maxHeight: metrics.size.clipboardMediaHeight)
-            .clipShape(RoundedRectangle(cornerRadius: metrics.radius.card, style: .continuous))
-            .task(id: PlaybackKey(url: url, isVisible: palette.isVisible)) {
-                stop()
-                guard palette.isVisible else { return }
-                player = AVPlayer(url: url)
-            }
-            .onDisappear(perform: stop)
-    }
-
-    /// Dropping the item too: a paused player still holds its asset reader and decoder open.
-    private func stop() {
-        player?.pause()
-        player?.replaceCurrentItem(with: nil)
-        player = nil
-    }
-}
-
-/// `AVPlayerView`, since SwiftUI's `VideoPlayer` traps instantiating its own generic metadata.
-private struct PlayerSurface: NSViewRepresentable {
-    let player: AVPlayer?
-
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = PreviewPlayerView()
-        view.controlsStyle = .inline
-        view.showsFullScreenToggleButton = false
-        view.videoGravity = .resizeAspect
-        return view
-    }
-
-    func updateNSView(_ view: AVPlayerView, context: Context) {
-        guard view.player !== player else { return }
-        view.player = player
-    }
-
-    /// AppKit keeps decoding until the player is cleared, and dismantling is the last chance.
-    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
-        view.player?.pause()
-        view.player = nil
-    }
-}
-
-/// Clicking play must not move the keyboard off the search field, and a transport button would.
-private final class PreviewPlayerView: AVPlayerView, KeyboardFocusRefusing {}
 
 /// An audio asset draws nothing of its own, so its artwork sits behind the transport.
 private struct AudioPoster: View {

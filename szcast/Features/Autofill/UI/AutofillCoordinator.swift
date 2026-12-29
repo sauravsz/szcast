@@ -146,8 +146,16 @@ final class AutofillCoordinator {
     {
         guard operation == nil, core.isAutofillProviderEnabled(provider),
               core.paletteCoordinator.isShowing(mode(for: provider)) else { return nil }
-        guard let app = core.paletteCoordinator.targetApp, let target = AutofillTarget.capture(app) else {
+        guard let app = core.paletteCoordinator.targetApp else {
             core.showMessage(String(localized: "Focus a supported login form and allow Accessibility access."), tone: .danger)
+            return nil
+        }
+        let target: AutofillTarget
+        switch AutofillTarget.captureResult(app) {
+        case .success(let captured):
+            target = captured
+        case .failure(let failure):
+            core.showMessage(Self.message(for: failure), tone: .danger)
             return nil
         }
         if let picker = currentPicker(on: provider), picker != .matches(target.destination) {
@@ -155,6 +163,21 @@ final class AutofillCoordinator {
             return nil
         }
         return (app, target, target.destination)
+    }
+
+    private static func message(for failure: AutofillCaptureFailure) -> String {
+        switch failure {
+        case .accessibilityDenied:
+            String(localized: "Allow Accessibility access for szcast in System Settings.")
+        case .untrustedApp:
+            String(localized: "This app or browser couldn’t be verified for Autofill.")
+        case .unverifiedPage:
+            String(localized: "Couldn’t verify the active HTTPS page URL.")
+        case .ambiguousForm:
+            String(localized: "Multiple login or password fields found on this page.")
+        case .noLoginForm:
+            String(localized: "No editable login form found. Focus the username or password field.")
+        }
     }
 
     private func fill(

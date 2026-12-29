@@ -765,6 +765,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         case .keesz where core.keeSZService.resumedEntry != nil:
             core.keeSZService.clearResumedEntry()
             return true
+        case .keesz where core.palette.query.isEmpty && core.keeSZService.autofillPicker != nil
+            && core.keeSZService.isPickingLogin:
+            core.autofillCoordinator.closePicker()
+            core.keeSZService.activeFilter = .all
+            core.palette.query = ""
+            core.palette.selection = 0
+            return true
         case .bitwarden where core.bitwardenService.pendingReprompt != nil:
             core.bitwardenService.cancelReprompt()
             return true
@@ -773,6 +780,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             return true
         case .bitwarden where core.bitwardenService.resumedItem != nil:
             core.bitwardenService.clearResumedItem()
+            return true
+        case .bitwarden where core.palette.query.isEmpty && core.bitwardenService.autofillPicker != nil
+            && core.bitwardenService.isPickingLogin:
+            core.autofillCoordinator.closePicker()
+            core.bitwardenService.setFilter(.logins)
+            core.palette.query = ""
+            core.palette.selection = 0
             return true
         default:
             break

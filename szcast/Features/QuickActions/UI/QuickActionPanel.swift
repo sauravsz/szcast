@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 /// Keys go through `sendEvent`, so ↵, ⌘C and Esc need no focused subview to reach the panel.
-final class QuickActionPanel: NSPanel, AnimatedPanel {
+final class QuickActionPanel: FloatingPanel {
     enum Key {
         case replace
         case copy
@@ -11,29 +11,6 @@ final class QuickActionPanel: NSPanel, AnimatedPanel {
     }
 
     var onKey: ((Key) -> Void)?
-
-    init(content: NSView) {
-        super.init(
-            contentRect: NSRect(origin: .zero, size: content.frame.size),
-            styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel],
-            backing: .buffered,
-            defer: false
-        )
-        isFloatingPanel = true
-        // Above the palette, below a dialog: a failure report must still land on top of it.
-        level = .floating
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        isMovableByWindowBackground = true
-        titleVisibility = .hidden
-        titlebarAppearsTransparent = true
-        isOpaque = false
-        backgroundColor = .clear
-        hasShadow = true
-        followMotion()
-        isReleasedWhenClosed = false
-        isRestorable = false
-        contentView = content
-    }
 
     override func sendEvent(_ event: NSEvent) {
         guard event.type == .keyDown, let onKey else {
@@ -65,7 +42,4 @@ final class QuickActionPanel: NSPanel, AnimatedPanel {
             super.sendEvent(event)
         }
     }
-
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
 }
