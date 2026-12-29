@@ -9,8 +9,10 @@ struct AutofillTarget {
     private let window: AXUIElement
     private let focus: AXUIElement
     private let username: AXUIElement?
-    private let password: AXUIElement
+    private let password: AXUIElement?
     private let webArea: AXUIElement?
+
+    var hasPassword: Bool { password != nil }
 
     static func suggestion(for app: NSRunningApplication) async -> AutofillDestination? {
         guard !app.isTerminated, app.processIdentifier != getpid(), let bundle = app.bundleIdentifier,
@@ -128,7 +130,7 @@ struct AutofillTarget {
             guard area == nil, signed(app, team: nil) else { return .failure(.untrustedApp) }
             destination = .application(bundle)
         }
-        let formResult: Result<(AXUIElement?, AXUIElement), AutofillCaptureFailure>
+        let formResult: Result<(AXUIElement?, AXUIElement?), AutofillCaptureFailure>
         if fieldFocused {
             formResult = group(around: focus, ancestors: parents, app: app)
         } else if let area {
@@ -164,7 +166,12 @@ struct AutofillTarget {
     }
 
     func fill(username name: String, password secret: String) -> Bool {
-        guard !secret.isEmpty, stillFocused() else { return false }
+        guard stillFocused() else { return false }
+        guard let password else {
+            guard let username, !name.isEmpty else { return false }
+            return Self.set(name, on: username)
+        }
+        guard !secret.isEmpty else { return false }
         if let username, !name.isEmpty {
             guard Self.set(name, on: username), stillFocused() else { return false }
         }
@@ -174,7 +181,7 @@ struct AutofillTarget {
     private func stillFocused() -> Bool {
         guard NSWorkspace.shared.frontmostApplication == app, !app.isTerminated,
               let live = Self.capture(app), live.destination == destination,
-              CFEqual(live.window, window), CFEqual(live.focus, focus), CFEqual(live.password, password),
+              CFEqual(live.window, window), CFEqual(live.focus, focus), Self.same(live.password, password),
               Self.same(live.username, username), Self.same(live.webArea, webArea) else { return false }
         return NSWorkspace.shared.frontmostApplication == app && !app.isTerminated
     }
@@ -186,7 +193,7 @@ struct AutofillTarget {
 
     // With no focused input, accept only a single complete sign-in form on the verified page.
     private static func singleLogin(in area: AXUIElement, app: NSRunningApplication)
-        -> Result<(AXUIElement?, AXUIElement), AutofillCaptureFailure>
+        -> Result<(AXUIElement?, AXUIElement?), AutofillCaptureFailure>
     {
         var budget = 600
         var fields: [AXUIElement] = []
@@ -214,9 +221,10 @@ struct AutofillTarget {
     }
 
     private static func group(around focus: AXUIElement, ancestors: [AXUIElement], app: NSRunningApplication)
-        -> Result<(AXUIElement?, AXUIElement), AutofillCaptureFailure>
+        -> Result<(AXUIElement?, AXUIElement?), AutofillCaptureFailure>
     {
-        var single: AXUIElement?
+        var singlePassword: AXUIElement?
+        var singleUsername: AXUIElement?
         for ancestor in ancestors.prefix(16) {
             if role(ancestor) == "AXWebArea" {
                 if case .success(let pair) = singleLogin(in: ancestor, app: app) { return .success(pair) }
@@ -233,13 +241,30 @@ struct AutofillTarget {
             if protected.count > 1 || plain.count > 1 { return .failure(.ambiguousForm) }
             if let index = fields.firstIndex(where: { CFEqual($0, focus) }),
                let pair = AutofillFields(plain: plain, secure: protected, focused: index) {
-                if let login = pair.username { return .success((fields[login], fields[pair.password])) }
-                single = fields[pair.password]
+                if let login = pair.username, let pass = pair.password {
+                    return .success((fields[login], fields[pass]))
+                }
+                if let pass = pair.password {
+                    singlePassword = fields[pass]
+                    singleUsername = nil
+                } else if let login = pair.username {
+                    singleUsername = fields[login]
+                }
             }
-            if role(ancestor) == "AXForm" { break }
+            if role(ancestor) == "AXForm"
+                || attribute(ancestor, kAXSubroleAttribute) as? String == "AXLandmarkForm" {
+                break
+            }
         }
-        guard let single, CFEqual(single, focus) else { return .failure(.noLoginForm) }
-        return .success((nil, single))
+        if let singlePassword, CFEqual(singlePassword, focus) {
+            return .success((nil, singlePassword))
+        }
+        if let singleUsername, CFEqual(singleUsername, focus),
+           enclosingForm(singleUsername) != nil,
+           attribute(singleUsername, kAXSubroleAttribute) as? String != "AXSearchField" {
+            return .success((singleUsername, nil))
+        }
+        return .failure(.noLoginForm)
     }
 
     private static func collect(_ node: AXUIElement, depth: Int, maxDepth: Int, budget: inout Int,

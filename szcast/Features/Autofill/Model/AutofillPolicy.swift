@@ -152,10 +152,17 @@ enum AutofillDestination: Equatable, Sendable {
 
 struct AutofillFields: Equatable, Sendable {
     let username: Int?
-    let password: Int
+    let password: Int?
 
-    // Only a focused sign-in group, never a page-wide guess or a password-change form.
+    // Only a focused sign-in group (full, password-only, or focused username-only step),
+    // never a page-wide guess or a password-change form.
     init?(plain: [Int], secure: [Int], focused: Int) {
+        if secure.isEmpty {
+            guard plain.count == 1, let name = plain.first, name == focused else { return nil }
+            username = name
+            password = nil
+            return
+        }
         guard secure.count == 1, let field = secure.first, plain.count <= 1,
               field == focused || plain.first == focused else { return nil }
         if let name = plain.first, name >= field { return nil }

@@ -149,7 +149,14 @@ struct BitwardenScreen: PaletteScreen {
     }
 
     func perform(_ shortcut: PaletteShortcut, at selection: Int) -> Bool {
-        false
+        guard service.isUnlocked, !service.isFormActive, service.pendingReprompt == nil,
+              service.isPickingLogin, service.searchQuery == vm.query,
+              case .favoriteSlot(let index) = shortcut,
+              service.filteredItems.indices.contains(index)
+        else { return false }
+        vm.selection = index
+        service.activateSuggestion(service.filteredItems[index])
+        return true
     }
 
     func move(_ delta: Int, axis: PaletteAxis, from selection: Int) -> Int? {
@@ -719,14 +726,16 @@ private struct BitwardenSuggestionList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 4) {
-                    ForEach(service.filteredItems) { item in
+                    let items = service.filteredItems
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button {
                             guard service.searchQuery == vm.query else { return }
                             service.activateSuggestion(item)
                         } label: {
                             BitwardenListRow(
                                 item: item, isSelected: service.selectedItem?.id == item.id,
-                                siteMatch: AutofillPicker.isSearching(service.searchQuery) && service.shouldFill(item))
+                                siteMatch: AutofillPicker.isSearching(service.searchQuery) && service.shouldFill(item),
+                                slot: items.count > 1 ? FavoriteSlots.digit(at: index) : nil)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -751,6 +760,7 @@ private struct BitwardenListRow: View {
     let item: BitwardenItem
     let isSelected: Bool
     var siteMatch = false
+    var slot: Character?
 
     var body: some View {
         HStack(spacing: 9) {
@@ -798,6 +808,14 @@ private struct BitwardenListRow: View {
                 Image(systemName: "clock.badge.checkmark")
                     .font(.system(size: 10.5))
                     .foregroundStyle(BitwardenPalette.accentMutedText)
+            }
+            if let slot {
+                HStack(spacing: 2) {
+                    KeyCapChip(text: "⌘", style: .outline)
+                    KeyCapChip(text: String(slot), style: .outline)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Command \(String(slot))")
             }
         }
         .padding(.horizontal, 8)

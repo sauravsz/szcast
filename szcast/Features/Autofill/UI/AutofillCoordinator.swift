@@ -209,7 +209,7 @@ final class AutofillCoordinator {
                 core.showMessage(String(localized: "Autofill stopped. Check the form and try again."), tone: .danger)
                 return
             }
-            if let config = item.totpConfig {
+            if target.hasPassword, let config = item.totpConfig {
                 clipboard.copyIfUnchanged(since: initialChangeCount) {
                     KdbxTotpParser.tokenInfo(for: config, at: Date()).currentCode
                 }

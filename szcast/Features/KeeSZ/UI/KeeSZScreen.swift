@@ -398,6 +398,13 @@ struct KeeSZScreen: PaletteScreen {
     func perform(_ shortcut: PaletteShortcut, at selection: Int) -> Bool {
         guard service.isConfigured, service.isUnlocked, !service.isFormActive else { return false }
         switch shortcut {
+        case .favoriteSlot(let index):
+            guard service.isPickingLogin else { return false }
+            let items = filteredItems
+            guard items.indices.contains(index) else { return false }
+            vm.selection = index
+            service.activateSuggestion(items[index])
+            return true
         case .copyFile:
             guard let target = Self.activeEntry(
                 service: service, query: vm.query, selection: selection)
@@ -566,6 +573,7 @@ private struct KeeSZSuggestionList: View {
                             entry: entry,
                             isSelected: vm.selection == index,
                             siteMatch: AutofillPicker.isSearching(vm.query) && service.shouldFill(entry),
+                            slot: entries.count > 1 ? FavoriteSlots.digit(at: index) : nil,
                             onSelect: {
                                 vm.selection = index
                                 service.selectedEntry = entry
@@ -1408,6 +1416,7 @@ private struct VaultEntryRow: View {
     let entry: KeeSZEntry
     let isSelected: Bool
     var siteMatch = false
+    var slot: Character?
     let onSelect: () -> Void
     let onOpen: () -> Void
 
@@ -1466,6 +1475,15 @@ private struct VaultEntryRow: View {
                     .padding(.vertical, 2)
                     .background(VaultPalette.amber.opacity(0.14))
                     .clipShape(Capsule())
+            }
+
+            if let slot {
+                HStack(spacing: 2) {
+                    KeyCapChip(text: "⌘", style: .outline)
+                    KeyCapChip(text: String(slot), style: .outline)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Command \(String(slot))")
             }
 
             if isSelected {
