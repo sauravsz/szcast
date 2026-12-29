@@ -35,7 +35,6 @@ enum AppSettingsKey: String, CaseIterable {
     case emojiGridColumns = "emojiGridColumns"
     case emojiPrimaryAction = "emojiPrimaryAction"
     case emojiSaveAIKeywords = "emojiSaveAIKeywords"
-    case usageCountEnabled = "usageCountEnabled"
     case eyeBreaksEnabled = "eyeBreaksEnabled"
     case eyeBreakInterval = "eyeBreakInterval"
     case eyeBreakDuration = "eyeBreakDuration"

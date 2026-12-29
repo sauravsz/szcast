@@ -171,7 +171,7 @@ struct SettingsFileTest {
             check("a file that is not an object throws", error == .notAnObject(nil))
         }
 
-        let text = #"{"bogus": {}, "general": {"nope": 1, "showInMenuBar": false}, "notes": 3}"#
+        let text = #"{"bogus": {}, "general": {"usageCountEnabled": false, "nope": 1, "showInMenuBar": false}, "notes": 3}"#
         let parsed = try? SettingsFileFormat.parse(Data(text.utf8))
         check("a known key reads", parsed?.values[.showInMenuBar] == false)
         check(

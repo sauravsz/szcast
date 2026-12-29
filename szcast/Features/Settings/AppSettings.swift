@@ -192,10 +192,6 @@ final class AppSettings {
         didSet { LaunchAtLogin.set(launchAtLogin) }
     }
 
-    var usageCountEnabled: Bool {
-        didSet { defaults.set(usageCountEnabled, forKey: Key.usageCountEnabled.rawValue) }
-    }
-
     var eyeBreaksEnabled: Bool {
         didSet { defaults.set(eyeBreaksEnabled, forKey: Key.eyeBreaksEnabled.rawValue) }
     }
@@ -1469,7 +1465,6 @@ final class AppSettings {
             defaults.string(forKey: Key.clipboardDefaultAction.rawValue)
             .flatMap(ClipboardDefaultAction.init) ?? .paste
         launchAtLogin = LaunchAtLogin.isEnabled
-        usageCountEnabled = defaults.object(forKey: Key.usageCountEnabled.rawValue) as? Bool ?? true
         eyeBreaksEnabled = defaults.object(forKey: Key.eyeBreaksEnabled.rawValue) as? Bool ?? false
         let eyeBreakIntervalValue = defaults.integer(forKey: Key.eyeBreakInterval.rawValue)
         eyeBreakInterval = (1...120).contains(eyeBreakIntervalValue) ? eyeBreakIntervalValue : 20

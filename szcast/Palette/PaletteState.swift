@@ -61,8 +61,10 @@ final class PaletteState {
     var followToken = UUID()
     /// Bumped when an action rewrites the query, so the field lands with the caret after it.
     private(set) var queryRewriteToken = UUID()
-    /// AppKit binds ⌘. to `cancelOperation:`, so the field editor eats it before `onKeyPress`.
+    /// ⇧⌘P is intercepted before AppKit's `runPageLayout:` so it works even while a menu is open.
     private(set) var pinChordToken = UUID()
+    /// AppKit binds ⌘. to `cancelOperation:`, so the field editor eats it before `onKeyPress`.
+    private(set) var stopChordToken = UUID()
     /// Bumped when AppKit resolves ⌘1…⌘0 to a slot index from the physical number row.
     private(set) var favoriteSlotToken = UUID()
     private(set) var favoriteSlotIndex: Int?
@@ -317,6 +319,10 @@ final class PaletteState {
 
     func notePinChord() {
         pinChordToken = UUID()
+    }
+
+    func noteStopChord() {
+        stopChordToken = UUID()
     }
 
     func noteMenuPresentation(generation: UInt64, rowID: String?) {

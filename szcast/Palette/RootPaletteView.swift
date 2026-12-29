@@ -878,8 +878,9 @@ struct RootPaletteView: View {
                 if argumentFocused != nil { argumentFocused = nil }
                 land()
             }
-            // ⌘. arrives as a token rather than a key press. See `PaletteState.pinChordToken`.
+            // ⇧⌘P and ⌘. arrive as tokens rather than key presses; see `PaletteState`.
             .onChange(of: vm.pinChordToken) { performShortcut(.pin) }
+            .onChange(of: vm.stopChordToken) { performShortcut(.stop) }
             .onChange(of: vm.queryRewriteToken) { handleQueryRewriteTokenChange() }
             .onChange(of: vm.favoriteSlotToken) {
                 if let index = vm.favoriteSlotIndex {

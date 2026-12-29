@@ -31,9 +31,6 @@ enum SettingsFileSchema {
         case .launcherShortcut:
             return shortcuts.binding(
                 for: key, action: .togglePalette, name: String(localized: "App Launcher"))
-        case .usageCountEnabled:
-            // A restored file may opt out but cannot undo a local opt-out.
-            return bind(settings, \.usageCountEnabled) { !$0 || settings.usageCountEnabled ? $0 : nil }
         case .eyeBreaksEnabled:
             return bind(settings, \.eyeBreaksEnabled)
         case .eyeBreakInterval:

@@ -144,9 +144,6 @@ enum SettingsSearchCatalog {
             .generalGeneral, "Launch at login",
             keywords: ["startup", "login item", "start", "boot"]),
         .init(
-            .generalGeneral, "Share daily usage count",
-            keywords: ["privacy", "analytics", "telemetry", "daily", "installation", "opt out"]),
-        .init(
             .generalGeneral, "Show in menu bar",
             keywords: ["menubar", "status item", "icon", "hide"]),
         .init(

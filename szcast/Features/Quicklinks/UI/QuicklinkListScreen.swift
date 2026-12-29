@@ -213,13 +213,13 @@ enum QuicklinkActionsMenu {
             quicklink.isPinned
                 ? PopoverMenuItem(
                     title: String(localized: "Unpin Quicklink"), systemImage: "pin.slash",
-                    startsSection: true, shortcut: "⌘."
+                    startsSection: true, shortcut: "⇧⌘P"
                 ) {
                     core.quicklinkCoordinator.toggleQuicklinkPinned(id: quicklink.id)
                 }
                 : PopoverMenuItem(
                     title: String(localized: "Pin Quicklink"), systemImage: "pin", startsSection: true,
-                    shortcut: "⌘."
+                    shortcut: "⇧⌘P"
                 ) {
                     core.quicklinkCoordinator.toggleQuicklinkPinned(id: quicklink.id)
                 })

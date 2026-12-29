@@ -9,7 +9,7 @@ Press **⌘ Space** to open apps, find files, paste clipboard history, or check 
 <a href="https://szcast.vercel.app/#usage">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://szcast.vercel.app/api/active-installations?format=svg&amp;theme=dark" />
-    <img alt="Estimated active installations (UTC)" src="https://szcast.vercel.app/api/active-installations?format=svg&amp;theme=light" width="640" />
+    <img alt="Estimated active installations (UTC)" src="https://szcast.vercel.app/api/active-installations?format=svg&amp;theme=light" width="756" />
   </picture>
 </a>
 
@@ -27,7 +27,7 @@ Press **⌘ Space** to open apps, find files, paste clipboard history, or check 
 ## Privacy
 
 - **Autofill (⌘⇧L):** Requires Accessibility access and never submits forms. If a login has a one-time code, szcast copies it locally, skips clipboard history, and clears it after 30 seconds or on quit.
-- **Daily usage count:** On by default — since we don’t track users, this is our only metric to see how many Macs actually use szcast. Opt-out is currently in **Settings → General** and will be removed in a future build.
+- **Daily usage count:** Always on — since we don’t track users, this is our only metric to see how many Macs actually use szcast, counting daily and all-time totals without activity details.
 
 ## Quick Install
 

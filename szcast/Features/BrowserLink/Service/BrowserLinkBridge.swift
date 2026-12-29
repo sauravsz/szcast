@@ -372,7 +372,7 @@ final class BrowserLinkBridge {
             id: targetUUID.uuidString,
             title: entry.title,
             username: entry.username,
-            urls: [entry.url],
+            urls: keeSZService.autofillURLs(for: entry),
             hasPassword: !entry.password.isEmpty,
             isInRecycleBin: entry.isInRecycleBin)
         guard BrowserSiteMatcher.matches(candidate, site: site) else {
@@ -451,7 +451,7 @@ final class BrowserLinkBridge {
                 id: uuid.uuidString,
                 title: entry.title,
                 username: entry.username,
-                urls: [entry.url],
+                urls: keeSZService.autofillURLs(for: entry),
                 hasPassword: !entry.password.isEmpty,
                 isInRecycleBin: entry.isInRecycleBin)
         }
@@ -471,7 +471,7 @@ final class BrowserLinkBridge {
                         id: uuid.uuidString,
                         title: entry.title,
                         username: entry.username,
-                        urls: [entry.url],
+                        urls: keeSZService.autofillURLs(for: entry),
                         hasPassword: !entry.password.isEmpty,
                         isInRecycleBin: entry.isInRecycleBin))
             }

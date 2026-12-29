@@ -379,7 +379,7 @@ costs nothing — no colour notation is also an expression.
 
 ## Pinned entries
 
-A row's ⌘K Actions menu carries **Pin Entry / Unpin Entry** (⌘., since ⌘P opens the type filter),
+A row's ⌘K Actions menu carries **Pin Entry / Unpin Entry** (⇧⌘P, since ⌘P opens the type filter),
 persisted as a `pinned_at` column on `items` —
 a stamp rather than a flag, because the Pinned section is ordered by _when you pinned_, not by
 recency.

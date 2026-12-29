@@ -674,7 +674,7 @@ final class KeeSZService {
 
     var isPickingLogin: Bool { autofillPicker != nil && resumedEntry == nil }
 
-    private func additionalSites(_ entry: KeeSZEntry) -> [String] {
+    func additionalAutofillSites(for entry: KeeSZEntry) -> [String] {
         entry.customFields.compactMap { field in
             guard !field.isProtected, AutofillSiteField.isSite(field.key),
                   let url = URL(string: field.value), AutofillDestination.origin(url) == field.value else { return nil }
@@ -682,11 +682,15 @@ final class KeeSZService {
         }
     }
 
+    func autofillURLs(for entry: KeeSZEntry) -> [String] {
+        [entry.url] + additionalAutofillSites(for: entry)
+    }
+
     func matchesAutofill(_ entry: KeeSZEntry, at destination: AutofillDestination) -> Bool {
         guard !entry.isInRecycleBin, !Self.isRecycleBinPath(entry.path, group: entry.group),
               !entry.password.isEmpty else { return false }
         return destination.accepts(entry.url.trimmingCharacters(in: .whitespacesAndNewlines), match: nil)
-            || additionalSites(entry).contains { destination.accepts($0, match: nil) }
+            || additionalAutofillSites(for: entry).contains { destination.accepts($0, match: nil) }
     }
 
     func shouldFill(_ entry: KeeSZEntry) -> Bool {
@@ -765,7 +769,7 @@ final class KeeSZService {
                     || entry.username.localizedCaseInsensitiveContains(query)
                     || entry.url.localizedCaseInsensitiveContains(query)
                     || entry.tags.contains { $0.localizedCaseInsensitiveContains(query) }
-                    || additionalSites(entry).contains { $0.localizedCaseInsensitiveContains(query) }
+                    || additionalAutofillSites(for: entry).contains { $0.localizedCaseInsensitiveContains(query) }
             }
         }
         guard let autofillPicker else { return list }

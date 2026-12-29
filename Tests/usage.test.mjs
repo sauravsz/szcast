@@ -13,15 +13,15 @@ const request = (data, method = 'POST', extra = {}) => {
 };
 
 test('public totals match the CLI and roll over at midnight UTC without a new ping', async () => {
-  const days = record(record({}, other.installation, now - 7 * day), ping.installation, now);
-  const store = { read: () => ({ days, etag: 'private' }) };
+  const saved = record(record(null, other.installation, now - 7 * day), ping.installation, now);
+  const store = { read: () => ({ days: saved, etag: 'private' }) };
   const get = new Request('https://example.test/api/active-installations');
   const before = await publicCounts(get, store, now + day - 2_000);
   assert.equal(before.status, 200);
   assert.equal(before.headers.get('Vercel-CDN-Cache-Control'), 'public, max-age=2');
-  assert.deepEqual(await before.json(), { date: '2026-12-25', today: 1, last7: 1, last30: 2 });
+  assert.deepEqual(await before.json(), { date: '2026-12-25', today: 1, last7: 1, last30: 2, allTime: 2 });
   const after = await publicCounts(get, store, now + day);
-  assert.deepEqual(await after.json(), { date: '2026-12-26', today: 0, last7: 1, last30: 2 });
+  assert.deepEqual(await after.json(), { date: '2026-12-26', today: 0, last7: 1, last30: 2, allTime: 2 });
   assert.equal((await publicCounts(new Request(get, { method: 'POST' }), store, now)).status, 405);
   assert.equal((await publicCounts(new Request(get, { method: 'HEAD' }), store, now)).body, null);
 });
@@ -29,7 +29,7 @@ test('public totals match the CLI and roll over at midnight UTC without a new pi
 test('empty counter reports zero; storage failures do not masquerade as zero', async () => {
   const get = new Request('https://example.test/api/active-installations');
   const empty = await publicCounts(get, { read: () => null }, now);
-  assert.deepEqual(await empty.json(), { date: '2026-12-25', today: 0, last7: 0, last30: 0 });
+  assert.deepEqual(await empty.json(), { date: '2026-12-25', today: 0, last7: 0, last30: 0, allTime: 0 });
   for (const read of [() => { throw new Error('private'); }, () => ({ days: null })]) {
     const failed = await publicCounts(get, { read }, now);
     assert.equal(failed.status, 503);
@@ -59,17 +59,46 @@ test('retries are idempotent, no ID or per-device events are stored', async () =
   assert.equal(writes, 1);
   assert.ok(!JSON.stringify(saved).includes(ping.installation));
   assert.equal(report(saved.days, now).totals[1], 1);
+  assert.equal(report(saved.days, now).totals.allTime, 1);
   assert.equal((await handle(request(ping), {}, now)).status, 503);
 });
 
-test('rolling windows count the same installation only once and expire old days', () => {
-  let days = record({}, ping.installation, now - 31 * day);
-  days = record(days, other.installation, now - 8 * day);
-  days = record(days, ping.installation, now - 6 * day);
-  days = record(days, ping.installation, now);
-  assert.deepEqual(report(days, now).totals, { 1: 1, 7: 1, 30: 2 });
-  assert.equal(Object.keys(days).length, 3);
-  assert.equal(report(days, now + 30 * day).totals[30], 0);
+test('all-time keeps unique count and daily history while pruning old raw sketches', () => {
+  let saved = record(null, ping.installation, now - 45 * day);
+  saved = record(saved, other.installation, now - 8 * day);
+  saved = record(saved, ping.installation, now - 6 * day);
+  saved = record(saved, ping.installation, now);
+  assert.equal(saved.version, 2);
+  assert.equal(Object.keys(saved.days).length, 3);
+  assert.equal(saved.history['2026-11-10'], 1);
+  assert.equal(saved.history['2026-12-17'], 1);
+  assert.equal(saved.history['2026-12-19'], 1);
+  assert.equal(saved.history['2026-12-25'], 1);
+  const res = report(saved, now);
+  assert.deepEqual(res.totals, { 1: 1, 7: 1, 30: 2, allTime: 2 });
+  assert.equal(res.daily.length, 46);
+  assert.equal(res.daily[0].date, '2026-12-25');
+  assert.equal(res.daily.at(-1).date, '2026-11-10');
+  assert.equal(res.daily.at(-1).active, 1);
+  const later = report(saved, now + 45 * day);
+  assert.deepEqual(later.totals, { 1: 0, 7: 0, 30: 0, allTime: 2 });
+  assert.equal(later.daily.length, 91);
+});
+
+test('legacy v1 flat map migrates seamlessly into v2 without losing older counts', async () => {
+  const oldDay = Math.floor((now - 40 * day) / day);
+  const todayNum = Math.floor(now / day);
+  const onlyOld = record(null, ping.installation, now - 40 * day);
+  const v1 = { [oldDay]: onlyOld.days[oldDay] };
+  const initial = report(v1, now);
+  assert.deepEqual(initial.totals, { 1: 0, 7: 0, 30: 0, allTime: 1 });
+  assert.equal(initial.daily.at(-1).date, '2026-11-15');
+  const migrated = record(v1, other.installation, now);
+  assert.equal(migrated.version, 2);
+  assert.equal(migrated.days[oldDay], undefined);
+  assert.ok(migrated.days[todayNum]);
+  assert.equal(migrated.history['2026-11-15'], 1);
+  assert.equal(report(migrated, now).totals.allTime, 2);
 });
 
 test('concurrent updates re-read before retrying a conditional write', async () => {
@@ -77,18 +106,19 @@ test('concurrent updates re-read before retrying a conditional write', async () 
   const store = {
     read: () => saved,
     write(days, etag) {
-      if (saved?.etag !== etag) return false;
+      if ((saved?.etag ?? undefined) !== etag) return false;
       saved = { days, etag: (etag ?? 0) + 1 };
       return true;
     }
   };
   await Promise.all([update(store, ping, now), update(store, other, now)]);
   assert.equal(report(saved.days, now).totals[1], 2);
+  assert.equal(report(saved.days, now).totals.allTime, 2);
 });
 
-test('SVG badge renders light and dark themes, supports HEAD, and shows dashes on failure', async () => {
-  const days = record(record({}, other.installation, now - 7 * day), ping.installation, now);
-  const store = { read: () => ({ days, etag: 'private' }) };
+test('SVG badge renders 4 columns in light and dark themes, supports HEAD, and shows dashes on failure', async () => {
+  const saved = record(record(null, other.installation, now - 40 * day), ping.installation, now);
+  const store = { read: () => ({ days: saved, etag: 'private' }) };
   const lightReq = new Request('https://example.test/api/active-installations?format=svg&theme=light');
   const light = await publicCounts(lightReq, store, now + day - 2_000);
   assert.equal(light.status, 200);
@@ -96,9 +126,10 @@ test('SVG badge renders light and dark themes, supports HEAD, and shows dashes o
   assert.equal(light.headers.get('cache-control'), 'public, max-age=2, s-maxage=2');
   assert.equal(light.headers.get('x-content-type-options'), 'nosniff');
   const lightSvg = await light.text();
+  assert.match(lightSvg, /width="756"/);
   assert.match(lightSvg, /fill="#ffffff"/);
   assert.match(lightSvg, /Dec 25, 2026 · UTC/);
-  assert.match(lightSvg, /Today 1, Last 7 days 1, Last 30 days 2/);
+  assert.match(lightSvg, /Today 1, Last 7 days 1, Last 30 days 1, All time 2/);
 
   const darkReq = new Request('https://example.test/api/active-installations?format=svg&theme=dark');
   const darkSvg = await (await publicCounts(darkReq, store, now)).text();

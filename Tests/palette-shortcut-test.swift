@@ -118,6 +118,9 @@ struct PaletteShortcutTests {
 
         expect(resolve("k", command: true), nil, "⌘K belongs to the Actions menu")
         expect(resolve("p", command: true), nil, "⌘P belongs to the header filter")
+        expect(resolve("p", command: true, shift: true), .pin, "⇧⌘P pins or unpins the row")
+        expect(resolve("p", command: true, shift: true, option: true), nil, "⌥⇧⌘P is not the pin chord")
+        expect(resolve("p", command: true, shift: true, control: true), nil, "⌃⇧⌘P is not the pin chord")
         expect(resolve("a"), nil, "typing is never a chord")
 
         let expanded: [PaletteShortcut] = [

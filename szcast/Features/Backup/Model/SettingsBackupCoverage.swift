@@ -247,7 +247,6 @@ enum SettingsBackupCoverage {
             "Audio cues are a local preference on this Mac.",
         AppSettingsKey.confettiEnabled.rawValue:
             "Visual celebrations are a local preference on this Mac.",
-        AppSettingsKey.usageCountEnabled.rawValue: "An import must not re-enable usage reporting.",
         AppSettingsKey.eyeBreaksEnabled.rawValue: "Eye break preferences are local to this Mac.",
         AppSettingsKey.eyeBreakInterval.rawValue: "Eye break preferences are local to this Mac.",
         AppSettingsKey.eyeBreakDuration.rawValue: "Eye break preferences are local to this Mac.",

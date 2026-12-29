@@ -296,6 +296,28 @@ struct KeeSZScreen: PaletteScreen {
             ) {
                 service.handleShortcutOpenURL(entry: entry)
             },
+        ])
+        if !entry.url.isEmpty {
+            menuItems.append(
+                PopoverMenuItem(
+                    title: String(localized: "Copy URL"),
+                    systemImage: "link"
+                ) {
+                    service.copyToPasteboard(entry.url, conceal: false)
+                    service.onShowMessage?(String(localized: "URL copied"))
+                })
+        }
+        if !entry.notes.isEmpty {
+            menuItems.append(
+                PopoverMenuItem(
+                    title: String(localized: "Copy Notes"),
+                    systemImage: "note.text"
+                ) {
+                    service.copyToPasteboard(entry.notes, conceal: false)
+                    service.onShowMessage?(String(localized: "Notes copied"))
+                })
+        }
+        menuItems.append(contentsOf: [
             PopoverMenuItem(
                 title: String(localized: "Edit Entry"),
                 systemImage: "pencil",
@@ -2030,22 +2052,39 @@ private struct VaultFieldCard: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
             } trailing: {
-                Button {
-                    service.handleShortcutOpenURL(entry: entry)
-                } label: {
-                    Text(String(localized: "Open URL (⌘U)"))
+                HStack(spacing: 6) {
+                    Button(String(localized: "Copy")) {
+                        service.copyToPasteboard(entry.url, conceal: false)
+                        service.onShowMessage?(String(localized: "URL copied"))
+                    }
+                    .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+                    .disabled(entry.url.isEmpty)
+
+                    Button {
+                        service.handleShortcutOpenURL(entry: entry)
+                    } label: {
+                        Text(String(localized: "Open URL (⌘U)"))
+                    }
+                    .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+                    .disabled(entry.url.isEmpty)
                 }
-                .buttonStyle(VaultPillButtonStyle(variant: .secondary))
-                .disabled(entry.url.isEmpty)
             }
 
             if !entry.notes.isEmpty {
                 Rectangle().fill(VaultPalette.hairline).frame(height: 1)
 
-                VStack(alignment: .leading, spacing: 4) {
-                    Label(String(localized: "Notes"), systemImage: "note.text")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(VaultPalette.silver.opacity(0.7))
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Label(String(localized: "Notes"), systemImage: "note.text")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(VaultPalette.silver.opacity(0.7))
+                        Spacer()
+                        Button(String(localized: "Copy")) {
+                            service.copyToPasteboard(entry.notes, conceal: false)
+                            service.onShowMessage?(String(localized: "Notes copied"))
+                        }
+                        .buttonStyle(VaultPillButtonStyle(variant: .secondary))
+                    }
                     Text(entry.notes)
                         .font(.caption)
                         .foregroundStyle(VaultPalette.silver)

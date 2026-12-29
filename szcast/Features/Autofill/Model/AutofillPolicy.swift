@@ -35,6 +35,7 @@ enum AutofillBrowser: String, CaseIterable, Sendable {
     case safariPreview = "com.apple.SafariTechnologyPreview"
     case edge = "com.microsoft.edgemac"
     case arc = "company.thebrowser.Browser"
+    case zen = "app.zen-browser.zen"
 
     var team: String {
         switch self {
@@ -45,6 +46,7 @@ enum AutofillBrowser: String, CaseIterable, Sendable {
         case .safari, .safariPreview: "apple"
         case .edge: "UBF8T346G9"
         case .arc: "S8EX82NJP6"
+        case .zen: "9V5K9TP787"
         }
     }
 }

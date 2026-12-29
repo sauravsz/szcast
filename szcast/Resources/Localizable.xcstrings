@@ -66517,6 +66517,58 @@
         }
       }
     },
+    "Copy URL": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL kopieren"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar URL"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier l’URL"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URLをコピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL 복사"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar URL"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制 URL"
+          }
+        }
+      }
+    },
     "Copy Unicode": {
       "localizations": {
         "de": {
@@ -73450,54 +73502,54 @@
         }
       }
     },
-    "Daily usage count is on. Turn it off in Settings → General.": {
+    "Daily usage count is on to count active Macs anonymously. No logins, links, or command names are sent.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die tägliche Nutzungszählung ist aktiv. Abschalten unter Einstellungen → Allgemein."
+            "value": "Die tägliche Nutzungszählung ist aktiv, um aktive Macs anonym zu zählen. Es werden keine Logins, Links oder Befehlsnamen gesendet."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El recuento diario está activo. Desactívalo en Ajustes → General."
+            "value": "El recuento diario está activo para contar Macs activos de forma anónima. No se envían inicios de sesión, enlaces ni nombres de comandos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le décompte quotidien est activé. Désactivez-le dans Réglages → Général."
+            "value": "Le décompte quotidien est activé pour compter les Mac actifs de manière anonyme. Aucun identifiant, lien ou nom de commande n’est envoyé."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "日別の利用数の共有はオンです。「設定」→「一般」でオフにできます。"
+            "value": "アクティブなMacを匿名で集計するため、日別の利用数のカウントがオンになっています。ログイン情報、リンク、コマンド名は送信されません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일일 사용 집계가 켜져 있습니다. 설정 → 일반에서 끌 수 있습니다."
+            "value": "활성 Mac을 익명으로 집계하기 위해 일일 사용 집계가 켜져 있습니다. 로그인 정보, 링크, 명령 이름은 전송되지 않습니다."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "A contagem diária está ativa. Desative em Ajustes → Geral."
+            "value": "A contagem diária está ativa para contar Macs ativos de forma anônima. Nenhum login, link ou nome de comando é enviado."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ежедневный подсчёт включён. Отключите в разделе Настройки → Основные."
+            "value": "Ежедневный подсчёт включён для анонимного учёта активных Mac. Логины, ссылки и названия команд не отправляются."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每日使用计数已开启。可在“设置 → 通用”中关闭。"
+            "value": "每日使用计数已开启，用于匿名统计活跃 Mac 数量。不会发送登录信息、链接或命令名称。"
           }
         }
       }
@@ -146320,6 +146372,58 @@
         }
       }
     },
+    "Notes copied": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notizen kopiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notas copiadas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notes copiées"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "メモをコピーしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "메모를 복사했습니다"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notas copiadas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заметки скопированы"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制备注"
+          }
+        }
+      }
+    },
     "Notetaker & CLI": {
       "localizations": {
         "de": {
@@ -190508,58 +190612,6 @@
         }
       }
     },
-    "Sends a random installation ID and app version once per active day. No vault or activity details.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sendet pro Nutzungstag einmal eine zufällige Installations-ID und App-Version. Keine Tresor- oder Aktivitätsdetails."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envía un ID de instalación aleatorio y la versión de la app una vez por día de uso. Sin datos de la caja fuerte ni de actividad."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoie un identifiant d’installation aléatoire et la version de l’app une fois par jour d’utilisation. Aucun détail sur le coffre ou l’activité."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "利用日に1回、ランダムなインストール ID とアプリのバージョンを送信します。保管庫や操作の詳細は送信しません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "사용한 날마다 한 번 무작위 설치 ID와 앱 버전을 보냅니다. 보관함이나 활동 세부 정보는 보내지 않습니다."
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envia um ID de instalação aleatório e a versão do app uma vez por dia de uso. Sem dados do cofre ou detalhes de atividade."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Раз в день использования отправляются случайный ID установки и версия приложения. Содержимое хранилища и действия не передаются."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "每个使用日发送一次随机安装 ID 和应用版本，不包含保险库或操作详情。"
-          }
-        }
-      }
-    },
     "Sends ⌘V into third-party remote desktop and macOS VM windows.": {
       "localizations": {
         "de": {
@@ -192695,58 +192747,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "分享你的语音画像"
-          }
-        }
-      }
-    },
-    "Share daily usage count": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tägliche Nutzungszahl teilen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartir recuento de uso diario"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Partager le décompte quotidien"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "日別の利用数を共有"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "일일 사용 집계 공유"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartilhar contagem diária de uso"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Передавать данные о ежедневном использовании"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "分享每日使用计数"
           }
         }
       }
@@ -226689,6 +226689,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "URL 已解包并清理"
+          }
+        }
+      }
+    },
+    "URL copied": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL kopiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copiada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copiée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URLをコピーしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL을 복사했습니다"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL copiada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL скопирован"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制 URL"
           }
         }
       }

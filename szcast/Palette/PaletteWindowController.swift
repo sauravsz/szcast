@@ -174,6 +174,14 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             ?? event.charactersIgnoringModifiers?.lowercased()
     }
 
+    private static func commandShiftCharacter(from event: NSEvent) -> String? {
+        guard !event.isARepeat,
+            event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command, .shift]
+        else { return nil }
+        return ASCIIKeyboardLayout.character(for: event)?.lowercased()
+            ?? event.charactersIgnoringModifiers?.lowercased()
+    }
+
     /// Shift is allowed, since ⌘+ is a shifted = on most layouts; the base key decides.
     private static func emojiGridZoom(from event: NSEvent) -> EmojiGridZoom? {
         guard !event.isARepeat, event.modifierFlags.isDisjoint(with: [.option, .control]) else {
@@ -668,15 +676,33 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             {
                 return true
             }
+            if self.core.palette.mode == .bitwarden,
+                let character = Self.commandShiftCharacter(from: event),
+                character == "r",
+                !self.core.palette.menuOpen,
+                self.core.bitwardenService.isUnlocked,
+                !self.core.bitwardenService.isFormActive,
+                self.core.bitwardenService.pendingReprompt == nil,
+                !self.core.bitwardenService.isPickingLogin,
+                let target = BitwardenScreen.activeItem(
+                    service: self.core.bitwardenService, selection: self.core.palette.selection)
+            {
+                self.core.bitwardenService.toggleRevealSecrets(for: target)
+                return true
+            }
+            if let shiftCharacter = Self.commandShiftCharacter(from: event), shiftCharacter == "p" {
+                self.core.palette.notePinChord()
+                return true
+            }
             guard let character = Self.commandCharacter(from: event) else { return false }
             if let index = FavoriteSlots.index(forKeyCode: event.keyCode) {
                 self.core.palette.noteFavoriteSlot(index)
                 return true
             }
             switch character {
-            // Pin. Swallowed on every screen, since ⌘. only ever means cancel to a search field.
+            // Stop. Swallowed on every screen, since ⌘. only ever means cancel to a search field.
             case ".":
-                self.core.palette.notePinChord()
+                self.core.palette.noteStopChord()
                 return true
             case "w":
                 self.core.paletteCoordinator.hidePalette()

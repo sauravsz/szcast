@@ -363,7 +363,7 @@ enum EmojiActionsMenu {
             title: pinPosition == nil
                 ? String(localized: "Pin \(noun)") : String(localized: "Unpin \(noun)"),
             systemImage: pinPosition == nil ? "pin" : "pin.slash",
-            startsSection: true, shortcut: "⌘.", action: togglePin))
+            startsSection: true, shortcut: "⇧⌘P", action: togglePin))
 
         if let pinPosition {
             items.append(

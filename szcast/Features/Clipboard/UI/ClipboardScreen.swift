@@ -274,7 +274,7 @@ enum ClipboardActionsMenu {
             PopoverMenuItem(
                 title: item.isPinned ? String(localized: "Unpin Entry") : String(localized: "Pin Entry"),
                 systemImage: item.isPinned ? "pin.slash" : "pin", startsSection: item.kind != .text,
-                shortcut: "⌘."
+                shortcut: "⇧⌘P"
             ) {
                 core.clipboardCoordinator.togglePinnedClip(item)
             })

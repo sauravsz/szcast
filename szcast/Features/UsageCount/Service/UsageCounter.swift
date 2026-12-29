@@ -1,5 +1,4 @@
 import AppKit
-import Observation
 
 @MainActor
 final class UsageCounter {
@@ -19,14 +18,12 @@ final class UsageCounter {
         }
     }
 
-    private let settings: AppSettings
     private let defaults: UserDefaults
     private let notice: () -> Void
     private var pending: Task<Void, Never>?
     private var running = false
 
-    init(settings: AppSettings, defaults: UserDefaults = .standard, notice: @escaping () -> Void) {
-        self.settings = settings
+    init(defaults: UserDefaults = .standard, notice: @escaping () -> Void) {
         self.defaults = defaults
         self.notice = notice
     }
@@ -34,7 +31,6 @@ final class UsageCounter {
     func start() {
         guard !running, Bundle.main.bundleIdentifier == "com.sauravsz.szcast" else { return }
         running = true
-        observePreference()
     }
 
     func stop() {
@@ -43,23 +39,10 @@ final class UsageCounter {
         pending = nil
     }
 
-    private func observePreference() {
-        guard running else { return }
-        let enabled = withObservationTracking { settings.usageCountEnabled } onChange: { [weak self] in
-            Task { @MainActor in self?.observePreference() }
-        }
-        if !enabled {
-            pending?.cancel()
-            pending = nil
-            defaults.removeObject(forKey: Key.installation)
-            defaults.removeObject(forKey: Key.retry)
-        }
-    }
-
     // A background login launch alone is not an active installation.
     func recordUse() {
         let now = Date()
-        guard running, settings.usageCountEnabled, pending == nil,
+        guard running, pending == nil,
               UsageDay.isDue(now, lastSuccess: defaults.object(forKey: Key.lastSuccess) as? Int,
                              notBefore: defaults.object(forKey: Key.retry) as? Date) else { return }
         let first = defaults.object(forKey: Key.firstNotice) as? Date
@@ -72,7 +55,7 @@ final class UsageCounter {
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
             guard let self else { return }
             defer { if !Task.isCancelled { pending = nil } }
-            guard !Task.isCancelled, running, settings.usageCountEnabled,
+            guard !Task.isCancelled, running,
                   UsageDay.number(Date()) == UsageDay.number(now) else { return }
             let id = defaults.string(forKey: Key.installation).flatMap(UUID.init(uuidString:)) ?? UUID()
             defaults.set(id.uuidString, forKey: Key.installation)
@@ -82,10 +65,10 @@ final class UsageCounter {
                 if attempt > 0 {
                     do { try await Task.sleep(for: .seconds(attempt == 1 ? 60 : 600)) } catch { return }
                 }
-                guard running, !Task.isCancelled, settings.usageCountEnabled,
+                guard running, !Task.isCancelled,
                       UsageDay.number(Date()) == UsageDay.number(now) else { return }
                 if await Self.send(.init(installation: id, version: version)) {
-                    guard running, !Task.isCancelled, settings.usageCountEnabled else { return }
+                    guard running, !Task.isCancelled else { return }
                     defaults.set(UsageDay.number(now), forKey: Key.lastSuccess)
                     defaults.removeObject(forKey: Key.retry)
                     return

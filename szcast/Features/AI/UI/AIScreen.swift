@@ -138,7 +138,7 @@ struct AIScreen: PaletteScreen {
         case .restart where canRegenerate: coordinator.regenerate()
         case .copyFile where chat.lastAssistantText != nil: coordinator.copyLastResponse()
         case .quickLook: coordinator.showHistory()
-        case .pin where chat.isStreaming: coordinator.stopResponse()
+        case .stop where chat.isStreaming: coordinator.stopResponse()
         case .settings: chatCoordinator.showSettings()
         default: return false
         }

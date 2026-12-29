@@ -412,7 +412,7 @@ enum SnippetActionsMenu {
         items.append(contentsOf: [
             PopoverMenuItem(
                 title: record.snippet.isPinned ? String(localized: "Unpin Snippet") : String(localized: "Pin Snippet"),
-                systemImage: record.snippet.isPinned ? "pin.slash" : "pin", shortcut: "⌘."
+                systemImage: record.snippet.isPinned ? "pin.slash" : "pin", shortcut: "⇧⌘P"
             ) {
                 Task { await core.snippetCoordinator.toggleSnippetPinned(id: record.id) }
             },

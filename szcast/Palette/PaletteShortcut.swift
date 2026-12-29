@@ -52,8 +52,10 @@ enum PaletteShortcut: Equatable {
     case settings
     /// ⌘J, Quick AI handing its conversation to the AI Chat window.
     case continueInChat
-    /// ⌘., which AppKit binds to `cancelOperation:`, so it arrives as a token instead of a key.
+    /// ⇧⌘P, intercepted before AppKit's `runPageLayout:` so it works even while a menu is open.
     case pin
+    /// ⌘., which AppKit binds to `cancelOperation:`, so it arrives as a token instead of a key.
+    case stop
     /// ⌘S, saves the row/entry as a snippet.
     case saveSnippet
     /// ⌥⌘K, record global hotkey for selected entry.
@@ -95,6 +97,7 @@ enum PaletteShortcut: Equatable {
         if command, !shift, !option, !control, matches("s") { return .saveSnippet }
         if command, option, !shift, !control, matches("k") { return .recordHotKey }
         if command, shift, !option, !control, matches("a") { return .setAlias }
+        if command, shift, !option, !control, matches("p") { return .pin }
         if command, shift, !option, !control, matches(",") { return .configureCommand }
         if command, option, matches(",") { return .settings }
         if command, matches("j") { return .continueInChat }
@@ -109,8 +112,8 @@ enum PaletteShortcut: Equatable {
             .hideApp, .restart, .edit, .duplicate, .showInFinder, .saveSnippet,
             .recordHotKey, .setAlias, .configureCommand:
             true
-        case .commandDelete, .delete, .deleteAll, .pin, .favoriteSlot, .continueInChat, .newItem,
-            .settings, .copyCalculation:
+        case .commandDelete, .delete, .deleteAll, .pin, .stop, .favoriteSlot, .continueInChat,
+            .newItem, .settings, .copyCalculation:
             false
         }
     }
@@ -122,8 +125,8 @@ enum PaletteShortcut: Equatable {
             .newItem, .settings, .edit, .duplicate, .showInFinder, .saveSnippet,
             .recordHotKey, .setAlias, .configureCommand:
             true
-        case .commandDelete, .pasteFile, .quit, .forceQuit, .hideApp, .restart, .pin, .favoriteSlot,
-            .continueInChat:
+        case .commandDelete, .pasteFile, .quit, .forceQuit, .hideApp, .restart, .pin, .stop,
+            .favoriteSlot, .continueInChat:
             false
         }
     }

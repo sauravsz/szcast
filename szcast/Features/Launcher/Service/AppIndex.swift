@@ -425,7 +425,9 @@ final class AppIndex {
         @Sendable ([String], [String], BundleNameCache, SettingsPaneScanner.Cache?) async -> ScanOutcome
     private var entriesRevision = 0
 
+    // Clean Keyboard is surfaced as CommandID.cleanKeyboard ("Clean Keyboard Mode") to avoid duplicates.
     private static let systemActionEntries: [AppEntry] = SystemActionCatalog.all
+        .filter { $0.id != .cleanKeyboard }
         .map { command in
             AppEntry(
                 id: command.entryID, name: command.name,

@@ -30,6 +30,7 @@ struct AutofillPolicyTest {
         precondition(Array(AutofillBrowser.allCases.prefix(5)) == order)
         precondition(AutofillBrowser(rawValue: "com.ardia.browser")?.team == "U5L5T3NGVV")
         precondition(AutofillBrowser(rawValue: "com.ardia.browser.clone") == nil)
+        precondition(AutofillBrowser(rawValue: "app.zen-browser.zen")?.team == "9V5K9TP787")
         precondition(AutofillDestination.verifiedPage(window: page, page: nil, nested: false) == site)
         precondition(AutofillDestination.verifiedPage(window: nil, page: page, nested: false) == site)
         precondition(AutofillDestination.verifiedPage(window: page, page: page, nested: true) == nil)
