@@ -265,9 +265,15 @@ final class NowPlayingService {
                 ) -> Void
                 let getClient = unsafeBitCast(clientSym, to: GetClientFn.self)
                 getClient(workerQueue) { client in
+                    func stringProperty(_ name: String, on obj: NSObject?) -> String? {
+                        guard let obj else { return nil }
+                        let selector = NSSelectorFromString(name)
+                        guard obj.responds(to: selector) else { return nil }
+                        return obj.perform(selector)?.takeUnretainedValue() as? String
+                    }
                     let obj = client as? NSObject
-                    let bundle = obj?.value(forKey: "bundleIdentifier") as? String
-                    let name = obj?.value(forKey: "displayName") as? String
+                    let bundle = stringProperty("bundleIdentifier", on: obj)
+                    let name = stringProperty("displayName", on: obj)
                     completeOne {
                         $0.bundleID = bundle
                         $0.appName = name

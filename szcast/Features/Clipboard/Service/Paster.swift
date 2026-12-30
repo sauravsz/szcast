@@ -959,37 +959,43 @@ enum Paster {
               let rawPtr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
         else { return fallback }
 
-        let layoutData = unsafeBitCast(rawPtr, to: CFData.self)
-        let keyLayout = unsafeBitCast(CFDataGetBytePtr(layoutData), to: UnsafePointer<UCKeyboardLayout>.self)
-        let wanted = String(targetCharacter).lowercased()
-
         return withExtendedLifetime(source) {
-            for mod in [UInt32(cmdKey >> 8), UInt32(0)] {
-                for keyCode in 0..<54 {
-                    var deadKeyState: UInt32 = 0
-                    var length = 0
-                    var chars = [UniChar](repeating: 0, count: 4)
-                    let status = UCKeyTranslate(
-                        keyLayout,
-                        UInt16(keyCode),
-                        UInt16(kUCKeyActionDisplay),
-                        mod,
-                        UInt32(LMGetKbdType()),
-                        OptionBits(kUCKeyTranslateNoDeadKeysBit),
-                        &deadKeyState,
-                        chars.count,
-                        &length,
-                        &chars
-                    )
-                    if status == noErr, length > 0 {
-                        let translated = String(utf16CodeUnits: chars, count: length).lowercased()
-                        if translated == wanted {
-                            return CGKeyCode(keyCode)
+            let cfObject = Unmanaged<AnyObject>.fromOpaque(rawPtr).takeUnretainedValue()
+            guard CFGetTypeID(cfObject) == CFDataGetTypeID() else { return fallback }
+            let layoutData = Unmanaged<CFData>.fromOpaque(rawPtr).takeUnretainedValue()
+            guard CFDataGetLength(layoutData) >= MemoryLayout<UCKeyboardLayout>.size,
+                  let bytePtr = CFDataGetBytePtr(layoutData)
+            else { return fallback }
+            let wanted = String(targetCharacter).lowercased()
+
+            return bytePtr.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { keyLayout in
+                for mod in [UInt32(cmdKey >> 8), UInt32(0)] {
+                    for keyCode in 0..<54 {
+                        var deadKeyState: UInt32 = 0
+                        var length = 0
+                        var chars = [UniChar](repeating: 0, count: 4)
+                        let status = UCKeyTranslate(
+                            keyLayout,
+                            UInt16(keyCode),
+                            UInt16(kUCKeyActionDisplay),
+                            mod,
+                            UInt32(LMGetKbdType()),
+                            OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                            &deadKeyState,
+                            chars.count,
+                            &length,
+                            &chars
+                        )
+                        if status == noErr, length > 0 {
+                            let translated = String(utf16CodeUnits: chars, count: length).lowercased()
+                            if translated == wanted {
+                                return CGKeyCode(keyCode)
+                            }
                         }
                     }
                 }
+                return fallback
             }
-            return fallback
         }
     }
 

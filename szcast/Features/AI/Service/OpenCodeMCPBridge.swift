@@ -28,6 +28,7 @@ final class OpenCodeMCPBridge {
     isolated deinit { task?.cancel() }
 
     func start() async throws -> String {
+        guard !stopped, task == nil, ready == nil else { throw CancellationError() }
         let listener = try NetworkListener(
             using: .parameters { TCP() }
                 .localEndpoint(.hostPort(host: .ipv4(.loopback), port: .any)))

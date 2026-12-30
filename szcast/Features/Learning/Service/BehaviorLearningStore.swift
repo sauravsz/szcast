@@ -414,9 +414,9 @@ final class BehaviorLearningStore: @unchecked Sendable {
                 loadContext(into: &loadedContext)
             ]
             if loadCodes.contains(where: Self.isCorruptionCode) {
-                logger.error("Corrupt learning database detected during load; resetting store.")
+                logger.error("Corrupt learning database detected during load; quarantining and resetting store.")
                 closeDatabase()
-                removeDatabaseFiles()
+                quarantineDatabaseFiles()
                 loadedItems.removeAll()
                 loadedPairs.removeAll()
                 loadedSkips.removeAll()
@@ -475,7 +475,7 @@ final class BehaviorLearningStore: @unchecked Sendable {
                 logger.error("Failed opening learning SQLite (\(openRC))")
             }
             if allowRecovery && Self.isCorruptionCode(openRC) {
-                removeDatabaseFiles()
+                quarantineDatabaseFiles()
                 return openDatabase(allowRecovery: false)
             }
             return nil
@@ -529,7 +529,7 @@ final class BehaviorLearningStore: @unchecked Sendable {
             logger.error("Failed initializing learning SQLite schema (\(setupRC)): \(message)")
             sqlite3_close_v2(opened)
             if allowRecovery && Self.isCorruptionCode(setupRC) {
-                removeDatabaseFiles()
+                quarantineDatabaseFiles()
                 return openDatabase(allowRecovery: false)
             }
             return nil
@@ -544,10 +544,26 @@ final class BehaviorLearningStore: @unchecked Sendable {
         }
     }
 
-    private func removeDatabaseFiles() {
+    private func quarantineDatabaseFiles() {
         let fm = FileManager.default
-        for suffix in ["", "-wal", "-shm"] {
-            try? fm.removeItem(atPath: dbURL.path + suffix)
+        let stamp = Int(Date().timeIntervalSince1970)
+        var suffixIndex = 0
+        var quarantineBase: String
+        repeat {
+            let tag = suffixIndex == 0 ? "\(stamp)" : "\(stamp)-\(suffixIndex)"
+            quarantineBase = "\(dbURL.path).corrupt-\(tag)"
+            suffixIndex += 1
+        } while ["", "-wal", "-shm"].contains(where: { fm.fileExists(atPath: quarantineBase + $0) })
+
+        for ext in ["", "-wal", "-shm"] {
+            let sourcePath = dbURL.path + ext
+            guard fm.fileExists(atPath: sourcePath) else { continue }
+            let destinationPath = quarantineBase + ext
+            do {
+                try fm.moveItem(atPath: sourcePath, toPath: destinationPath)
+            } catch {
+                logger.error("Failed quarantining learning database file \(sourcePath): \(error.localizedDescription)")
+            }
         }
     }
 

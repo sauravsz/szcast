@@ -164,6 +164,7 @@ final class AppleSiliconFrequencyReader {
     private static func weightedFrequency(entry: CFDictionary, table: [Double], api: API) -> Double? {
         guard !table.isEmpty else { return nil }
         let count = api.stateCount(entry)
+        guard count > 0 else { return nil }
         var totalActiveResidency: Double = 0
         var weightedSum: Double = 0
         var activeOrdinal = 0
@@ -233,8 +234,10 @@ final class AppleSiliconFrequencyReader {
     private static func decodeVoltageStatesMHz(_ data: Data) -> [Double] {
         guard data.count >= 8 else { return [] }
         return stride(from: 0, to: data.count - 7, by: 8).compactMap { offset in
-            let hz = data.withUnsafeBytes { $0.load(fromByteOffset: offset, as: UInt32.self) }
-            guard hz > 0 else { return nil }
+            guard let hz = data.withUnsafeBytes({ bytes -> UInt32? in
+                guard offset + MemoryLayout<UInt32>.size <= bytes.count else { return nil }
+                return bytes.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+            }), hz > 0 else { return nil }
             return Double(hz) / 1_000_000.0
         }
     }

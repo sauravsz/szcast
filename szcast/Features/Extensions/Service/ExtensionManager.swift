@@ -125,6 +125,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     @ObservationIgnored private var refreshNowTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private(set) var lastRefreshRefusalForTesting: String?
     var pendingRefreshNowCount: Int { refreshNowTasks.count }
+    @ObservationIgnored private var enableGeneration: UInt64 = 0
     @ObservationIgnored private var runGeneration = 0
     @ObservationIgnored private var stoppingToken: UInt64 = 0
     @ObservationIgnored private var stoppingSession: Task<Void, Never>?
@@ -225,6 +226,8 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     func setEnabled(_ enabled: Bool) async {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
+        enableGeneration &+= 1
+        let token = enableGeneration
         guard enabled else {
             runGeneration &+= 1
             backgroundGeneration &+= 1
@@ -241,8 +244,11 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             menuBars?.stop()
             menuBars = nil
             await abortBackgroundRun(revoked: true)
+            guard enableGeneration == token else { return }
             await stop()
+            guard enableGeneration == token else { return }
             await runtime.shutdownAsync()
+            guard enableGeneration == token else { return }
             commandMetadata.flush()
             return
         }
@@ -273,6 +279,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 })
         }
         await refresh()
+        guard enableGeneration == token, isEnabled else { return }
         ensureBackgroundLoop()
     }
 

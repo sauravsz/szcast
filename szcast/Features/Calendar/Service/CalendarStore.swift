@@ -73,6 +73,7 @@ final class CalendarStore {
         // A store built before the grant never sees the new calendars; drop it and rebuild.
         changeObserver = nil
         eventStore = nil
+        observeWake()
         reload()
         return true
     }

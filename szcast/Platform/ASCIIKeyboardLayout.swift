@@ -26,12 +26,15 @@ enum ASCIIKeyboardLayout {
                 source, kTISPropertyUnicodeKeyLayoutData)
         else { return nil }
 
-        let layoutData = unsafeBitCast(layoutDataPointer, to: CFData.self)
         // The bytes belong to `source`, which stays retained until `body` returns.
         return withExtendedLifetime(source) {
-            body(
-                unsafeBitCast(
-                    CFDataGetBytePtr(layoutData), to: UnsafePointer<UCKeyboardLayout>.self))
+            let cfObject = Unmanaged<AnyObject>.fromOpaque(layoutDataPointer).takeUnretainedValue()
+            guard CFGetTypeID(cfObject) == CFDataGetTypeID() else { return nil }
+            let layoutData = Unmanaged<CFData>.fromOpaque(layoutDataPointer).takeUnretainedValue()
+            guard CFDataGetLength(layoutData) >= MemoryLayout<UCKeyboardLayout>.size,
+                let bytePtr = CFDataGetBytePtr(layoutData)
+            else { return nil }
+            return bytePtr.withMemoryRebound(to: UCKeyboardLayout.self, capacity: 1) { body($0) }
         }
     }
 

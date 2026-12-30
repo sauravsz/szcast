@@ -45,6 +45,13 @@ final class HotKeyCenter {
     private var eventHandler: EventHandlerRef?
     private let signature: OSType = 0x5459_4354  // FourCC "TYCT"
 
+    isolated deinit {
+        for entry in entries.values {
+            if let ref = entry.ref { UnregisterEventHotKey(ref) }
+        }
+        if let eventHandler { RemoveEventHandler(eventHandler) }
+    }
+
     /// While true every hotkey is soft-unregistered, so a recorder can capture combos.
     var isPaused = false {
         didSet {

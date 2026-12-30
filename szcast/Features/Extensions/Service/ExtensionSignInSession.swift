@@ -37,6 +37,7 @@ final class ExtensionSignInSession: NSObject, ASWebAuthenticationPresentationCon
 
     /// Resolves with the redirect URL; cancelling the task closes the browser window.
     func run(url: URL, callbackScheme: String) async throws -> URL {
+        guard continuation == nil, session == nil else { throw Failure.couldNotStart }
         let redirect = try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in

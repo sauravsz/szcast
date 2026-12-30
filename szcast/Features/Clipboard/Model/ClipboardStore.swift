@@ -573,13 +573,13 @@ final class ClipboardStore {
     }
 
     func remove(_ item: ClipboardItem) {
+        guard let stmt = deleteByIDStmt else { return }
+        sqlite3_bind_text(stmt, 1, item.id.uuidString, -1, SQLITE_TRANSIENT)
+        let deleted = sqlite3_step(stmt) == SQLITE_DONE
+        sqlite3_reset(stmt)
+        sqlite3_clear_bindings(stmt)
+        guard deleted else { return }
         textSearchMatches.removeAll { $0.id == item.id }
-        if let stmt = deleteByIDStmt {
-            sqlite3_bind_text(stmt, 1, item.id.uuidString, -1, SQLITE_TRANSIENT)
-            sqlite3_step(stmt)
-            sqlite3_reset(stmt)
-            sqlite3_clear_bindings(stmt)
-        }
         itemRowIDs.removeValue(forKey: item.id)
         items.removeAll { $0.id == item.id }
         deleteBlob(item)
@@ -947,16 +947,16 @@ final class ClipboardStore {
 
     /// The row keeps its place and gains a stamp, which heads the Pinned section.
     private func pin(_ item: ClipboardItem) {
+        guard let db, let stmt = pinStmt else { return }
         let stamp = Date()
         let current = items.first { $0.id == item.id } ?? item
         let pinned = current.with(pinnedAt: stamp)
-        if let stmt = pinStmt {
-            sqlite3_bind_double(stmt, 1, stamp.timeIntervalSince1970)
-            sqlite3_bind_text(stmt, 2, item.id.uuidString, -1, SQLITE_TRANSIENT)
-            sqlite3_step(stmt)
-            sqlite3_reset(stmt)
-            sqlite3_clear_bindings(stmt)
-        }
+        sqlite3_bind_double(stmt, 1, stamp.timeIntervalSince1970)
+        sqlite3_bind_text(stmt, 2, item.id.uuidString, -1, SQLITE_TRANSIENT)
+        let updated = sqlite3_step(stmt) == SQLITE_DONE && sqlite3_changes(db) == 1
+        sqlite3_reset(stmt)
+        sqlite3_clear_bindings(stmt)
+        guard updated else { return }
         if let index = items.firstIndex(where: { $0.id == item.id }) {
             items[index] = pinned
         } else {

@@ -15,7 +15,7 @@ final class MCPOAuthListener {
     func start(
         state: String, issuer: String, requiresIssuer: Bool, timeout: Duration = .seconds(300)
     ) async throws {
-        guard result == nil else { throw CancellationError() }
+        guard result == nil, task == nil, ready == nil else { throw CancellationError() }
         let listener = try NetworkListener(
             using: .parameters { TCP() }
                 .localEndpoint(.hostPort(host: .ipv4(.loopback), port: 4962)))
@@ -52,6 +52,7 @@ final class MCPOAuthListener {
         try await withTaskCancellationHandler {
             try Task.checkCancellation()
             if let result { return try result.get() }
+            guard reply == nil else { throw CancellationError() }
             return try await withCheckedThrowingContinuation { reply = $0 }
         } onCancel: {
             Task { @MainActor [weak self] in self?.cancel() }

@@ -275,19 +275,41 @@ enum FileIndexBuild {
 
     private final class ActiveProcessSlot: @unchecked Sendable {
         private let lock = NSLock()
+        private var generation: UInt64 = 0
         private var process: Process?
+
+        func claim() -> (generation: UInt64, prior: Process?) {
+            lock.withLock {
+                generation &+= 1
+                return (generation, process)
+            }
+        }
+
+        func isCurrent(_ token: UInt64) -> Bool {
+            lock.withLock { generation == token }
+        }
 
         func current() -> Process? {
             lock.withLock { process }
         }
 
-        func set(_ newProcess: Process) {
-            lock.withLock { process = newProcess }
+        func install(_ newProcess: Process, for token: UInt64) -> Bool {
+            lock.withLock {
+                guard generation == token else { return false }
+                process = newProcess
+                return true
+            }
         }
 
-        func clearIfMatching(_ candidate: Process) {
+        func clearPrior(_ prior: Process) {
             lock.withLock {
-                if process === candidate { process = nil }
+                if process === prior { process = nil }
+            }
+        }
+
+        func clearIfMatching(_ candidate: Process, token: UInt64) {
+            lock.withLock {
+                if generation == token && process === candidate { process = nil }
             }
         }
     }
@@ -300,7 +322,10 @@ enum FileIndexBuild {
         request: FileSearchPolicy.Request, output: URL,
         progress: @escaping @Sendable (Int) -> Void
     ) async -> Outcome {
-        guard !Task.isCancelled, let payload = try? JSONEncoder().encode(request) else {
+        guard !Task.isCancelled,
+            let payload = try? JSONEncoder().encode(request),
+            let argument = String(data: payload, encoding: .utf8)
+        else {
             return .failed
         }
         let parentDir = output.deletingLastPathComponent()
@@ -314,23 +339,30 @@ enum FileIndexBuild {
             try? FileManager.default.removeItem(at: stagedPartial)
         }
 
-        // Wait briefly for any prior helper to exit so builds never contend or double-crawl.
-        await terminatePreviousProcess()
-        guard !Task.isCancelled else { return .failed }
+        // Claim a slot before waiting so concurrent builds never overlap helper spawns.
+        let (token, prior) = activeProcess.claim()
+        if let prior {
+            await terminatePreviousProcess(prior)
+        }
+        guard !Task.isCancelled, activeProcess.isCurrent(token) else { return .failed }
 
         let process = Process()
         let pipe = Pipe()
         process.executableURL = Bundle.main.bundleURL
             .appending(path: "Contents/Helpers/FileIndexHelper")
-        guard let argument = String(data: payload, encoding: .utf8) else { return .failed }
         process.arguments = [stagedOutput.path, argument]
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
         process.qualityOfService = .userInitiated
         guard let exit = try? process.runObservingExit() else { return .failed }
-        activeProcess.set(process)
-        defer { activeProcess.clearIfMatching(process) }
+        guard activeProcess.install(process, for: token) else {
+            terminate(process)
+            try? pipe.fileHandleForReading.close()
+            queue.async { exit.wait() }
+            return .failed
+        }
+        defer { activeProcess.clearIfMatching(process, token: token) }
         // Cancellation can land between the check above and the launch, which nothing else catches.
         if Task.isCancelled { terminate(process) }
         let outcome: Outcome = await withTaskCancellationHandler {
@@ -350,6 +382,7 @@ enum FileIndexBuild {
         }
         guard outcome == .built else { return outcome }
         guard !Task.isCancelled,
+            activeProcess.isCurrent(token),
             FileManager.default.fileExists(atPath: stagedOutput.path)
         else { return .failed }
         do {
@@ -364,8 +397,7 @@ enum FileIndexBuild {
         }
     }
 
-    private static func terminatePreviousProcess() async {
-        guard let prior = activeProcess.current() else { return }
+    private static func terminatePreviousProcess(_ prior: Process) async {
         await withCheckedContinuation { continuation in
             queue.async {
                 terminate(prior)
@@ -376,6 +408,7 @@ enum FileIndexBuild {
                 if prior.isRunning {
                     kill(prior.processIdentifier, SIGKILL)
                 }
+                activeProcess.clearPrior(prior)
                 continuation.resume()
             }
         }

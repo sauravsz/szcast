@@ -483,6 +483,7 @@ final class BitwardenService {
     // MARK: - Unlock & Login
 
     func unlockWithTouchID() async -> Bool {
+        guard !isAuthenticatingTouchID, !isLoading else { return false }
         let ticket = session.generation
         touchIDErrorMessage = nil
         refreshCredentialPresence()
@@ -726,7 +727,8 @@ final class BitwardenService {
             guard session.accepts(ticket) else { return false }
             if Self.isNetworkUnavailableError(error),
                cache.hasCache,
-               await unlockFromOfflineCache(masterPassword: effectivePassword)
+               await performUnlockFromOfflineCache(
+                   masterPassword: effectivePassword, managesLoading: false)
             {
                 return true
             }
@@ -737,6 +739,15 @@ final class BitwardenService {
     }
 
     func unlockFromOfflineCache(masterPassword: String) async -> Bool {
+        await performUnlockFromOfflineCache(masterPassword: masterPassword, managesLoading: true)
+    }
+
+    private func performUnlockFromOfflineCache(
+        masterPassword: String, managesLoading: Bool
+    ) async -> Bool {
+        if managesLoading {
+            guard !isLoading else { return false }
+        }
         let ticket = session.generation
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !masterPassword.isEmpty, !cleanEmail.isEmpty else {
@@ -747,6 +758,8 @@ final class BitwardenService {
             errorMessage = BitwardenError.offlineCacheMissing.errorDescription
             return false
         }
+        if managesLoading { isLoading = true }
+        defer { if managesLoading { isLoading = false } }
 
         let kdf = loadCachedKdfConfig()
         do {
