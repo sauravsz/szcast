@@ -61,7 +61,7 @@ struct WindowManagementSettingsView: View {
                 selectedTab = .optionsAndPresets
             case .windowManagementLayouts, .windowManagementRooms:
                 selectedTab = .layoutsAndRooms
-            case .windowManagementCustomSizes:
+            case .windowManagementCustomSizes, .windowManagementCommands:
                 selectedTab = .shortcutsAndSizes
             default:
                 break
@@ -235,7 +235,7 @@ private struct WindowCommandSettingsRow: View {
     var body: some View {
         let entry = AppEntry(command)
         let isVisible = visibility.isItemVisible(entry)
-        SettingsRow(title: command.name) {
+        SettingsRow(title: command.name, anchor: .windowManagementCommands) {
             Image(systemName: command.sfSymbol)
         } trailing: {
             // The ranker never sees a hidden entry, so typing here would match nothing.

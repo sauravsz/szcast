@@ -255,7 +255,7 @@ struct FeatureCommandsCard: View {
                     DashboardDivider()
                         .padding(.vertical, 8)
                 }
-                FeatureCommandRow(entry: entry)
+                FeatureCommandRow(entry: entry, anchor: anchor)
             }
         }
     }

@@ -4,6 +4,7 @@ struct AppleShortcutsSettingsView: View {
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
     @Environment(AppIndex.self) private var appIndex
+    @Environment(SettingsNavigationState.self) private var navigation
     @State private var query = ""
 
     private var entries: [AppEntry] {
@@ -32,6 +33,13 @@ struct AppleShortcutsSettingsView: View {
         .releasesFocusOnOutsideClick()
         // Shortcuts can change while Settings sits closed, so the pane reads them fresh.
         .task(id: settings.appleShortcutsEnabled) { core.appleShortcutCoordinator.refresh() }
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
+            guard case .row(.appleShortcutsShortcuts, let name) = request?.target,
+                  !entries.contains(where: { $0.name == name }),
+                  !query.isEmpty
+            else { return }
+            query = ""
+        }
     }
 
     @ViewBuilder
@@ -49,7 +57,8 @@ struct AppleShortcutsSettingsView: View {
             LauncherItemsList(
                 entries: entries, query: query, isEnabled: true,
                 emptyMessage: LocalizedStringResource(
-                    "apple-shortcuts-empty", defaultValue: "Nothing here yet."))
+                    "apple-shortcuts-empty", defaultValue: "Nothing here yet."),
+                anchor: .appleShortcutsShortcuts)
         }
 
         DashboardSettingsCard {

@@ -7,6 +7,7 @@ struct WindowLayoutsSection: View {
     @Environment(WindowLayoutStore.self) private var store
     @Environment(AppCore.self) private var core
     @Environment(AppSettings.self) private var settings
+    @Environment(SettingsNavigationState.self) private var navigation
     @State private var query = ""
 
     /// Below this a filter row is noise: a layout library is a handful of rows, not four hundred.
@@ -75,6 +76,13 @@ struct WindowLayoutsSection: View {
                 .buttonStyle(.brandSecondary(compact: true))
             }
         }
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
+            guard case .row(.windowManagementLayouts, let name) = request?.target,
+                  !results.contains(where: { $0.name == name }),
+                  !query.isEmpty
+            else { return }
+            query = ""
+        }
     }
 
     private var results: [WindowLayout] {
@@ -101,7 +109,7 @@ private struct WindowLayoutSettingsRow: View {
     var body: some View {
         let entry = AppEntry(layout)
         let isVisible = visibility.isItemVisible(entry)
-        SettingsRow(title: layout.name, subtitle: layout.summary) {
+        SettingsRow(title: layout.name, subtitle: layout.summary, anchor: .windowManagementLayouts) {
             SymbolImage(name: layout.symbol, size: 13)
         } trailing: {
             AliasField(entry: entry)

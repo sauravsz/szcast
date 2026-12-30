@@ -47,7 +47,7 @@ struct CommandsSettingsView: View {
                     if index > 0 {
                         DashboardDivider()
                     }
-                    FeatureCommandRow(entry: entry)
+                    FeatureCommandRow(entry: entry, anchor: .commandsCustomCommands)
                 }
 
                 DashboardDivider()
@@ -71,7 +71,8 @@ struct CommandsSettingsView: View {
                                         $0, id: command.id)
                                 }),
                             onEdit: { coordinator.editCustomCommand(command) },
-                            onDelete: { Task { await coordinator.deleteCustomCommand(id: command.id) } })
+                            onDelete: { Task { await coordinator.deleteCustomCommand(id: command.id) } },
+                            anchor: .commandsCustomCommands)
                     }
                 }
 
@@ -161,10 +162,11 @@ struct CustomCommandSettingsRow: View {
     @Binding var isEnabled: Bool
     let onEdit: () -> Void
     let onDelete: () -> Void
+    var anchor: SettingsAnchor?
 
     var body: some View {
         let subtitle = command.workflow.map { String(localized: "Workflow · \($0.count) steps") } ?? command.command
-        SettingsRow(title: command.name, subtitle: subtitle) {
+        SettingsRow(title: command.name, subtitle: subtitle, anchor: anchor) {
             Image(systemName: command.symbol)
         } trailing: {
             if !command.showsInRootSearch {

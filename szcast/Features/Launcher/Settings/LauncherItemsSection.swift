@@ -31,6 +31,7 @@ struct LauncherItemsSection: View {
 
     @Environment(AppIndex.self) private var appIndex
     @Environment(VisibilityStore.self) private var visibility
+    @Environment(SettingsNavigationState.self) private var navigation
     @State private var query = ""
 
     private var entries: [AppEntry] {
@@ -55,9 +56,16 @@ struct LauncherItemsSection: View {
             DashboardDivider()
             LauncherItemsList(
                 entries: entries, query: query, isEnabled: enabled,
-                emptyMessage: emptyMessage)
+                emptyMessage: emptyMessage, anchor: anchor)
         }
         .settingsEnabled(enabled)
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
+            guard case .row(anchor, let name) = request?.target,
+                  !entries.contains(where: { $0.name == name }),
+                  !query.isEmpty
+            else { return }
+            query = ""
+        }
     }
 }
 
@@ -66,11 +74,13 @@ struct LauncherItemsList: View {
     let query: String
     let isEnabled: Bool
     var emptyMessage: LocalizedStringResource = "Nothing here yet."
+    var anchor: SettingsAnchor?
 
     @Environment(AppSettings.self) private var settings
     @Environment(VisibilityStore.self) private var visibility
     @Environment(AliasStore.self) private var aliases
     @Environment(HotKeyManager.self) private var hotKeys
+    @Environment(SettingsNavigationState.self) private var navigation
     @Environment(\.shortcutDeepLink) private var shortcutDeepLink
     @State private var recorderFrame: CGRect?
 
@@ -86,15 +96,15 @@ struct LauncherItemsList: View {
                 if index > 0 {
                     DashboardDivider()
                 }
-                LauncherItemRow(entry: entry)
+                LauncherItemRow(entry: entry, anchor: anchor)
             }
         } else {
             // One row holding the table: a container would realize every row if unvirtualized.
             LauncherItemsTable(
                 entries: entries, isEnabled: isEnabled,
                 settings: settings, visibility: visibility, aliases: aliases,
-                hotKeys: hotKeys, shortcutDeepLink: shortcutDeepLink,
-                recorderFrame: $recorderFrame
+                hotKeys: hotKeys, navigation: navigation, shortcutDeepLink: shortcutDeepLink,
+                anchor: anchor, recorderFrame: $recorderFrame
             )
             .overlay(alignment: .topLeading) { recorderStandIn }
         }
@@ -116,13 +126,15 @@ struct LauncherItemsList: View {
 /// One launcher item's row; a table cell hosts it and hands it new entries as the list scrolls.
 struct LauncherItemRow: View {
     let entry: AppEntry
+    var anchor: SettingsAnchor?
     @Environment(VisibilityStore.self) private var visibility
 
     var body: some View {
         SettingsRow(
             title: entry.name,
             subtitle: entry.subtitle,
-            labelOpacity: visibility.isItemVisible(entry) ? 1 : 0.45
+            labelOpacity: visibility.isItemVisible(entry) ? 1 : 0.45,
+            anchor: anchor
         ) {
             // Keyed so a reused cell seeds the new entry's icon on its first frame.
             AppIconView(app: entry)

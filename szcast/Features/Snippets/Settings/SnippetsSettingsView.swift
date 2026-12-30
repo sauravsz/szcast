@@ -16,6 +16,7 @@ struct SnippetsSettingsView: View {
     @Environment(SnippetCoordinator.self) private var coordinator
     @Environment(SnippetsStore.self) private var snippetsStore
     @Environment(AppSettings.self) private var settings
+    @Environment(SettingsNavigationState.self) private var navigation
     @State private var selection: SnippetCollectionSelection = .all
 
     var body: some View {
@@ -85,12 +86,25 @@ struct SnippetsSettingsView: View {
         }
     }
 
+    private var activeLibraryRowTarget: SettingsTarget? {
+        if case .row(.snippetsLibrary, _) = navigation.scrollRequest?.target {
+            return navigation.scrollRequest?.target
+        }
+        return nil
+    }
+
     private var library: some View {
         DashboardSettingsCard(
             anchor: .snippetsLibrary,
             trailingText: "\(snippetsStore.snippets.count)"
         ) {
             SnippetsLibraryBrowser(selection: $selection)
+                // Nested ScrollView hides lazy rows from the page proxy, so anchor the browser frame.
+                .background {
+                    if let activeLibraryRowTarget {
+                        Color.clear.id(activeLibraryRowTarget)
+                    }
+                }
                 .background(DashboardPalette.surfaceCard)
                 .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.subcardCornerRadius, style: .continuous))
                 .overlay(
@@ -225,6 +239,7 @@ struct SnippetsSettingsView: View {
 private struct SnippetsLibraryBrowser: View {
     @Environment(SnippetCoordinator.self) private var coordinator
     @Environment(SnippetsStore.self) private var snippetsStore
+    @Environment(SettingsNavigationState.self) private var navigation
     @Binding var selection: SnippetCollectionSelection
     @State private var filterText = ""
     @State private var dropTarget: SnippetCollectionSelection?
@@ -484,38 +499,77 @@ private struct SnippetsLibraryBrowser: View {
 
             Divider()
 
-            if displayedSnippets.isEmpty {
-                snippetsEmptyState
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(displayedSnippets) { record in
-                            SnippetBrowserItemRow(
-                                record: record,
-                                effectiveKeyword: snippetsStore.effectiveKeyword(for: record),
-                                showsFolderBadge: selection == .all,
-                                folders: orderedFolders,
-                                onEdit: { coordinator.editSnippet(record) },
-                                onDuplicate: { coordinator.duplicateSnippet(record) },
-                                onSetEnabled: { enabled in
-                                    Task { await coordinator.setSnippetEnabled(enabled, id: record.id) }
-                                },
-                                onMove: { targetFolder in
-                                    Task { await coordinator.moveSnippet(id: record.id, toFolder: targetFolder) }
-                                },
-                                onReveal: { coordinator.showSnippetInFinder(record) },
-                                onDelete: { Task { await coordinator.deleteSnippet(id: record.id) } }
-                            )
-                            Divider()
-                                .padding(.leading, Theme.Spacing.md)
+            ScrollViewReader { proxy in
+                Group {
+                    if displayedSnippets.isEmpty {
+                        snippetsEmptyState
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                ForEach(displayedSnippets) { record in
+                                    SnippetBrowserItemRow(
+                                        record: record,
+                                        effectiveKeyword: snippetsStore.effectiveKeyword(for: record),
+                                        showsFolderBadge: selection == .all,
+                                        folders: orderedFolders,
+                                        onEdit: { coordinator.editSnippet(record) },
+                                        onDuplicate: { coordinator.duplicateSnippet(record) },
+                                        onSetEnabled: { enabled in
+                                            Task { await coordinator.setSnippetEnabled(enabled, id: record.id) }
+                                        },
+                                        onMove: { targetFolder in
+                                            Task {
+                                                await coordinator.moveSnippet(
+                                                    id: record.id, toFolder: targetFolder)
+                                            }
+                                        },
+                                        onReveal: { coordinator.showSnippetInFinder(record) },
+                                        onDelete: { Task { await coordinator.deleteSnippet(id: record.id) } }
+                                    )
+                                    .id(record.id)
+                                    Divider()
+                                        .padding(.leading, Theme.Spacing.md)
+                                }
+                            }
                         }
                     }
+                }
+                .task(id: navigation.scrollRequest) {
+                    await revealRequestedSnippet(with: proxy)
                 }
             }
 
             Divider()
 
             snippetsFooterBar
+        }
+    }
+
+    private func revealRequestedSnippet(with proxy: ScrollViewProxy) async {
+        guard let request = navigation.scrollRequest,
+              case .row(.snippetsLibrary, let name) = request.target
+        else { return }
+        if !collectionSnippets.contains(where: { $0.snippet.name == name }) {
+            selection = .all
+        }
+        if !displayedSnippets.contains(where: { $0.snippet.name == name }), !filterText.isEmpty {
+            filterText = ""
+        }
+        await Task.yield()
+        let retryDelays: [Duration] = [
+            .zero, .milliseconds(20), .milliseconds(40), .milliseconds(60), .milliseconds(60)
+        ]
+        for delay in retryDelays {
+            if delay > .zero {
+                do { try await Task.sleep(for: delay) } catch { return }
+            }
+            guard !Task.isCancelled, navigation.scrollRequest == request else { return }
+            guard let targetID = displayedSnippets.first(where: { $0.snippet.name == name })?.id else {
+                continue
+            }
+            withAnimation(Motion.isEnabled ? .easeOut(duration: Theme.Duration.settingsReveal) : nil) {
+                proxy.scrollTo(targetID, anchor: .center)
+            }
         }
     }
 
@@ -788,6 +842,7 @@ private struct SnippetBrowserItemRow: View {
                         .dashboardFont(size: 12.5, weight: .medium)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .settingsSearchPill(.row(.snippetsLibrary, record.snippet.name))
 
                     if showsFolderBadge, let folder = record.snippet.folder {
                         Text(verbatim: folder)

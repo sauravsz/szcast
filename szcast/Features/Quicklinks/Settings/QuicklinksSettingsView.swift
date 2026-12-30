@@ -4,6 +4,7 @@ struct QuicklinksSettingsView: View {
     @Environment(QuicklinkStore.self) private var store
     @Environment(QuicklinkCoordinator.self) private var coordinator
     @Environment(AppSettings.self) private var settings
+    @Environment(SettingsNavigationState.self) private var navigation
     @State private var query = ""
 
     var body: some View {
@@ -36,6 +37,13 @@ struct QuicklinksSettingsView: View {
                 transfer
             }
             .settingsEnabled(settings.quicklinksEnabled)
+        }
+        .onChange(of: navigation.scrollRequest, initial: true) { _, request in
+            guard case .row(.quicklinksQuicklinks, let name) = request?.target,
+                  !results.contains(where: { $0.name == name }),
+                  !query.isEmpty
+            else { return }
+            query = ""
         }
     }
 
@@ -222,7 +230,7 @@ private struct QuicklinkSettingsRow: View {
     @Environment(QuicklinkCoordinator.self) private var coordinator
 
     var body: some View {
-        SettingsRow(title: quicklink.name, subtitle: quicklink.link) {
+        SettingsRow(title: quicklink.name, subtitle: quicklink.link, anchor: .quicklinksQuicklinks) {
             EntryIconView(source: quicklink.iconSource)
                 .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)
         } trailing: {

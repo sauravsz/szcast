@@ -64,7 +64,7 @@ private struct RoomSettingsRow: View {
     var body: some View {
         let entry = AppEntry(room)
         let isVisible = visibility.isItemVisible(entry)
-        SettingsRow(title: room.name, subtitle: subtitle) {
+        SettingsRow(title: room.name, subtitle: subtitle, anchor: .windowManagementRooms) {
             SymbolImage(name: Room.sfSymbol, size: 13)
         } trailing: {
             AliasField(entry: entry)

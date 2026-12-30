@@ -2,12 +2,14 @@ import SwiftUI
 
 struct FeatureCommandRow: View {
     let entry: AppEntry
+    var anchor: SettingsAnchor?
     @Environment(VisibilityStore.self) private var visibility
 
     var body: some View {
         SettingsRow(
             title: entry.name,
-            labelOpacity: visibility.isItemVisible(entry) ? 1 : 0.45
+            labelOpacity: visibility.isItemVisible(entry) ? 1 : 0.45,
+            anchor: anchor
         ) {
             AppIconView(app: entry)
                 .frame(width: SettingsListMetrics.iconSize, height: SettingsListMetrics.iconSize)

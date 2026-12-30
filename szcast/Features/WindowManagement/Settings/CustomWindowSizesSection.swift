@@ -56,7 +56,7 @@ private struct CustomWindowSizeRow: View {
     var body: some View {
         let entry = AppEntry(size)
         let isVisible = visibility.isItemVisible(entry)
-        SettingsRow(title: size.name, subtitle: size.summary) {
+        SettingsRow(title: size.name, subtitle: size.summary, anchor: .windowManagementCustomSizes) {
             Image(systemName: CustomWindowSize.sfSymbol)
         } trailing: {
             AliasField(entry: entry)

@@ -220,7 +220,7 @@ struct AISettingsView: View {
                     if index > 0 {
                         Divider().overlay(DashboardPalette.hairline)
                     }
-                    FeatureCommandRow(entry: entry)
+                    FeatureCommandRow(entry: entry, anchor: .aiCommands)
                         .padding(.vertical, 8)
                 }
             }

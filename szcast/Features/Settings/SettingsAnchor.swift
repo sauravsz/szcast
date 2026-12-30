@@ -107,6 +107,7 @@ extension SettingsAnchor {
         tab: .windowManagement, title: "Layout and Room Commands")
     static let windowManagementOptions = Self(tab: .windowManagement, title: "Options")
     static let windowManagementCustomSizes = Self(tab: .windowManagement, title: "Custom Sizes")
+    static let windowManagementCommands = Self(tab: .windowManagement, title: "Commands")
 
     static let widgetsWidgets = Self(tab: .widgets, title: "Widgets")
     static let widgetsCommands = Self(tab: .widgets, title: "Commands")

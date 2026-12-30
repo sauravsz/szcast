@@ -29,7 +29,8 @@ struct WorkflowLibrary: View {
                         get: { command.isEnabled },
                         set: { coordinator.setCustomCommandEnabled($0, id: command.id) }),
                     onEdit: { coordinator.workflowDraft = command },
-                    onDelete: { Task { await coordinator.deleteCustomCommand(id: command.id) } })
+                    onDelete: { Task { await coordinator.deleteCustomCommand(id: command.id) } },
+                    anchor: .commandsCustomCommands)
                 DashboardDivider()
             }
             Button {

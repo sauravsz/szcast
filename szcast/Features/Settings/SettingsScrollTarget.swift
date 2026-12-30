@@ -13,12 +13,17 @@ extension View {
     func settingsAnchor(_ anchor: SettingsAnchor) -> some View {
         id(SettingsTarget.section(anchor))
     }
+
+    /// Highlights a row title inside a nested scroller that manages its own scroll identity.
+    func settingsSearchPill(_ target: SettingsTarget) -> some View {
+        modifier(SearchPillAppearance(target: target))
+    }
 }
 
 /// The pulse a search result leaves on arrival: a pill behind the name it matched, and nothing else.
 /// A `Form` applies a `.background` to a row's whole *content* box, so lighting the row or the
 /// section paints ragged blocks around every label, button and footer paragraph in it.
-private struct SearchPill: ViewModifier {
+private struct SearchPillAppearance: ViewModifier {
     let target: SettingsTarget
     @Environment(SettingsNavigationState.self) private var navigation
 
@@ -41,6 +46,15 @@ private struct SearchPill: ViewModifier {
             // Given back, so the pill's own padding can't shift the label off its row's edge.
             .padding(.horizontal, -Theme.Spacing.sm)
             .padding(.vertical, -Theme.Spacing.xxs)
+    }
+}
+
+private struct SearchPill: ViewModifier {
+    let target: SettingsTarget
+
+    func body(content: Content) -> some View {
+        content
+            .modifier(SearchPillAppearance(target: target))
             .id(target)
     }
 }

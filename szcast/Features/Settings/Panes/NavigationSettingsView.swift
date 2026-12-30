@@ -26,7 +26,7 @@ struct NavigationSectionContent: View {
             // The menu-search command sits with the two settings that only it reads.
             DashboardSettingsCard(anchor: .generalMenuSearch) {
                 if let entry = CommandCatalog.entry(for: .searchMenuItems) {
-                    FeatureCommandRow(entry: entry)
+                    FeatureCommandRow(entry: entry, anchor: .generalMenuSearch)
                     DashboardDivider()
                 }
 

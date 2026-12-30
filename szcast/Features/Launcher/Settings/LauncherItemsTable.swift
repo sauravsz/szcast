@@ -9,7 +9,9 @@ struct LauncherItemsTable: NSViewRepresentable {
     let visibility: VisibilityStore
     let aliases: AliasStore
     let hotKeys: HotKeyManager
+    let navigation: SettingsNavigationState
     let shortcutDeepLink: ShortcutDeepLink?
+    var anchor: SettingsAnchor?
     /// The open recorder's bounds in this view's space; nil while nothing is recording.
     @Binding var recorderFrame: CGRect?
 
@@ -62,15 +64,19 @@ struct LauncherItemsTable: NSViewRepresentable {
         fileprivate weak var container: NSView?
         private var list: LauncherItemsTable?
         private var shownIDs: [AppEntry.ID] = []
+        private var lastScrollToken: Int?
+        private var pendingRowTarget: (token: Int, name: String)?
         private weak var recorderOwner: LauncherItemCellView?
 
         fileprivate func show(_ list: LauncherItemsTable) {
             self.list = list
+            syncScrollRequest(for: list)
             guard let table else { return }
             let ids = list.entries.map(\.id)
             guard ids == shownIDs else {
                 shownIDs = ids
                 table.reloadData()
+                scrollToPendingRowIfReady(in: list)
                 return
             }
             // Same rows: refresh the visible cells in place, so a focused alias keeps its editor.
@@ -78,6 +84,46 @@ struct LauncherItemsTable: NSViewRepresentable {
             for row in visible.location..<visible.location + visible.length {
                 let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false)
                 (cell as? LauncherItemCellView)?.show(content(for: row, of: list))
+            }
+            scrollToPendingRowIfReady(in: list)
+        }
+
+        private func syncScrollRequest(for list: LauncherItemsTable) {
+            guard let request = list.navigation.scrollRequest,
+                  let anchor = list.anchor,
+                  case .row(anchor, let name) = request.target
+            else {
+                pendingRowTarget = nil
+                return
+            }
+            guard request.token != lastScrollToken else { return }
+            lastScrollToken = request.token
+            pendingRowTarget = (request.token, name)
+        }
+
+        private func scrollToPendingRowIfReady(in list: LauncherItemsTable) {
+            guard let pending = pendingRowTarget,
+                  list.navigation.scrollRequest?.token == pending.token,
+                  let row = list.entries.firstIndex(where: { $0.name == pending.name })
+            else { return }
+            pendingRowTarget = nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self,
+                      let table = self.table,
+                      self.list?.navigation.scrollRequest?.token == pending.token,
+                      row < table.numberOfRows
+                else { return }
+                table.layoutSubtreeIfNeeded()
+                let rowRect = table.rect(ofRow: row)
+                guard !rowRect.isEmpty else { return }
+                if let scrollView = table.enclosingScrollView {
+                    let visibleHeight = scrollView.contentView.bounds.height
+                    let pad = max(0, (visibleHeight - rowRect.height) / 2)
+                    let centered = rowRect.insetBy(dx: 0, dy: -pad).intersection(table.bounds)
+                    table.scrollToVisible(centered.isEmpty ? rowRect : centered)
+                } else {
+                    table.scrollRowToVisible(row)
+                }
             }
         }
 
@@ -125,7 +171,8 @@ struct LauncherItemsTable: NSViewRepresentable {
             LauncherItemCell(
                 entry: list.entries[row], showsDivider: row > 0, isEnabled: list.isEnabled,
                 settings: list.settings, visibility: list.visibility, aliases: list.aliases,
-                hotKeys: list.hotKeys, shortcutDeepLink: list.shortcutDeepLink)
+                hotKeys: list.hotKeys, navigation: list.navigation,
+                shortcutDeepLink: list.shortcutDeepLink, anchor: list.anchor)
         }
     }
 }
@@ -234,14 +281,16 @@ private struct LauncherItemCell: View {
     let visibility: VisibilityStore
     let aliases: AliasStore
     let hotKeys: HotKeyManager
+    let navigation: SettingsNavigationState
     let shortcutDeepLink: ShortcutDeepLink?
+    var anchor: SettingsAnchor?
     var onRecorderFrame: @MainActor (CGRect?) -> Void = { _ in }
     var onTab: @MainActor () -> Bool = { false }
 
     var body: some View {
         VStack(spacing: 0) {
             DashboardDivider().opacity(showsDivider ? 1 : 0)
-            LauncherItemRow(entry: entry)
+            LauncherItemRow(entry: entry, anchor: anchor)
                 // Rows are separate hosting views; the key view loop doesn't run from one to the next.
                 .onKeyPress(.tab, phases: .down) { press in
                     !press.modifiers.contains(.shift) && onTab() ? .handled : .ignored
@@ -261,6 +310,7 @@ private struct LauncherItemCell: View {
         .environment(visibility)
         .environment(aliases)
         .environment(hotKeys)
+        .environment(navigation)
         .environment(\.shortcutDeepLink, shortcutDeepLink)
         .motionScope()
     }
