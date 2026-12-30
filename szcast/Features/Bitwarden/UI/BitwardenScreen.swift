@@ -272,19 +272,22 @@ struct BitwardenScreen: PaletteScreen {
 
     private func targetItem(at selection: Int) -> BitwardenItem? {
         if let resumed = service.resumedItem { return resumed }
-        if let sel = service.selectedItem { return sel }
         let items = rows
-        guard items.indices.contains(selection) else { return items.first }
-        return items[selection]
+        guard !items.isEmpty else { return nil }
+        if items.indices.contains(selection) { return items[selection] }
+        if let sel = service.selectedItem,
+           let match = items.first(where: { $0.id == sel.id }) { return match }
+        return items.first
     }
 
     static func activeItem(service: BitwardenService, selection: Int = 0) -> BitwardenItem? {
         if let resumed = service.resumedItem { return resumed }
-        if let sel = service.selectedItem { return sel }
         let items = service.filteredItems
         guard !items.isEmpty else { return nil }
-        let clamped = min(max(selection, 0), items.count - 1)
-        return items[clamped]
+        if items.indices.contains(selection) { return items[selection] }
+        if let sel = service.selectedItem,
+           let match = items.first(where: { $0.id == sel.id }) { return match }
+        return items.first
     }
 }
 
@@ -292,6 +295,10 @@ private struct BitwardenPaletteContainerView: View {
     @Bindable var service: BitwardenService
     let core: AppCore
     @Bindable var vm: PaletteState
+
+    private var hidesSearchField: Bool {
+        !service.isUnlocked || service.isFormActive || service.resumedItem != nil
+    }
 
     var body: some View {
         ZStack {
@@ -308,7 +315,7 @@ private struct BitwardenPaletteContainerView: View {
         .foregroundStyle(BitwardenPalette.textPrimary)
         .onAppear {
             service.handlePaletteOpen()
-            if service.searchQuery != vm.query {
+            if !hidesSearchField, service.searchQuery != vm.query {
                 service.searchQuery = vm.query
             }
         }
@@ -316,13 +323,19 @@ private struct BitwardenPaletteContainerView: View {
             if vm.mode != .bitwarden { core.autofillCoordinator.closePicker() }
         }
         .onChange(of: vm.query) { _, next in
+            guard !hidesSearchField else { return }
             if service.searchQuery != next {
                 service.searchQuery = next
             }
         }
         .onChange(of: service.searchQuery) { _, next in
-            if vm.query != next {
+            if !hidesSearchField, vm.query != next {
                 vm.query = next
+            }
+        }
+        .onChange(of: hidesSearchField) { _, hidden in
+            if !hidden, vm.query != service.searchQuery {
+                vm.query = service.searchQuery
             }
         }
     }
@@ -357,7 +370,7 @@ private struct BitwardenPaletteContainerView: View {
                     service: service,
                     onShowAll: { service.clearResumedItem() })
             } else {
-                BitwardenSplitVaultView(service: service)
+                BitwardenSplitVaultView(service: service, vm: vm)
             }
         }
     }
@@ -428,6 +441,7 @@ private struct BitwardenUnlockView: View {
 
 private struct BitwardenSplitVaultView: View {
     @Bindable var service: BitwardenService
+    @Bindable var vm: PaletteState
 
     var body: some View {
         VStack(spacing: 0) {
@@ -639,16 +653,38 @@ private struct BitwardenSplitVaultView: View {
                                 .id(item.id)
                                 .onTapGesture {
                                     service.selectItem(item)
+                                    if let idx = service.filteredItems.firstIndex(where: { $0.id == item.id }) {
+                                        vm.selection = idx
+                                    }
                                 }
                             }
                         }
                         .padding(6)
                     }
-                    .onChange(of: service.selectedItem?.id) { _, id in
+                    .onChange(of: service.selectedItem?.id, initial: true) { _, id in
                         if let id {
+                            if let idx = service.filteredItems.firstIndex(where: { $0.id == id }),
+                               vm.selection != idx {
+                                vm.selection = idx
+                            }
                             withAnimation(.easeOut(duration: 0.12)) {
                                 proxy.scrollTo(id, anchor: .center)
                             }
+                        }
+                    }
+                    .onChange(of: service.filteredItems.map(\.id)) { _, ids in
+                        guard let id = service.selectedItem?.id,
+                              let idx = ids.firstIndex(of: id),
+                              vm.selection != idx
+                        else { return }
+                        vm.selection = idx
+                    }
+                    .onChange(of: vm.selection) { _, next in
+                        let liveItems = service.filteredItems
+                        guard liveItems.indices.contains(next) else { return }
+                        let item = liveItems[next]
+                        if service.selectedItem?.id != item.id {
+                            service.selectItem(item)
                         }
                     }
                 }
@@ -783,6 +819,14 @@ private struct BitwardenSuggestionList: View {
                     vm.selection = index
                 }
                 proxy.scrollTo(id, anchor: old.query == next.query ? nil : .top)
+            }
+            .onChange(of: vm.selection) { _, next in
+                let liveItems = service.filteredItems
+                guard liveItems.indices.contains(next) else { return }
+                let item = liveItems[next]
+                if service.selectedItem?.id != item.id {
+                    service.selectItem(item)
+                }
             }
         }
     }

@@ -24,7 +24,13 @@ enum ExtensionListKey: Equatable {
         key: KeyEquivalent, characters: String, modifiers: EventModifiers, listOpen: Bool
     ) -> ExtensionListKey {
         // A chord belongs to whoever bound it — ⌘K, an action's shortcut — never to this list.
-        guard modifiers.isDisjoint(with: [.command, .control, .option]) else { return .ignored }
+        guard modifiers.isDisjoint(with: [.command, .control]) else { return .ignored }
+        if modifiers.contains(.option) {
+            guard listOpen, !isControlKey(key, characters: characters),
+                !characters.isEmpty, characters.allSatisfy(isTypable)
+            else { return .ignored }
+            return .append(characters)
+        }
 
         switch key {
         case .upArrow: return listOpen ? .moveUp : .ignored
@@ -49,12 +55,23 @@ enum ExtensionListKey: Equatable {
         return .append(characters)
     }
 
+    private static func isControlKey(_ key: KeyEquivalent, characters: String) -> Bool {
+        switch key {
+        case .upArrow, .downArrow, .return, KeyEquivalent("\u{3}"), .escape,
+            .leftArrow, .rightArrow, .space, .tab:
+            return true
+        default:
+            return isDeletion(key: key, characters: characters)
+        }
+    }
+
     /// Only what a search field would show: a control key's own character must not become text.
     private static func isTypable(_ character: Character) -> Bool {
         guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first
         else { return true }
         return !CharacterSet.controlCharacters.contains(scalar)
             && !CharacterSet.illegalCharacters.contains(scalar)
+            && !(0xF700...0xF8FF).contains(scalar.value)
     }
 
     /// Both spellings of every delete key: the named equivalents and the scalars they carry.

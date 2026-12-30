@@ -3,6 +3,8 @@ import SwiftUI
 /// Create and Edit form for Bitwarden Logins, Secure Notes, Cards, and Identities.
 struct BitwardenItemEditorView: View {
     @Bindable var service: BitwardenService
+    @Environment(PaletteState.self) private var palette
+    @FocusState private var nameFocused: Bool
 
     @State private var showGenerator: Bool = false
     @State private var generatorConfig = KdbxPasswordGenerator.Config()
@@ -27,6 +29,13 @@ struct BitwardenItemEditorView: View {
             }
             Divider().overlay(BitwardenPalette.borderSubtle)
             editorFooter
+        }
+        .onAppear {
+            palette.noteEditingField(true)
+            nameFocused = true
+        }
+        .onDisappear {
+            palette.noteEditingField(false)
         }
     }
 
@@ -76,6 +85,7 @@ struct BitwardenItemEditorView: View {
             labeledField(String(localized: "Name")) {
                 TextField(String(localized: "Item name"), text: draftBinding.name)
                     .textFieldStyle(.plain)
+                    .focused($nameFocused)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(localized: "Folder"))

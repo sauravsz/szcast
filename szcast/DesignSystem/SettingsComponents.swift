@@ -445,6 +445,7 @@ private struct AliasTextField: NSViewRepresentable {
                 textView.window?.selectPreviousKeyView(textView)
                 return true
             case #selector(NSResponder.cancelOperation(_:)):
+                guard !textView.hasMarkedText() else { return false }
                 field.onCancel()
                 textView.window?.makeFirstResponder(nil)
                 return true

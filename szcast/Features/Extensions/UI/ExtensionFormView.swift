@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// React owns the values; every edit dispatches back and the re-render draws it.
@@ -290,10 +291,6 @@ private struct ExtensionTextField: View {
 }
 
 private struct ExtensionTextArea: View {
-
-    private var form: ExtensionFormMetrics { ExtensionFormMetrics(scale: metrics.scale) }
-
-    @Environment(\.metrics) private var metrics
     let node: RenderNode
     let index: Int?
     @FocusState.Binding var focus: Int?
@@ -302,42 +299,191 @@ private struct ExtensionTextArea: View {
     @State private var text: String = ""
     /// The last edit dispatched; see `ExtensionTextField.adopt` for why an echo can be stale.
     @State private var sent: String?
+    @State private var editorFocused = false
 
     var body: some View {
-        TextEditor(text: $text)
-            .font(metrics.typography.rowTitle)
-            .scrollContentBackground(.hidden)
-            // The text system insets its own line fragments, which the chrome's inset then repeats.
-            .padding(.horizontal, -form.textViewGutter)
-            .focused($focus, equals: index)
-            .extensionFieldChrome(focused: focus == index, multiline: true)
-            .modifier(ExtensionFormKeys(field: .textArea, onActivate: {}, onSubmit: onSubmit))
-            .accessibilityLabel(Text(node.string("title") ?? String(localized: "Text area")))
-            .extensionFieldHint(node.string("info"), error: node.string("error"))
-            .overlay(alignment: .topLeading) {
-                if text.isEmpty {
-                    Text(node.string("placeholder") ?? "")
-                        .font(metrics.typography.rowTitle)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .padding(.horizontal, form.textInset)
-                        .padding(.vertical, form.verticalInset)
-                        .allowsHitTesting(false)
+        ExtensionTextAreaEditor(
+            text: $text,
+            placeholder: node.string("placeholder") ?? "",
+            accessibilityLabel: node.string("title") ?? String(localized: "Text area"),
+            wantsFocus: focus == index,
+            onFocusChanged: { isFocused in
+                editorFocused = isFocused
+                if isFocused {
+                    if focus != index { focus = index }
+                } else if focus == index {
+                    focus = nil
                 }
+            },
+            onSubmit: onSubmit
+        )
+        .extensionFieldChrome(focused: focus == index || editorFocused, multiline: true)
+        .modifier(ExtensionFormKeys(field: .textArea, onActivate: {}, onSubmit: onSubmit))
+        .extensionFieldHint(node.string("info"), error: node.string("error"))
+        .onAppear { text = node.string("value") ?? "" }
+        .onChange(of: node.string("value") ?? "") { _, incoming in
+            if let sent {
+                guard incoming == sent else { return }
+                self.sent = nil
+                return
             }
-            .onAppear { text = node.string("value") ?? "" }
-            .onChange(of: node.string("value") ?? "") { _, incoming in
-                if let sent {
-                    guard incoming == sent else { return }
-                    self.sent = nil
-                    return
-                }
-                if incoming != text { text = incoming }
+            if incoming != text { text = incoming }
+        }
+        .onChange(of: text) { _, outgoing in
+            guard outgoing != (node.string("value") ?? "") else { return }
+            sent = outgoing
+            onChange(node, outgoing)
+        }
+    }
+}
+
+/// Owned here so extension text editing keeps native IME and placeholder behavior.
+private struct ExtensionTextAreaEditor: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let accessibilityLabel: String
+    let wantsFocus: Bool
+    let onFocusChanged: (Bool) -> Void
+    let onSubmit: () -> Void
+
+    @Environment(\.metrics) private var metrics
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.scrollerStyle = .overlay
+        let textView = PlaceholderTextView()
+        textView.delegate = context.coordinator
+        textView.drawsBackground = false
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainerInset = .zero
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.lineFragmentPadding = 0
+        textView.string = text
+        textView.onFocusChanged = { [weak coordinator = context.coordinator] focused in
+            coordinator?.editor.onFocusChanged(focused)
+        }
+        textView.onWindowAttached = { [weak textView, weak coordinator = context.coordinator] in
+            guard let textView, let coordinator, coordinator.editor.wantsFocus,
+                !coordinator.lastWantsFocus, textView.window?.firstResponder !== textView
+            else { return }
+            coordinator.lastWantsFocus = true
+            textView.window?.makeFirstResponder(textView)
+        }
+        scroll.documentView = textView
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.editor = self
+        guard let textView = scroll.documentView as? PlaceholderTextView else { return }
+        context.coordinator.isUpdating = true
+        defer { context.coordinator.isUpdating = false }
+        let font = Self.bodyFont(for: metrics)
+        if textView.font != font { textView.font = font }
+        let color = NSColor(Theme.Colors.textPrimary)
+        if textView.textColor != color { textView.textColor = color }
+        if textView.insertionPointColor != color { textView.insertionPointColor = color }
+        let placeholderColor = NSColor(Theme.Colors.textTertiary)
+        if textView.placeholder != placeholder || textView.placeholderColor != placeholderColor {
+            textView.placeholder = placeholder
+            textView.placeholderColor = placeholderColor
+            textView.needsDisplay = true
+        }
+        textView.setAccessibilityLabel(accessibilityLabel)
+        if !textView.hasMarkedText(), textView.string != text { textView.string = text }
+        if !wantsFocus {
+            context.coordinator.lastWantsFocus = false
+        } else if !context.coordinator.lastWantsFocus, textView.window != nil {
+            context.coordinator.lastWantsFocus = true
+            if textView.window?.firstResponder !== textView {
+                textView.window?.makeFirstResponder(textView)
             }
-            .onChange(of: text) { _, outgoing in
-                guard outgoing != (node.string("value") ?? "") else { return }
-                sent = outgoing
-                onChange(node, outgoing)
+        }
+    }
+
+    private static func bodyFont(for metrics: InterfaceMetrics) -> NSFont {
+        let size =
+            metrics.scale == 1
+            ? metrics.rowTitleSize : (metrics.rowTitleSize * metrics.scale).rounded()
+        if let family = metrics.fontFamily, !family.isEmpty, let font = NSFont(name: family, size: size) {
+            return font
+        }
+        return .systemFont(ofSize: size, weight: .regular)
+    }
+
+    final class PlaceholderTextView: NSTextView {
+        var placeholder = ""
+        var placeholderColor = NSColor.tertiaryLabelColor
+        var onFocusChanged: ((Bool) -> Void)?
+        var onWindowAttached: (() -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil { onWindowAttached?() }
+        }
+
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            onFocusChanged?(true)
+            return true
+        }
+
+        override func resignFirstResponder() -> Bool {
+            guard super.resignFirstResponder() else { return false }
+            onFocusChanged?(false)
+            return true
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            super.draw(dirtyRect)
+            guard string.isEmpty, !hasMarkedText(), !placeholder.isEmpty else { return }
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize),
+                .foregroundColor: placeholderColor,
+            ]
+            let origin = NSPoint(
+                x: textContainerOrigin.x + (textContainer?.lineFragmentPadding ?? 0),
+                y: textContainerOrigin.y)
+            (placeholder as NSString).draw(at: origin, withAttributes: attrs)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var editor: ExtensionTextAreaEditor
+        var isUpdating = false
+        var lastWantsFocus = false
+
+        init(_ editor: ExtensionTextAreaEditor) { self.editor = editor }
+
+        func textDidChange(_ notification: Notification) {
+            guard !isUpdating, let textView = notification.object as? NSTextView,
+                !textView.hasMarkedText()
+            else { return }
+            editor.text = textView.string
+        }
+
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            if commandSelector == #selector(NSResponder.insertNewline(_:)),
+                NSApp.currentEvent?.modifierFlags.contains(.command) == true
+            {
+                editor.onSubmit()
+                return true
             }
+            return false
+        }
     }
 }
 
@@ -466,7 +612,7 @@ private struct ExtensionFilePicker: View {
         panel.canChooseDirectories = node.bool("canChooseDirectories") ?? false
         panel.canChooseFiles = node.bool("canChooseFiles") ?? true
         // An accessory app's panel opens behind the frontmost app without this.
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK else { return }
             let paths = panel.urls.map(\.path)

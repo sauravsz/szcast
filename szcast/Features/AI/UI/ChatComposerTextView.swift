@@ -78,7 +78,7 @@ struct ChatComposerTextView: NSViewRepresentable {
         textView.onDropFiles = onDropFiles
         textView.onFileDragTargeted = { [$isFileDragTargeted] in $isFileDragTargeted.wrappedValue = $0 }
         // Only an outside write lands here; echoing the view's own text back would reset the caret.
-        if textView.string != text { textView.string = text }
+        if !textView.hasMarkedText(), textView.string != text { textView.string = text }
         if textView.font != font { textView.font = font }
         guard context.coordinator.focusedKey != focusKey else { return }
         context.coordinator.focusedKey = focusKey
@@ -125,7 +125,9 @@ struct ChatComposerTextView: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            guard let textView = notification.object as? NSTextView else { return }
+            guard let textView = notification.object as? NSTextView,
+                !textView.hasMarkedText()
+            else { return }
             text.wrappedValue = textView.string
         }
 

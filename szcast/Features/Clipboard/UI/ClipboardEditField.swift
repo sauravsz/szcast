@@ -22,7 +22,7 @@ struct ClipboardEditField: View {
             FormTextArea(
                 text: $state.text, selection: .constant(nil), focused: .constant(false),
                 minimumHeight: metrics.size.dialogTextHeight,
-                label: state.label, isCode: true, moveFocus: { _ in }
+                label: state.label, isCode: true, moveFocus: nil
             )
         }
         .frame(height: metrics.size.dialogTextHeight)

@@ -721,23 +721,29 @@ final class DictationPanelController {
         panel = nil
     }
 
+    private nonisolated static func isBareEscape(_ event: NSEvent) -> Bool {
+        event.keyCode == UInt16(kVK_Escape)
+            && !event.isARepeat
+            && event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
+    }
+
     private func installEscapeMonitors() {
         if globalEventMonitor == nil {
             globalEventMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                if event.keyCode == UInt16(kVK_Escape) {
-                    Task { @MainActor [weak self] in
-                        self?.onCancel?()
-                    }
+                guard Self.isBareEscape(event) else { return }
+                Task { @MainActor [weak self] in
+                    self?.onCancel?()
                 }
             }
         }
         if localEventMonitor == nil {
             localEventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                if event.keyCode == UInt16(kVK_Escape) {
-                    self?.onCancel?()
-                    return nil
-                }
-                return event
+                guard Self.isBareEscape(event),
+                      (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true,
+                      let onCancel = self?.onCancel
+                else { return event }
+                onCancel()
+                return nil
             }
         }
     }

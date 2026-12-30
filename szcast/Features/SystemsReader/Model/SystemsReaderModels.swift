@@ -363,8 +363,8 @@ final class SystemsReaderDraft {
 
     func advanceFocus(backwards: Bool, needsAPIKey: Bool) {
         let order: [Field] = needsAPIKey
-            ? [.urls, .tags, .note, .apiKey]
-            : [.urls, .tags, .note]
+            ? [.urls, .location, .tags, .note, .apiKey]
+            : [.urls, .location, .tags, .note]
         guard let current = focusedField, let idx = order.firstIndex(of: current) else {
             focusedField = backwards ? order.last : order.first
             return

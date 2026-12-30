@@ -71,7 +71,52 @@ enum ExtensionListKeyTests {
             resolve(KeyEquivalent("k"), characters: "k", modifiers: .command) == .ignored, nil)
         check(
             "⌥↵ is the screen's",
-            resolve(.return, modifiers: .option) == .ignored, nil)
+            resolve(.return, characters: "\r", modifiers: .option) == .ignored, nil)
+        check(
+            "⌥↑ stays ignored",
+            resolve(.upArrow, characters: "\u{F700}", modifiers: .option) == .ignored, nil)
+        check(
+            "⌥↓ stays ignored",
+            resolve(.downArrow, characters: "\u{F701}", modifiers: .option) == .ignored, nil)
+        check(
+            "⌥⇥ stays ignored",
+            resolve(.tab, characters: "\t", modifiers: .option) == .ignored, nil)
+        check(
+            "⌥⎋ stays ignored",
+            resolve(.escape, characters: "\u{1B}", modifiers: .option) == .ignored, nil)
+        check(
+            "⌥⌫ stays ignored",
+            resolve(KeyEquivalent("\u{7F}"), characters: "\u{7F}", modifiers: .option) == .ignored,
+            nil)
+        check(
+            "⌥é types into an open list",
+            resolve(KeyEquivalent("e"), characters: "é", modifiers: .option) == .append("é"), nil)
+        check(
+            "⌥ß types into an open list",
+            resolve(KeyEquivalent("s"), characters: "ß", modifiers: .option) == .append("ß"), nil)
+        check(
+            "⌥@ types into an open list",
+            resolve(KeyEquivalent("2"), characters: "@", modifiers: .option) == .append("@"), nil)
+        check(
+            "⌥⇧€ types into an open list",
+            resolve(KeyEquivalent("€"), characters: "€", modifiers: [.option, .shift])
+                == .append("€"),
+            nil)
+        check(
+            "⌥ printable stays ignored while closed",
+            resolve(KeyEquivalent("e"), characters: "é", modifiers: .option, listOpen: false)
+                == .ignored,
+            nil)
+        check(
+            "⌥⌘e stays ignored",
+            resolve(KeyEquivalent("e"), characters: "é", modifiers: [.option, .command])
+                == .ignored,
+            nil)
+        check(
+            "⌥⌃e stays ignored",
+            resolve(KeyEquivalent("e"), characters: "é", modifiers: [.option, .control])
+                == .ignored,
+            nil)
         check(
             "↵ on a closed control opens its list",
             resolve(.return, listOpen: false) == .openList, nil)

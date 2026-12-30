@@ -26,9 +26,51 @@ struct SystemsReaderTests {
         await testSubtitlePriorityTTMLAndGuardrails()
         await testSaveFirstRetryAndSoftErrors()
         testNonFiniteTimestamps()
+        testAdvanceFocusIncludesLocation()
 
         print("SystemsReaderTests: \(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    static func testAdvanceFocusIncludesLocation() {
+        let draft = SystemsReaderDraft()
+        draft.focusedField = nil
+        draft.advanceFocus(backwards: false, needsAPIKey: false)
+        expect(draft.focusedField == .urls, "Forward tab from nil lands on urls")
+        draft.focusedField = nil
+        draft.advanceFocus(backwards: true, needsAPIKey: false)
+        expect(draft.focusedField == .note, "Backward tab from nil lands on note")
+
+        draft.focusedField = .urls
+        draft.advanceFocus(backwards: false, needsAPIKey: false)
+        expect(draft.focusedField == .location, "Forward tab moves from urls to location")
+        draft.advanceFocus(backwards: false, needsAPIKey: false)
+        expect(draft.focusedField == .tags, "Forward tab moves from location to tags")
+        draft.advanceFocus(backwards: false, needsAPIKey: false)
+        expect(draft.focusedField == .note, "Forward tab moves from tags to note")
+        draft.advanceFocus(backwards: false, needsAPIKey: false)
+        expect(draft.focusedField == .urls, "Forward tab wraps from note to urls")
+
+        draft.advanceFocus(backwards: true, needsAPIKey: false)
+        expect(draft.focusedField == .note, "Backward tab wraps from urls to note")
+        draft.advanceFocus(backwards: true, needsAPIKey: false)
+        expect(draft.focusedField == .tags, "Backward tab moves from note to tags")
+        draft.advanceFocus(backwards: true, needsAPIKey: false)
+        expect(draft.focusedField == .location, "Backward tab moves from tags to location")
+        draft.advanceFocus(backwards: true, needsAPIKey: false)
+        expect(draft.focusedField == .urls, "Backward tab moves from location to urls")
+
+        draft.focusedField = .urls
+        draft.advanceFocus(backwards: false, needsAPIKey: true)
+        expect(draft.focusedField == .location, "Forward tab with API key visits location")
+        draft.advanceFocus(backwards: false, needsAPIKey: true)
+        draft.advanceFocus(backwards: false, needsAPIKey: true)
+        draft.advanceFocus(backwards: false, needsAPIKey: true)
+        expect(draft.focusedField == .apiKey, "Forward tab with API key visits apiKey")
+        draft.advanceFocus(backwards: false, needsAPIKey: true)
+        expect(draft.focusedField == .urls, "Forward tab with API key wraps to urls")
+        draft.advanceFocus(backwards: true, needsAPIKey: true)
+        expect(draft.focusedField == .apiKey, "Backward tab with API key wraps to apiKey")
     }
 
     static func testNonFiniteTimestamps() {

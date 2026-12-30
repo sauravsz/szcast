@@ -11,7 +11,7 @@ struct FormTextArea: NSViewRepresentable {
     /// False for a value that wraps on screen but must stay one line, such as a link.
     var allowsLineBreaks = true
     var allowsSmartQuotes = true
-    var moveFocus: (Bool) -> Void
+    var moveFocus: ((Bool) -> Void)?
 
     @Environment(\.metrics) private var metrics
     @Environment(\.isEnabled) private var isEnabled
@@ -68,7 +68,7 @@ struct FormTextArea: NSViewRepresentable {
         let minSize = NSSize(width: 0, height: minimumHeight)
         if view.minSize != minSize { view.minSize = minSize }
         view.setAccessibilityLabel(label)
-        if view.string != text {
+        if !view.hasMarkedText(), view.string != text {
             if let storage = view.textStorage {
                 let range = NSRange(location: 0, length: storage.length)
                 view.breakUndoCoalescing()
@@ -164,11 +164,12 @@ struct FormTextArea: NSViewRepresentable {
 
         override func insertText(_ string: Any, replacementRange: NSRange) {
             super.insertText(string, replacementRange: replacementRange)
-            if let str = string as? String, !str.isEmpty,
-               let provider = emojiSuggestionProvider,
-               provider(self.string, selectedRange().location) != nil {
-                complete(nil)
-            }
+            guard !hasMarkedText(),
+                let str = string as? String, !str.isEmpty,
+                let provider = emojiSuggestionProvider,
+                provider(self.string, selectedRange().location) != nil
+            else { return }
+            complete(nil)
         }
 
         override var rangeForUserCompletion: NSRange {
@@ -207,7 +208,9 @@ struct FormTextArea: NSViewRepresentable {
         init(_ input: FormTextArea) { self.input = input }
 
         func textDidChange(_ notification: Notification) {
-            guard !isUpdating, let view = notification.object as? NSTextView else { return }
+            guard !isUpdating, let view = notification.object as? NSTextView,
+                !view.hasMarkedText()
+            else { return }
             updateSelection(view)
         }
 
@@ -215,13 +218,16 @@ struct FormTextArea: NSViewRepresentable {
             _ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
             range editedRange: NSRange, changeInLength delta: Int
         ) {
-            guard !isUpdating, editedMask.contains(.editedCharacters) else { return }
+            guard !isUpdating, editedMask.contains(.editedCharacters),
+                view?.hasMarkedText() != true
+            else { return }
             input.text = textStorage.string
             view?.invalidateIntrinsicContentSize()
         }
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard !isUpdating, let view = notification.object as? NSTextView, view.string == input.text
+            guard !isUpdating, let view = notification.object as? NSTextView,
+                !view.hasMarkedText(), view.string == input.text
             else { return }
             updateSelection(view)
         }
@@ -232,12 +238,21 @@ struct FormTextArea: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
             switch commandSelector {
             case #selector(NSResponder.insertTab(_:)):
-                input.moveFocus(false)
+                if let moveFocus = input.moveFocus {
+                    moveFocus(false)
+                } else {
+                    textView.window?.selectNextKeyView(textView)
+                }
                 return true
             case #selector(NSResponder.insertBacktab(_:)):
-                input.moveFocus(true)
+                if let moveFocus = input.moveFocus {
+                    moveFocus(true)
+                } else {
+                    textView.window?.selectPreviousKeyView(textView)
+                }
                 return true
             // ⇥ walks the form's fields, so ⌥⇥ is the way to type a tab.
             case #selector(NSResponder.insertTabIgnoringFieldEditor(_:)):

@@ -59,7 +59,12 @@ struct SystemsReaderFormView: View {
         }
         .onChange(of: draft.focusedField) { _, field in focusedField = field }
         .onChange(of: focusedField) { _, field in
-            if let field { draft.focusedField = field }
+            if let field, !palette.menuOpen { draft.focusedField = field }
+        }
+        .onChange(of: palette.menuOpen) { wasOpen, isOpen in
+            if wasOpen, !isOpen {
+                focusedField = service.hasAPIKey ? draft.focusedField : (draft.focusedField ?? .apiKey)
+            }
         }
         .onDisappear {
             palette.noteEditingField(false)

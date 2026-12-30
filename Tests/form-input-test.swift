@@ -20,6 +20,9 @@ struct FormInputTests {
         testTextArea()
         testTextAreaKeepsItsFloor()
         testCodeFont()
+        testSingleLineIME()
+        testTextAreaIME()
+        testTextAreaOptionalMoveFocus()
         if failures > 0 { exit(1) }
         print("Form inputs passed")
     }
@@ -264,6 +267,140 @@ struct FormInputTests {
             "code textareas do not rewrite shell syntax while typing")
     }
 
+    static func testSingleLineIME() {
+        let draft = Draft()
+        draft.name = "Base"
+        var moveCalls = 0
+        var backwards: Bool?
+        let height = InterfaceMetrics.standard.size.dialogButtonHeight
+        let hosting = NSHostingView(
+            rootView: SingleLineFixture(
+                draft: draft,
+                moveFocus: {
+                    moveCalls += 1
+                    backwards = $0
+                }
+            ).frame(width: 300, height: height))
+        let window = window(content: hosting, height: height)
+        defer { window.close() }
+        guard let input = find(FormTextInput.InputView.self, in: hosting) else {
+            expect(false, "single-line IME test mounts an NSTextField")
+            return
+        }
+        window.makeFirstResponder(input)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        guard let editor = input.currentEditor() as? NSTextView, let delegate = input.delegate else {
+            expect(false, "single-line IME test receives a field editor and delegate")
+            return
+        }
+        editor.setSelectedRange(NSRange(location: 4, length: 0))
+        editor.setMarkedText(
+            "ka", selectedRange: NSRange(location: 2, length: 0),
+            replacementRange: NSRange(location: 4, length: 0))
+        expect(editor.hasMarkedText(), "setMarkedText activates composition in FormTextInput")
+        delegate.controlTextDidChange?(
+            Notification(name: NSControl.textDidChangeNotification, object: input))
+        expect(draft.name == "Base", "controlTextDidChange does not publish mid-composition")
+        draft.name = "External"
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        expect(editor.hasMarkedText(), "binding update keeps FormTextInput marked text active")
+        expect(editor.string == "Baseka", "binding update does not overwrite marked text")
+        expect(
+            delegate.control?(
+                input, textView: editor, doCommandBy: #selector(NSResponder.insertTab(_:))) == false,
+            "Tab stays with IME while FormTextInput is composing")
+        expect(
+            delegate.control?(
+                input, textView: editor, doCommandBy: #selector(NSResponder.insertBacktab(_:)))
+                == false,
+            "Shift-Tab stays with IME while FormTextInput is composing")
+        expect(moveCalls == 0, "composing Tab/Shift-Tab never moves focus")
+        editor.insertText("か", replacementRange: NSRange(location: NSNotFound, length: 0))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        expect(!editor.hasMarkedText(), "insertText commits FormTextInput marked text")
+        delegate.controlTextDidChange?(
+            Notification(name: NSControl.textDidChangeNotification, object: input))
+        expect(draft.name == "Baseか", "committed composition publishes to binding")
+        expect(
+            delegate.control?(
+                input, textView: editor, doCommandBy: #selector(NSResponder.insertTab(_:))) == true
+                && backwards == false,
+            "Tab advances focus once FormTextInput composition ends")
+    }
+
+    static func testTextAreaIME() {
+        let draft = Draft()
+        draft.text = "Hello"
+        let startSelection = TextSelection(range: draft.text.endIndex..<draft.text.endIndex)
+        draft.selection = startSelection
+        var moveCalls = 0
+        let hosting = NSHostingView(
+            rootView: TextAreaFixture(
+                draft: draft, allowsLineBreaks: false, moveFocus: { _ in moveCalls += 1 }))
+        let window = window(content: hosting, height: 120)
+        defer { window.close() }
+        guard let input = find(FormTextArea.InputView.self, in: hosting),
+            let delegate = input.delegate
+        else {
+            expect(false, "textarea IME test mounts an NSTextView and delegate")
+            return
+        }
+        window.makeFirstResponder(input)
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        input.setSelectedRange(NSRange(location: 5, length: 0))
+        input.setMarkedText(
+            "nihon", selectedRange: NSRange(location: 3, length: 0),
+            replacementRange: NSRange(location: 5, length: 0))
+        let markedRange = input.selectedRange()
+        expect(input.hasMarkedText(), "setMarkedText activates composition in FormTextArea")
+        expect(draft.text == "Hello", "textStorage edit does not publish mid-composition")
+        draft.text = "External"
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        expect(input.hasMarkedText(), "binding update keeps FormTextArea marked text active")
+        expect(input.string == "Hellonihon", "binding update does not wipe textarea marked text")
+        expect(input.selectedRange() == markedRange, "binding update does not reset marked caret")
+        delegate.textViewDidChangeSelection?(
+            Notification(name: NSTextView.didChangeSelectionNotification, object: input))
+        expect(draft.selection == startSelection, "selection sync pauses mid-composition")
+        for selector in [
+            #selector(NSResponder.insertTab(_:)),
+            #selector(NSResponder.insertBacktab(_:)),
+            #selector(NSResponder.insertTabIgnoringFieldEditor(_:)),
+            #selector(NSResponder.insertNewline(_:)),
+        ] {
+            expect(
+                delegate.textView?(input, doCommandBy: selector) == false,
+                "doCommandBy leaves \(selector) to IME mid-composition")
+        }
+        expect(moveCalls == 0, "composing commands never move focus in FormTextArea")
+        input.insertText("日本", replacementRange: NSRange(location: NSNotFound, length: 0))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+        expect(!input.hasMarkedText(), "insertText commits FormTextArea marked text")
+        expect(draft.text == "Hello日本", "committed composition publishes from textStorage")
+    }
+
+    static func testTextAreaOptionalMoveFocus() {
+        let draft = Draft()
+        let hosting = NSHostingView(rootView: TextAreaFixture(draft: draft, moveFocus: nil))
+        let window = window(content: hosting, height: 120)
+        defer { window.close() }
+        guard let input = find(FormTextArea.InputView.self, in: hosting),
+            let delegate = input.delegate
+        else {
+            expect(false, "optional moveFocus test mounts an NSTextView and delegate")
+            return
+        }
+        window.makeFirstResponder(input)
+        expect(
+            delegate.textView?(input, doCommandBy: #selector(NSResponder.insertTab(_:))) == true,
+            "nil moveFocus handles Tab via AppKit key-view loop instead of inserting a tab")
+        expect(
+            delegate.textView?(input, doCommandBy: #selector(NSResponder.insertBacktab(_:)))
+                == true,
+            "nil moveFocus handles Shift-Tab via AppKit key-view loop instead of inserting a tab")
+        expect(input.string.isEmpty, "nil moveFocus Tab/Shift-Tab does not insert tab characters")
+    }
+
     static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
         if let input = view as? T { return input }
         for child in view.subviews {
@@ -294,11 +431,14 @@ struct FormInputTests {
     struct TextAreaFixture: View {
         @Bindable var draft: Draft
         var isCode = false
+        var allowsLineBreaks = true
+        var moveFocus: ((Bool) -> Void)? = { _ in }
 
         var body: some View {
             FormTextArea(
                 text: $draft.text, selection: $draft.selection, focused: .constant(false),
-                minimumHeight: 120, label: "Template", isCode: isCode, moveFocus: { _ in }
+                minimumHeight: 120, label: "Template", isCode: isCode,
+                allowsLineBreaks: allowsLineBreaks, moveFocus: moveFocus
             ).frame(width: 300)
         }
     }

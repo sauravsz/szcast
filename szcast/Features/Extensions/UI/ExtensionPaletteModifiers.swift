@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// An action's own shortcut, matched before the palette's bindings see it.
@@ -54,7 +55,7 @@ struct ExtensionFormKeys: ViewModifier {
             switch ExtensionFormKey.resolve(
                 field: field, key: press.key, modifiers: press.modifiers,
                 repeating: press.phase == .repeat, menuOpen: palette.menuOpen,
-                composing: palette.isComposing)
+                composing: (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() == true)
             {
             case .activate: onActivate()
             case .submit: onSubmit()

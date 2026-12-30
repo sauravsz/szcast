@@ -38,7 +38,9 @@ final class CalculatorCoordinator {
     /// `⌘↵` on the card: the answer becomes the query, so the next step chains onto it.
     @discardableResult
     func putAnswerInSearchBar(_ result: CalcResult) -> Bool {
-        guard result.canChain, !core.palette.isComposing, let entry = calcHistory.record(result)
+        guard result.canChain,
+              (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true,
+              let entry = calcHistory.record(result)
         else { return false }
         core.palette.rewriteQuery(format.localized(entry.copyText))
         return true

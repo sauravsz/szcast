@@ -46,7 +46,9 @@ struct FormTextInput: NSViewRepresentable {
         (view.cell as? InputCell)?.inset = metrics.spacing.xl
         if view.isEditable != isEnabled { view.isEditable = isEnabled }
         if view.isSelectable != isEnabled { view.isSelectable = isEnabled }
-        if view.stringValue != text { view.stringValue = text }
+        if (view.currentEditor() as? NSTextView)?.hasMarkedText() != true, view.stringValue != text {
+            view.stringValue = text
+        }
         view.setAccessibilityLabel(label)
         view.wantsFocus = focused
         view.updateFocus()
@@ -126,7 +128,9 @@ struct FormTextInput: NSViewRepresentable {
         func controlTextDidEndEditing(_ notification: Notification) { input.focused = false }
 
         func controlTextDidChange(_ notification: Notification) {
-            guard let view = notification.object as? NSTextField else { return }
+            guard let view = notification.object as? NSTextField,
+                (view.currentEditor() as? NSTextView)?.hasMarkedText() != true
+            else { return }
             input.text = view.stringValue
         }
 
@@ -135,9 +139,11 @@ struct FormTextInput: NSViewRepresentable {
         ) -> Bool {
             switch commandSelector {
             case #selector(NSResponder.insertTab(_:)):
+                guard !textView.hasMarkedText() else { return false }
                 input.moveFocus(false)
                 return true
             case #selector(NSResponder.insertBacktab(_:)):
+                guard !textView.hasMarkedText() else { return false }
                 input.moveFocus(true)
                 return true
             default:

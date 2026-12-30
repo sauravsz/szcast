@@ -136,7 +136,18 @@ final class SettingsEditorPresenter: NSObject {
 
         /// The fallback: a panel whose content declares `.cancelAction` handles Escape itself.
         override func cancelOperation(_ sender: Any?) {
+            guard (firstResponder as? NSTextView)?.hasMarkedText() != true else { return }
             cancelHandler?()
+        }
+
+        /// Keep Escape with the active input method before `.cancelAction` buttons can dismiss.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            if event.type == .keyDown, event.keyCode == 53,
+                (firstResponder as? NSTextView)?.hasMarkedText() == true
+            {
+                return false
+            }
+            return super.performKeyEquivalent(with: event)
         }
 
         func focusFirstControl() {

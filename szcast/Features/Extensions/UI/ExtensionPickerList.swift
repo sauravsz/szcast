@@ -130,23 +130,17 @@ struct ExtensionMenuSearchField: View {
 
     var body: some View {
         @Bindable var palette = palette
-        TextField("", text: $palette.menuQuery)
+        TextField(
+            "", text: $palette.menuQuery,
+            prompt: Text(placeholder)
+                .font(metrics.typography.menuRow)
+                .foregroundStyle(Theme.Colors.textTertiary))
             .textFieldStyle(.plain)
             .font(metrics.typography.menuRow)
             .foregroundStyle(Theme.Colors.textPrimary)
             .tint(Theme.Colors.textPrimary)
             .focused($focused)
             .lineLimit(1)
-            .background(alignment: .leading) {
-                if palette.menuQuery.isEmpty {
-                    Text(placeholder)
-                        .font(metrics.typography.menuRow)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
             .padding(.horizontal, metrics.spacing.xl + metrics.spacing.sm)
             .frame(height: height)
             .offset(y: verticalOffset)

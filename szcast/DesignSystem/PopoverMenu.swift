@@ -172,7 +172,11 @@ struct PopoverMenu: View {
     private var searchField: some View {
         @Bindable var palette = palette
         let placeholder = search.placeholder
-        return TextField("", text: $palette.menuQuery)
+        return TextField(
+            "", text: $palette.menuQuery,
+            prompt: Text(placeholder)
+                .font(metrics.typography.menuRow)
+                .foregroundStyle(Theme.Colors.textTertiary))
             .textFieldStyle(.plain)
             .font(metrics.typography.menuRow)
             .foregroundStyle(Theme.Colors.textPrimary)
@@ -180,16 +184,6 @@ struct PopoverMenu: View {
             .focused($searchFocused)
             .lineLimit(1)
             .clipped()
-            .background(alignment: .leading) {
-                if palette.menuQuery.isEmpty {
-                    Text(placeholder)
-                        .font(metrics.typography.menuRow)
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
             .padding(.horizontal, metrics.spacing.xl + metrics.spacing.sm)
             .frame(height: metrics.size.menuRowHeight)
             .offset(y: search.placement == .bottom ? -metrics.spacing.xxs / 2 : 0)

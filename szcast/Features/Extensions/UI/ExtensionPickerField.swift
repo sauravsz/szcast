@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// `Form.Dropdown` and `Form.TagPicker`: one control, typing and caret in the field itself.
@@ -23,8 +24,6 @@ struct ExtensionPickerField: View {
 
     @State private var open = false
     @State private var query = ""
-    /// When the query last changed, which is where the caret's blink restarts from.
-    @State private var typedAt = Date()
     @State private var highlighted = 0
     /// Reported by the panel once it has placed itself, for the chevron that points its way.
     @State private var flipped = false
@@ -88,29 +87,12 @@ struct ExtensionPickerField: View {
                     onHighlight: { highlighted = $0 })
             }
             .onKeyPress(phases: [.down, .repeat]) { press in
-                guard !palette.menuOpen, !ExtensionFormKey.enterKeys.contains(press.key)
+                guard !open, !palette.menuOpen, !ExtensionFormKey.enterKeys.contains(press.key)
                 else { return .ignored }
-                switch ExtensionListKey(press: press, listOpen: open) {
+                switch ExtensionListKey(press: press, listOpen: false) {
                 case .openList: return openList()
-                case .moveUp: return move(-1)
-                case .moveDown: return move(1)
-                case .commit:
-                    choose(at: highlighted)
-                    return .handled
-                case .dismiss:
-                    close()
-                    return .handled
-                case .append(let characters):
-                    query += characters
-                    highlighted = 0
-                    return .handled
-                case .deleteBackward:
-                    guard !query.isEmpty else { return .handled }
-                    query.removeLast()
-                    highlighted = 0
-                    return .handled
                 case .stepValue(let delta): return step(delta)
-                case .ignored: return .ignored
+                default: return .ignored
                 }
             }
             .modifier(
@@ -127,7 +109,7 @@ struct ExtensionPickerField: View {
                 palette.noteControlListOpen(open)
                 if open, focus != index { focus = index }
             }
-            .onChange(of: query) { typedAt = Date() }
+            .onChange(of: query) { highlighted = 0 }
             .onScrollVisibilityChange { if !$0 { close() } }
             .onChange(of: palette.controlListDismissToken) { close() }
             .onDisappear {
@@ -135,9 +117,6 @@ struct ExtensionPickerField: View {
                 open = false
                 query = ""
                 palette.noteControlListOpen(false)
-            }
-            .onChange(of: focus) { _, focus in
-                if focus != index { close() }
             }
     }
 
@@ -158,7 +137,31 @@ struct ExtensionPickerField: View {
                         .font(metrics.typography.rowTitle)
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
-                ExtensionQueryText(query: query, prompt: String(localized: "Search…"), phase: typedAt)
+                ExtensionPickerQueryField(
+                    text: $query,
+                    placeholder: String(localized: "Search…"),
+                    accessibilityLabel: title,
+                    onMove: { _ = move($0) },
+                    onCommit: { choose(at: highlighted) },
+                    onCancel: {
+                        close()
+                        focus = index
+                    },
+                    onSubmit: {
+                        close()
+                        onSubmit()
+                    },
+                    onTab: { backwards, control in
+                        if let window = control.window {
+                            if backwards {
+                                window.selectPreviousKeyView(control)
+                            } else {
+                                window.selectNextKeyView(control)
+                            }
+                        }
+                        close()
+                    },
+                    onFocusLost: { close() })
             } else {
                 Text(label)
                     .font(metrics.typography.rowTitle)
@@ -166,8 +169,8 @@ struct ExtensionPickerField: View {
                         chosen.isEmpty ? Theme.Colors.textTertiary : Theme.Colors.textPrimary
                     )
                     .lineLimit(1)
+                Spacer(minLength: metrics.spacing.sm)
             }
-            Spacer(minLength: metrics.spacing.sm)
             ExtensionDisclosureChevron(open: open, flipped: flipped)
         }
         .extensionFieldChrome(focused: isFocused, open: open)
@@ -257,5 +260,155 @@ struct ExtensionPickerField: View {
             next.append(value)
         }
         onChange(next)
+    }
+}
+
+/// Owned here so extension picker editing never depends on DesignSystem controls.
+private struct ExtensionPickerQueryField: NSViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+    let accessibilityLabel: String
+    let onMove: (Int) -> Void
+    let onCommit: () -> Void
+    let onCancel: () -> Void
+    let onSubmit: () -> Void
+    let onTab: (Bool, NSControl) -> Void
+    let onFocusLost: () -> Void
+
+    @Environment(\.metrics) private var metrics
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeNSView(context: Context) -> QueryTextField {
+        let view = QueryTextField()
+        view.isBordered = false
+        view.drawsBackground = false
+        view.focusRingType = .none
+        view.clipsToBounds = true
+        view.usesSingleLineMode = true
+        view.cell?.isScrollable = true
+        view.delegate = context.coordinator
+        view.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        view.onFirstResponder = { [weak coordinator = context.coordinator] in
+            coordinator?.didBecomeFirstResponder = true
+        }
+        return view
+    }
+
+    func updateNSView(_ view: QueryTextField, context: Context) {
+        context.coordinator.field = self
+        let font = Self.queryFont(for: metrics)
+        if view.font != font { view.font = font }
+        let color = NSColor(Theme.Colors.textPrimary)
+        if view.textColor != color { view.textColor = color }
+        let attributedPlaceholder = NSAttributedString(
+            string: placeholder,
+            attributes: [.font: font, .foregroundColor: NSColor(Theme.Colors.textTertiary)])
+        if view.placeholderAttributedString != attributedPlaceholder {
+            view.placeholderAttributedString = attributedPlaceholder
+        }
+        let composing = (view.currentEditor() as? NSTextView)?.hasMarkedText() == true
+        if !composing, view.stringValue != text { view.stringValue = text }
+        view.setAccessibilityLabel(accessibilityLabel)
+        view.requestInitialFocus()
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize, nsView: QueryTextField, context: Context
+    ) -> CGSize? {
+        let font = nsView.font ?? Self.queryFont(for: metrics)
+        let height = ceil(font.ascender - font.descender + font.leading)
+        guard let width = proposal.width, width.isFinite else { return CGSize(width: 60, height: height) }
+        return CGSize(width: max(48, width), height: height)
+    }
+
+    private static func queryFont(for metrics: InterfaceMetrics) -> NSFont {
+        let size =
+            metrics.scale == 1
+            ? metrics.rowTitleSize : (metrics.rowTitleSize * metrics.scale).rounded()
+        if let family = metrics.fontFamily, !family.isEmpty, let font = NSFont(name: family, size: size) {
+            return font
+        }
+        return .systemFont(ofSize: size, weight: .regular)
+    }
+
+    final class QueryTextField: NSTextField {
+        private var didRequestFocus = false
+        var onFirstResponder: (() -> Void)?
+
+        override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+
+        override func becomeFirstResponder() -> Bool {
+            guard super.becomeFirstResponder() else { return false }
+            onFirstResponder?()
+            return true
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            requestInitialFocus()
+        }
+
+        func requestInitialFocus() {
+            guard !didRequestFocus, window != nil, isEditable,
+                currentEditor() == nil, window?.firstResponder !== self
+            else { return }
+            didRequestFocus = true
+            window?.makeFirstResponder(self)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var field: ExtensionPickerQueryField
+        var didBecomeFirstResponder = false
+
+        init(_ field: ExtensionPickerQueryField) { self.field = field }
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextField,
+                (view.currentEditor() as? NSTextView)?.hasMarkedText() != true
+            else { return }
+            field.text = view.stringValue
+        }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            guard didBecomeFirstResponder else { return }
+            didBecomeFirstResponder = false
+            field.onFocusLost()
+        }
+
+        func control(
+            _ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector
+        ) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            switch commandSelector {
+            case #selector(NSResponder.moveUp(_:)):
+                field.onMove(-1)
+                return true
+            case #selector(NSResponder.moveDown(_:)):
+                field.onMove(1)
+                return true
+            case #selector(NSResponder.insertNewline(_:)):
+                if NSApp.currentEvent?.modifierFlags.contains(.command) == true {
+                    field.onSubmit()
+                } else {
+                    field.onCommit()
+                }
+                return true
+            case #selector(NSResponder.cancelOperation(_:)):
+                field.onCancel()
+                return true
+            case #selector(NSResponder.insertTab(_:)):
+                field.onTab(false, control)
+                return true
+            case #selector(NSResponder.insertBacktab(_:)):
+                field.onTab(true, control)
+                return true
+            default:
+                return false
+            }
+        }
     }
 }

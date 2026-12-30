@@ -92,6 +92,10 @@ struct DuckDuckGoEmailScreen: PaletteScreen {
         return false
     }
 
+    func tab(at selection: Int, backwards: Bool) -> Bool {
+        true
+    }
+
     func body(selection: Int, scroll: ScrollIntent) -> AnyView {
         AnyView(
             DuckDuckGoEmailContentView(
