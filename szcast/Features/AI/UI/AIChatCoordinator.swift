@@ -343,7 +343,7 @@ final class AIChatCoordinator {
         let panel = NSSavePanel()
         // A title may hold a slash or a colon, neither of which a file name can.
         panel.nameFieldStringValue = markdown.title.replacing(/[\/:]/, with: "-") + ".md"
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
@@ -752,7 +752,7 @@ final class AIChatCoordinator {
         if returnToQuickAI {
             paletteCoordinator.showPalette(mode: .ai)
         } else if let restoreWindow {
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             restoreWindow.makeKeyAndOrderFront(nil)
         }
         core.isCapturingSelection = false
@@ -1072,7 +1072,7 @@ final class AIChatCoordinator {
         panel.allowsMultipleSelection = false
         panel.prompt = String(localized: "Select Work Folder")
         panel.message = String(localized: "Choose the workspace folder Agent Mode can inspect and edit.")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor [weak self] in
@@ -1437,7 +1437,7 @@ final class AIChatCoordinator {
         panel.prompt = String(localized: "Attach")
         panel.message = String(
             localized: "Choose images, PDFs or text files to send with your next message.")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self] response in
             guard response == .OK else { return }
             let urls = panel.urls

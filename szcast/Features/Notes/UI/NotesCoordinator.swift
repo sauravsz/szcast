@@ -589,7 +589,7 @@ final class NotesCoordinator {
             savePanel.allowedContentTypes = [.html]
         }
         savePanel.nameFieldStringValue = "\(baseName).\(ext)"
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         savePanel.begin { [weak self] response in
             guard response == .OK, let url = savePanel.url else { return }
             Task { @MainActor [weak self] in

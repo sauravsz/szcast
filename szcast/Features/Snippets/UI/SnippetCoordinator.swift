@@ -78,7 +78,7 @@ final class SnippetCoordinator {
             return
         }
 
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         Task {
             guard
                 await core.confirm(
@@ -186,7 +186,7 @@ final class SnippetCoordinator {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let items: [Snippet]
         do {

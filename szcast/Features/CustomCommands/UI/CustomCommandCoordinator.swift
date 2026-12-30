@@ -158,7 +158,7 @@ final class CustomCommandCoordinator {
             panel.directoryURL = URL(
                 fileURLWithPath: (editor.workingDirectory as NSString).expandingTildeInPath)
         }
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { [weak self, weak editor] response in
             MainActor.assumeIsolated {
                 guard let self, let editor, self.editor === editor, response == .OK,
@@ -250,7 +250,7 @@ final class CustomCommandCoordinator {
         panel.allowsMultipleSelection = false
         panel.prompt = String(localized: "Import")
         panel.message = String(localized: "Choose a folder of Raycast script commands.")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         return await withCheckedContinuation { continuation in
             panel.begin { response in
                 continuation.resume(returning: response == .OK ? panel.url : nil)

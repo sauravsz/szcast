@@ -47,7 +47,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         InheritedKey.suppress { panel?.orderOut(nil) }
         guard restore else { return }
         if let previousOwnWindow, previousOwnWindow.isVisible {
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             previousOwnWindow.makeKeyAndOrderFront(nil)
         } else {
             previousApp?.activate()

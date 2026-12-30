@@ -796,7 +796,7 @@ private struct WordRepositoryFoldersCard: View {
         panel.resolvesAliases = false
         panel.prompt = String(localized: "Choose Vault")
         panel.message = String(localized: "Choose an Obsidian vault folder to index in read-only mode.")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             let std = url.standardizedFileURL
@@ -821,7 +821,7 @@ private struct WordRepositoryFoldersCard: View {
         let workspace = FileManager.default.homeDirectoryForCurrentUser.appending(path: "AIOS", directoryHint: .isDirectory)
         panel.directoryURL = workspace
         panel.message = String(localized: "Choose a Markdown folder inside AIOS.")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK else { return }
             let paths = panel.urls.filter {
@@ -851,7 +851,7 @@ private struct WordRepositoryFoldersCard: View {
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Add")
         panel.message = String(localized: "Choose folders to include or focus on most in your Word Repository.")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK else { return }
             let urls = panel.urls

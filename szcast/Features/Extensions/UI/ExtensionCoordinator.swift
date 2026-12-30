@@ -48,7 +48,7 @@ final class ExtensionCoordinator {
         }
 
         guard enableTask == nil else { return }
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         enableTask = Task { [weak self] in
             guard let self else { return }
             defer { enableTask = nil }
@@ -141,7 +141,7 @@ final class ExtensionCoordinator {
 
     func confirmUninstall(_ owner: InstalledExtension) {
         paletteCoordinator.hidePalette(restoreFocus: false)
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         Task {
             guard
                 await core.confirm(
@@ -401,7 +401,7 @@ final class ExtensionCoordinator {
 
     /// The dialog outranks the palette, so a view command keeps its screen behind it.
     func confirmExtensionAlert(_ alert: ExtensionAlert) async -> Bool {
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         return await core.confirm(
             title: alert.title, message: alert.message,
             symbol: alert.isDestructive ? "exclamationmark.triangle" : "questionmark.circle",
@@ -413,7 +413,7 @@ final class ExtensionCoordinator {
 
     func chooseOpenWithOption(fileName: String, appNames: [String]) async -> Int? {
         guard !appNames.isEmpty else { return nil }
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         var options = appNames.map { DialogAction(title: $0) }
         options.append(DialogAction(title: String(localized: "Cancel"), role: .cancel))
         let choice = await core.choose(

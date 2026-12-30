@@ -82,7 +82,7 @@ struct WindowLayoutArgumentField: View {
         panel.canChooseDirectories = directories
         panel.allowsMultipleSelection = false
         // An accessory app's panel opens behind the frontmost app without this.
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in

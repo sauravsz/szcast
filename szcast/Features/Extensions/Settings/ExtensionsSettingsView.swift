@@ -516,7 +516,7 @@ struct ExtensionsSettingsView: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Add")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK else { return }
             let urls = panel.urls
@@ -1053,7 +1053,7 @@ private struct ExtensionPreferenceRow: View {
             panel.directoryURL = URL(fileURLWithPath: "/Applications")
             panel.allowedContentTypes = [.application]
         }
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in

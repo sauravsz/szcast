@@ -100,7 +100,7 @@ final class CalendarCoordinator {
         // Asking again is the only way back: Settings cannot add an app TCC has no record of.
         store.refreshAccess()
         guard !settings.calendarEnabled || store.access != .granted else { return }
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         Task {
             guard
                 await core.confirm(
@@ -371,7 +371,7 @@ final class CalendarCoordinator {
         if settings.cameraPreview {
             guard await cameraPreview.present(meeting: meeting, now: Date()) else { return }
         } else if uninvited, settings.autoJoinConfirms {
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             guard
                 await core.confirm(
                     title: String(localized: "Join \(meeting.title)?"),

@@ -223,7 +223,7 @@ struct ChatPresetEditorPanel: View {
                         panel.canChooseFiles = false
                         panel.canChooseDirectories = true
                         panel.allowsMultipleSelection = false
-                        NSApp.activate()
+                        NSApp.activate(ignoringOtherApps: true)
                         panel.begin { response in
                             guard response == .OK, let url = panel.url else { return }
                             Task { @MainActor in

@@ -322,7 +322,7 @@ private func chooseFolders(message: String) async -> [URL]? {
     panel.prompt = String(localized: "Add")
     panel.message = message
     // szcast is an accessory app, so the panel opens behind the frontmost app without this.
-    NSApp.activate()
+    NSApp.activate(ignoringOtherApps: true)
     return await withCheckedContinuation { continuation in
         panel.begin { response in
             continuation.resume(returning: response == .OK ? panel.urls : nil)

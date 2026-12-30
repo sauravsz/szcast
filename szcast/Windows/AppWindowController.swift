@@ -184,11 +184,13 @@ final class AppWindowController: NSObject, NSWindowDelegate {
     private func raise(_ window: NSWindow) {
         (window as? any ThemeAppearancePanel)?.applyThemeAppearance(Theme.activePreset)
         if window.isMiniaturized { window.deminiaturize(nil) }
-        NSApp.activate()
+        // Cooperative `NSApp.activate()` leaves accessory apps behind the active app on macOS 26/27.
+        NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         // `NSApp.activate` is async, so re-assert next turn — never onto a window closed since.
         DispatchQueue.main.async { [weak self, weak window] in
             guard let window, self?.window === window else { return }
+            if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
             window.makeKeyAndOrderFront(nil)
         }
     }

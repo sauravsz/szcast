@@ -28,7 +28,7 @@ final class WrappedWindowController: NSObject, NSWindowDelegate {
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = NSHostingView(rootView: root)
             if window.isMiniaturized { window.deminiaturize(nil) }
-            NSApp.activate()
+            NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
             return
         }
@@ -49,7 +49,7 @@ final class WrappedWindowController: NSObject, NSWindowDelegate {
         created.center()
         self.window = created
         activationPolicy.windowDidOpen(created)
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         created.makeKeyAndOrderFront(nil)
     }
 
@@ -100,7 +100,7 @@ final class WrappedWindowController: NSObject, NSWindowDelegate {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "szcast-wrapped-\(report.year)-\(style.rawValue.lowercased()).png"
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {

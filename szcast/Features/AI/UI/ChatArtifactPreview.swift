@@ -344,7 +344,7 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         let savePanel = NSSavePanel()
         savePanel.allowedContentTypes = [item.kind.contentType]
         savePanel.nameFieldStringValue = "artifact.\(item.kind.fileExtension)"
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
         savePanel.begin { response in
             guard response == .OK, let url = savePanel.url else { return }
             do {
