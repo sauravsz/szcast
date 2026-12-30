@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 @main
@@ -2218,6 +2219,7 @@ struct DictationTest {
         )
 
         await testPersistenceSafetyAcrossUpdates(in: simpleWordTempDir)
+        testBatch09MSliceC(in: simpleWordTempDir)
 
         print("Dictation text formatting passed")
     }
@@ -2751,6 +2753,462 @@ struct DictationTest {
             keptExisting = ((try? Data(contentsOf: dest)) == oldContent)
         }
         assertTrue(keptExisting, "installAtomically keeps existing model when verification fails")
+    }
+
+    @MainActor
+    private static func testBatch09MSliceC(in directory: URL) {
+        let fm = FileManager.default
+        let root = directory.appending(path: "slice-c-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let canonRoot = root.resolvingSymlinksInPath().standardizedFileURL
+
+        // 1. Direct-vault validation, hidden components, sensitive filenames, and Obsidian marker.
+        let vault = canonRoot.appending(path: "MyVault", directoryHint: .isDirectory)
+        let siblingVault = canonRoot.appending(path: "MyVault-copy", directoryHint: .isDirectory)
+        let notesDir = vault.appending(path: "Notes", directoryHint: .isDirectory)
+        let obsidianDir = vault.appending(path: ".obsidian", directoryHint: .isDirectory)
+        let symlinkVault = canonRoot.appending(path: "VaultLink", directoryHint: .isDirectory)
+        let outsideFile = canonRoot.appending(path: "Outside.md")
+        let symlinkNote = notesDir.appending(path: "Linked.md")
+        let danglingNote = notesDir.appending(path: "Dangling.md")
+        let realNote = notesDir.appending(path: "Essay.md")
+        let monkeyNote = notesDir.appending(path: "monkey.md")
+        let keywordNote = notesDir.appending(path: "keyword.md")
+        let keyNote = notesDir.appending(path: "key.md")
+        let ignoredDirNote = vault.appending(path: "node_modules/Readme.md")
+
+        try? fm.createDirectory(at: notesDir, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: siblingVault, withIntermediateDirectories: true)
+        try? fm.createDirectory(at: vault.appending(path: "node_modules", directoryHint: .isDirectory),
+                                withIntermediateDirectories: true)
+        try? Data("ok".utf8).write(to: realNote)
+        try? Data("ok".utf8).write(to: monkeyNote)
+        try? Data("ok".utf8).write(to: keywordNote)
+        try? Data("ok".utf8).write(to: keyNote)
+        try? Data("ok".utf8).write(to: outsideFile)
+        try? Data("ok".utf8).write(to: ignoredDirNote)
+        try? Data("ok".utf8).write(to: siblingVault.appending(path: "Note.md"))
+        try? fm.createSymbolicLink(at: symlinkVault, withDestinationURL: vault)
+        try? fm.createSymbolicLink(at: symlinkNote, withDestinationURL: outsideFile)
+        try? fm.createSymbolicLink(at: danglingNote, withDestinationURL: canonRoot.appending(path: "missing.md"))
+
+        assertTrue(!DictationWordRepoFolderScope.hasObsidianMarker(at: vault),
+                   "hasObsidianMarker is false without .obsidian")
+        try? fm.createDirectory(at: obsidianDir, withIntermediateDirectories: true)
+        try? Data("{}".utf8).write(to: obsidianDir.appending(path: "app.json"))
+        assertTrue(DictationWordRepoFolderScope.hasObsidianMarker(at: vault),
+                   "hasObsidianMarker is true when .obsidian exists")
+
+        assertTrue(DictationWordRepoFolderScope.isHiddenComponent(".obsidian")
+            && DictationWordRepoFolderScope.isHiddenComponent(".\u{0301}Note.md")
+            && !DictationWordRepoFolderScope.isHiddenComponent("Note.md"),
+            "isHiddenComponent checks leading 0x2E byte")
+
+        assertTrue(DictationWordRepoFolderScope.allowsDirectVaultMarkdown(realNote, in: vault),
+                   "External canonical vault markdown allowed")
+        assertTrue(DictationWordRepoFolderScope.allowsDirectVaultMarkdown(monkeyNote, in: vault)
+            && DictationWordRepoFolderScope.allowsDirectVaultMarkdown(keywordNote, in: vault)
+            && DictationWordRepoFolderScope.allowsDirectVaultMarkdown(keyNote, in: vault),
+            "monkey.md, keyword.md, and key.md remain allowed")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(
+            siblingVault.appending(path: "Note.md"), in: vault),
+            "Sibling prefix MyVault-copy rejected")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(vault, in: vault),
+                   "Vault root itself rejected as markdown path")
+        assertTrue(DictationWordRepoFolderScope.allowsDirectVaultRoot(vault),
+                   "Canonical direct vault root allowed")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultRoot(symlinkVault)
+            && !DictationWordRepoFolderScope.allowsDirectVaultRoot(obsidianDir),
+            "Symlinked and hidden vault roots rejected")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(
+            obsidianDir.appending(path: "app.json"), in: vault),
+            ".obsidian contents rejected")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(
+            notesDir.appending(path: ".\u{0301}Note.md"), in: vault),
+            "Combining-mark dotfile rejected")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(realNote, in: symlinkVault),
+                   "Symlinked vaultRoot rejected")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(symlinkNote, in: vault),
+                   "Symlinked note rejected")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(danglingNote, in: vault),
+                   "Dangling symlink note rejected")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(ignoredDirNote, in: vault),
+                   "Ignored directory inside vault rejected")
+        let dotDotURL = URL(fileURLWithPath: vault.path + "/Notes/../MyVault-copy/Note.md")
+        let dotURL = URL(fileURLWithPath: vault.path + "/./Notes/Essay.md")
+        let backslashURL = URL(fileURLWithPath: vault.path + "\\Notes\\Essay.md")
+        let nulURL = URL(fileURLWithPath: vault.path + "/Notes/Bad\0.md")
+        assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(dotDotURL, in: vault)
+            && !DictationWordRepoFolderScope.allowsDirectVaultMarkdown(dotURL, in: vault)
+            && !DictationWordRepoFolderScope.allowsDirectVaultMarkdown(backslashURL, in: vault)
+            && !DictationWordRepoFolderScope.allowsDirectVaultMarkdown(nulURL, in: vault),
+            "Traversal, backslash, and NUL components rejected before standardization")
+
+        let blockedNames = [
+            ".env", ".env.local", "accounts.json", "id_rsa", "id_rsa.pub",
+            "id_ed25519", "id_ed25519.pub", "id_ecdsa", "id_dsa",
+            "cert.pem", "priv.key", "bundle.p12", "site.pfx", "vault.kdbx",
+            "old.kdb", "backup.2fas", "export.1pux", "app.secrets.sealed",
+            "AuthKey.p8", "profile.mobileprovision", "release.keystore", "trust.jks",
+            "my-keesz-note.md", "totp-notes.md"
+        ]
+        for name in blockedNames {
+            assertTrue(DictationWordRepoFolderScope.isSensitiveFileName(name),
+                       "isSensitiveFileName rejects \(name)")
+            assertTrue(!DictationWordRepoFolderScope.allowsDirectVaultMarkdown(
+                notesDir.appending(path: name), in: vault),
+                "allowsDirectVaultMarkdown rejects \(name)")
+        }
+        assertTrue(!DictationWordRepoFolderScope.isSensitiveFileName("monkey.md")
+            && !DictationWordRepoFolderScope.isSensitiveFileName("keyword.md"),
+            "isSensitiveFileName keeps .key extension-only")
+        for marker in ["cert.pfx", "AuthKey.p8", "app.mobileprovision", "r.keystore", "t.jks", "id_ecdsa", "id_dsa"] {
+            assertTrue(DictationVocabularyExtractor.isSensitiveTextOrPath(marker),
+                       "isSensitiveTextOrPath rejects \(marker)")
+        }
+        assertTrue(!DictationVocabularyExtractor.isSensitiveTextOrPath("monkey.md")
+            && !DictationVocabularyExtractor.isSensitiveTextOrPath("keyword.md"),
+            "isSensitiveTextOrPath does not match .key substrings")
+
+        // 2. Pure-casing auto-learn, generic-English rejection, casing preservation, blockWord, reload stats.
+        let casingSuite = "com.sauravsz.szcast.casing.\(UUID().uuidString)"
+        let casingDefaults = UserDefaults(suiteName: casingSuite)!
+        defer { casingDefaults.removePersistentDomain(forName: casingSuite) }
+        let casingWordsURL = root.appending(path: "casing-words.json")
+        let casingStore = DictationDictionaryStore(
+            fileURL: casingWordsURL,
+            snippetsFileURL: root.appending(path: "casing-snippets.json"),
+            blockedWordsFileURL: root.appending(path: "casing-blocked.json"),
+            defaults: casingDefaults
+        )
+        casingStore.enabledPacks = []
+        casingStore.learnCorrection(original: "openai", corrected: "OpenAI")
+        casingStore.learnCorrection(original: "szcast", corrected: "Szcast")
+        casingStore.learnCorrection(original: "node.js", corrected: "Node.js")
+        casingStore.learnCorrection(original: "the", corrected: "The")
+        casingStore.learnCorrection(original: "one", corrected: "One")
+        casingStore.learnCorrection(original: "yes", corrected: "Yes")
+        assertTrue(
+            casingStore.words.contains { $0.canonical == "OpenAI" && $0.aliases.isEmpty && $0.isAutoLearned }
+                && casingStore.words.contains { $0.canonical == "Szcast" && $0.aliases.isEmpty && $0.isAutoLearned }
+                && casingStore.words.contains { $0.canonical == "Node.js" && $0.aliases.isEmpty && $0.isAutoLearned },
+            "Pure-casing brand/app/tech corrections auto-learn with empty aliases"
+        )
+        assertTrue(
+            !casingStore.words.contains { ["The", "One", "Yes"].contains($0.canonical) },
+            "Generic English pure-casing edits are rejected"
+        )
+        assertTrue(
+            casingStore.applyDictionaryAndPacks("openai and szcast on node.js") == "OpenAI and Szcast on Node.js",
+            "Pure-casing entries rewrite casing in applyDictionaryAndPacks"
+        )
+
+        casingStore.addWord(canonical: "ManualCase", aliases: [], isAutoLearned: false)
+        casingStore.learnCorrection(original: "manualcase", corrected: "manualCase")
+        assertTrue(
+            casingStore.words.contains { $0.canonical == "ManualCase" && !$0.isAutoLearned },
+            "Auto-learn never overwrites manual entry casing"
+        )
+        casingStore.addWord(canonical: "autoBrand", aliases: ["autobrnd"], isAutoLearned: true)
+        casingStore.learnCorrection(original: "autobrand", corrected: "AutoBrand")
+        assertTrue(
+            casingStore.words.contains { $0.canonical == "AutoBrand" && $0.isAutoLearned },
+            "Auto-learn updates casing on existing auto-learned entry"
+        )
+
+        casingStore.blockWord(heard: "nonmatching", canonical: "OpenAI")
+        assertTrue(
+            casingStore.words.contains { $0.canonical == "OpenAI" },
+            "Blocking non-matching alias keeps pure-casing entry"
+        )
+        casingStore.blockWord(heard: "", canonical: "OpenAI")
+        assertTrue(
+            !casingStore.words.contains { $0.canonical == "OpenAI" },
+            "Wildcard block removes pure-casing entry"
+        )
+
+        casingDefaults.set(["openai→OpenAI": 2, "OpenAI→OpenAI": 4], forKey: "dictationCorrectionHitCounts")
+        let casingReloaded = DictationDictionaryStore(
+            fileURL: casingWordsURL,
+            snippetsFileURL: root.appending(path: "casing-snippets.json"),
+            blockedWordsFileURL: root.appending(path: "casing-blocked.json"),
+            defaults: casingDefaults
+        )
+        assertTrue(
+            casingReloaded.words.contains { $0.canonical == "Szcast" && $0.aliases.isEmpty && $0.isAutoLearned }
+                && casingReloaded.words.contains { $0.canonical == "Node.js" && $0.aliases.isEmpty && $0.isAutoLearned }
+                && casingReloaded.correctionHitCounts["openai→OpenAI"] == 2
+                && casingReloaded.correctionHitCounts["OpenAI→OpenAI"] == nil,
+            "Pure-casing auto-learned entries and hit counts persist across reload"
+        )
+
+        // 3. 250-word diff cap and 4,000-char / 25-mid sanity bounds.
+        let prefix90 = (0..<45).map { "word\($0)" }.joined(separator: " ")
+        let suffix90 = (45..<89).map { "word\($0)" }.joined(separator: " ")
+        let orig90 = "\(prefix90) qwenx \(suffix90)"
+        let edit90 = "\(prefix90) QwenX \(suffix90)"
+        let pairs90 = DictationVocabularyExtractor.detectEditedWordPairs(original: orig90, edited: edit90)
+        assertTrue(pairs90 == [LearnedWordCandidate(original: "qwenx", corrected: "QwenX")],
+                   "90-word dictation detects edited pair under 250-word cap")
+
+        let over250Orig = (0..<251).map { "w\($0)" }.joined(separator: " ")
+        let over250Edit = over250Orig.replacingOccurrences(of: "w120", with: "W120")
+        assertTrue(DictationVocabularyExtractor.detectEditedWordPairs(original: over250Orig, edited: over250Edit).isEmpty,
+                   "Dictation over 250 words returns empty")
+
+        let longWords = (0..<200).map { _ in String(repeating: "a", count: 21) }.joined(separator: " ")
+        assertTrue(longWords.count > 4_000
+            && DictationVocabularyExtractor.detectEditedWordPairs(
+                original: longWords,
+                edited: longWords + "x"
+            ).isEmpty,
+            "Dictation over 4,000 chars returns empty")
+
+        let mid26Orig = (0..<30).map { "m\($0)" }.joined(separator: " ")
+        var mid26Parts = mid26Orig.split(separator: " ").map(String.init)
+        mid26Parts[2] = "alpha"
+        mid26Parts[28] = "beta"
+        assertTrue(DictationVocabularyExtractor.detectEditedWordPairs(
+            original: mid26Orig, edited: mid26Parts.joined(separator: " ")).isEmpty,
+            "Diff span exceeding 25 mid words returns empty")
+
+        // 4. Option A idempotent, backup-first repo merge.
+        struct TestDecisions: Codable {
+            let salt: UUID
+            let removed: Set<Data>
+            let clearEpoch: UUID?
+        }
+        struct TestSnapshot: Codable {
+            let version: Int
+            let entries: [DictationWordEntry]
+            let decisions: TestDecisions
+        }
+        func digest(_ term: String, salt: UUID) -> Data {
+            let clean = DictationVocabularyExtractor.sanitizeTerm(term)
+                .lowercased().precomposedStringWithCanonicalMapping
+            return Data(SHA256.hash(data: Data((salt.uuidString + ":" + clean).utf8)))
+        }
+
+        let mergeDir = root.appending(path: "merge", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: mergeDir, withIntermediateDirectories: true)
+        let mergeWordsURL = mergeDir.appending(path: "dictation-words.json")
+        let mergeRepoURL = mergeDir.appending(path: "dictation-word-repo-v2.json")
+        let mergeBlockedURL = mergeDir.appending(path: "dictation-blocked-words.json")
+        let mergeSnippetsURL = mergeDir.appending(path: "dictation-snippets.json")
+        let mergeMarkerURL = mergeWordsURL.appendingPathExtension("repo-merged")
+        let mergeDefaultsSuite = "com.sauravsz.szcast.merge.\(UUID().uuidString)"
+        let mergeDefaults = UserDefaults(suiteName: mergeDefaultsSuite)!
+        defer { mergeDefaults.removePersistentDomain(forName: mergeDefaultsSuite) }
+
+        let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let existingID = UUID()
+        let existingWords = [
+            CustomWord(id: existingID, canonical: "Quartz", aliases: ["kwartz"],
+                       category: "manual", isAutoLearned: false, createdAt: fixedDate),
+            CustomWord(canonical: "OtherCanon", aliases: [], category: "general",
+                       isAutoLearned: false, createdAt: fixedDate),
+            CustomWord(canonical: "AutoPromo", aliases: ["autoprm"], category: "learned",
+                       isAutoLearned: true, createdAt: fixedDate)
+        ]
+        try? JSONEncoder().encode(existingWords).write(to: mergeWordsURL)
+
+        struct TestBlockedFile: Codable {
+            let fileID: UUID
+            let entries: [BlockedWordEntry]
+        }
+        let blockedPayload = TestBlockedFile(fileID: UUID(), entries: [
+            BlockedWordEntry(heard: "", canonical: "BlockedWhole"),
+            BlockedWordEntry(heard: "badalias", canonical: "Quartz")
+        ])
+        try? JSONEncoder().encode(blockedPayload).write(to: mergeBlockedURL)
+
+        let salt = UUID()
+        let repoEntries: [DictationWordEntry] = [
+            DictationWordEntry(id: "quartz", canonical: "quartz", sources: [.learned],
+                               aliases: ["quarts", "badalias", "othercanon", "removedalias"],
+                               seenCount: 3, confirmationCount: 1, editLearnCount: 1,
+                               appBundleIDs: [], lastSeenAt: fixedDate),
+            DictationWordEntry(id: "autopromo", canonical: "autopromo", sources: [.app],
+                               aliases: ["auto pro"], seenCount: 2, confirmationCount: 0,
+                               editLearnCount: 0, appBundleIDs: [], lastSeenAt: fixedDate),
+            DictationWordEntry(id: "freshapp", canonical: "FreshApp", sources: [.app],
+                               aliases: ["fresh ap", "OtherCanon"], seenCount: 2, confirmationCount: 0,
+                               editLearnCount: 0, appBundleIDs: [], lastSeenAt: fixedDate),
+            DictationWordEntry(id: "workspaceonly", canonical: "WorkspaceOnly", sources: [.markdown],
+                               aliases: ["work space"], seenCount: 5, confirmationCount: 0,
+                               editLearnCount: 0, appBundleIDs: [], lastSeenAt: fixedDate),
+            DictationWordEntry(id: "learnedworkspace", canonical: "LearnedWorkspace", sources: [.markdown],
+                               aliases: ["learnd ws"], seenCount: 1, confirmationCount: 0,
+                               editLearnCount: 1, appBundleIDs: [], lastSeenAt: fixedDate),
+            DictationWordEntry(id: "removedcanon", canonical: "RemovedCanon", sources: [.learned],
+                               aliases: ["rmc"], seenCount: 1, confirmationCount: 0,
+                               editLearnCount: 1, appBundleIDs: [], lastSeenAt: fixedDate),
+            DictationWordEntry(id: "blockedwhole", canonical: "BlockedWhole", sources: [.learned],
+                               aliases: ["blk"], seenCount: 1, confirmationCount: 0,
+                               editLearnCount: 1, appBundleIDs: [], lastSeenAt: fixedDate)
+        ]
+        let snap = TestSnapshot(
+            version: 2,
+            entries: repoEntries,
+            decisions: TestDecisions(
+                salt: salt,
+                removed: [digest("RemovedCanon", salt: salt), digest("removedalias", salt: salt)],
+                clearEpoch: nil
+            )
+        )
+        guard let repoData = try? JSONEncoder().encode(snap) else {
+            assertTrue(false, "encode repo snapshot")
+            return
+        }
+        try? repoData.write(to: mergeRepoURL)
+
+        let mergedStore = DictationDictionaryStore(
+            fileURL: mergeWordsURL,
+            snippetsFileURL: mergeSnippetsURL,
+            blockedWordsFileURL: mergeBlockedURL,
+            wordRepositoryFileURL: mergeRepoURL,
+            repoMergeMarkerURL: mergeMarkerURL,
+            defaults: mergeDefaults
+        )
+
+        assertTrue((try? Data(contentsOf: mergeRepoURL)) == repoData,
+                   "Repo merge leaves source file byte-for-byte unchanged")
+        let mergeDirFiles = (try? fm.contentsOfDirectory(atPath: mergeDir.path)) ?? []
+        assertTrue(mergeDirFiles.contains { $0.hasPrefix("dictation-words.pre-repo-merge-") },
+                   "Repo merge creates pre-repo-merge backup before writing")
+        assertTrue(fm.fileExists(atPath: mergeMarkerURL.path),
+                   "Repo merge writes .repo-merged marker")
+        let rawDiskWords = try? JSONDecoder().decode([CustomWord].self, from: Data(contentsOf: mergeWordsURL))
+        assertTrue(rawDiskWords != nil, "dictation-words.json stays bare [CustomWord] array on disk")
+
+        let quartz = mergedStore.words.first { $0.canonical == "Quartz" }
+        assertTrue(
+            quartz?.id == existingID
+                && quartz?.category == "manual"
+                && quartz?.createdAt == fixedDate
+                && quartz?.aliases == ["kwartz", "quarts"],
+            "Existing canonical casing, id, category, createdAt preserved and filtered aliases merged"
+        )
+        assertTrue(
+            mergedStore.words.contains { $0.canonical == "AutoPromo" && !$0.isAutoLearned && $0.aliases.contains("auto pro") },
+            "Existing auto-learned entry flips to manual when repo merges it"
+        )
+        assertTrue(
+            mergedStore.words.contains { $0.canonical == "FreshApp" && $0.category == "tech" && $0.aliases == ["fresh ap"] },
+            "App-sourced repo entry merges as tech and skips alias colliding with OtherCanon"
+        )
+        assertTrue(
+            mergedStore.words.contains { $0.canonical == "LearnedWorkspace" && $0.category == "learned" }
+                && !mergedStore.words.contains { $0.canonical == "WorkspaceOnly" },
+            "Unlearned workspace-only entries excluded while learned workspace entry merges"
+        )
+        assertTrue(
+            !mergedStore.words.contains { ["RemovedCanon", "BlockedWhole"].contains($0.canonical) },
+            "decisions.removed and isBlockedWord suppress repo merge entries"
+        )
+
+        // Idempotency: removing a merged word must not resurrect on reload.
+        if let freshID = mergedStore.words.first(where: { $0.canonical == "FreshApp" })?.id {
+            mergedStore.removeWord(id: freshID)
+        }
+        let reloadedMerge = DictationDictionaryStore(
+            fileURL: mergeWordsURL,
+            snippetsFileURL: mergeSnippetsURL,
+            blockedWordsFileURL: mergeBlockedURL,
+            wordRepositoryFileURL: mergeRepoURL,
+            repoMergeMarkerURL: mergeMarkerURL,
+            defaults: mergeDefaults
+        )
+        assertTrue(!reloadedMerge.words.contains { $0.canonical == "FreshApp" },
+                   "Removed word does not resurrect after .repo-merged marker exists")
+
+        // Fail-closed: backup failure aborts merge without mutating words or writing marker.
+        let roDir = root.appending(path: "ro-merge", directoryHint: .isDirectory)
+        try? fm.createDirectory(at: roDir, withIntermediateDirectories: true)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roDir.path) }
+        let roWordsURL = roDir.appending(path: "dictation-words.json")
+        let roRepoURL = roDir.appending(path: "dictation-word-repo-v2.json")
+        let roMarkerURL = roWordsURL.appendingPathExtension("repo-merged")
+        guard let origROWords = try? JSONEncoder().encode([CustomWord(canonical: "ExistingRO")]) else {
+            assertTrue(false, "encode existing read-only words")
+            return
+        }
+        try? origROWords.write(to: roWordsURL)
+        try? repoData.write(to: roRepoURL)
+        try? fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: roDir.path)
+        let roStore = DictationDictionaryStore(
+            fileURL: roWordsURL,
+            snippetsFileURL: roDir.appending(path: "s.json"),
+            blockedWordsFileURL: roDir.appending(path: "b.json"),
+            wordRepositoryFileURL: roRepoURL,
+            repoMergeMarkerURL: roMarkerURL,
+            defaults: mergeDefaults
+        )
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: roDir.path)
+        assertTrue(
+            roStore.words.count == 1
+                && (try? Data(contentsOf: roWordsURL)) == origROWords
+                && !fm.fileExists(atPath: roMarkerURL.path),
+            "Backup failure aborts merge without modifying words or writing marker"
+        )
+
+        // Fail-closed: corrupt repo, wrong version, bad digest, empty entries, corrupt marker, corrupt words/blocked.
+        func assertSkipsWithoutMarker(
+            label: String,
+            wordsData: Data? = nil,
+            blockedData: Data? = nil,
+            repoBytes: Data,
+            markerBytes: Data? = nil,
+            aliasMarkerToWords: Bool = false
+        ) {
+            let sub = root.appending(path: "fc-\(UUID().uuidString)", directoryHint: .isDirectory)
+            try? fm.createDirectory(at: sub, withIntermediateDirectories: true)
+            let wURL = sub.appending(path: "dictation-words.json")
+            let bURL = sub.appending(path: "dictation-blocked-words.json")
+            let rURL = sub.appending(path: "dictation-word-repo-v2.json")
+            let mURL = aliasMarkerToWords ? wURL : wURL.appendingPathExtension("repo-merged")
+            if let wordsData { try? wordsData.write(to: wURL) }
+            if let blockedData { try? blockedData.write(to: bURL) }
+            try? repoBytes.write(to: rURL)
+            if let markerBytes { try? markerBytes.write(to: mURL) }
+            let beforeWords = try? Data(contentsOf: wURL)
+            _ = DictationDictionaryStore(
+                fileURL: wURL,
+                snippetsFileURL: sub.appending(path: "s.json"),
+                blockedWordsFileURL: bURL,
+                wordRepositoryFileURL: rURL,
+                repoMergeMarkerURL: mURL,
+                defaults: mergeDefaults
+            )
+            let afterWords = try? Data(contentsOf: wURL)
+            assertTrue(beforeWords == afterWords, "\(label) does not mutate words")
+            if markerBytes == nil && !aliasMarkerToWords {
+                assertTrue(!fm.fileExists(atPath: mURL.path), "\(label) does not write marker")
+            }
+        }
+
+        guard let validEmpty = try? JSONEncoder().encode(
+            TestSnapshot(version: 2, entries: [], decisions: TestDecisions(salt: salt, removed: [], clearEpoch: nil))
+        ),
+              let wrongVer = try? JSONEncoder().encode(
+            TestSnapshot(version: 1, entries: repoEntries, decisions: TestDecisions(salt: salt, removed: [], clearEpoch: nil))
+        ),
+              let badDigest = try? JSONEncoder().encode(
+            TestSnapshot(version: 2, entries: repoEntries,
+                         decisions: TestDecisions(salt: salt, removed: [Data(repeating: 1, count: 16)], clearEpoch: nil))
+        ) else {
+            assertTrue(false, "encode negative merge fixtures")
+            return
+        }
+        assertSkipsWithoutMarker(label: "Corrupt repo", repoBytes: Data("{bad".utf8))
+        assertSkipsWithoutMarker(label: "Wrong version repo", repoBytes: wrongVer)
+        assertSkipsWithoutMarker(label: "Bad digest repo", repoBytes: badDigest)
+        assertSkipsWithoutMarker(label: "Empty repo", repoBytes: validEmpty)
+        assertSkipsWithoutMarker(label: "Corrupt marker", repoBytes: repoData, markerBytes: Data("{bad".utf8))
+        assertSkipsWithoutMarker(label: "Corrupt words", wordsData: Data("{bad".utf8), repoBytes: repoData)
+        assertSkipsWithoutMarker(label: "Corrupt blocked", blockedData: Data("{bad".utf8), repoBytes: repoData)
+        assertSkipsWithoutMarker(label: "Aliased marker", repoBytes: repoData, aliasMarkerToWords: true)
     }
 
     private static func assertTrue(_ condition: @autoclosure () -> Bool, _ message: String) {

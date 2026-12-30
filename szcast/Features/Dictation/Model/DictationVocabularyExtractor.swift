@@ -68,6 +68,128 @@ struct DictationWordRepoFolderScope: Codable, Sendable, Equatable, Hashable, Ide
 
     var id: String { path }
 
+    static func isHiddenComponent(_ name: String) -> Bool {
+        name.utf8.first == 0x2E
+    }
+
+    private static let sensitiveFileExtensions: Set<String> = [
+        "kdbx", "kdb", "2fas", "1pux", "p12", "pfx", "pem", "key", "sealed",
+        "p8", "mobileprovision", "keystore", "jks"
+    ]
+
+    private static let sensitiveFilePrefixes = [
+        ".env", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"
+    ]
+
+    private static let sensitiveFileSubstrings = [
+        "keesz", "keepass", "1password", "bitwarden", "keychain", "totp", ".secrets."
+    ]
+
+    static func isSensitiveFileName(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        if lower == "accounts.json" { return true }
+        if sensitiveFilePrefixes.contains(where: { lower.hasPrefix($0) }) { return true }
+        if sensitiveFileSubstrings.contains(where: { lower.contains($0) }) { return true }
+        if let dot = lower.lastIndex(of: ".") {
+            let ext = String(lower[lower.index(after: dot)...])
+            if sensitiveFileExtensions.contains(ext) { return true }
+        }
+        return false
+    }
+
+    static func hasObsidianMarker(at vaultRoot: URL) -> Bool {
+        let rawRoot = vaultRoot.path(percentEncoded: false)
+        guard vaultRoot.isFileURL, !rawRoot.isEmpty else { return false }
+        return FileManager.default.fileExists(atPath: vaultRoot.appending(path: ".obsidian").path)
+    }
+
+    private static func isSymbolicLink(atPath path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFLNK
+    }
+
+    private static func trimTrailingSlashes(_ path: String) -> String {
+        var end = path.endIndex
+        while end > path.startIndex, path[path.index(before: end)] == "/" {
+            let prev = path.index(before: end)
+            if prev == path.startIndex { break }
+            end = prev
+        }
+        return String(path[..<end])
+    }
+
+    static func allowsDirectVaultRoot(_ vaultRoot: URL) -> Bool {
+        guard vaultRoot.isFileURL else { return false }
+        let rawRoot = vaultRoot.path(percentEncoded: false)
+        guard !rawRoot.isEmpty,
+              !rawRoot.contains("\0"),
+              !rawRoot.contains("\\")
+        else { return false }
+        let rawRootParts = rawRoot.split(separator: "/")
+        guard !rawRootParts.contains(where: { $0 == "." || $0 == ".." }) else { return false }
+        let stdRoot = trimTrailingSlashes(vaultRoot.standardizedFileURL.path(percentEncoded: false))
+        let resolvedRoot = trimTrailingSlashes(
+            vaultRoot.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+        )
+        guard stdRoot != "/",
+              stdRoot == resolvedRoot,
+              !isSymbolicLink(atPath: stdRoot),
+              !DictationVocabularyExtractor.isSensitiveTextOrPath(stdRoot)
+        else { return false }
+        let name = URL(filePath: stdRoot).lastPathComponent
+        return !isHiddenComponent(name)
+            && !isSensitiveFileName(name)
+            && !DictationVocabularyExtractor.isIgnoredVocabularyDirectoryName(name)
+    }
+
+    static func allowsDirectVaultMarkdown(_ url: URL, in vaultRoot: URL) -> Bool {
+        guard url.isFileURL, vaultRoot.isFileURL else { return false }
+        let rawRoot = vaultRoot.path(percentEncoded: false)
+        let rawPath = url.path(percentEncoded: false)
+        guard !rawRoot.isEmpty, !rawPath.isEmpty,
+              !rawRoot.contains("\0"), !rawPath.contains("\0"),
+              !rawRoot.contains("\\"), !rawPath.contains("\\")
+        else { return false }
+        let rawRootParts = rawRoot.split(separator: "/")
+        let rawPathParts = rawPath.split(separator: "/")
+        guard !rawRootParts.contains(where: { $0 == "." || $0 == ".." }),
+              !rawPathParts.contains(where: { $0 == "." || $0 == ".." })
+        else { return false }
+
+        let stdRoot = trimTrailingSlashes(vaultRoot.standardizedFileURL.path(percentEncoded: false))
+        let resolvedRoot = trimTrailingSlashes(
+            vaultRoot.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+        )
+        let stdPath = trimTrailingSlashes(url.standardizedFileURL.path(percentEncoded: false))
+        let resolvedPath = trimTrailingSlashes(
+            url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
+        )
+        guard stdRoot != "/",
+              stdRoot == resolvedRoot,
+              stdPath == resolvedPath,
+              stdPath.hasPrefix(stdRoot + "/"),
+              !isSymbolicLink(atPath: stdRoot),
+              !isSymbolicLink(atPath: stdPath),
+              !DictationVocabularyExtractor.isSensitiveTextOrPath(stdPath)
+        else { return false }
+
+        let relative = stdPath.dropFirst(stdRoot.count + 1).split(separator: "/")
+        guard !relative.isEmpty else { return false }
+        var currentPath = stdRoot
+        for (idx, segment) in relative.enumerated() {
+            let name = String(segment)
+            if isHiddenComponent(name) || isSensitiveFileName(name) { return false }
+            if idx < relative.count - 1,
+               DictationVocabularyExtractor.isIgnoredVocabularyDirectoryName(name)
+            {
+                return false
+            }
+            currentPath += "/" + name
+            if isSymbolicLink(atPath: currentPath) { return false }
+        }
+        return true
+    }
+
     static func mirror(in workspace: URL) -> URL {
         workspace.appending(path: "AIOS — 3. Resources/Vault", directoryHint: .isDirectory)
     }
@@ -233,7 +355,8 @@ enum DictationVocabularyExtractor {
 
     private static let sensitivePathOrPhraseMarkers = [
         ".kdbx", ".kdb", ".2fas", ".1pux", ".secrets.sealed", "accounts.json",
-        ".env", ".pem", ".p12", "id_rsa", "id_ed25519", "totp", "recovery key",
+        ".env", ".pem", ".p12", ".pfx", ".p8", ".mobileprovision", ".keystore", ".jks",
+        "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "totp", "recovery key",
         "master password", "private key", "secret key", "api_key", "apikey",
         "passcode", "credential"
     ]
@@ -858,10 +981,11 @@ enum DictationVocabularyExtractor {
 
     /// Extracts high-confidence spelling/casing/compound fixes between pasted text and user edits.
     static func detectEditedWordPairs(original: String, edited: String) -> [LearnedWordCandidate] {
+        guard original.count <= 4_000, edited.count <= 4_000 else { return [] }
         let origWords = original.split(whereSeparator: \.isWhitespace).map(String.init)
         let newWords = edited.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !origWords.isEmpty, !newWords.isEmpty,
-              origWords.count <= 45, newWords.count <= 45
+              origWords.count <= 250, newWords.count <= 250
         else { return [] }
 
         var prefix = 0

@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import OSLog
 
@@ -58,11 +59,46 @@ final class DictationDictionaryStore {
         }
     }
 
+    private struct WordRepoDecisions: Codable {
+        let salt: UUID
+        let removed: Set<Data>
+        let clearEpoch: UUID?
+
+        func digest(_ term: String) -> Data {
+            let clean = DictationVocabularyExtractor.sanitizeTerm(term)
+                .lowercased()
+                .precomposedStringWithCanonicalMapping
+            return Data(SHA256.hash(data: Data((salt.uuidString + ":" + clean).utf8)))
+        }
+
+        func excludes(_ term: String) -> Bool {
+            !removed.isEmpty && removed.contains(digest(term))
+        }
+    }
+
+    private struct WordRepoSnapshot: Codable {
+        let version: Int
+        let entries: [DictationWordEntry]
+        let decisions: WordRepoDecisions
+    }
+
+    private struct RepoMergeMarker: Codable {
+        let version: Int
+        let mergedAt: Date
+        let sourceSHA256: String
+        let addedCount: Int
+        let mergedAliasesCount: Int
+        let sourceEntriesConsidered: Int
+    }
+
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationDictionary")
     private static let enabledPacksDefaultsKey = "dictationEnabledVocabularyPacks"
     private let fileURL: URL
     private let snippetsFileURL: URL
     private let blockedWordsFileURL: URL
+    private let wordRepositoryFileURL: URL
+    private let explicitWordRepositoryFileURL: Bool
+    private let repoMergeMarkerURL: URL
     private let defaults: UserDefaults
     private var blockedFileID = UUID()
     private(set) var canSaveWords = true
@@ -155,12 +191,19 @@ final class DictationDictionaryStore {
         fileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-words.json"),
         snippetsFileURL: URL = AppPaths.applicationSupport().appending(path: "dictation-snippets.json"),
         blockedWordsFileURL: URL? = nil,
+        wordRepositoryFileURL: URL? = nil,
+        repoMergeMarkerURL: URL? = nil,
         defaults: UserDefaults = .standard
     ) {
         self.fileURL = fileURL
         self.snippetsFileURL = snippetsFileURL
         self.blockedWordsFileURL = blockedWordsFileURL
             ?? fileURL.deletingLastPathComponent().appending(path: "dictation-blocked-words.json")
+        self.explicitWordRepositoryFileURL = wordRepositoryFileURL != nil
+        self.wordRepositoryFileURL = wordRepositoryFileURL
+            ?? fileURL.deletingLastPathComponent().appending(path: "dictation-word-repo-v2.json")
+        self.repoMergeMarkerURL = repoMergeMarkerURL
+            ?? fileURL.appendingPathExtension("repo-merged")
         self.defaults = defaults
         if let saved = defaults.stringArray(forKey: Self.enabledPacksDefaultsKey) {
             let loaded = saved.compactMap { VocabularyPackType(rawValue: $0) }
@@ -187,7 +230,7 @@ final class DictationDictionaryStore {
                 guard !rawHadControl,
                       !orig.isEmpty,
                       !corr.isEmpty,
-                      orig.caseInsensitiveCompare(corr) != .orderedSame
+                      orig != corr
                 else {
                     didMutateStats = true
                     continue
@@ -207,6 +250,7 @@ final class DictationDictionaryStore {
         loadPacks()
         loadWords()
         loadBlockedWords()
+        mergeWordRepositoryIfNeeded()
         loadSnippets()
     }
 
@@ -247,13 +291,25 @@ final class DictationDictionaryStore {
 
     // MARK: - Word Management
 
-    func addWord(canonical: String, aliases: [String] = [], category: String = "general", isAutoLearned: Bool = false) {
+    func addWord(
+        canonical: String,
+        aliases: [String] = [],
+        category: String = "general",
+        isAutoLearned: Bool = false,
+        allowEmptyAliases: Bool = false
+    ) {
         let trimmed = Self.sanitizeTerm(canonical)
         guard !trimmed.isEmpty else { return }
         let rawCategory = Self.sanitizeTerm(category)
         let cleanCategory = rawCategory.isEmpty ? "general" : rawCategory
         if let index = words.firstIndex(where: { $0.canonical.caseInsensitiveCompare(trimmed) == .orderedSame }) {
             var existing = words[index]
+            if isAutoLearned && existing.isAutoLearned
+                && existing.canonical != trimmed
+                && existing.canonical.caseInsensitiveCompare(trimmed) == .orderedSame
+            {
+                existing.canonical = trimmed
+            }
             var set = Set(existing.aliases.map { $0.lowercased() })
             for alias in aliases {
                 let clean = Self.sanitizeTerm(alias)
@@ -286,7 +342,7 @@ final class DictationDictionaryStore {
                     cleanAliases.append(clean)
                 }
             }
-            if isAutoLearned && cleanAliases.isEmpty {
+            if isAutoLearned && cleanAliases.isEmpty && !allowEmptyAliases {
                 return
             }
             let newWord = CustomWord(
@@ -327,13 +383,28 @@ final class DictationDictionaryStore {
         guard selfLearningEnabled else { return }
         let origClean = Self.sanitizeTerm(original)
         let corrClean = Self.sanitizeTerm(corrected)
-        guard !origClean.isEmpty, !corrClean.isEmpty, origClean.caseInsensitiveCompare(corrClean) != .orderedSame else { return }
+        guard !origClean.isEmpty, !corrClean.isEmpty, origClean != corrClean else { return }
+        let isPureCasing = origClean.caseInsensitiveCompare(corrClean) == .orderedSame
+        if isPureCasing, !corrClean.contains(" "),
+           DictationVocabularyExtractor.isGenericEnglishTerm(
+               corrClean,
+               isCommonEnglishWord: { DictationCommonEnglishLexicon.isCommonWord($0) }
+           )
+        {
+            return
+        }
         guard DictationVocabularyExtractor.isPlausibleLearnedCorrection(original: origClean, corrected: corrClean) else { return }
         guard !isBlockedPair(heard: origClean, canonical: corrClean) else { return }
         let statKey = "\(origClean.lowercased())→\(corrClean)"
         correctionHitCounts[statKey, default: 0] += 1
         defaults.set(correctionHitCounts, forKey: Self.correctionStatsDefaultsKey)
-        addWord(canonical: corrClean, aliases: [origClean], category: "learned", isAutoLearned: true)
+        addWord(
+            canonical: corrClean,
+            aliases: [origClean],
+            category: "learned",
+            isAutoLearned: true,
+            allowEmptyAliases: isPureCasing
+        )
     }
 
     // MARK: - Blocked Words List (with Undo & fileID safety)
@@ -401,7 +472,7 @@ final class DictationDictionaryStore {
             let before = updated.aliases.count
             updated.aliases.removeAll { $0.caseInsensitiveCompare(cleanHeard) == .orderedSame }
             if updated.aliases.count != before { wordsChanged = true }
-            if updated.isAutoLearned && updated.aliases.isEmpty {
+            if updated.isAutoLearned && updated.aliases.count != before && updated.aliases.isEmpty {
                 wordsChanged = true
                 return nil
             }
@@ -1936,10 +2007,12 @@ final class DictationDictionaryStore {
 
             var seenAliases = Set<String>()
             var cleanAliases: [String] = []
+            var hadRawAliasDrop = false
             for alias in word.aliases {
                 let cleanAlias = sanitizeTerm(alias)
                 guard !cleanAlias.isEmpty else {
                     didMutate = true
+                    hadRawAliasDrop = true
                     continue
                 }
                 if seenAliases.insert(cleanAlias.lowercased()).inserted {
@@ -1953,11 +2026,12 @@ final class DictationDictionaryStore {
                 // Only scrub case-only identity aliases; keep previously-saved pairs intact across heuristic updates.
                 let canonicalLower = cleanCanonical.lowercased()
                 let filteredAliases = cleanAliases.filter { $0.lowercased() != canonicalLower }
-                if filteredAliases.count != cleanAliases.count {
+                let strippedIdentity = filteredAliases.count != cleanAliases.count
+                if strippedIdentity {
                     cleanAliases = filteredAliases
                     didMutate = true
                 }
-                if cleanAliases.isEmpty {
+                if cleanAliases.isEmpty && (strippedIdentity || hadRawAliasDrop || !word.aliases.isEmpty) {
                     didMutate = true
                     continue
                 }
@@ -2020,6 +2094,237 @@ final class DictationDictionaryStore {
         _ = Self.backupFile(at: fileURL, tag: "corrupt")
         canSaveWords = false
         Self.logger.error("Failed to decode custom words; preserving existing file and disabling writes")
+    }
+
+    private static func canonicalPath(_ url: URL) -> String {
+        url.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    private static func writeAtomically(_ data: Data, to url: URL) throws {
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let stage = dir.appending(path: UUID().uuidString + ".tmp")
+        guard FileManager.default.createFile(
+            atPath: stage.path,
+            contents: nil,
+            attributes: [.posixPermissions: 0o600]
+        ) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        defer { try? FileManager.default.removeItem(at: stage) }
+        let handle = try FileHandle(forWritingTo: stage)
+        defer { try? handle.close() }
+        try handle.write(contentsOf: data)
+        try handle.synchronize()
+        guard rename(stage.path, url.path) == 0 else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    private func mergeWordRepositoryIfNeeded() {
+        guard canSaveWords, canSaveBlockedWords else { return }
+        let fm = FileManager.default
+        let wordsPath = Self.canonicalPath(fileURL)
+        let snippetsPath = Self.canonicalPath(snippetsFileURL)
+        let blockedPath = Self.canonicalPath(blockedWordsFileURL)
+        let markerPath = Self.canonicalPath(repoMergeMarkerURL)
+        guard markerPath != wordsPath, markerPath != snippetsPath, markerPath != blockedPath else {
+            Self.logger.error("Aborting repo merge due to aliased marker path")
+            return
+        }
+
+        if fm.fileExists(atPath: repoMergeMarkerURL.path) {
+            guard let markerData = try? Data(contentsOf: repoMergeMarkerURL),
+                  let marker = try? JSONDecoder().decode(RepoMergeMarker.self, from: markerData),
+                  marker.version == 1,
+                  marker.sourceSHA256.count == 64,
+                  marker.addedCount >= 0,
+                  marker.mergedAliasesCount >= 0,
+                  marker.sourceEntriesConsidered >= 0
+            else {
+                Self.logger.error("Repo merge marker is unreadable or invalid; failing closed")
+                return
+            }
+            return
+        }
+
+        let sourceURL: URL
+        if fm.fileExists(atPath: wordRepositoryFileURL.path) {
+            sourceURL = wordRepositoryFileURL
+        } else if !explicitWordRepositoryFileURL,
+                  Bundle.main.bundleIdentifier == "com.sauravsz.szcast"
+        {
+            let legacy = fm.homeDirectoryForCurrentUser
+                .appending(path: "Library/Application Support/szcast/dictation-word-repo-v2.json")
+            guard fm.fileExists(atPath: legacy.path) else { return }
+            sourceURL = legacy
+        } else {
+            return
+        }
+
+        let sourcePath = Self.canonicalPath(sourceURL)
+        guard sourcePath != wordsPath,
+              sourcePath != snippetsPath,
+              sourcePath != blockedPath,
+              sourcePath != markerPath
+        else {
+            Self.logger.error("Aborting repo merge due to aliased repository path")
+            return
+        }
+
+        let sourceData: Data
+        do {
+            sourceData = try Data(contentsOf: sourceURL)
+        } catch {
+            Self.logger.error("Failed to read word repository for merge: \(error.localizedDescription)")
+            return
+        }
+        guard let snapshot = try? JSONDecoder().decode(WordRepoSnapshot.self, from: sourceData),
+              snapshot.version == 2,
+              snapshot.decisions.removed.allSatisfy({ $0.count == 32 })
+        else {
+            Self.logger.error("Word repository is corrupt or unsupported version; skipping merge")
+            return
+        }
+        guard !snapshot.entries.isEmpty else { return }
+
+        let sourceSHA256 = SHA256.hash(data: sourceData).map { String(format: "%02x", $0) }.joined()
+        let workspaceSources: Set<DictationWordSource> = [.markdown, .folder, .file]
+        var mergedWords = words
+        var canonicalIndex: [String: Int] = [:]
+        canonicalIndex.reserveCapacity(mergedWords.count)
+        for (idx, word) in mergedWords.enumerated() {
+            let key = Self.sanitizeTerm(word.canonical).lowercased()
+            if !key.isEmpty, canonicalIndex[key] == nil {
+                canonicalIndex[key] = idx
+            }
+        }
+
+        var didChange = false
+        var addedCount = 0
+        var mergedAliasesCount = 0
+        var sourceEntriesConsidered = 0
+
+        for entry in snapshot.entries {
+            guard !entry.sources.isEmpty else { continue }
+            let nonWorkspaceSources = entry.sources.subtracting(workspaceSources)
+            let effectiveSources: Set<DictationWordSource>
+            if !nonWorkspaceSources.isEmpty {
+                effectiveSources = nonWorkspaceSources
+            } else if entry.editLearnCount > 0 && !entry.aliases.isEmpty {
+                effectiveSources = [.learned]
+            } else {
+                continue
+            }
+
+            let cleanCanonical = DictationVocabularyExtractor.sanitizeTerm(entry.canonical)
+            let canonicalLower = cleanCanonical.lowercased()
+            guard !cleanCanonical.isEmpty,
+                  cleanCanonical.rangeOfCharacter(from: .letters) != nil,
+                  !snapshot.decisions.excludes(cleanCanonical),
+                  !isBlockedWord(cleanCanonical),
+                  !DictationVocabularyExtractor.isSensitiveTextOrPath(cleanCanonical),
+                  !DictationVocabularyExtractor.looksLikeSecretValue(cleanCanonical)
+            else { continue }
+
+            var cleanAliases: [String] = []
+            var seenAliasKeys = Set<String>()
+            for rawAlias in entry.aliases {
+                let cleanAlias = DictationVocabularyExtractor.sanitizeTerm(rawAlias)
+                let aliasLower = cleanAlias.lowercased()
+                guard !cleanAlias.isEmpty,
+                      aliasLower != canonicalLower,
+                      !snapshot.decisions.excludes(cleanAlias),
+                      !isBlockedPair(heard: cleanAlias, canonical: cleanCanonical),
+                      !DictationVocabularyExtractor.isSensitiveTextOrPath(cleanAlias),
+                      !DictationVocabularyExtractor.looksLikeSecretValue(cleanAlias),
+                      seenAliasKeys.insert(aliasLower).inserted
+                else { continue }
+                cleanAliases.append(cleanAlias)
+            }
+
+            guard entry.editLearnCount > 0 || effectiveSources.contains(.learned) || !cleanAliases.isEmpty,
+                  !nonWorkspaceSources.isEmpty || (entry.editLearnCount > 0 && !cleanAliases.isEmpty)
+            else { continue }
+            sourceEntriesConsidered += 1
+
+            if let existingIdx = canonicalIndex[canonicalLower] {
+                var existing = mergedWords[existingIdx]
+                var existingAliasKeys = Set(existing.aliases.map { Self.sanitizeTerm($0).lowercased() })
+                var entryChanged = false
+                for alias in cleanAliases {
+                    let aliasLower = alias.lowercased()
+                    if let ownerIdx = canonicalIndex[aliasLower], ownerIdx != existingIdx {
+                        continue
+                    }
+                    if existingAliasKeys.insert(aliasLower).inserted {
+                        existing.aliases.append(alias)
+                        mergedAliasesCount += 1
+                        entryChanged = true
+                    }
+                }
+                if existing.isAutoLearned {
+                    existing.isAutoLearned = false
+                    entryChanged = true
+                }
+                if entryChanged {
+                    mergedWords[existingIdx] = existing
+                    didChange = true
+                }
+            } else {
+                let filteredAliases = cleanAliases.filter { canonicalIndex[$0.lowercased()] == nil }
+                let category = effectiveSources.contains(.app)
+                    ? "tech"
+                    : (effectiveSources.contains(.learned) ? "learned" : "general")
+                let newWord = CustomWord(
+                    canonical: cleanCanonical,
+                    aliases: filteredAliases,
+                    category: category,
+                    isAutoLearned: false,
+                    createdAt: entry.lastSeenAt
+                )
+                canonicalIndex[canonicalLower] = mergedWords.count
+                mergedWords.append(newWord)
+                addedCount += 1
+                didChange = true
+            }
+        }
+
+        if didChange {
+            if fm.fileExists(atPath: fileURL.path),
+               Self.backupFile(at: fileURL, tag: "pre-repo-merge") == nil
+            {
+                Self.logger.error("Aborting repo merge because pre-merge backup failed")
+                return
+            }
+            do {
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = [.prettyPrinted]
+                let data = try encoder.encode(mergedWords)
+                try Self.writeAtomically(data, to: fileURL)
+            } catch {
+                Self.logger.error("Failed to persist merged custom words: \(error.localizedDescription)")
+                return
+            }
+            withDeferredSaves {
+                words = mergedWords
+            }
+        }
+
+        do {
+            let marker = RepoMergeMarker(
+                version: 1,
+                mergedAt: Date(),
+                sourceSHA256: sourceSHA256,
+                addedCount: addedCount,
+                mergedAliasesCount: mergedAliasesCount,
+                sourceEntriesConsidered: sourceEntriesConsidered
+            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted]
+            let markerData = try encoder.encode(marker)
+            try Self.writeAtomically(markerData, to: repoMergeMarkerURL)
+        } catch {
+            Self.logger.error("Failed to persist repo merge marker: \(error.localizedDescription)")
+        }
     }
 
     private func save() {
