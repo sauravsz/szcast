@@ -377,7 +377,6 @@ struct LifecycleStressTest {
 
         let bundleGate = GatedBundleLoader()
         let extManager = ExtensionManager(
-            clipboardStore: ClipboardStore(),
             runtimeURL: runtimeURL(),
             storageDirectory: rootDir.appendingPathComponent("storage"),
             commandMetadataFile: rootDir.appendingPathComponent("commands.json"),

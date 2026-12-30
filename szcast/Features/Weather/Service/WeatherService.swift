@@ -63,6 +63,19 @@ public final class WeatherService {
         return nil
     }
 
+    public func cachedWeather(query: String) -> WeatherResult? {
+        guard let location = parseLocation(from: query) else { return nil }
+        let key = location.lowercased()
+        if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
+            var res = cached.result
+            res.isFahrenheit = useFahrenheit
+            return res
+        }
+        guard latestKey == key, var res = activeResult else { return nil }
+        res.isFahrenheit = useFahrenheit
+        return res
+    }
+
     public func resolveWeather(query: String) -> WeatherResult? {
         guard let location = parseLocation(from: query) else {
             latestKey = nil

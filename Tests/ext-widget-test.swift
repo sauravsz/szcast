@@ -457,7 +457,7 @@ struct ExtensionWidgetTests {
         let manager = ExtensionWidgetManager(
             extensions: provider,
             isExtensionsEnabled: { extensionsEnabled },
-            makeBridge: { ExtensionHostBridge(clipboardStore: ClipboardStore()) },
+            makeBridge: { ExtensionHostBridge() },
             snapshotDirectory: snapDir,
             supportDirectory: supportDir,
             runtimeURL: runtimeURL(),
@@ -476,7 +476,7 @@ struct ExtensionWidgetTests {
         let realTimerManager = ExtensionWidgetManager(
             extensions: provider,
             isExtensionsEnabled: { extensionsEnabled },
-            makeBridge: { ExtensionHostBridge(clipboardStore: ClipboardStore()) },
+            makeBridge: { ExtensionHostBridge() },
             snapshotDirectory: snapDir,
             supportDirectory: supportDir,
             runtimeURL: runtimeURL(),

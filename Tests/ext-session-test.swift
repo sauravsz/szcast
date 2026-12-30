@@ -140,7 +140,6 @@ extension ExtensionTests {
         var fakeTime = Date(timeIntervalSince1970: 1_760_000_000)
 
         let manager = ExtensionManager(
-            clipboardStore: ClipboardStore(),
             runtimeURL: runtimeURL(),
             storageDirectory: dir.appendingPathComponent("storage"),
             commandMetadataFile: dir.appendingPathComponent("commands.json"),
@@ -299,7 +298,7 @@ extension ExtensionTests {
             manager.diagnosticsRuntimeCounts == (0, 0, 0) && !manager.hasActiveBackgroundSession)
 
         // 7. Scoped ExtensionHostBridge invalidates old session tasks & refuses post-sessionEnded effects
-        let bridgeRoot = ExtensionHostBridge(clipboardStore: ClipboardStore())
+        let bridgeRoot = ExtensionHostBridge()
         final class HostCtx: ExtensionHostContext {
             var activeExtensionName: String? = "demo"
             var activeLaunchType: ExtensionLaunchType = .userInitiated

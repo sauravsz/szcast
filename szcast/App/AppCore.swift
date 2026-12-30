@@ -587,14 +587,12 @@ final class AppCore {
             ClipboardLinkPreviewCache.shared.prefetch(url: url)
         }
         self.clipboardManager = clipboardManager
-        extensions = ExtensionManager(clipboardStore: clipboardStore)
+        extensions = ExtensionManager()
         rootWidgetStore = RootWidgetStore(settings: settings, extensions: extensions)
         extensionWidgetManager = ExtensionWidgetManager(
             extensions: extensions,
             isExtensionsEnabled: { settings.extensionsEnabled },
-            makeBridge: { [clipboardStore = self.clipboardStore] in
-                ExtensionHostBridge(clipboardStore: clipboardStore)
-            },
+            makeBridge: { ExtensionHostBridge() },
             snapshotDirectory: AppPaths.applicationSupport()
                 .appendingPathComponent("ExtensionWidgetSnapshots", isDirectory: true),
             supportDirectory: ExtensionCatalog.supportRoot())
@@ -1512,6 +1510,22 @@ final class AppCore {
         observeValue(
             { [weak self] in self?.settings.extensionsEnabled },
             onChange: { [weak self] _ in self?.extensionCoordinator.applyEnabled() })
+        observeValue(
+            { [weak self] () -> String? in
+                guard let self, self.palette.isVisible, self.palette.mode == .launcher else { return nil }
+                return self.palette.query
+            },
+            onChange: { query in
+                let active = query ?? ""
+                let weather = WeatherService.shared.resolveWeather(query: active)
+                let travel = weather == nil ? TravelTimeService.shared.resolveTravel(query: active) : nil
+                if weather != nil { _ = TravelTimeService.shared.resolveTravel(query: "") }
+                if weather == nil && travel == nil {
+                    _ = FlightTrackerService.shared.resolveFlight(query: active)
+                } else {
+                    _ = FlightTrackerService.shared.resolveFlight(query: "")
+                }
+            })
         observeValue(
             { [weak self] in self?.settings.displayTweaksEnabled },
             onChange: { [weak self] enabled in

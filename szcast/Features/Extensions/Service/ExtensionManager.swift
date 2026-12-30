@@ -135,7 +135,6 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
     @ObservationIgnored private var searchState = ExtensionSearchState()
 
     init(
-        clipboardStore: ClipboardStore,
         runtimeURL: URL? = nil,
         storageDirectory: URL = ExtensionCatalog.storageDirectory(),
         commandMetadataFile: URL = ExtensionCatalog.commandMetadataFile(),
@@ -157,7 +156,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         }
         self.now = now
         self.backgroundTimeoutOverride = backgroundTimeoutOverride
-        bridge = ExtensionHostBridge(clipboardStore: clipboardStore)
+        bridge = ExtensionHostBridge()
         runtime = ExtensionRuntime(hostAPI: bridge, runtimeURL: runtimeURL)
         runtime.setDelegate(self)
     }

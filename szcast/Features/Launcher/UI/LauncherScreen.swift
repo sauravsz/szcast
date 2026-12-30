@@ -88,11 +88,12 @@ struct LauncherScreen: PaletteScreen {
             matchCount += 1
         }
         // No card over a pinned row: its fields hang off the selection, which must start on it.
-        let weather = pinned == nil ? WeatherService.shared.resolveWeather(query: vm.query) : nil
-        let travel = pinned == nil && weather == nil ? TravelTimeService.shared.resolveTravel(query: vm.query) : nil
+        // Read-only lookups here; AppCore triggers network fetches outside SwiftUI init/body.
+        let weather = pinned == nil ? WeatherService.shared.cachedWeather(query: vm.query) : nil
+        let travel = pinned == nil && weather == nil ? TravelTimeService.shared.cachedTravel(query: vm.query) : nil
         let flight =
             (pinned == nil && weather == nil && travel == nil)
-            ? FlightTrackerService.shared.resolveFlight(query: vm.query) : nil
+            ? FlightTrackerService.shared.cachedFlight(query: vm.query) : nil
         let calc =
             (pinned == nil && weather == nil && travel == nil && flight == nil)
             ? CalcMemo.evaluate(vm.query, rates: currencyRates.rates, format: core.calcNumberFormat) : nil

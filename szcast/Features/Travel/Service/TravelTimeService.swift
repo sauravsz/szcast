@@ -55,6 +55,15 @@ public final class TravelTimeService {
         return false
     }
 
+    public func cachedTravel(query: String) -> TravelResult? {
+        guard let endpoints = parseTravelQuery(from: query) else { return nil }
+        let key = "\(endpoints.origin) -> \(endpoints.destination)".lowercased()
+        if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
+            return cached.result
+        }
+        return latestKey == key ? activeResult : nil
+    }
+
     public func resolveTravel(query: String) -> TravelResult? {
         guard let endpoints = parseTravelQuery(from: query) else {
             latestKey = nil

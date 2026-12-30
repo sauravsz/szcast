@@ -3002,7 +3002,6 @@ struct ExtensionTests {
         var fakeNow = Date(timeIntervalSince1970: 1_760_100_000)
         let probe = BudgetBundleProbe()
         let manager = ExtensionManager(
-            clipboardStore: ClipboardStore(),
             runtimeURL: runtimeURL(),
             storageDirectory: dir.appendingPathComponent("storage"),
             commandMetadataFile: dir.appendingPathComponent("commands.json"),
@@ -3415,7 +3414,6 @@ struct ExtensionTests {
         }
         let owner = InstalledExtension(manifest: manifest, directory: extDir)
         let manager = ExtensionManager(
-            clipboardStore: ClipboardStore(),
             runtimeURL: runtimeURL(),
             storageDirectory: dir.appendingPathComponent("storage"),
             commandMetadataFile: dir.appendingPathComponent("commands.json"),

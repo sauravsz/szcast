@@ -74,6 +74,15 @@ public final class FlightTrackerService {
         return true
     }
 
+    public func cachedFlight(query: String) -> FlightResult? {
+        guard isEnabled, let flightCode = parseFlightCode(from: query) else { return nil }
+        let key = flightCode.uppercased()
+        if let cached = cache[key], Date().timeIntervalSince(cached.timestamp) < cacheTTL {
+            return cached.result
+        }
+        return latestKey == key ? activeResult : nil
+    }
+
     public func resolveFlight(query: String) -> FlightResult? {
         guard isEnabled, let flightCode = parseFlightCode(from: query) else {
             latestKey = nil
