@@ -84,6 +84,16 @@ struct ExtensionListView: View {
                             }
                             .onRightClick { onActions(item.index) }
                             .selectionFrame(item.index == selection)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(
+                                item.index == selection ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction {
+                                onSelect(item.index)
+                                onActivate(item.index)
+                            }
+                            .accessibilityAction(named: String(localized: "Actions")) {
+                                onActions(item.index)
+                            }
                         }
                     }
                 }
@@ -136,6 +146,16 @@ struct ExtensionListView: View {
                         }
                         .onRightClick { onActions(item.index) }
                         .selectionFrame(item.index == selection)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(
+                            item.index == selection ? [.isButton, .isSelected] : .isButton)
+                        .accessibilityAction {
+                            onSelect(item.index)
+                            onActivate(item.index)
+                        }
+                        .accessibilityAction(named: String(localized: "Actions")) {
+                            onActions(item.index)
+                        }
                     }
                 }
                 .padding(.horizontal, metrics.spacing.md)
@@ -267,7 +287,9 @@ struct ExtensionAccessoriesView: View {
                     .lineLimit(1)
             }
         }
-        .help(fields["tooltip"]?.stringValue ?? "")
+        .tooltip(
+            fields["tooltip"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 },
+            alignment: .trailing)
     }
 
     /// A tag is `{value, color}` or a bare string/date.

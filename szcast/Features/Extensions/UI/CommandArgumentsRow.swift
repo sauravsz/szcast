@@ -89,9 +89,10 @@ private struct ArgumentField: View {
                 .strokeBorder(
                     stroke, lineWidth: isFocused ? form.focusStrokeWidth : Theme.Size.hairline)
         )
-        .help(
+        .tooltip(
             argument.required
-                ? String(localized: "\(argument.placeholder) — required") : argument.placeholder)
+                ? String(localized: "\(argument.placeholder) — required") : argument.placeholder,
+            alignment: .trailing, edge: .bottom)
     }
 
     private var stroke: Color {

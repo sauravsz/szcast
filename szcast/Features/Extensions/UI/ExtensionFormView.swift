@@ -201,7 +201,7 @@ struct ExtensionFormView: View {
                     Image(systemName: "info.circle")
                         .font(metrics.typography.disclosure)
                         .foregroundStyle(Theme.Colors.textTertiary)
-                        .help(info)
+                        .tooltip(info)
                         // The control carries this text as its hint, so the glyph is decoration.
                         .accessibilityHidden(true)
                 }

@@ -33,10 +33,9 @@ struct ExtensionSearchAccessoryButton: View {
             }
             .foregroundStyle(Theme.Colors.textSecondary)
         }
-        .help(
-            Text(
-                verbatim:
-                    "\(accessory.tooltip ?? accessory.placeholder ?? String(localized: "Filter"))  ⌘P"))
+        .tooltip(
+            "\(accessory.tooltip ?? accessory.placeholder ?? String(localized: "Filter"))  ⌘P",
+            alignment: .trailing, edge: .bottom, dismissOnPress: true)
     }
 
     private var icon: ExtensionImage.Resolved? {

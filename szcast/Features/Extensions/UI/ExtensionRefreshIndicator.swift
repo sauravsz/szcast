@@ -9,15 +9,17 @@ struct ExtensionRefreshIndicator: View {
         case .active:
             Image(systemName: "antenna.radiowaves.left.and.right")
                 .foregroundStyle(.secondary)
-                .help("Refreshes in the background")
+                .tooltip(String(localized: "Refreshes in the background"), alignment: .trailing)
         case .idle:
             Image(systemName: "antenna.radiowaves.left.and.right.slash")
                 .foregroundStyle(.tertiary)
-                .help("Background refresh is off — enable it from Actions")
+                .tooltip(
+                    String(localized: "Background refresh is off — enable it from Actions"),
+                    alignment: .trailing)
         case .failed(let message):
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(DashboardPalette.rawAmber)
-                .help(message)
+                .tooltip(message.isEmpty ? nil : message, alignment: .trailing)
         }
     }
 }

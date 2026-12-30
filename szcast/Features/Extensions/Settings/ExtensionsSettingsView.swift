@@ -428,6 +428,7 @@ struct ExtensionsSettingsView: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
+                    .accessibilityLabel(String(localized: "Install from the store only"))
             }
             .help(
                 """
@@ -1004,6 +1005,7 @@ private struct ExtensionPreferenceRow: View {
                 }
             }
             .labelsHidden()
+            .accessibilityLabel(schema.displayTitle)
             .onChange(of: text) { _, value in save(value) }
         case .password:
             SecureField("", text: $text, prompt: schema.placeholder.map(Text.init))
@@ -1112,6 +1114,7 @@ private struct ExtensionImportPanel: View {
                         HStack(spacing: Theme.Spacing.md) {
                             Toggle("", isOn: binding(for: candidate))
                                 .labelsHidden()
+                                .accessibilityLabel(candidate.installed.title)
                             ExtensionIconView(
                                 resolved: candidate.installed.iconPath.map {
                                     ExtensionImage.Resolved(source: .file($0))
@@ -1127,6 +1130,16 @@ private struct ExtensionImportPanel: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
                         .onTapGesture { binding(for: candidate).wrappedValue.toggle() }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(candidate.installed.title)
+                        .accessibilityHint(detail(for: candidate))
+                        .accessibilityValue(
+                            chosen.contains(candidate.installed.manifest.name)
+                                ? String(localized: "Selected") : String(localized: "Not selected"))
+                        .accessibilityAddTraits(
+                            chosen.contains(candidate.installed.manifest.name)
+                                ? [.isToggle, .isSelected] : .isToggle)
+                        .accessibilityAction { binding(for: candidate).wrappedValue.toggle() }
                     }
                 }
                 .hideNativeScrollers()

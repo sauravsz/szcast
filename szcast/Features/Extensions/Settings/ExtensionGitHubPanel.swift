@@ -140,6 +140,7 @@ private struct ExtensionToolchainFields: View {
                     }
                     .labelsHidden()
                     .fixedSize()
+                    .accessibilityLabel(String(localized: "Package manager"))
                 }
                 Text(packageManagerDetail)
                     .font(.caption)

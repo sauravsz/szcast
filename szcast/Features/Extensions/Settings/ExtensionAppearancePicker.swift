@@ -76,6 +76,7 @@ struct ExtensionAppearancePicker: View {
                 }
                 .labelsHidden()
                 .fixedSize()
+                .accessibilityLabel(String(localized: "Symbol category"))
             }
 
             let results = catalog.search(query, in: category)
