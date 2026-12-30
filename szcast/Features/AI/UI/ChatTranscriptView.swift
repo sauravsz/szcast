@@ -115,7 +115,7 @@ struct ChatTranscriptView: View {
                     }
                 }
             }
-            .onChange(of: messages) { follow(proxy, always: false) }
+            .onChange(of: tailRevision) { follow(proxy, always: false) }
             .onChange(of: usage) { follow(proxy, always: false) }
             .overlay(alignment: .bottom) {
                 ResumeFollowingButton {
@@ -128,6 +128,11 @@ struct ChatTranscriptView: View {
                 .animation(.easeOut(duration: Theme.Duration.chatFooter), value: followsTail)
             }
         }
+    }
+
+    private var tailRevision: String {
+        guard let last = messages.last else { return "" }
+        return "\(last.id.uuidString):\(last.text.utf8.count):\(last.reasoning.count):\(last.toolUses.count):\(last.searches.count):\(last.state)"
     }
 
     private func highlight(for id: UUID) -> ChatTextHighlight? {
@@ -296,20 +301,18 @@ private struct ChatMessageView: View, @MainActor Equatable {
     /// Only a reply is markdown — what the user typed is shown back exactly as they typed it.
     @ViewBuilder private var rendered: some View {
         if message.role == .assistant {
-            let references = references
+            let split = parts
+            let references = message.state == .streaming ? [] : ChatReferences.extract(from: split.text)
             let segments = message.segments
             VStack(alignment: .leading, spacing: metrics.spacing.lg) {
                 ForEach(Array(segments.enumerated()), id: \.offset) { offset, segment in
                     Group {
                         switch segment {
                         case .text(let text):
-                            let blocks = MarkdownBlock.parse(
-                                ChatChoices.split(text).text,
-                                midStream: message.isArriving(segmentAt: offset, of: segments.count))
-                            let failedBlock =
-                                message.state == .failed && offset == segments.count - 1
-                                ? max(blocks.count - 1, 0) : nil
-                            ChatBlocksView(blocks: blocks, failedBlockIndex: failedBlock)
+                            ChatMarkdownSegmentView(
+                                text: text,
+                                midStream: message.isArriving(segmentAt: offset, of: segments.count),
+                                markLastBlockFailed: message.state == .failed && offset == segments.count - 1)
                         case .search(let search):
                             ChatSearchRow(search: search)
                         case .tools(let uses):
@@ -322,8 +325,8 @@ private struct ChatMessageView: View, @MainActor Equatable {
                     }
                     .environment(\.chatFindPath, [offset])
                 }
-                if let onChoose, !parts.choices.isEmpty {
-                    ChatSuggestionChips(choices: parts.choices, onChoose: onChoose)
+                if let onChoose, !split.choices.isEmpty {
+                    ChatSuggestionChips(choices: split.choices, onChoose: onChoose)
                 }
                 if !references.isEmpty { ChatSourcesView(references: references) }
             }
@@ -332,6 +335,43 @@ private struct ChatMessageView: View, @MainActor Equatable {
             Text(highlight?.attributed(message.text, leaf: [0]) ?? AttributedString(message.text))
                 .findAnchor(highlight, leaf: [0])
         }
+    }
+}
+
+private struct ChatMarkdownSegmentView: View {
+    let text: String
+    let midStream: Bool
+    let markLastBlockFailed: Bool
+    @State private var cachedBlocks: [MarkdownBlock] = []
+    @State private var cachedText = ""
+    @State private var cachedMidStream = false
+    @State private var hasCached = false
+
+    private var blocks: [MarkdownBlock] {
+        if hasCached, cachedMidStream == midStream, cachedText == text {
+            return cachedBlocks
+        }
+        return MarkdownBlock.parse(ChatChoices.split(text).text, midStream: midStream)
+    }
+
+    var body: some View {
+        let currentBlocks = blocks
+        let failedBlock = markLastBlockFailed ? max(currentBlocks.count - 1, 0) : nil
+        ChatBlocksView(blocks: currentBlocks, failedBlockIndex: failedBlock)
+            .onChange(of: text, initial: true) { _, newText in
+                guard !hasCached || cachedText != newText || cachedMidStream != midStream else { return }
+                cachedBlocks = MarkdownBlock.parse(ChatChoices.split(newText).text, midStream: midStream)
+                cachedText = newText
+                cachedMidStream = midStream
+                hasCached = true
+            }
+            .onChange(of: midStream) { _, newMidStream in
+                guard !hasCached || cachedText != text || cachedMidStream != newMidStream else { return }
+                cachedBlocks = MarkdownBlock.parse(ChatChoices.split(text).text, midStream: newMidStream)
+                cachedText = text
+                cachedMidStream = newMidStream
+                hasCached = true
+            }
     }
 }
 

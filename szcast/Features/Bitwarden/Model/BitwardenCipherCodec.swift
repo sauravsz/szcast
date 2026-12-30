@@ -427,13 +427,11 @@ enum BitwardenCipherCodec {
         return nil
     }
 
+    private static let fractionalISO = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let plainISO = Date.ISO8601FormatStyle()
+
     private static func parseDate(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        let isoFrac = ISO8601DateFormatter()
-        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = isoFrac.date(from: raw) { return date }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime]
-        return iso.date(from: raw)
+        return (try? fractionalISO.parse(raw)) ?? (try? plainISO.parse(raw))
     }
 }

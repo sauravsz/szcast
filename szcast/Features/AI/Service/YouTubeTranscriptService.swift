@@ -41,10 +41,25 @@ final class YouTubeTranscriptService {
         return nil
     }
 
+    private static let videoIDRegex = try? NSRegularExpression(
+        pattern: #"(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|shorts|live)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})"#,
+        options: .caseInsensitive)
+    private static let titleRegex = try? NSRegularExpression(
+        pattern: #"<title>(.*?)(?: - YouTube)?<\/title>"#,
+        options: .caseInsensitive)
+    private static let captionTracksRegex = try? NSRegularExpression(
+        pattern: #""captionTracks":\s*\[\s*\{(.*?)\}\s*\]"#,
+        options: .dotMatchesLineSeparators)
+    private static let captionBaseURLRegex = try? NSRegularExpression(
+        pattern: #""baseUrl":\s*"([^"]+)""#,
+        options: [])
+    private static let captionTextRegex = try? NSRegularExpression(
+        pattern: #"<text start="(\d+(?:\.\d+)?)"[^>]*>(.*?)<\/text>"#,
+        options: .dotMatchesLineSeparators)
+
     /// Extracts 11-character YouTube video ID from arbitrary text / URL.
     func extractVideoID(from text: String) -> String? {
-        let pattern = #"(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?|shorts|live)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) else { return nil }
+        guard let regex = Self.videoIDRegex else { return nil }
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
         guard let match = regex.firstMatch(in: text, options: [], range: range),
               let idRange = Range(match.range(at: 1), in: text) else { return nil }
@@ -131,8 +146,7 @@ final class YouTubeTranscriptService {
     // MARK: - Parsing Helpers
 
     private func extractTitle(from html: String) -> String? {
-        let pattern = #"<title>(.*?)(?: - YouTube)?<\/title>"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive),
+        guard let regex = Self.titleRegex,
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..<html.endIndex, in: html)),
               let range = Range(match.range(at: 1), in: html) else { return nil }
         var title = String(html[range])
@@ -142,16 +156,14 @@ final class YouTubeTranscriptService {
 
     private func extractCaptionTrackURL(from html: String) -> URL? {
         // Look for captionTracks":[{...}]
-        let pattern = #""captionTracks":\s*\[\s*\{(.*?)\}\s*\]"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators),
+        guard let regex = Self.captionTracksRegex,
               let match = regex.firstMatch(in: html, range: NSRange(html.startIndex..<html.endIndex, in: html)),
               let range = Range(match.range(at: 1), in: html) else { return nil }
 
         let block = String(html[range])
 
         // Look for "baseUrl":"..."
-        let urlPattern = #""baseUrl":\s*"([^"]+)""#
-        guard let urlRegex = try? NSRegularExpression(pattern: urlPattern, options: []),
+        guard let urlRegex = Self.captionBaseURLRegex,
               let urlMatch = urlRegex.firstMatch(in: block, range: NSRange(block.startIndex..<block.endIndex, in: block)),
               let urlRange = Range(urlMatch.range(at: 1), in: block) else { return nil }
 
@@ -161,8 +173,7 @@ final class YouTubeTranscriptService {
     }
 
     private func parseCaptionsXML(_ xml: String) -> String {
-        let pattern = #"<text start="(\d+(?:\.\d+)?)"[^>]*>(.*?)<\/text>"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators) else { return "" }
+        guard let regex = Self.captionTextRegex else { return "" }
 
         var results: [String] = []
         var lastBucketSecond = -60

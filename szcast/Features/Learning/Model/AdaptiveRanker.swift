@@ -21,7 +21,9 @@ enum AdaptiveRanker {
         queryMatchBoost: Double = 2_400,
         frecencyScale: Double = 650,
         contextScale: Double = 320,
-        skipScale: Double = 1_450
+        skipScale: Double = 1_450,
+        normalizedQuery: String? = nil,
+        precomputedMatches: [SuffixQueryMatcher.Entry]? = nil
     ) -> ScoreBreakdown {
         let safeNow = now.isFinite ? now : Date().timeIntervalSinceReferenceDate
         let safeQueryBoost = queryMatchBoost.isFinite ? queryMatchBoost : 0
@@ -29,7 +31,7 @@ enum AdaptiveRanker {
         let safeContextScale = contextScale.isFinite ? contextScale : 0
         let safeSkipScale = skipScale.isFinite ? skipScale : 0
 
-        let normQuery = SuffixQueryMatcher.normalize(query)
+        let normQuery = normalizedQuery ?? SuffixQueryMatcher.normalize(query)
         let frecencyScore: Double
         if let item = snapshot.items[itemKey] {
             let eff = item.effectiveFrecency(at: safeNow)
@@ -42,7 +44,7 @@ enum AdaptiveRanker {
         var queryScore = 0.0
         var skipScore = 0.0
         if !normQuery.isEmpty {
-            let matches = snapshot.queryMatcher.match(normQuery)
+            let matches = precomputedMatches ?? snapshot.queryMatcher.match(normQuery)
             for match in matches where match.strength.isFinite && match.strength > 0 {
                 for pair in snapshot.queryPairs[match.query] ?? [] where pair.itemKey == itemKey {
                     let aff = pair.effectiveAffinity(at: safeNow)

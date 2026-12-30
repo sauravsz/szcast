@@ -16,16 +16,18 @@ struct ClipboardScreen: PaletteScreen {
         let snap = core.learningStore.snapshot(for: .clipboard)
         guard !snap.items.isEmpty else { return base }
         let ctx = core.currentLearningContext()
-        return base.enumerated().sorted { lhs, rhs in
-            let lBoost = AdaptiveRanker.boost(
-                for: lhs.element.id.uuidString, query: q, snapshot: snap, context: ctx,
-                queryMatchBoost: 1_800, frecencyScale: 450, contextScale: 240, skipScale: 1_200).total
-            let rBoost = AdaptiveRanker.boost(
-                for: rhs.element.id.uuidString, query: q, snapshot: snap, context: ctx,
-                queryMatchBoost: 1_800, frecencyScale: 450, contextScale: 240, skipScale: 1_200).total
-            let lScore = lBoost - Double(lhs.offset) * 180
-            let rScore = rBoost - Double(rhs.offset) * 180
-            return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+        let now = Date().timeIntervalSinceReferenceDate
+        let normQuery = SuffixQueryMatcher.normalize(q)
+        let matches = normQuery.isEmpty ? [] : snap.queryMatcher.match(normQuery)
+        let scored = base.enumerated().map { offset, element -> (element: ClipboardItem, offset: Int, score: Double) in
+            let boost = AdaptiveRanker.boost(
+                for: element.id.uuidString, query: q, snapshot: snap, context: ctx, now: now,
+                queryMatchBoost: 1_800, frecencyScale: 450, contextScale: 240, skipScale: 1_200,
+                normalizedQuery: normQuery, precomputedMatches: matches).total
+            return (element, offset, boost - Double(offset) * 180)
+        }
+        return scored.sorted { lhs, rhs in
+            lhs.score != rhs.score ? lhs.score > rhs.score : lhs.offset < rhs.offset
         }.map(\.element)
     }
 

@@ -1,19 +1,19 @@
 import Foundation
 
 enum RaycastClipboardImport {
+    private static let fractionalISO = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    private static let plainISO = Date.ISO8601FormatStyle()
+
     static func parse(
         _ value: Any?, now: () -> Date, fileExists: (String) -> Bool
     ) -> (items: [ClipboardItem], missing: Int) {
         guard let entries = (value as? [String: Any])?["clipboardEntries"] as? [[String: Any]]
         else { return ([], 0) }
 
-        let dateParser = ISO8601DateFormatter()
-        dateParser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-
         var items: [ClipboardItem] = []
         var missing = 0
         for entry in entries {
-            let createdAt = parseDate(entry["createdAt"] as? String, using: dateParser) ?? now()
+            let createdAt = parseDate(entry["createdAt"] as? String) ?? now()
             let pinnedAt = isPinned(entry["pinned"]) ? createdAt : nil
             let reps = (entry["items"] as? [[String: Any]] ?? [])
                 .flatMap { ($0["representations"] as? [[String: Any]]) ?? [] }
@@ -45,9 +45,9 @@ enum RaycastClipboardImport {
         return (items, missing)
     }
 
-    private static func parseDate(_ string: String?, using parser: ISO8601DateFormatter) -> Date? {
+    private static func parseDate(_ string: String?) -> Date? {
         guard let string else { return nil }
-        return parser.date(from: string) ?? ISO8601DateFormatter().date(from: string)
+        return (try? fractionalISO.parse(string)) ?? (try? plainISO.parse(string))
     }
 
     private static func isPinned(_ value: Any?) -> Bool {

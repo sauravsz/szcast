@@ -16,14 +16,17 @@ struct QuicklinkListScreen: PaletteScreen {
         let snap = core.learningStore.snapshot(for: .quicklink)
         guard !snap.items.isEmpty else { return base }
         let ctx = core.currentLearningContext()
-        return base.enumerated().sorted { lhs, rhs in
-            let lBoost = AdaptiveRanker.boost(
-                for: lhs.element.entryID, query: q, snapshot: snap, context: ctx).total
-            let rBoost = AdaptiveRanker.boost(
-                for: rhs.element.entryID, query: q, snapshot: snap, context: ctx).total
-            let lScore = lBoost - Double(lhs.offset) * 140
-            let rScore = rBoost - Double(rhs.offset) * 140
-            return lScore != rScore ? lScore > rScore : lhs.offset < rhs.offset
+        let now = Date().timeIntervalSinceReferenceDate
+        let normQuery = SuffixQueryMatcher.normalize(q)
+        let matches = normQuery.isEmpty ? [] : snap.queryMatcher.match(normQuery)
+        let scored = base.enumerated().map { offset, element -> (element: Quicklink, offset: Int, score: Double) in
+            let boost = AdaptiveRanker.boost(
+                for: element.entryID, query: q, snapshot: snap, context: ctx, now: now,
+                normalizedQuery: normQuery, precomputedMatches: matches).total
+            return (element, offset, boost - Double(offset) * 140)
+        }
+        return scored.sorted { lhs, rhs in
+            lhs.score != rhs.score ? lhs.score > rhs.score : lhs.offset < rhs.offset
         }.map(\.element)
     }
 

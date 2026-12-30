@@ -93,21 +93,22 @@ public struct WebSearchService: Sendable {
         return Self.parseDuckDuckGoHTML(html, limit: maxResults)
     }
 
-    static func parseDuckDuckGoHTML(_ html: String, limit: Int = 5) -> [WebSearchResult] {
-        let linkPattern = #"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#
-        let snippetPattern =
+    private static let ddgLinkRegex = try? NSRegularExpression(
+        pattern: #"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>"#,
+        options: [.caseInsensitive, .dotMatchesLineSeparators])
+    private static let ddgSnippetRegex = try? NSRegularExpression(
+        pattern:
             #"""
             <a[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</a>|\#
             <div[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</div>
-            """#
-        guard
-            let linkRegex = try? NSRegularExpression(
-                pattern: linkPattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
-        else {
+            """#,
+        options: [.caseInsensitive, .dotMatchesLineSeparators])
+
+    static func parseDuckDuckGoHTML(_ html: String, limit: Int = 5) -> [WebSearchResult] {
+        guard let linkRegex = ddgLinkRegex else {
             return []
         }
-        let snippetRegex = try? NSRegularExpression(
-            pattern: snippetPattern, options: [.caseInsensitive, .dotMatchesLineSeparators])
+        let snippetRegex = ddgSnippetRegex
         let nsHTML = html as NSString
         let fullRange = NSRange(location: 0, length: nsHTML.length)
         let links = linkRegex.matches(in: html, range: fullRange)
@@ -352,9 +353,13 @@ public struct WebSearchService: Sendable {
     }
 }
 
+private let htmlTagRegex = try? NSRegularExpression(pattern: #"<[^>]+>"#, options: [])
+
 private extension String {
     func strippingHTMLTags() -> String {
-        replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+        guard let htmlTagRegex else { return self }
+        let range = NSRange(startIndex..<endIndex, in: self)
+        return htmlTagRegex.stringByReplacingMatches(in: self, range: range, withTemplate: "")
     }
 
     func decodingHTMLEntities() -> String {

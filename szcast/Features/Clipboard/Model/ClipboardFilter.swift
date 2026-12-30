@@ -247,6 +247,18 @@ struct ClipboardLinkMetadata: Codable, Equatable, Sendable {
         pattern: #"([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))"#,
         options: []
     )
+    private static let metaTagRegex = try? NSRegularExpression(
+        pattern: #"<meta\b([^>]*)/?>"#,
+        options: [.caseInsensitive]
+    )
+    private static let linkTagRegex = try? NSRegularExpression(
+        pattern: #"<link\b([^>]*)/?>"#,
+        options: [.caseInsensitive]
+    )
+    private static let numericEntityRegex = try? NSRegularExpression(
+        pattern: #"&#(x?[0-9A-Fa-f]+);"#,
+        options: []
+    )
 
     private static func extractTitleTag(in html: String) -> String? {
         guard let titleRegex else { return nil }
@@ -261,10 +273,13 @@ struct ClipboardLinkMetadata: Codable, Equatable, Sendable {
     }
 
     private static func extractTags(named tagName: String, in html: String) -> [[String: String]] {
-        guard let tagRegex = try? NSRegularExpression(
-            pattern: "<\(tagName)\\b([^>]*)/?>",
-            options: [.caseInsensitive]
-        ), let attrRegex else { return [] }
+        let compiled: NSRegularExpression?
+        switch tagName {
+        case "meta": compiled = metaTagRegex
+        case "link": compiled = linkTagRegex
+        default: compiled = try? NSRegularExpression(pattern: "<\(tagName)\\b([^>]*)/?>", options: [.caseInsensitive])
+        }
+        guard let tagRegex = compiled, let attrRegex else { return [] }
 
         let ns = html as NSString
         let matches = tagRegex.matches(in: html, range: NSRange(location: 0, length: ns.length))
@@ -299,7 +314,7 @@ struct ClipboardLinkMetadata: Codable, Equatable, Sendable {
         ] {
             result = result.replacingOccurrences(of: entity, with: replacement)
         }
-        guard let numericRegex = try? NSRegularExpression(pattern: #"&#(x?[0-9A-Fa-f]+);"#, options: []) else {
+        guard let numericRegex = numericEntityRegex else {
             return result
         }
         let ns = result as NSString

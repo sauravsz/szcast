@@ -81,6 +81,7 @@ struct DictationInsightsDashboardView: View {
     @State private var selectedWindow: DashboardTimeWindow = .all
     @State private var cachedMetrics: DictationIntelligenceMetrics = .empty
     @State private var cachedLifetimeMetrics: DictationIntelligenceMetrics = .empty
+    @State private var cachedLifetimeMutationCount: Int?
     @State private var copiedNotice = false
     @State private var showingClearConfirmation = false
     @State private var showingVoiceProfileSheet = false
@@ -88,16 +89,13 @@ struct DictationInsightsDashboardView: View {
     @State private var copyResetTask: Task<Void, Never>?
 
     private struct MetricsCacheKey: Equatable {
-        let totalWordCount: Int
         let mutationCount: Int
         let window: DashboardTimeWindow
     }
 
     private var cacheKey: MetricsCacheKey {
-        let store = coordinator.historyStore.store
-        return MetricsCacheKey(
-            totalWordCount: store.totalDictationWordCount(),
-            mutationCount: store.mutationCount,
+        MetricsCacheKey(
+            mutationCount: coordinator.historyStore.store.mutationCount,
             window: selectedWindow
         )
     }
@@ -178,16 +176,10 @@ struct DictationInsightsDashboardView: View {
         .environment(\.settingsFontFamily, BundledFontCatalog.plusJakartaSans)
         .onAppear {
             BundledFontCatalog.registerIfNeeded()
-            recomputeMetrics()
-            let count = coordinator.historyStore.store.totalDictationWordCount()
-            coordinator.voiceProfileStore.updateWordCount(count)
-            coordinator.refreshVoiceProfileIfEligible()
+            refreshDashboardData()
         }
         .onChange(of: cacheKey) { _, _ in
-            recomputeMetrics()
-            let count = coordinator.historyStore.store.totalDictationWordCount()
-            coordinator.voiceProfileStore.updateWordCount(count)
-            coordinator.refreshVoiceProfileIfEligible()
+            refreshDashboardData()
         }
         .onDisappear {
             copyResetTask?.cancel()
@@ -217,7 +209,15 @@ struct DictationInsightsDashboardView: View {
         }
     }
 
-    private func recomputeMetrics() {
+    private func refreshDashboardData() {
+        let mutationCount = coordinator.historyStore.store.mutationCount
+        recomputeMetrics(mutationCount: mutationCount)
+        let count = coordinator.historyStore.store.totalDictationWordCount()
+        coordinator.voiceProfileStore.updateWordCount(count)
+        coordinator.refreshVoiceProfileIfEligible()
+    }
+
+    private func recomputeMetrics(mutationCount: Int) {
         let store = coordinator.historyStore.store
         let samples = store.dictationAnalyticsSamples(limit: 5_000)
         let recent = store.all(kind: .dictation, limit: 8).map { $0.toHistoryItem() }
@@ -226,13 +226,20 @@ struct DictationInsightsDashboardView: View {
             recentItems: recent,
             window: selectedWindow
         )
-        let lifetime = selectedWindow == .all
-            ? computed
-            : DictationIntelligenceMetrics.compute(
+        let lifetime: DictationIntelligenceMetrics
+        if selectedWindow == .all {
+            lifetime = computed
+            cachedLifetimeMutationCount = mutationCount
+        } else if cachedLifetimeMutationCount == mutationCount {
+            lifetime = cachedLifetimeMetrics
+        } else {
+            lifetime = DictationIntelligenceMetrics.compute(
                 from: samples,
                 recentItems: recent,
                 window: .all
             )
+            cachedLifetimeMutationCount = mutationCount
+        }
         withAnimation(DashboardMetricsMotion.gentle) {
             cachedMetrics = computed
             cachedLifetimeMetrics = lifetime
@@ -1597,35 +1604,16 @@ private struct CircleMiniActionButton: View {
 
 // MARK: - Cached Native App Icon View
 
-@MainActor
-private enum AppIconCache {
-    static let cache: NSCache<NSString, NSImage> = {
-        let c = NSCache<NSString, NSImage>()
-        c.countLimit = 64
-        return c
-    }()
-
-    static func icon(for bundleID: String?) -> NSImage? {
-        guard let bundleID, !bundleID.isEmpty else { return nil }
-        let key = bundleID as NSString
-        if let cached = cache.object(forKey: key) {
-            return cached
-        }
-        guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
-            return nil
-        }
-        let img = NSWorkspace.shared.icon(forFile: appURL.path)
-        cache.setObject(img, forKey: key)
-        return img
-    }
-}
-
 struct DictationAppIconView: View {
     let bundleID: String?
     let fallbackName: String
 
     var body: some View {
-        if let icon = AppIconCache.icon(for: bundleID) {
+        if let bundleID,
+           !bundleID.isEmpty,
+           let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)
+        {
+            let icon = IconCache.icon(forFile: appURL.path)
             Image(nsImage: icon)
                 .resizable()
                 .interpolation(.high).scaledToFit()
@@ -1720,17 +1708,8 @@ struct DictationIntelligenceMetrics {
 
     private static let punctuationCharacters = CharacterSet(charactersIn: ".,?!;:-—\"'()[]")
 
-    private static func dayAbbreviationFormatter() -> DateFormatter {
-        let f = DateFormatter()
-        f.dateFormat = "EEEEE"
-        return f
-    }
-
-    private static func shortDateFormatter() -> DateFormatter {
-        let f = DateFormatter()
-        f.dateFormat = "MMM d"
-        return f
-    }
+    private static let dayAbbreviationFormat = Date.FormatStyle().weekday(.narrow)
+    private static let shortDateFormat = Date.FormatStyle().month(.abbreviated).day()
 
     static func compute(
         from allItems: [DictationHistoryItem],
@@ -1903,8 +1882,8 @@ struct DictationIntelligenceMetrics {
 
         // Cadence bars over selected window (14 days default, 7 days for 7D)
         let cadenceDays = window.cadenceDays
-        let dayAbbrFormatter = dayAbbreviationFormatter()
-        let shortFormatter = shortDateFormatter()
+        let dayAbbrFormatter = dayAbbreviationFormat
+        let shortFormatter = shortDateFormat
         var dailyCadence: [DailyVelocityEntry] = []
         var totalWindowWords = 0
 
@@ -1915,8 +1894,8 @@ struct DictationIntelligenceMetrics {
                 totalWindowWords += stats.words
                 dailyCadence.append(DailyVelocityEntry(
                     date: date,
-                    dayLabel: isToday ? "Today" : dayAbbrFormatter.string(from: date),
-                    dateLabel: shortFormatter.string(from: date),
+                    dayLabel: isToday ? "Today" : dayAbbrFormatter.format(date),
+                    dateLabel: shortFormatter.format(date),
                     wordCount: stats.words,
                     sessionCount: stats.sessions,
                     isToday: isToday

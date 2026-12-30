@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Sanitized snapshot of a dictation session consumed off `@MainActor` by continuous pattern learning.
 struct DictationPatternInput: Sendable {
@@ -507,6 +508,21 @@ nonisolated enum DictationPatternAnalyzer {
         return updated
     }
 
+    private static let phraseRegexCache = OSAllocatedUnfairLock<[String: NSRegularExpression]>(initialState: [:])
+
+    private static func phraseRegex(for sourceLower: String) -> NSRegularExpression? {
+        if let cached = phraseRegexCache.withLock({ $0[sourceLower] }) { return cached }
+        let escaped = NSRegularExpression.escapedPattern(for: sourceLower)
+        guard let compiled = try? NSRegularExpression(
+            pattern: #"\b"# + escaped + #"\b"#, options: [.caseInsensitive]
+        ) else { return nil }
+        phraseRegexCache.withLock { cache in
+            if cache.count >= 256 { cache.removeAll(keepingCapacity: true) }
+            cache[sourceLower] = compiled
+        }
+        return compiled
+    }
+
     static func applyLearnedFormatting(
         _ text: String,
         snapshot: DictationPatternRuntimeSnapshot,
@@ -521,8 +537,7 @@ nonisolated enum DictationPatternAnalyzer {
         if !snapshot.phraseOverrides.isEmpty {
             let lower = result.lowercased()
             for rule in snapshot.phraseOverrides where lower.contains(rule.sourceLower) {
-                let escaped = NSRegularExpression.escapedPattern(for: rule.sourceLower)
-                if let regex = try? NSRegularExpression(pattern: #"\b"# + escaped + #"\b"#, options: [.caseInsensitive]) {
+                if let regex = phraseRegex(for: rule.sourceLower) {
                     let nsRange = NSRange(result.startIndex..<result.endIndex, in: result)
                     result = regex.stringByReplacingMatches(
                         in: result,

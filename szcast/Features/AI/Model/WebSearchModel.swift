@@ -52,15 +52,19 @@ public struct WebSearchDirectives: Equatable, Sendable {
     public let excludeDomains: [String]
     public let maxResults: Int
 
+    private static let excludeRegex = try? NSRegularExpression(
+        pattern: #"(?:,\s*)?\bexclud(?:e|ing)\s+([a-z0-9.-]+\.[a-z]{2,}(?:\s*,\s*[a-z0-9.-]+\.[a-z]{2,})*)"#,
+        options: .caseInsensitive)
+    private static let maxRegex = try? NSRegularExpression(
+        pattern: #"(?:,\s*)?\b(?:with a )?max(?:imum)?(?: of)?\s+(\d{1,2})\s+results?\b"#,
+        options: .caseInsensitive)
+
     public static func parse(_ raw: String, defaultMaxResults: Int = 5) -> WebSearchDirectives {
         var working = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         var excludes: [String] = []
         var maxResults = defaultMaxResults
 
-        if let excludeRegex = try? NSRegularExpression(
-            pattern: #"(?:,\s*)?\bexclud(?:e|ing)\s+([a-z0-9.-]+\.[a-z]{2,}(?:\s*,\s*[a-z0-9.-]+\.[a-z]{2,})*)"#,
-            options: .caseInsensitive)
-        {
+        if let excludeRegex {
             let range = NSRange(working.startIndex..<working.endIndex, in: working)
             if let match = excludeRegex.firstMatch(in: working, range: range),
                 let domainRange = Range(match.range(at: 1), in: working),
@@ -74,10 +78,7 @@ public struct WebSearchDirectives: Equatable, Sendable {
             }
         }
 
-        if let maxRegex = try? NSRegularExpression(
-            pattern: #"(?:,\s*)?\b(?:with a )?max(?:imum)?(?: of)?\s+(\d{1,2})\s+results?\b"#,
-            options: .caseInsensitive)
-        {
+        if let maxRegex {
             let range = NSRange(working.startIndex..<working.endIndex, in: working)
             if let match = maxRegex.firstMatch(in: working, range: range),
                 let numRange = Range(match.range(at: 1), in: working),

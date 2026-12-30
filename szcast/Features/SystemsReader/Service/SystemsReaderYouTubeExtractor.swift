@@ -725,6 +725,9 @@ enum SystemsReaderYouTubeExtractor: Sendable {
         return regex.stringByReplacingMatches(in: input, options: [], range: range, withTemplate: " ")
     }
 
+    private static let htmlHexEntityRegex = try? NSRegularExpression(pattern: "&#x([0-9a-fA-F]+);", options: [])
+    private static let htmlDecEntityRegex = try? NSRegularExpression(pattern: "&#(\\d+);", options: [])
+
     private static func decodeHTMLEntities(_ text: String) -> String {
         var s = text
             .replacingOccurrences(of: "&amp;", with: "&")
@@ -735,8 +738,7 @@ enum SystemsReaderYouTubeExtractor: Sendable {
             .replacingOccurrences(of: "&apos;", with: "'")
             .replacingOccurrences(of: "&nbsp;", with: " ")
 
-        guard let hexRegex = try? NSRegularExpression(pattern: "&#x([0-9a-fA-F]+);", options: []),
-              let decRegex = try? NSRegularExpression(pattern: "&#(\\d+);", options: []) else {
+        guard let hexRegex = htmlHexEntityRegex, let decRegex = htmlDecEntityRegex else {
             return s
         }
 

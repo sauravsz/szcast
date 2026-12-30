@@ -129,17 +129,33 @@ struct ExtensionScreen: Equatable {
             var rows: [Row] = []
             var items: [Item] = []
             var semanticCounts: [String: Int] = [:]
+            enum Group {
+                case section(title: String, subtitle: String?, id: String, nodes: [RenderNode])
+                case loose(RenderNode)
+            }
+            var groups: [Group] = []
             for child in root.children {
                 if child.type == sectionType {
-                    for item in child.children where item.type == itemType && ExtensionScreen.matches(item, needle) {
+                    let matching = child.children.filter {
+                        $0.type == itemType && ExtensionScreen.matches($0, needle)
+                    }
+                    guard !matching.isEmpty else { continue }
+                    for item in matching {
                         if let semantic = item.string("id"), !semantic.isEmpty {
                             semanticCounts[semantic, default: 0] += 1
                         }
                     }
+                    groups.append(
+                        .section(
+                            title: child.string("title") ?? "",
+                            subtitle: child.string("subtitle"),
+                            id: String(child.id),
+                            nodes: matching))
                 } else if child.type == itemType, ExtensionScreen.matches(child, needle) {
                     if let semantic = child.string("id"), !semantic.isEmpty {
                         semanticCounts[semantic, default: 0] += 1
                     }
+                    groups.append(.loose(child))
                 }
             }
             // Numbering as rows are built keeps `selection` and the drawn order in step.
@@ -149,19 +165,13 @@ struct ExtensionScreen: Equatable {
                 items.append(item)
                 rows.append(.item(item))
             }
-            for child in root.children {
-                if child.type == sectionType {
-                    let matching = child.children
-                        .filter { $0.type == itemType }
-                        .filter { ExtensionScreen.matches($0, needle) }
-                    guard !matching.isEmpty else { continue }
-                    rows.append(
-                        .header(
-                            title: child.string("title") ?? "",
-                            subtitle: child.string("subtitle"), id: String(child.id)))
-                    matching.forEach(append)
-                } else if child.type == itemType, ExtensionScreen.matches(child, needle) {
-                    append(child)
+            for group in groups {
+                switch group {
+                case .section(let title, let subtitle, let id, let nodes):
+                    rows.append(.header(title: title, subtitle: subtitle, id: id))
+                    nodes.forEach(append)
+                case .loose(let node):
+                    append(node)
                 }
             }
             self.rows = rows

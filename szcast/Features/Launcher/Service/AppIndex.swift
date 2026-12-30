@@ -1089,25 +1089,51 @@ final class AppIndex {
             contextKey: contextKey, sensitivity: sensitivity)
     }
 
+    private struct PreparedLearningQuery {
+        let snapshot: LearningScopeSnapshot
+        let context: LearningContext?
+        let now: Double
+        let query: String
+        let normalizedQuery: String
+        let boostMatches: [SuffixQueryMatcher.Entry]
+        let extraTermMatches: [SuffixQueryMatcher.Entry]
+
+        init(snapshot: LearningScopeSnapshot, context: LearningContext?, query: String) {
+            self.snapshot = snapshot
+            self.context = context
+            self.now = Date().timeIntervalSinceReferenceDate
+            self.query = query
+            let norm = SuffixQueryMatcher.normalize(query)
+            self.normalizedQuery = norm
+            if norm.isEmpty {
+                self.boostMatches = []
+                self.extraTermMatches = []
+            } else {
+                self.boostMatches = snapshot.queryMatcher.match(norm)
+                self.extraTermMatches = snapshot.queryMatcher.match(norm, limit: 6)
+            }
+        }
+    }
+
     private func rank(_ q: String, limit: Int) -> [AppEntry] {
         Signposts.interval("AppIndex.rank") {
             let usage = ranking.snapshot()
-            let snapshot = learning?.snapshot(for: .launcher)
-            let context = contextProvider?()
+            let prepared = learning.map {
+                PreparedLearningQuery(
+                    snapshot: $0.snapshot(for: .launcher), context: contextProvider?(), query: q)
+            }
             return LauncherOrder.ranked(
                 searchEntries, query: LauncherOrder.Query(q), sensitivity: sensitivity, limit: limit,
                 profile: \.search,
-                signals: {
-                    self.signals(
-                        for: $0, usage: usage, query: q,
-                        learningSnapshot: snapshot, context: context)
-                })
+                signals: { self.signals(for: $0, usage: usage, prepared: prepared) })
         }
     }
 
     private func byUsage(_ entries: [AppEntry], usage: LauncherRankingStore.Snapshot) -> [AppEntry] {
-        let snapshot = learning?.snapshot(for: .launcher)
-        let context = contextProvider?()
+        let prepared = learning.map {
+            PreparedLearningQuery(
+                snapshot: $0.snapshot(for: .launcher), context: contextProvider?(), query: "")
+        }
         var ordered: [AppEntry] = []
         ordered.reserveCapacity(entries.count)
         var start = entries.startIndex
@@ -1119,11 +1145,7 @@ final class AppIndex {
             } else {
                 ordered += LauncherOrder.byUsage(
                     Array(entries[start..<end]),
-                    signals: {
-                        self.signals(
-                            for: $0, usage: usage, query: "",
-                            learningSnapshot: snapshot, context: context)
-                    })
+                    signals: { self.signals(for: $0, usage: usage, prepared: prepared) })
             }
             start = end
         }
@@ -1148,15 +1170,16 @@ final class AppIndex {
             $0.kind != .meeting && $0.settingsOwner != .ai
                 && !($0.bundleID?.hasPrefix(Self.ownBundlePrefix) ?? false)
         }
-        let snapshot = learning?.snapshot(for: .launcher)
-        let context = contextProvider?()
+        let prepared = learning.map {
+            PreparedLearningQuery(
+                snapshot: $0.snapshot(for: .launcher), context: contextProvider?(), query: "")
+        }
         return LauncherSuggestions.select(from: eligible, now: usage.now) { entry in
             // `hotKeyAction` is nil for an extension command, whose shortcut is keyed by entry ID.
             let action: HotKeyAction? =
                 entry.kind == .extensionCommand ? .extensionCommand(entryID: entry.id) : entry.hotKeyAction
             return LauncherSuggestions.Traits(
-                signals: signals(
-                    for: entry, usage: usage, query: "", learningSnapshot: snapshot, context: context),
+                signals: signals(for: entry, usage: usage, prepared: prepared),
                 installedAt: entry.installedAt,
                 hasHotKey: action.flatMap(hotKeys.binding(for:)) != nil,
                 priority: CommandCatalog.command(for: entry)?.suggestionPriority)
@@ -1168,15 +1191,14 @@ final class AppIndex {
     private func signals(
         for entry: AppEntry,
         usage: LauncherRankingStore.Snapshot,
-        query: String = "",
-        learningSnapshot: LearningScopeSnapshot? = nil,
-        context: LearningContext? = nil
+        prepared: PreparedLearningQuery? = nil
     ) -> LauncherOrder.Signals {
         var effectiveUsage = usage.usage(for: entry.preferenceKey)
         var adaptiveBoost = 0.0
         var hasLearnedQueryMatch = false
-        if let learningSnapshot {
-            let now = Date().timeIntervalSinceReferenceDate
+        if let prepared {
+            let learningSnapshot = prepared.snapshot
+            let now = prepared.now
             if let learned = learningSnapshot.items[entry.preferenceKey] {
                 let learnedFrecency = 1.0 + learned.effectiveFrecency(at: now) * 100.0
                 if learnedFrecency > effectiveUsage.frecency {
@@ -1185,12 +1207,14 @@ final class AppIndex {
                 }
             }
             let breakdown = AdaptiveRanker.boost(
-                for: entry.preferenceKey, query: query, snapshot: learningSnapshot,
-                context: context, now: now)
+                for: entry.preferenceKey, query: prepared.query, snapshot: learningSnapshot,
+                context: prepared.context, now: now,
+                normalizedQuery: prepared.normalizedQuery,
+                precomputedMatches: prepared.boostMatches)
             adaptiveBoost = breakdown.total
             hasLearnedQueryMatch = breakdown.queryAffinity > 400
-            if !query.isEmpty {
-                let extraTerms = learningSnapshot.queryMatcher.match(query, limit: 6)
+            if !prepared.extraTermMatches.isEmpty {
+                let extraTerms = prepared.extraTermMatches
                     .filter { match in
                         learningSnapshot.queryPairs[match.query]?
                             .contains(where: { $0.itemKey == entry.preferenceKey }) == true
