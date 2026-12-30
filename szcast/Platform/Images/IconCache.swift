@@ -117,6 +117,13 @@ enum IconCache {
     }()
     private static let fittedGeneration = Mutex(IconCacheGeneration())
 
+    static func clearMemory() {
+        cache.removeAllObjects()
+        rowCache.removeAllObjects()
+        fittedCache.removeAllObjects()
+        fittedGeneration.withLock { $0.invalidate() }
+    }
+
     /// Cache-only lookups (never decode) so a row can paint an already-warm icon on the same frame.
     static func cached(forFile path: String, stamp: Int = 0, size: IconSize? = nil) -> NSImage? {
         let key = fileKey(path, stamp)

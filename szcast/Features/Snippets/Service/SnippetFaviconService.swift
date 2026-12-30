@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import os
 
 /// Caches and resolves custom icons and favicons for snippets.
 enum SnippetFaviconService {
@@ -49,15 +50,21 @@ enum SnippetFaviconService {
         return false
     }
 
+    private static let verifiedChatGPTIconPath = OSAllocatedUnfairLock<String?>(initialState: nil)
+
     /// Ensures the modern white-squircle ChatGPT icon exists and returns its EntryIcon.
     static func ensureChatGPTArtworkIcon() -> EntryIcon {
         let path = chatGPTIconPath
+        if verifiedChatGPTIconPath.withLock({ $0 == path }), FileManager.default.fileExists(atPath: path) {
+            return .artwork(path: path, extent: 24)
+        }
         let url = URL(fileURLWithPath: path)
         if let data = generateChatGPTIconPNG(), (try? Data(contentsOf: url)) != data {
             try? FileManager.default.createDirectory(at: iconsDirectory, withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
         }
         if FileManager.default.fileExists(atPath: path) {
+            verifiedChatGPTIconPath.withLock { $0 = path }
             return .artwork(path: path, extent: 24)
         }
         return .symbol("BrandChatGPT")

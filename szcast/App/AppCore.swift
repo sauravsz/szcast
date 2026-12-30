@@ -749,6 +749,14 @@ final class AppCore {
             Task { await emojiIndex.load(languages: SystemLanguages.preferred) }
             currencyRates.start()
             systemsReaderService.startBackgroundTranscriptSync()
+            memoryPressureMonitor = SystemMemoryPressureMonitor {
+                IconCache.clearMemory()
+                ExtensionIconCache.clearMemory()
+                NoteImageCache.clear()
+                ClipboardLinkPreviewCache.shared.clearMemory()
+                StatsProcessIconCache.shared.clearMemory()
+                DictationLlamaServerManager.shared.handleMemoryPressure()
+            }
             if let bridge = BrowserLinkBridge(
                 keeSZService: keeSZService,
                 bitwardenService: bitwardenService,
@@ -1218,6 +1226,7 @@ final class AppCore {
         chatRouteObservation?.stop()
         observationStops.forEach { $0() }
         observationStops.removeAll()
+        memoryPressureMonitor = nil
         aiChats.reset()
         chatGPTSubscription.stop()
         mcpOAuth.stop()
@@ -1249,6 +1258,7 @@ final class AppCore {
                 if self.didCreateMeetingNotetaker {
                     self.meetingNotetaker.handleWillSleep()
                 }
+                DictationLlamaServerManager.shared.handleWillSleep()
             }
         }
         let wakeObserver = center.addObserver(
@@ -1632,6 +1642,7 @@ final class AppCore {
     }
 
     @ObservationIgnored private var observationStops: [() -> Void] = []
+    @ObservationIgnored private var memoryPressureMonitor: SystemMemoryPressureMonitor?
 
     private func observeValue<Value: Equatable>(
         _ read: @escaping @MainActor () -> Value,

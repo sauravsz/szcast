@@ -42,6 +42,24 @@ enum ExtensionIconCache {
         return await IconCache.loadArtworkAsync(atPath: path, extent: extent)
     }
 
+    static func clearMemory() {
+        cache.removeAllObjects()
+    }
+
+    private static func bitmapCost(of image: NSImage) -> Int {
+        let repBytes = image.representations.reduce(0) { sum, rep in
+            if let bitmap = rep as? NSBitmapImageRep {
+                return sum + max(0, bitmap.bytesPerRow * bitmap.pixelsHigh)
+            }
+            return sum
+        }
+        if repBytes > 0 { return repBytes }
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return max(1, cg.bytesPerRow * cg.height)
+        }
+        return max(1, Int(image.size.width * image.size.height * 4))
+    }
+
     /// Never rasterized: fitting flattens a GIF to its first frame.
     static func loadOriginalAsync(atPath path: String) async -> NSImage? {
         let key = originalKey(path)
@@ -50,7 +68,7 @@ enum ExtensionIconCache {
             Decoded(image: NSImage(contentsOfFile: path))
         }.value
         guard let image = decoded.image else { return nil }
-        cache.setObject(image, forKey: key, cost: Int(image.size.width * image.size.height * 4))
+        cache.setObject(image, forKey: key, cost: bitmapCost(of: image))
         return image
     }
 
@@ -123,7 +141,7 @@ enum ExtensionIconCache {
         }.value
         guard let source = decoded.image else { return nil }
         guard asIcon else {
-            cache.setObject(source, forKey: key, cost: Int(source.size.width * source.size.height * 4))
+            cache.setObject(source, forKey: key, cost: bitmapCost(of: source))
             return source
         }
         let (icon, cost) = IconCache.fitted(source, to: extent)

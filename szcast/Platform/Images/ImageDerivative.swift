@@ -25,9 +25,12 @@ struct ImageDerivative: Sendable {
         }
     }
 
+    static let orphanQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.image-derivative.orphans", qos: .utility)
+
     /// Copies whose blob is gone, which a quit before `removeCopies` ran leaves behind.
     static func removeOrphans(in directory: URL) {
-        queue.async {
+        orphanQueue.async {
             let folder = directory.appending(path: ".thumbnails", directoryHint: .isDirectory)
             for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
                 guard let edge = name.lastIndex(of: "-") else { continue }

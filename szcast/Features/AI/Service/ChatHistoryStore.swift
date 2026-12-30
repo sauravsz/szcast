@@ -393,32 +393,77 @@ final class ChatHistoryStore {
         return sqlite3_step(statement) == SQLITE_DONE
     }
 
+    private func withImmediateTransaction(in database: OpaquePointer, _ body: () -> Bool) -> Bool {
+        guard sqlite3_exec(database, "BEGIN IMMEDIATE;", nil, nil, nil) == SQLITE_OK else { return false }
+        if body() {
+            if sqlite3_exec(database, "COMMIT;", nil, nil, nil) == SQLITE_OK { return true }
+        }
+        _ = sqlite3_exec(database, "ROLLBACK;", nil, nil, nil)
+        return false
+    }
+
+    private func scheduleVacuumIfNeeded() {
+        let url = databaseURL
+        Task.detached(priority: .utility) {
+            var handle: OpaquePointer?
+            guard sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK,
+                  let handle
+            else {
+                if let handle { sqlite3_close_v2(handle) }
+                return
+            }
+            defer { sqlite3_close_v2(handle) }
+            sqlite3_busy_timeout(handle, 2_000)
+            func pragmaInt(_ sql: String) -> Int64 {
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return 0 }
+                defer { sqlite3_finalize(stmt) }
+                return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0
+            }
+            let pages = pragmaInt("PRAGMA page_count;")
+            let freePages = pragmaInt("PRAGMA freelist_count;")
+            let pageSize = pragmaInt("PRAGMA page_size;")
+            let freeBytes = freePages * pageSize
+            guard pages > 0, freeBytes >= 1_048_576, Double(freePages) / Double(pages) >= 0.25 else { return }
+            _ = sqlite3_exec(handle, "VACUUM;", nil, nil, nil)
+        }
+    }
+
     func remove(id: UUID) {
         guard ensureDatabase(), let database else { return }
-        if let ftsDelete = prepare("DELETE FROM messages_fts WHERE conversation_id = ?;", in: database) {
-            bind(id.uuidString, to: ftsDelete, at: 1)
-            _ = sqlite3_step(ftsDelete)
-            sqlite3_finalize(ftsDelete)
+        let committed = withImmediateTransaction(in: database) {
+            if let ftsDelete = prepare("DELETE FROM messages_fts WHERE conversation_id = ?;", in: database) {
+                bind(id.uuidString, to: ftsDelete, at: 1)
+                let ok = sqlite3_step(ftsDelete) == SQLITE_DONE
+                sqlite3_finalize(ftsDelete)
+                guard ok else { return false }
+            }
+            guard let statement = prepare("DELETE FROM conversations WHERE id = ?;", in: database) else {
+                return false
+            }
+            defer { sqlite3_finalize(statement) }
+            bind(id.uuidString, to: statement, at: 1)
+            return sqlite3_step(statement) == SQLITE_DONE
         }
-        guard let statement = prepare("DELETE FROM conversations WHERE id = ?;", in: database) else { return }
-        defer { sqlite3_finalize(statement) }
-        bind(id.uuidString, to: statement, at: 1)
-        guard sqlite3_step(statement) == SQLITE_DONE else { return }
+        guard committed else { return }
         conversations.removeAll { $0.id == id }
     }
 
     /// Pinned chats are the ones the reader asked to keep, so clearing the rest spares them.
     func clearAll() {
         guard ensureDatabase(), let database else { return }
-        _ = sqlite3_exec(
-            database,
-            "DELETE FROM messages_fts WHERE conversation_id NOT IN (\(Self.pinnedIDs));",
-            nil, nil, nil)
-        guard sqlite3_exec(
-            database, "DELETE FROM conversations WHERE id NOT IN (\(Self.pinnedIDs))", nil,
-            nil, nil) == SQLITE_OK
-        else { return }
+        let committed = withImmediateTransaction(in: database) {
+            sqlite3_exec(
+                database,
+                "DELETE FROM messages_fts WHERE conversation_id NOT IN (\(Self.pinnedIDs));",
+                nil, nil, nil) == SQLITE_OK
+            && sqlite3_exec(
+                database, "DELETE FROM conversations WHERE id NOT IN (\(Self.pinnedIDs));", nil,
+                nil, nil) == SQLITE_OK
+        }
+        guard committed else { return }
         conversations.removeAll { !$0.isPinned }
+        scheduleVacuumIfNeeded()
     }
 
     private static let pinnedIDs =
@@ -428,32 +473,34 @@ final class ChatHistoryStore {
     @discardableResult
     func prune(before cutoff: Date) -> Int {
         guard ensureDatabase(), let database else { return 0 }
-        if let ftsPrune = prepare(
-            """
-            DELETE FROM messages_fts WHERE conversation_id IN (
-              SELECT id FROM conversations WHERE updated_at < ? AND id NOT IN (\(Self.pinnedIDs))
-            );
-            """,
-            in: database)
-        {
-            sqlite3_bind_double(ftsPrune, 1, cutoff.timeIntervalSince1970)
-            _ = sqlite3_step(ftsPrune)
-            sqlite3_finalize(ftsPrune)
-        }
-        guard let statement = prepare(
-            "DELETE FROM conversations WHERE updated_at < ? AND id NOT IN (\(Self.pinnedIDs));",
-            in: database)
-        else { return 0 }
         var removed = 0
-        defer {
-            sqlite3_finalize(statement)
-            if removed > 0 { sqlite3_exec(database, "VACUUM", nil, nil, nil) }
+        let committed = withImmediateTransaction(in: database) {
+            if let ftsPrune = prepare(
+                """
+                DELETE FROM messages_fts WHERE conversation_id IN (
+                  SELECT id FROM conversations WHERE updated_at < ? AND id NOT IN (\(Self.pinnedIDs))
+                );
+                """,
+                in: database)
+            {
+                sqlite3_bind_double(ftsPrune, 1, cutoff.timeIntervalSince1970)
+                let ok = sqlite3_step(ftsPrune) == SQLITE_DONE
+                sqlite3_finalize(ftsPrune)
+                guard ok else { return false }
+            }
+            guard let statement = prepare(
+                "DELETE FROM conversations WHERE updated_at < ? AND id NOT IN (\(Self.pinnedIDs));",
+                in: database)
+            else { return false }
+            defer { sqlite3_finalize(statement) }
+            sqlite3_bind_double(statement, 1, cutoff.timeIntervalSince1970)
+            guard sqlite3_step(statement) == SQLITE_DONE else { return false }
+            removed = Int(sqlite3_changes(database))
+            return true
         }
-        sqlite3_bind_double(statement, 1, cutoff.timeIntervalSince1970)
-        guard sqlite3_step(statement) == SQLITE_DONE else { return 0 }
-        removed = Int(sqlite3_changes(database))
-        guard removed > 0 else { return 0 }
+        guard committed, removed > 0 else { return 0 }
         conversations.removeAll { $0.updatedAt < cutoff && !$0.isPinned }
+        scheduleVacuumIfNeeded()
         return removed
     }
 

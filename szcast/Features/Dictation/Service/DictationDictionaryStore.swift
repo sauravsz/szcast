@@ -68,6 +68,27 @@ final class DictationDictionaryStore {
     private(set) var canSaveWords = true
     private(set) var canSaveSnippets = true
     private(set) var canSaveBlockedWords = true
+    @ObservationIgnored private var deferredSaves = 0
+    @ObservationIgnored private var needsSaveWords = false
+    @ObservationIgnored private var needsSaveBlockedWords = false
+
+    private func withDeferredSaves<T>(_ body: () throws -> T) rethrows -> T {
+        deferredSaves += 1
+        defer {
+            deferredSaves -= 1
+            if deferredSaves == 0 {
+                if needsSaveWords {
+                    needsSaveWords = false
+                    save()
+                }
+                if needsSaveBlockedWords {
+                    needsSaveBlockedWords = false
+                    saveBlockedWords()
+                }
+            }
+        }
+        return try body()
+    }
 
     private(set) var words: [CustomWord] = [] {
         didSet { invalidateWordCaches() }
@@ -341,14 +362,16 @@ final class DictationDictionaryStore {
     }
 
     func blockAllAliases(for word: CustomWord) {
-        let cleanAliases = word.aliases
-            .map { Self.sanitizeTerm($0) }
-            .filter { !$0.isEmpty }
-        if cleanAliases.isEmpty {
-            blockWord(heard: "", canonical: word.canonical)
-        } else {
-            for alias in cleanAliases {
-                blockWord(heard: alias, canonical: word.canonical)
+        withDeferredSaves {
+            let cleanAliases = word.aliases
+                .map { Self.sanitizeTerm($0) }
+                .filter { !$0.isEmpty }
+            if cleanAliases.isEmpty {
+                blockWord(heard: "", canonical: word.canonical)
+            } else {
+                for alias in cleanAliases {
+                    blockWord(heard: alias, canonical: word.canonical)
+                }
             }
         }
     }
@@ -1689,6 +1712,12 @@ final class DictationDictionaryStore {
     // MARK: - Import & Export
 
     func importFromText(_ content: String) -> Int {
+        withDeferredSaves {
+            importFromTextBody(content)
+        }
+    }
+
+    private func importFromTextBody(_ content: String) -> Int {
         let sanitizedContent = Self.stripControlCharactersPreservingNewlinesAndTabs(content)
         var count = 0
         // Check if JSON
@@ -1783,8 +1812,10 @@ final class DictationDictionaryStore {
         let content = try String(contentsOf: url, encoding: .utf8)
         if url.pathExtension.lowercased() == "csv" {
             let rows = try CustomWordsCSV.parse(content)
-            for row in rows {
-                addWord(canonical: row.canonical, aliases: row.aliases, category: row.category)
+            withDeferredSaves {
+                for row in rows {
+                    addWord(canonical: row.canonical, aliases: row.aliases, category: row.category)
+                }
             }
             return rows.count
         }
@@ -1874,6 +1905,10 @@ final class DictationDictionaryStore {
 
     private func saveBlockedWords() {
         guard canSaveBlockedWords else { return }
+        if deferredSaves > 0 {
+            needsSaveBlockedWords = true
+            return
+        }
         do {
             let dir = blockedWordsFileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1989,6 +2024,10 @@ final class DictationDictionaryStore {
 
     private func save() {
         guard canSaveWords else { return }
+        if deferredSaves > 0 {
+            needsSaveWords = true
+            return
+        }
         do {
             let dir = fileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

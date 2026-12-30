@@ -311,6 +311,8 @@ final class ClipboardStore {
     @ObservationIgnored private var pinStmt: OpaquePointer?
     @ObservationIgnored private var staleImagesStmt: OpaquePointer?
     @ObservationIgnored private var deleteStaleStmt: OpaquePointer?
+    @ObservationIgnored private var overflowStmt: OpaquePointer?
+    @ObservationIgnored private var overflowRowFloorStmt: OpaquePointer?
 
     /// `directory` defaults to the per-channel store; the harness passes a throwaway one.
     init(directory: URL? = nil) {
@@ -510,10 +512,11 @@ final class ClipboardStore {
     }
 
     private func overflowRowFloor() -> sqlite3_int64? {
-        guard let stmt = prepare(
-            "SELECT rowid FROM items WHERE pinned_at IS NULL ORDER BY rowid DESC LIMIT 1 OFFSET ?")
-        else { return nil }
-        defer { sqlite3_finalize(stmt) }
+        guard let stmt = overflowRowFloorStmt else { return nil }
+        defer {
+            sqlite3_reset(stmt)
+            sqlite3_clear_bindings(stmt)
+        }
         sqlite3_bind_int(stmt, 1, Int32(Self.maxStoredRows - 1))
         return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : nil
     }
@@ -1089,17 +1092,11 @@ final class ClipboardStore {
             }
         }
         // Cap total unpinned stored rows so repeated imports/long sessions stay bounded.
-        if db != nil,
-            let overflowStmt = prepare(
-                """
-                DELETE FROM items
-                WHERE pinned_at IS NULL
-                  AND rowid NOT IN (
-                    SELECT rowid FROM items WHERE pinned_at IS NULL ORDER BY rowid DESC LIMIT \(Self.maxStoredRows)
-                  )
-                RETURNING image_path
-                """)
-        {
+        if let overflowStmt {
+            defer {
+                sqlite3_reset(overflowStmt)
+                sqlite3_clear_bindings(overflowStmt)
+            }
             var overflowPaths: [String] = []
             var overflowDeleted = 0
             while sqlite3_step(overflowStmt) == SQLITE_ROW {
@@ -1108,7 +1105,6 @@ final class ClipboardStore {
                     overflowPaths.append(path)
                 }
             }
-            sqlite3_finalize(overflowStmt)
             if overflowDeleted > 0 {
                 invalidateSearch()
                 searchRevision += 1
@@ -1255,9 +1251,21 @@ final class ClipboardStore {
             WHERE created_at < ? AND pinned_at IS NULL AND image_path IS NOT NULL
             """)
         deleteStaleStmt = prepare("DELETE FROM items WHERE created_at < ? AND pinned_at IS NULL")
+        overflowStmt = prepare(
+            """
+            DELETE FROM items
+            WHERE pinned_at IS NULL
+              AND rowid NOT IN (
+                SELECT rowid FROM items WHERE pinned_at IS NULL ORDER BY rowid DESC LIMIT \(Self.maxStoredRows)
+              )
+            RETURNING image_path
+            """)
+        overflowRowFloorStmt = prepare(
+            "SELECT rowid FROM items WHERE pinned_at IS NULL ORDER BY rowid DESC LIMIT 1 OFFSET ?")
         return insertStmt != nil && insertWithRowIDStmt != nil && loadStmt != nil
             && windowFloorStmt != nil && searchStmt != nil && deleteByIDStmt != nil
             && pinStmt != nil && staleImagesStmt != nil && deleteStaleStmt != nil
+            && overflowStmt != nil && overflowRowFloorStmt != nil
     }
 
     private func prepare(_ sql: String) -> OpaquePointer? {
@@ -1269,7 +1277,7 @@ final class ClipboardStore {
     private func closeDatabase() {
         [
             insertStmt, insertWithRowIDStmt, loadStmt, windowFloorStmt, searchStmt, deleteByIDStmt,
-            pinStmt, staleImagesStmt, deleteStaleStmt
+            pinStmt, staleImagesStmt, deleteStaleStmt, overflowStmt, overflowRowFloorStmt
         ].forEach { sqlite3_finalize($0) }
         insertStmt = nil
         insertWithRowIDStmt = nil
@@ -1280,6 +1288,8 @@ final class ClipboardStore {
         pinStmt = nil
         staleImagesStmt = nil
         deleteStaleStmt = nil
+        overflowStmt = nil
+        overflowRowFloorStmt = nil
         sqlite3_close_v2(db)
         db = nil
     }

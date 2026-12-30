@@ -75,13 +75,19 @@ final class DictationHistoryStore {
     private func purgeCompletedAudioArchives() {
         let records = store.all(kind: .dictation, limit: 5_000)
         var changed = false
+        var urlsToRemove: [URL] = []
         for var rec in records where rec.audioFilename != nil && !rec.text.hasPrefix("[Dictation Recovery") {
             if let file = rec.audioFilename {
-                try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(file))
+                urlsToRemove.append(audioDirectory.appendingPathComponent(file))
             }
             rec.audioFilename = nil
             store.upsert(rec, refreshCache: false)
             changed = true
+        }
+        if !urlsToRemove.isEmpty {
+            Task.detached(priority: .utility) {
+                for url in urlsToRemove { try? FileManager.default.removeItem(at: url) }
+            }
         }
         if changed { refreshItems() }
     }
@@ -411,35 +417,49 @@ final class DictationHistoryStore {
     }
 
     nonisolated static func writeWAV(samples: [Float], to url: URL) {
+        let maxSamples = (Int(Int32.max) - 36) / 2
+        guard samples.count <= maxSamples else {
+            Self.logger.error("Failed to write WAV: sample count exceeds RIFF Int32 limit")
+            return
+        }
         let sampleRate: Int32 = 16_000
         let numChannels: Int16 = 1
         let bitsPerSample: Int16 = 16
         let byteRate: Int32 = sampleRate * Int32(numChannels) * Int32(bitsPerSample / 8)
         let blockAlign: Int16 = numChannels * (bitsPerSample / 8)
-        let dataSize: Int32 = Int32(samples.count * 2)
-        let chunkSize: Int32 = 36 + dataSize
+        let pcmByteCount = samples.count * 2
+        let dataSize = Int32(pcmByteCount)
+        let chunkSize = Int32(36) + dataSize
 
-        var data = Data(capacity: 44 + samples.count * 2)
-        data.append(contentsOf: "RIFF".utf8)
-        withUnsafeBytes(of: chunkSize.littleEndian) { data.append(contentsOf: $0) }
-        data.append(contentsOf: "WAVE".utf8)
-        data.append(contentsOf: "fmt ".utf8)
-        let subchunk1Size: Int32 = 16
-        withUnsafeBytes(of: subchunk1Size.littleEndian) { data.append(contentsOf: $0) }
-        let audioFormat: Int16 = 1
-        withUnsafeBytes(of: audioFormat.littleEndian) { data.append(contentsOf: $0) }
-        withUnsafeBytes(of: numChannels.littleEndian) { data.append(contentsOf: $0) }
-        withUnsafeBytes(of: sampleRate.littleEndian) { data.append(contentsOf: $0) }
-        withUnsafeBytes(of: byteRate.littleEndian) { data.append(contentsOf: $0) }
-        withUnsafeBytes(of: blockAlign.littleEndian) { data.append(contentsOf: $0) }
-        withUnsafeBytes(of: bitsPerSample.littleEndian) { data.append(contentsOf: $0) }
-        data.append(contentsOf: "data".utf8)
-        withUnsafeBytes(of: dataSize.littleEndian) { data.append(contentsOf: $0) }
+        var data = Data(count: 44 + pcmByteCount)
+        data.withUnsafeMutableBytes { rawBuffer in
+            guard let base = rawBuffer.baseAddress else { return }
+            func write<T>(_ value: T, at offset: Int) {
+                var copy = value
+                withUnsafeBytes(of: &copy) { bytes in
+                    base.advanced(by: offset).copyMemory(from: bytes.baseAddress!, byteCount: bytes.count)
+                }
+            }
+            base.copyMemory(from: "RIFF", byteCount: 4)
+            write(chunkSize.littleEndian, at: 4)
+            base.advanced(by: 8).copyMemory(from: "WAVE", byteCount: 4)
+            base.advanced(by: 12).copyMemory(from: "fmt ", byteCount: 4)
+            write(Int32(16).littleEndian, at: 16)
+            write(Int16(1).littleEndian, at: 20)
+            write(numChannels.littleEndian, at: 22)
+            write(sampleRate.littleEndian, at: 24)
+            write(byteRate.littleEndian, at: 28)
+            write(blockAlign.littleEndian, at: 32)
+            write(bitsPerSample.littleEndian, at: 34)
+            base.advanced(by: 36).copyMemory(from: "data", byteCount: 4)
+            write(dataSize.littleEndian, at: 40)
 
-        for sample in samples {
-            let clamped = max(-1.0, min(1.0, sample))
-            let pcm = Int16(clamped * 32_767.0)
-            withUnsafeBytes(of: pcm.littleEndian) { data.append(contentsOf: $0) }
+            let pcmPtr = base.advanced(by: 44).assumingMemoryBound(to: Int16.self)
+            for idx in samples.indices {
+                let sample = samples[idx]
+                let clamped = sample.isFinite ? max(-1.0, min(1.0, sample)) : 0
+                pcmPtr[idx] = Int16(clamped * 32_767.0).littleEndian
+            }
         }
 
         do {

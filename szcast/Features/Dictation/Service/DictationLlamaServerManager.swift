@@ -424,10 +424,7 @@ final class DictationLlamaServerManager {
 
     private func isReady(_ child: Process, port: Int, baseURL: URL) async throws -> Bool {
         guard child.isRunning, await checkHealth(baseURL: baseURL) else { return false }
-        let pid = child.processIdentifier
-        let ownsPort = await Task.detached(priority: .utility) {
-            DictationServerIdentity.ownsListener(pid: pid, port: port)
-        }.value
+        let ownsPort = DictationServerIdentity.ownsListener(pid: child.processIdentifier, port: port)
         try Task.checkCancellation()
         return ownsPort && process === child && child.isRunning
     }
@@ -473,6 +470,15 @@ final class DictationLlamaServerManager {
 
     func scheduleIdleShutdown(minutes: Int) {
         scheduleIdleShutdown(idleRelease: DictationIdleRelease(rawValue: minutes) ?? .never)
+    }
+
+    func handleWillSleep() {
+        stop()
+    }
+
+    func handleMemoryPressure() {
+        guard startingTask == nil else { return }
+        stopRunningProcessOnly()
     }
 
     func stop() {

@@ -522,17 +522,12 @@ private struct ClipboardInfoSection: View {
 private struct ClipboardCodePreview: View {
     let text: String
     @Environment(\.metrics) private var metrics
-
-    private var lines: [String] {
-        text.components(separatedBy: "\n")
-    }
-
-    private var detectedLanguage: ClipboardSyntaxHighlighter.Language {
-        ClipboardSyntaxHighlighter.detectLanguage(text)
-    }
+    @State private var cachedLines: [String] = []
+    @State private var cachedLanguage: ClipboardSyntaxHighlighter.Language = .plain
 
     var body: some View {
-        let language = detectedLanguage
+        let lines = cachedLines.isEmpty && !text.isEmpty ? text.components(separatedBy: "\n") : cachedLines
+        let language = cachedLanguage
         let isCode = language != .plain
         let gutterWidth = max(18, CGFloat(String(min(lines.count, 400)).count * 8))
         return VStack(alignment: .leading, spacing: 6) {
@@ -593,6 +588,11 @@ private struct ClipboardCodePreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: text, initial: true) { _, newText in
+            let split = newText.components(separatedBy: "\n")
+            cachedLines = split
+            cachedLanguage = ClipboardSyntaxHighlighter.detectLanguage(newText, lines: split)
+        }
     }
 }
 
@@ -608,7 +608,18 @@ private enum ClipboardSyntaxHighlighter {
         case plain = "Text"
     }
 
-    static func detectLanguage(_ text: String) -> Language {
+    private static let commentRegex = try? NSRegularExpression(pattern: "(//.*|#.*|--.*)", options: [])
+    private static let stringRegex = try? NSRegularExpression(pattern: "\"(\\\\.|[^\"])*\"|'(\\\\.|[^'])*'", options: [])
+    private static let numberRegex = try? NSRegularExpression(pattern: "\\b(\\d+(\\.\\d+)?|true|false|nil|null|None)\\b", options: [])
+    private static let keywordRegex = try? NSRegularExpression(
+        pattern:
+            "\\b(func|let|var|const|def|class|struct|enum|import|from|return|if|else|switch|case|"
+            + "default|while|for|in|try|catch|async|await|select|where|insert|delete|update|"
+            + "table|public|private|static|override)\\b",
+        options: [.caseInsensitive]
+    )
+
+    static func detectLanguage(_ text: String, lines: [String]? = nil) -> Language {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if (trimmed.hasPrefix("{") && trimmed.hasSuffix("}")) || (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")) {
             if (try? JSONSerialization.jsonObject(with: Data(trimmed.utf8))) != nil {
@@ -618,7 +629,10 @@ private enum ClipboardSyntaxHighlighter {
         if trimmed.hasPrefix("---\n") {
             return .plain
         }
-        let firstLines = trimmed.components(separatedBy: "\n").prefix(20).joined(separator: "\n")
+        let firstLines = (lines ?? trimmed.components(separatedBy: "\n"))
+            .prefix(20)
+            .joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         if firstLines.contains("import Foundation") || firstLines.contains("import SwiftUI")
             || firstLines.contains("import AppKit") || firstLines.contains("@MainActor")
             || firstLines.contains("@Observable")
@@ -658,7 +672,7 @@ private enum ClipboardSyntaxHighlighter {
         let lineNSString = line as NSString
         let fullRange = NSRange(location: 0, length: lineNSString.length)
 
-        if let commentRegex = try? NSRegularExpression(pattern: "(//.*|#.*|--.*)", options: []) {
+        if let commentRegex {
             let matches = commentRegex.matches(in: line, range: fullRange)
             for m in matches {
                 if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
@@ -667,8 +681,8 @@ private enum ClipboardSyntaxHighlighter {
             }
         }
 
-        if let strRegex = try? NSRegularExpression(pattern: "\"(\\\\.|[^\"])*\"|'(\\\\.|[^'])*'", options: []) {
-            let matches = strRegex.matches(in: line, range: fullRange)
+        if let stringRegex {
+            let matches = stringRegex.matches(in: line, range: fullRange)
             for m in matches {
                 if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
                     attributed[attrRange].foregroundColor = Color.mint
@@ -676,8 +690,8 @@ private enum ClipboardSyntaxHighlighter {
             }
         }
 
-        if let numRegex = try? NSRegularExpression(pattern: "\\b(\\d+(\\.\\d+)?|true|false|nil|null|None)\\b", options: []) {
-            let matches = numRegex.matches(in: line, range: fullRange)
+        if let numberRegex {
+            let matches = numberRegex.matches(in: line, range: fullRange)
             for m in matches {
                 if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
                     attributed[attrRange].foregroundColor = Color.cyan
@@ -685,12 +699,8 @@ private enum ClipboardSyntaxHighlighter {
             }
         }
 
-        let kwPattern =
-            "\\b(func|let|var|const|def|class|struct|enum|import|from|return|if|else|switch|case|"
-            + "default|while|for|in|try|catch|async|await|select|where|insert|delete|update|"
-            + "table|public|private|static|override)\\b"
-        if let kwRegex = try? NSRegularExpression(pattern: kwPattern, options: [.caseInsensitive]) {
-            let matches = kwRegex.matches(in: line, range: fullRange)
+        if let keywordRegex {
+            let matches = keywordRegex.matches(in: line, range: fullRange)
             for m in matches {
                 if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
                     attributed[attrRange].foregroundColor = Color.accentColor
@@ -713,24 +723,36 @@ final class ClipboardLinkPreviewCache {
         let favicon: NSImage?
     }
 
-    private var entries: [URL: Entry] = [:]
-    private var order: [URL] = []
+    private final class EntryBox {
+        let entry: Entry
+        init(_ entry: Entry) { self.entry = entry }
+    }
+
+    private let cache: NSCache<NSURL, EntryBox> = {
+        let cache = NSCache<NSURL, EntryBox>()
+        cache.countLimit = 80
+        cache.totalCostLimit = 48 * 1024 * 1024
+        return cache
+    }()
     private var inFlight: [URL: Task<Entry?, Never>] = [:]
-    private static let maxMemoryEntries = 80
 
     private init() {}
 
     func cached(for url: URL) -> Entry? {
-        entries[url]
+        cache.object(forKey: url as NSURL)?.entry
+    }
+
+    func clearMemory() {
+        cache.removeAllObjects()
     }
 
     func prefetch(url: URL) {
-        guard entries[url] == nil, inFlight[url] == nil else { return }
+        guard cache.object(forKey: url as NSURL) == nil, inFlight[url] == nil else { return }
         _ = startFetch(for: url)
     }
 
     func load(url: URL) async -> Entry? {
-        if let hit = entries[url] { return hit }
+        if let hit = cache.object(forKey: url as NSURL)?.entry { return hit }
         if let existing = inFlight[url] { return await existing.value }
         let task = startFetch(for: url)
         return await task.value
@@ -753,14 +775,23 @@ final class ClipboardLinkPreviewCache {
     }
 
     private func storeInMemory(_ entry: Entry, for url: URL) {
-        if entries[url] == nil {
-            order.append(url)
-            if order.count > Self.maxMemoryEntries, let oldest = order.first {
-                order.removeFirst()
-                entries.removeValue(forKey: oldest)
+        let cost = Self.imageCost(entry.image) + Self.imageCost(entry.favicon) + 1_024
+        cache.setObject(EntryBox(entry), forKey: url as NSURL, cost: cost)
+    }
+
+    private static func imageCost(_ image: NSImage?) -> Int {
+        guard let image else { return 0 }
+        let repBytes = image.representations.reduce(0) { sum, rep in
+            if let bitmap = rep as? NSBitmapImageRep {
+                return sum + max(0, bitmap.bytesPerRow * bitmap.pixelsHigh)
             }
+            return sum
         }
-        entries[url] = entry
+        if repBytes > 0 { return repBytes }
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return max(1, cg.bytesPerRow * cg.height)
+        }
+        return max(1, Int(image.size.width * image.size.height * 4))
     }
 
     private nonisolated static var cacheDirectory: URL {
@@ -773,6 +804,7 @@ final class ClipboardLinkPreviewCache {
     }
 
     private nonisolated static let maxDiskEntries = 150
+    private nonisolated static let maxDiskBytes: Int64 = 64 * 1024 * 1024
 
     private nonisolated static let sharedSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -795,6 +827,11 @@ final class ClipboardLinkPreviewCache {
 
         if let data = try? Data(contentsOf: metaURL),
            let meta = try? JSONDecoder().decode(ClipboardLinkMetadata.self, from: data) {
+            if let modified = (try? metaURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+               Date().timeIntervalSince(modified) > 3_600
+            {
+                try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: metaURL.path)
+            }
             let hero = (try? Data(contentsOf: imageFileURL)).flatMap { NSImage(data: $0) }
             let fav = (try? Data(contentsOf: faviconFileURL)).flatMap { NSImage(data: $0) }
             return Entry(metadata: meta, image: hero, favicon: fav)
@@ -833,22 +870,45 @@ final class ClipboardLinkPreviewCache {
     }
 
     private nonisolated static func pruneDiskCache(in dir: URL) {
-        let keys: [URLResourceKey] = [.contentModificationDateKey]
-        guard let metas = try? FileManager.default.contentsOfDirectory(
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        guard let files = try? fm.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: keys, options: [.skipsHiddenFiles]
-        ).filter({ $0.pathExtension == "json" }),
-            metas.count > maxDiskEntries
-        else { return }
-        let sorted = metas.sorted { lhs, rhs in
-            let lDate = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            let rDate = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return lDate < rDate
+        ) else { return }
+        var metaStems = Set<String>()
+        var metas: [(url: URL, stem: String, modified: Date, bytes: Int64)] = []
+        var companions: [String: [(url: URL, bytes: Int64)]] = [:]
+        for file in files {
+            let ext = file.pathExtension
+            let stem = file.deletingPathExtension().lastPathComponent
+            let vals = try? file.resourceValues(forKeys: Set(keys))
+            let size = Int64(vals?.fileSize ?? 0)
+            if ext == "json" {
+                metaStems.insert(stem)
+                metas.append((file, stem, vals?.contentModificationDate ?? .distantPast, size))
+            } else if ext == "img" || ext == "fav" {
+                companions[stem, default: []].append((file, size))
+            }
         }
-        for staleMeta in sorted.prefix(metas.count - maxDiskEntries) {
-            let base = staleMeta.deletingPathExtension()
-            try? FileManager.default.removeItem(at: staleMeta)
-            try? FileManager.default.removeItem(at: base.appendingPathExtension("img"))
-            try? FileManager.default.removeItem(at: base.appendingPathExtension("fav"))
+        for (stem, items) in companions where !metaStems.contains(stem) {
+            for item in items { try? fm.removeItem(at: item.url) }
+            companions.removeValue(forKey: stem)
+        }
+        var totalBytes = metas.reduce(Int64(0)) { sum, meta in
+            sum + meta.bytes + (companions[meta.stem]?.reduce(0) { $0 + $1.bytes } ?? 0)
+        }
+        guard metas.count > maxDiskEntries || totalBytes > maxDiskBytes else { return }
+        metas.sort { $0.modified < $1.modified }
+        var remaining = metas.count
+        for meta in metas {
+            guard remaining > maxDiskEntries || totalBytes > maxDiskBytes else { break }
+            try? fm.removeItem(at: meta.url)
+            totalBytes -= meta.bytes
+            for item in companions[meta.stem] ?? [] {
+                try? fm.removeItem(at: item.url)
+                totalBytes -= item.bytes
+            }
+            remaining -= 1
         }
     }
 
@@ -868,12 +928,22 @@ final class ClipboardLinkPreviewCache {
 
         var buffer = Data()
         buffer.reserveCapacity(min(maxBytes, 32_768))
+        var chunk = [UInt8]()
+        chunk.reserveCapacity(4_096)
         do {
             for try await byte in bytes {
-                buffer.append(byte)
-                if buffer.count >= maxBytes { break }
+                chunk.append(byte)
+                if chunk.count >= 4_096 {
+                    buffer.append(contentsOf: chunk)
+                    chunk.removeAll(keepingCapacity: true)
+                    if buffer.count >= maxBytes { break }
+                }
+            }
+            if !chunk.isEmpty, buffer.count < maxBytes {
+                buffer.append(contentsOf: chunk.prefix(maxBytes - buffer.count))
             }
         } catch {
+            if !chunk.isEmpty { buffer.append(contentsOf: chunk) }
             if buffer.isEmpty { return nil }
         }
         return String(data: buffer, encoding: .utf8) ?? String(data: buffer, encoding: .isoLatin1)

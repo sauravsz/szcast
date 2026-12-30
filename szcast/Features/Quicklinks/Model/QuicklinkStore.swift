@@ -100,7 +100,6 @@ final class QuicklinkStore {
     /// Seeds standard web search and fallback quicklinks on first run.
     func seedDefaultsIfNeeded() {
         let defaults = UserDefaults.standard
-        defer { ensureChatGPTQuicklinkIcons() }
         guard !defaults.bool(forKey: Self.seededDefaultsKey) else { return }
         for quicklink in DefaultQuicklinks.all {
             if self.quicklink(id: quicklink.id) == nil && !quicklinks.contains(where: { $0.name == quicklink.name }) {
@@ -108,6 +107,7 @@ final class QuicklinkStore {
             }
         }
         defaults.set(true, forKey: Self.seededDefaultsKey)
+        ensureChatGPTQuicklinkIcons()
     }
 
     /// Guarantees that ChatGPT quicklinks have the modern white-squircle OpenAI rosette favicon.

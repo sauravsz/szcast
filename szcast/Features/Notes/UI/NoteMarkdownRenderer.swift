@@ -387,7 +387,17 @@ enum NoteImageCache {
     }
 
     private static func pixelCost(of image: NSImage) -> Int {
-        max(1, Int(image.size.width * image.size.height * 4))
+        let repBytes = image.representations.reduce(0) { sum, rep in
+            if let bitmap = rep as? NSBitmapImageRep {
+                return sum + max(0, bitmap.bytesPerRow * bitmap.pixelsHigh)
+            }
+            return sum
+        }
+        if repBytes > 0 { return repBytes }
+        if let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+            return max(1, cg.bytesPerRow * cg.height)
+        }
+        return max(1, Int(image.size.width * image.size.height * 4))
     }
 
     /// Saves image data into `<notesDirectory>/assets/` and caches the loaded image.

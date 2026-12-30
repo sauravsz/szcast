@@ -72,6 +72,7 @@ final class TranscriptStore {
     private(set) var mutationCount: Int = 0
 
     @ObservationIgnored private var db: OpaquePointer?
+    @ObservationIgnored private var cachedTotalDictationWords: Int?
 
     static var defaultDatabaseURL: URL {
         AppPaths.applicationSupport().appendingPathComponent("transcripts.sqlite3")
@@ -95,6 +96,7 @@ final class TranscriptStore {
 
     func reload(limit: Int = 500) {
         records = fetchAll(kind: nil, limit: limit)
+        cachedTotalDictationWords = nil
     }
 
     func all(kind: TranscriptRecordKind? = nil, limit: Int = 500, offset: Int = 0) -> [TranscriptRecord] {
@@ -102,13 +104,16 @@ final class TranscriptStore {
     }
 
     func totalDictationWordCount() -> Int {
+        if let cachedTotalDictationWords { return cachedTotalDictationWords }
         guard let db else { return 0 }
         let sql = "SELECT COALESCE(SUM(word_count), 0) FROM transcripts WHERE kind = 'dictation';"
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return 0 }
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
-        return Int(sqlite3_column_int64(stmt, 0))
+        let total = Int(sqlite3_column_int64(stmt, 0))
+        cachedTotalDictationWords = total
+        return total
     }
 
     func dictationAnalyticsSamples(limit: Int = 5_000) -> [DictationAnalyticsSample] {
@@ -298,15 +303,23 @@ final class TranscriptStore {
             return syncFTS(for: record)
         }
         guard committed else { return false }
+        cachedTotalDictationWords = nil
         mutationCount &+= 1
         if refreshCache {
             if let existing = records.firstIndex(where: { $0.id == record.id }) {
-                records[existing] = record
-                records.sort { $0.createdAt > $1.createdAt }
-            } else {
-                records.insert(record, at: 0)
-                records.sort { $0.createdAt > $1.createdAt }
+                records.remove(at: existing)
             }
+            var low = 0
+            var high = records.count
+            while low < high {
+                let mid = (low + high) / 2
+                if records[mid].createdAt > record.createdAt {
+                    low = mid + 1
+                } else {
+                    high = mid
+                }
+            }
+            records.insert(record, at: low)
         }
         return true
     }
@@ -319,10 +332,13 @@ final class TranscriptStore {
                 && deleteSQL(db, sql: "DELETE FROM transcripts_fts WHERE id = ?;", id: id.uuidString)
         }
         guard committed else { return }
+        cachedTotalDictationWords = nil
         mutationCount &+= 1
         if let existingAudio {
             let url = audioDirectory.appendingPathComponent(existingAudio)
-            try? FileManager.default.removeItem(at: url)
+            Task.detached(priority: .utility) {
+                try? FileManager.default.removeItem(at: url)
+            }
         }
         records.removeAll { $0.id == id }
     }
@@ -354,9 +370,13 @@ final class TranscriptStore {
                 return exec("DELETE FROM transcripts_fts WHERE id NOT IN (SELECT id FROM transcripts);")
             }
             guard committed else { return }
-            for audio in audioFiles {
-                try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(audio))
+            let urls = audioFiles.map { audioDirectory.appendingPathComponent($0) }
+            if !urls.isEmpty {
+                Task.detached(priority: .utility) {
+                    for url in urls { try? FileManager.default.removeItem(at: url) }
+                }
             }
+            cachedTotalDictationWords = nil
             mutationCount &+= 1
             records.removeAll { $0.kind == kind }
         } else {
@@ -364,8 +384,20 @@ final class TranscriptStore {
                 exec("DELETE FROM transcripts;") && exec("DELETE FROM transcripts_fts;")
             }
             guard committed else { return }
-            try? FileManager.default.removeItem(at: audioDirectory)
+            let doomed = audioDirectory.deletingLastPathComponent()
+                .appendingPathComponent(".AudioRecordings-trash-\(UUID().uuidString)", isDirectory: true)
+            if (try? FileManager.default.moveItem(at: audioDirectory, to: doomed)) != nil {
+                Task.detached(priority: .utility) {
+                    try? FileManager.default.removeItem(at: doomed)
+                }
+            } else {
+                let target = audioDirectory
+                Task.detached(priority: .utility) {
+                    try? FileManager.default.removeItem(at: target)
+                }
+            }
             prepareDirectories()
+            cachedTotalDictationWords = nil
             mutationCount &+= 1
             records = []
         }
@@ -405,11 +437,13 @@ final class TranscriptStore {
             return true
         }
         guard committed else { return }
-        for entry in cleared {
-            if let file = entry.file {
-                try? FileManager.default.removeItem(at: audioDirectory.appendingPathComponent(file))
+        let urls = cleared.compactMap(\.file).map { audioDirectory.appendingPathComponent($0) }
+        if !urls.isEmpty {
+            Task.detached(priority: .utility) {
+                for url in urls { try? FileManager.default.removeItem(at: url) }
             }
         }
+        cachedTotalDictationWords = nil
         mutationCount &+= 1
         reload()
     }

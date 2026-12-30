@@ -53,3 +53,24 @@ final class ObservationSubscription<Value: Equatable> {
         onChange(value)
     }
 }
+
+/// Shared memory-pressure listener that invokes handlers on main when the OS warns or goes critical.
+final class SystemMemoryPressureMonitor {
+    private let source: DispatchSourceMemoryPressure
+
+    init(handler: @escaping @MainActor @Sendable () -> Void) {
+        let source = DispatchSource.makeMemoryPressureSource(
+            eventMask: [.warning, .critical],
+            queue: .main
+        )
+        source.setEventHandler {
+            MainActor.assumeIsolated { handler() }
+        }
+        source.resume()
+        self.source = source
+    }
+
+    deinit {
+        source.cancel()
+    }
+}

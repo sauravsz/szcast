@@ -36,4 +36,9 @@ final class ThumbnailCache: @unchecked Sendable {
     func purgePreviews() {
         previews.removeAllObjects()
     }
+
+    func clearMemory() {
+        rows.removeAllObjects()
+        previews.removeAllObjects()
+    }
 }

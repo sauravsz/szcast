@@ -5,14 +5,12 @@ import UniformTypeIdentifiers
 final class StatsProcessIconCache {
     static let shared = StatsProcessIconCache()
 
-    private struct CacheKey: Hashable {
-        let pid: Int32
-        let path: String?
-    }
-
-    private var cache: [CacheKey: NSImage] = [:]
-    private var order: [CacheKey] = []
-    private let maxEntries = 96
+    private let cache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 96
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
 
     private lazy var fallbackIcon: NSImage = {
         let icon = NSWorkspace.shared.icon(for: .unixExecutable)
@@ -20,9 +18,13 @@ final class StatsProcessIconCache {
         return icon
     }()
 
+    func clearMemory() {
+        cache.removeAllObjects()
+    }
+
     func icon(forPID pid: Int32, executablePath: String?) -> NSImage {
-        let key = CacheKey(pid: pid, path: executablePath)
-        if let hit = cache[key] {
+        let key = "\(pid):\(executablePath ?? "")" as NSString
+        if let hit = cache.object(forKey: key) {
             return hit
         }
 
@@ -40,12 +42,13 @@ final class StatsProcessIconCache {
         let finalIcon = (resolved?.copy() as? NSImage) ?? fallbackIcon
         finalIcon.size = NSSize(width: 16, height: 16)
 
-        if cache.count >= maxEntries, let oldest = order.first {
-            order.removeFirst()
-            cache.removeValue(forKey: oldest)
+        let repBytes = finalIcon.representations.reduce(0) { sum, rep in
+            if let bitmap = rep as? NSBitmapImageRep {
+                return sum + max(0, bitmap.bytesPerRow * bitmap.pixelsHigh)
+            }
+            return sum
         }
-        cache[key] = finalIcon
-        order.append(key)
+        cache.setObject(finalIcon, forKey: key, cost: max(1, repBytes > 0 ? repBytes : 16 * 16 * 4))
         return finalIcon
     }
 
