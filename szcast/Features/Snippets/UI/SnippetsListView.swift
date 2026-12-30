@@ -84,6 +84,18 @@ struct SnippetsList: View {
                                     }
                                 )
                                 .onRightClick { onActions(item) }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(
+                                    item.id == selectedID ? [.isButton, .isSelected] : [.isButton]
+                                )
+                                .accessibilityAction { onSelect(item) }
+                                .accessibilityAction(named: String(localized: "Open")) {
+                                    onSelect(item)
+                                    onActivate()
+                                }
+                                .accessibilityAction(named: String(localized: "Actions")) {
+                                    onActions(item)
+                                }
                         }
                     }
                 }

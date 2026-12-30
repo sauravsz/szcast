@@ -42,6 +42,20 @@ struct UninstallList: View {
                             }
                         )
                         .onRightClick { onActions(candidate) }
+                        .accessibilityElement(children: .contain)
+                        .accessibilityAddTraits(candidate.id == selectedID ? .isSelected : [])
+                        .accessibilityAction(named: String(localized: "Select")) {
+                            onSelect(candidate)
+                        }
+                        .accessibilityAction(
+                            named: (session.selection?.isChecked(candidate.id) ?? false)
+                                ? String(localized: "Uncheck") : String(localized: "Check")
+                        ) {
+                            if !candidate.isLocked { onToggle(candidate) }
+                        }
+                        .accessibilityAction(named: String(localized: "Actions")) {
+                            onActions(candidate)
+                        }
                     }
                 }
                 .padding(.horizontal, metrics.spacing.md)
@@ -90,6 +104,17 @@ private struct UninstallRow: View {
                 // Only the checkbox toggles; the rest of the row selects.
                 .onTapGesture(perform: onToggle)
                 .tooltip(candidate.lockReason)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(candidate.name)
+                .accessibilityValue(
+                    candidate.isLocked
+                        ? (candidate.lockReason ?? String(localized: "Locked"))
+                        : (checked ? String(localized: "Checked") : String(localized: "Unchecked"))
+                )
+                .accessibilityAddTraits(candidate.isLocked ? [] : [.isButton])
+                .accessibilityAction {
+                    if !candidate.isLocked { onToggle() }
+                }
             Text(candidate.name)
                 .font(metrics.typography.rowTitle)
                 .lineLimit(1)

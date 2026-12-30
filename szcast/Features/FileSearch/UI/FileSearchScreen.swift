@@ -6,7 +6,7 @@ struct FileSearchScreen: PaletteScreen {
     let vm: PaletteState
     let openActions: () -> Void
 
-    private var metrics: InterfaceMetrics { core.settings.interfaceSize.metrics }
+    private var metrics: InterfaceMetrics { core.settings.paletteMetrics }
 
     var rows: [FileSearchResult] {
         session.results(for: vm.query, filter: vm.fileSearchFilter)

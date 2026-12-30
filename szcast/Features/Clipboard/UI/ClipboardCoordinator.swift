@@ -315,7 +315,7 @@ final class ClipboardCoordinator {
             if result.wasUnwrapped {
                 core.showMessage(String(localized: "Unwrapped & Copied Clean URL"))
             } else {
-                core.showMessage(String(localized: "Removed \(count) tracking param\(count == 1 ? "" : "s") & copied"))
+                core.showMessage(String(localized: "Removed \(count) tracking params & copied"))
             }
         } else {
             core.showMessage(String(localized: "Copied clean URL"))

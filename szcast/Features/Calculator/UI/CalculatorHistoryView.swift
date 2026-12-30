@@ -69,6 +69,14 @@ struct CalculatorHistoryList: View {
                                 .contentShape(Rectangle())
                                 .onTapGesture(perform: onActivateCalc)
                                 .onRightClick(perform: onCalcActions)
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(
+                                    calcSelected ? [.isButton, .isSelected] : [.isButton]
+                                )
+                                .accessibilityAction { onActivateCalc() }
+                                .accessibilityAction(named: String(localized: "Actions")) {
+                                    onCalcActions()
+                                }
                                 .padding(.bottom, metrics.spacing.xs)
                                 .selectionFrame(calcSelected)
                         case .entry(let entry):
@@ -83,6 +91,18 @@ struct CalculatorHistoryList: View {
                                     }
                                 )
                                 .onRightClick { onActions(entry) }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityAddTraits(
+                                    entry.id == selectedID ? [.isButton, .isSelected] : [.isButton]
+                                )
+                                .accessibilityAction { onSelect(entry) }
+                                .accessibilityAction(named: String(localized: "Open")) {
+                                    onSelect(entry)
+                                    onActivate()
+                                }
+                                .accessibilityAction(named: String(localized: "Actions")) {
+                                    onActions(entry)
+                                }
                         }
                     }
                 }

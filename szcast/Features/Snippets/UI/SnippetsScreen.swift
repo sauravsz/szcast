@@ -5,7 +5,7 @@ struct SnippetsScreen: PaletteScreen {
     let core: AppCore
     let vm: PaletteState
 
-    private var metrics: InterfaceMetrics { core.settings.interfaceSize.metrics }
+    private var metrics: InterfaceMetrics { core.settings.paletteMetrics }
     let openActions: () -> Void
     let actsWithoutRows = true
 

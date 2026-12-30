@@ -128,7 +128,7 @@ final class FocusTimerCoordinator {
         status = .idle
         let finishedMode = mode
         sensory.celebrateCompletion()
-        showMessage("\(finishedMode.title) complete!", .success)
+        showMessage(String(localized: "\(finishedMode.title) complete!"), .success)
 
         // Advance to the logical next mode for convenience
         mode = finishedMode.nextMode

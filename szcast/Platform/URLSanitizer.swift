@@ -11,13 +11,13 @@ public enum EphemeralHTTP {
         public var errorDescription: String? {
             switch self {
             case .blockedURL:
-                return "Blocked non-public or unsupported URL."
+                return String(localized: "Blocked non-public or unsupported URL.")
             case .disallowedHost:
-                return "Blocked host outside the allowlist."
+                return String(localized: "Blocked host outside the allowlist.")
             case .badStatus(let code):
-                return "HTTP request failed with status \(code)."
+                return String(localized: "HTTP request failed with status \(code).")
             case .responseTooLarge:
-                return "Response exceeded the allowed size limit."
+                return String(localized: "Response exceeded the allowed size limit.")
             }
         }
     }

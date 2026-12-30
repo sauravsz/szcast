@@ -185,6 +185,11 @@ struct FocusTimerScreen: PaletteScreen {
                             .onTapGesture {
                                 activate(at: index)
                             }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(
+                                index == selection ? [.isButton, .isSelected] : [.isButton]
+                            )
+                            .accessibilityAction { activate(at: index) }
                         }
                     }
                     .padding(.horizontal, Theme.Spacing.md)

@@ -78,7 +78,7 @@ final class ScreenCaptureService {
                             let charCount = result.rawText.count
                             let message = result.isURL
                                 ? String(localized: "Scanned URL (\(result.rawText))")
-                                : String(localized: "Copied \(charCount) character\(charCount == 1 ? "" : "s") to clipboard")
+                                : String(localized: "Copied \(charCount) characters to clipboard")
                             showMessage?(message)
                             completion?(result)
                         } else {

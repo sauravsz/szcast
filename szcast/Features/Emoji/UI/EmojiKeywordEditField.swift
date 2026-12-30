@@ -8,7 +8,7 @@ struct EmojiKeywordEditField: View {
     var body: some View {
         HStack(spacing: metrics.spacing.sm) {
             Text(state.glyph)
-                .font(.system(size: 20))
+                .font(.system(size: metrics.scaled(20)))
 
             TextField("", text: $state.text, prompt: Text(state.placeholder).foregroundStyle(Theme.Colors.textTertiary))
                 .textFieldStyle(.plain)
@@ -25,10 +25,11 @@ struct EmojiKeywordEditField: View {
                     state.text = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: metrics.scaled(12)))
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
             }
         }
         .padding(.horizontal, metrics.spacing.md)

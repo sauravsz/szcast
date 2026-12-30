@@ -90,7 +90,7 @@ struct ClipboardSettingsView: View {
 
             DashboardSettingsCard {
                 DashboardLabeledRow {
-                    SettingsRowTitle(.clipboardDisabledApplications, "Clear history")
+                    SettingsRowTitle(.clipboardHistory, "Clear history")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                     Text("Keeps pinned items.")

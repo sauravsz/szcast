@@ -7,6 +7,14 @@ enum GammaControlTab: String, CaseIterable, Identifiable {
     case white = "White"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .black: return String(localized: "Black")
+        case .middle: return String(localized: "Middle")
+        case .white: return String(localized: "White")
+        }
+    }
 }
 
 struct DisplayTweaksSettingsView: View {
@@ -39,6 +47,7 @@ struct DisplayTweaksSettingsView: View {
                             }
                         }
                         .labelsHidden()
+                        .accessibilityLabel("Target display")
                         .frame(width: 220)
                         .onChange(of: settings.displayTweaksDisplayID) { _, _ in
                             if settings.displayTweaksEnabled {
@@ -93,7 +102,7 @@ struct DisplayTweaksSettingsView: View {
                 HStack(spacing: 18) {
                     ForEach(GammaControlTab.allCases) { tab in
                         DashboardUnderlineTab(
-                            title: tab.rawValue,
+                            title: tab.title,
                             isSelected: gammaTab == tab
                         ) {
                             gammaTab = tab
@@ -393,6 +402,7 @@ struct GammaControlSliderRow: View {
                 .frame(width: 170, alignment: .leading)
 
             Slider(value: interactiveValue, in: range, step: 0.01)
+                .accessibilityLabel(title)
 
             Text(String(format: "%.2f", value))
                 .font(.system(size: 12, design: .monospaced))

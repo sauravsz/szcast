@@ -25,6 +25,18 @@ struct CustomCommandList: View {
                                 }
                             )
                             .onRightClick { onActions(command) }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(
+                                command.id == selectedID ? [.isButton, .isSelected] : [.isButton]
+                            )
+                            .accessibilityAction { onSelect(command) }
+                            .accessibilityAction(named: String(localized: "Open")) {
+                                onSelect(command)
+                                onActivate()
+                            }
+                            .accessibilityAction(named: String(localized: "Actions")) {
+                                onActions(command)
+                            }
                     }
                 }
                 .padding(.horizontal, metrics.spacing.md)

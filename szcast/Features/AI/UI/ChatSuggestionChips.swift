@@ -37,7 +37,7 @@ private struct ChatSuggestionChip: View {
             .chatChip()
         }
         .buttonStyle(.plain)
-        .help("Reply “\(choice)”")
+        .adaptiveHelp(String(localized: "Reply “\(choice)”"))
         .accessibilityLabel("Reply: \(choice)")
     }
 }

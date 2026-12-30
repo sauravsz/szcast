@@ -237,7 +237,7 @@ private struct NoteSwitcherRow: View {
                 .frame(width: Theme.Size.noteGlyph, height: Theme.Size.noteGlyph)
         }
         .buttonStyle(.plain)
-        .help(title)
+        .tooltip(title)
         // The row publishes both as accessibility actions, so the buttons stay out of the tree.
         .accessibilityHidden(true)
     }

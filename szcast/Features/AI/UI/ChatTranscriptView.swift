@@ -196,7 +196,7 @@ private struct ResumeFollowingButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help("Jump to Latest")
+        .adaptiveHelp(String(localized: "Jump to Latest"))
         .accessibilityLabel("Jump to Latest")
     }
 }
@@ -230,21 +230,35 @@ private struct ChatMessageView: View, @MainActor Equatable {
     private var replyInset: CGFloat { surface == .palette ? metrics.spacing.sm : 0 }
 
     var body: some View {
+        let column = VStack(alignment: message.role == .user ? .trailing : .leading, spacing: metrics.spacing.xxs) {
+            content
+            if message.state != .streaming { footer }
+        }
+        .contentShape(Rectangle())
+        .onHover { isHovered in
+            if isHovered {
+                withAnimation(.easeOut(duration: Theme.Duration.chatFooter)) {
+                    hovered = true
+                }
+            } else {
+                hovered = false
+            }
+        }
         HStack {
             if message.role == .user { Spacer(minLength: metrics.spacing.xxl) }
-            VStack(alignment: message.role == .user ? .trailing : .leading, spacing: metrics.spacing.xxs) {
-                content
-                if message.state != .streaming { footer }
-            }
-            .contentShape(Rectangle())
-            .onHover { isHovered in
-                if isHovered {
-                    withAnimation(.easeOut(duration: Theme.Duration.chatFooter)) {
-                        hovered = true
+            if message.state != .streaming, let onRegenerate {
+                column
+                    .accessibilityAction(named: String(localized: "Copy Message")) {
+                        Paster.copyPlainText(parts.text)
                     }
-                } else {
-                    hovered = false
-                }
+                    .accessibilityAction(named: String(localized: "Regenerate Response"), onRegenerate)
+            } else if message.state != .streaming {
+                column
+                    .accessibilityAction(named: String(localized: "Copy Message")) {
+                        Paster.copyPlainText(parts.text)
+                    }
+            } else {
+                column
             }
             if message.role == .assistant { Spacer(minLength: surface == .palette ? metrics.spacing.xxl : 0) }
         }
@@ -454,7 +468,7 @@ private struct ChatSourceChip: View {
             .chatChip(leadsWithBadge: true)
         }
         .buttonStyle(.plain)
-        .help(reference.url.absoluteString)
+        .adaptiveHelp(reference.url.absoluteString)
         .accessibilityLabel("Source \(index): \(reference.title), \(reference.host)")
     }
 }
@@ -472,7 +486,7 @@ private struct RegenerateButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Regenerate Response")
+        .adaptiveHelp(String(localized: "Regenerate Response"))
         .accessibilityLabel("Regenerate Response")
     }
 }

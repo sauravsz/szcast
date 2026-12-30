@@ -391,11 +391,11 @@ private struct ClipboardInfoSection: View {
                         if let icon = row.icon {
                             Image(nsImage: icon)
                                 .resizable()
-                                .frame(width: 20, height: 20)
+                                .frame(width: metrics.scaled(20), height: metrics.scaled(20))
                         }
                         Text(row.value).lineLimit(1).truncationMode(.middle)
                     }
-                    .font(.callout)
+                    .font(metrics.typography.rowTrailing)
                     .padding(.vertical, metrics.spacing.sm)
                 }
             }
@@ -529,31 +529,34 @@ private struct ClipboardCodePreview: View {
         let lines = cachedLines.isEmpty && !text.isEmpty ? text.components(separatedBy: "\n") : cachedLines
         let language = cachedLanguage
         let isCode = language != .plain
-        let gutterWidth = max(18, CGFloat(String(min(lines.count, 400)).count * 8))
-        return VStack(alignment: .leading, spacing: 6) {
+        let gutterWidth = max(
+            metrics.scaled(18),
+            CGFloat(String(min(lines.count, 400)).count) * metrics.scaled(8)
+        )
+        return VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             if isCode {
                 HStack {
-                    Text(language.rawValue)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    Text(language.displayName)
+                        .font(.system(size: metrics.scaled(10), weight: .semibold, design: .monospaced))
                         .foregroundStyle(Theme.Colors.accent)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, metrics.spacing.sm)
+                        .padding(.vertical, metrics.spacing.xxs)
                         .background(Theme.Colors.accent.opacity(0.12), in: Capsule())
                     Spacer()
                     Text("\(lines.count) lines")
-                        .font(.caption2)
+                        .font(metrics.typography.compactKeyCap)
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, metrics.spacing.xs)
             }
 
             ScrollView(.vertical) {
-                LazyVStack(alignment: .leading, spacing: isCode ? 2 : 6) {
+                LazyVStack(alignment: .leading, spacing: isCode ? metrics.spacing.xxs : metrics.spacing.sm) {
                     ForEach(Array(lines.prefix(400).enumerated()), id: \.offset) { index, line in
                         if isCode {
-                            HStack(alignment: .top, spacing: 10) {
+                            HStack(alignment: .top, spacing: metrics.spacing.lg) {
                                 Text("\(index + 1)")
-                                    .font(.system(size: 11, design: .monospaced))
+                                    .font(.system(size: metrics.scaled(11), design: .monospaced))
                                     .foregroundStyle(Theme.Colors.textTertiary)
                                     .frame(width: gutterWidth, alignment: .trailing)
                                 Text(ClipboardSyntaxHighlighter.highlight(line, language: language))
@@ -606,6 +609,13 @@ private enum ClipboardSyntaxHighlighter {
         case shell = "Shell"
         case html = "HTML"
         case plain = "Text"
+
+        var displayName: String {
+            switch self {
+            case .plain: return String(localized: "Text")
+            default: return rawValue
+            }
+        }
     }
 
     private static let commentRegex = try? NSRegularExpression(pattern: "(//.*|#.*|--.*)", options: [])
@@ -1017,12 +1027,12 @@ private struct ClipboardLinkPreviewView: View {
 
     @ViewBuilder
     private func previewCard(_ entry: ClipboardLinkPreviewCache.Entry) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: metrics.spacing.lg) {
             if let image = entry.image {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
-                    .frame(maxWidth: .infinity, maxHeight: 165)
+                    .frame(maxWidth: .infinity, maxHeight: metrics.scaled(165))
                     .clipped()
                     .clipShape(RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous))
                     .overlay(
@@ -1031,20 +1041,20 @@ private struct ClipboardLinkPreviewView: View {
                     )
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: metrics.spacing.sm) {
                 if let favicon = entry.favicon {
                     Image(nsImage: favicon)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 15, height: 15)
-                        .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .frame(width: metrics.scaled(15), height: metrics.scaled(15))
+                        .clipShape(RoundedRectangle(cornerRadius: metrics.scaled(3), style: .continuous))
                 } else {
                     Image(systemName: "globe")
-                        .font(.system(size: 12))
+                        .font(.system(size: metrics.scaled(12)))
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
                 Text(verbatim: entry.metadata.siteName ?? url.host ?? url.absoluteString)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(metrics.typography.bar)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(1)
                 Spacer()
@@ -1052,7 +1062,7 @@ private struct ClipboardLinkPreviewView: View {
                     NSWorkspace.shared.open(url)
                 } label: {
                     Label(String(localized: "Open Link"), systemImage: "arrow.up.right.square")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(metrics.typography.keyCap.weight(.medium))
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Colors.accent)
@@ -1060,7 +1070,7 @@ private struct ClipboardLinkPreviewView: View {
 
             if let title = entry.metadata.title, !title.isEmpty {
                 Text(verbatim: title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(metrics.typography.rowTitle.weight(.semibold))
                     .foregroundStyle(Theme.Colors.textPrimary)
                     .lineLimit(3)
                     .textSelection(.enabled)
@@ -1068,7 +1078,7 @@ private struct ClipboardLinkPreviewView: View {
 
             if let summary = entry.metadata.summary, !summary.isEmpty {
                 Text(verbatim: summary)
-                    .font(.system(size: 12))
+                    .font(metrics.typography.rowTrailing)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(4)
                     .textSelection(.enabled)
@@ -1076,7 +1086,7 @@ private struct ClipboardLinkPreviewView: View {
 
             rawURLBox
         }
-        .padding(12)
+        .padding(metrics.spacing.xl)
         .background(
             RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(Theme.Colors.controlSurface.opacity(0.65))
@@ -1088,13 +1098,13 @@ private struct ClipboardLinkPreviewView: View {
     }
 
     private var fallbackCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: metrics.spacing.lg) {
+            HStack(spacing: metrics.spacing.md) {
                 Image(systemName: "link")
-                    .font(.system(size: 12))
+                    .font(.system(size: metrics.scaled(12)))
                     .foregroundStyle(Theme.Colors.textSecondary)
                 Text(verbatim: url.host ?? url.absoluteString)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(metrics.typography.bar)
                     .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(1)
                 Spacer()
@@ -1106,7 +1116,7 @@ private struct ClipboardLinkPreviewView: View {
                         NSWorkspace.shared.open(url)
                     } label: {
                         Label(String(localized: "Open Link"), systemImage: "arrow.up.right.square")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(metrics.typography.keyCap.weight(.medium))
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.Colors.accent)
@@ -1114,7 +1124,7 @@ private struct ClipboardLinkPreviewView: View {
             }
             rawURLBox
         }
-        .padding(12)
+        .padding(metrics.spacing.xl)
         .background(
             RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(Theme.Colors.controlSurface.opacity(0.65))
@@ -1127,7 +1137,7 @@ private struct ClipboardLinkPreviewView: View {
 
     private var rawURLBox: some View {
         Text(verbatim: rawText.trimmingCharacters(in: .whitespacesAndNewlines))
-            .font(.system(size: 11, design: .monospaced))
+            .font(.system(size: metrics.scaled(11), design: .monospaced))
             .foregroundStyle(Theme.Colors.textTertiary)
             .textSelection(.enabled)
             .frame(maxWidth: .infinity, alignment: .leading)

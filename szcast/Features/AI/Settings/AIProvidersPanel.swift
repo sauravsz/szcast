@@ -375,7 +375,7 @@ struct AIProvidersPanel: View {
                 if let version = installedAI.status(for: kind).version,
                     settings.enabledInstalledProviders.contains(kind)
                 {
-                    Text("v" + version)
+                    Text("v\(version)")
                         .font(.callout.monospaced())
                         .foregroundStyle(DashboardPalette.muted)
                         .textSelection(.enabled)

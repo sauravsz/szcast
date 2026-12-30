@@ -116,7 +116,7 @@ struct ChatPresetEditorPanel: View {
                         .lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .frame(width: 108)
+                .frame(minWidth: 108)
             }
             .buttonStyle(.brandSecondary)
             .popover(isPresented: $showingIconPicker, arrowEdge: .bottom) {

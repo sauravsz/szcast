@@ -718,6 +718,7 @@ private struct FindCounter: View {
                 Image(systemName: "chevron.up")
             }
             .help("Previous Match  ⇧⌘G")
+            .accessibilityLabel("Previous Match")
             .disabled(count == 0)
             Button {
                 step(1)
@@ -725,6 +726,7 @@ private struct FindCounter: View {
                 Image(systemName: "chevron.down")
             }
             .help("Next Match  ⌘G")
+            .accessibilityLabel("Next Match")
             .disabled(count == 0)
         }
         .buttonStyle(.borderless)

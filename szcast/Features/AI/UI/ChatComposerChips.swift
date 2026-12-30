@@ -61,6 +61,7 @@ struct AttachmentChip: View {
             }
             .buttonStyle(.plain)
             .help("Remove \(attachment.name)")
+            .accessibilityLabel("Remove \(attachment.name)")
         }
         // Inset under the inner gap, so the thumbnail reads as filling the pill.
         .padding(.horizontal, metrics.size.chatAttachmentInset)
@@ -73,6 +74,7 @@ struct AttachmentChip: View {
         .help(chipHelp)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Attached \(attachment.name)")
+        .accessibilityAction(named: String(localized: "Remove \(attachment.name)"), onRemove)
     }
 
     private var chipHelp: String {

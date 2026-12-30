@@ -45,6 +45,11 @@ struct ScheduleList: View {
                             .contentShape(Rectangle())
                             .onTapGesture { onActivate(meeting) }
                             .onRightClick { onActions(meeting) }
+                            .accessibilityAddTraits(meeting.id == selectedID ? .isSelected : [])
+                            .accessibilityAction { onActivate(meeting) }
+                            .accessibilityAction(named: String(localized: "Actions")) {
+                                onActions(meeting)
+                            }
                             .selectionFrame(meeting.id == selectedID)
                         }
                     }

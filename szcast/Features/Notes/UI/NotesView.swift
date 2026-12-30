@@ -214,10 +214,11 @@ private struct NoteConflictBanner: View {
                         ? String(localized: "Discard your unsaved draft")
                         : String(localized: "Discard your draft and load the version from disk")
                 )
-                .help(
+                .tooltip(
                     isExternallyDeleted
                         ? String(localized: "Discard your unsaved draft")
-                        : String(localized: "Discard your draft and load the version from disk")
+                        : String(localized: "Discard your draft and load the version from disk"),
+                    edge: .bottom
                 )
                 Button(String(localized: "Keep My Draft"), action: onKeepDraft)
                     .buttonStyle(.plain)
@@ -229,8 +230,9 @@ private struct NoteConflictBanner: View {
                     .accessibilityLabel(
                         String(localized: "Replace the file on disk with your draft")
                     )
-                    .help(
-                        String(localized: "Replace the file on disk with your draft")
+                    .tooltip(
+                        String(localized: "Replace the file on disk with your draft"),
+                        edge: .bottom
                     )
             }
             .fixedSize()
@@ -283,6 +285,6 @@ private struct NoteTitlebarActions: View {
             SymbolImage(name: symbol, size: Theme.Size.noteGlyph)
         }
         .accessibilityLabel(label)
-        .help(help)
+        .tooltip(help, edge: .bottom)
     }
 }

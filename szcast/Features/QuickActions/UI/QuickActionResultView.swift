@@ -123,7 +123,15 @@ struct QuickActionResultView: View {
                     .foregroundStyle(state.isPinned ? Color.accentColor : Theme.Colors.textTertiary)
             }
             .buttonStyle(.plain)
-            .help(state.isPinned ? "Unpin window (⌘P)" : "Pin window (⌘P)")
+            .accessibilityLabel(
+                state.isPinned ? String(localized: "Unpin window") : String(localized: "Pin window")
+            )
+            .tooltip(
+                state.isPinned
+                    ? String(localized: "Unpin window (⌘P)")
+                    : String(localized: "Pin window (⌘P)"),
+                edge: .bottom
+            )
 
             Button(action: onCancel) {
                 Image(systemName: "xmark")
@@ -131,7 +139,8 @@ struct QuickActionResultView: View {
                     .foregroundStyle(Theme.Colors.textTertiary)
             }
             .buttonStyle(.plain)
-            .help("Dismiss (Esc)")
+            .accessibilityLabel("Dismiss")
+            .tooltip(String(localized: "Dismiss (Esc)"), edge: .bottom)
         }
         .padding(.horizontal, metrics.spacing.xxl)
         .padding(.top, metrics.spacing.xl)

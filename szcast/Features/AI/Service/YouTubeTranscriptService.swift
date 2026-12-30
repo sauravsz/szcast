@@ -231,9 +231,9 @@ final class YouTubeTranscriptService {
 
         var errorDescription: String? {
             switch self {
-            case .networkFailed: return "Could not connect to YouTube."
-            case .noCaptionsAvailable: return "This YouTube video has no captions or transcript available."
-            case .captionsUnreadable: return "Unable to parse YouTube transcript format."
+            case .networkFailed: return String(localized: "Could not connect to YouTube.")
+            case .noCaptionsAvailable: return String(localized: "This YouTube video has no captions or transcript available.")
+            case .captionsUnreadable: return String(localized: "Unable to parse YouTube transcript format.")
             }
         }
     }

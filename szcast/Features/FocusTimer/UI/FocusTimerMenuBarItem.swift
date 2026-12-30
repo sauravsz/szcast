@@ -11,7 +11,7 @@ struct FocusTimerMenuBarLabel: View {
                 Text(coordinator.formattedRemaining)
                     .monospacedDigit()
             }
-            .accessibilityLabel(Text(verbatim: "Focus Timer: \(coordinator.formattedRemaining)"))
+            .accessibilityLabel("Focus Timer: \(coordinator.formattedRemaining)")
         } else {
             EmptyView()
         }

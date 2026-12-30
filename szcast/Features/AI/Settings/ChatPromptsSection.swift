@@ -173,6 +173,7 @@ private struct ChatPromptEditorPanel: View {
                             .frame(width: 24, height: 24)
                     }
                     .buttonStyle(.brandSecondary(compact: true))
+                    .accessibilityLabel("Prompt icon")
                     .popover(isPresented: $showingIconPicker, arrowEdge: .bottom) {
                         SymbolPicker(
                             selection: $iconSymbol,

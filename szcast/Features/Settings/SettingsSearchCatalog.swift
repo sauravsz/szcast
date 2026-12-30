@@ -734,7 +734,7 @@ enum SettingsSearchCatalog {
             group: .clipboardDisabledApplications, "Excluded Applications",
             keywords: ["exclude", "password manager", "ignore", "privacy"]),
         .init(
-            .clipboardDisabledApplications, "Clear history",
+            .clipboardHistory, "Clear history",
             keywords: ["delete", "erase", "wipe"])
     ]
 

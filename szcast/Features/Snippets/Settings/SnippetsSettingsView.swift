@@ -432,6 +432,7 @@ private struct SnippetsLibraryBrowser: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("New Folder")
+                .accessibilityLabel("New Folder")
             } else {
                 Button {
                     Task {
@@ -444,6 +445,7 @@ private struct SnippetsLibraryBrowser: View {
                 }
                 .buttonStyle(.plain)
                 .help("New Folder")
+                .accessibilityLabel("New Folder")
             }
 
             Button {
@@ -456,6 +458,7 @@ private struct SnippetsLibraryBrowser: View {
             .buttonStyle(.plain)
             .disabled(selectedFolder == nil)
             .help("Delete Selected Folder")
+            .accessibilityLabel("Delete Selected Folder")
 
             Button {
                 if let path = selection.folderPath {
@@ -467,6 +470,7 @@ private struct SnippetsLibraryBrowser: View {
             .buttonStyle(.plain)
             .disabled(selectedFolder == nil)
             .help("Configure Folder")
+            .accessibilityLabel("Configure Folder")
 
             Spacer()
         }
@@ -846,6 +850,7 @@ private struct SnippetBrowserItemRow: View {
         .contentShape(Rectangle())
         .draggable(record.id)
         .onTapGesture(count: 2, perform: onEdit)
+        .accessibilityAction(named: String(localized: "Edit Snippet"), onEdit)
         .contextMenu {
             Button(String(localized: "Edit Snippet…"), action: onEdit)
             Button(String(localized: "Duplicate Snippet…"), action: onDuplicate)

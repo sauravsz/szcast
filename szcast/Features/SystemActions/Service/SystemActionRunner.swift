@@ -201,7 +201,7 @@ enum SystemActionRunner {
                 if result.wasUnwrapped {
                     return .message(String(localized: "URL Unwrapped & Cleaned"))
                 } else {
-                    return .message(String(localized: "Cleaned \(count) Tracking Param\(count == 1 ? "" : "s")"))
+                    return .message(String(localized: "Cleaned \(count) Tracking Params"))
                 }
             } else if URLSanitizer.containsURL(text) {
                 return .message(String(localized: "URL Already Clean"), isNoOp: true)

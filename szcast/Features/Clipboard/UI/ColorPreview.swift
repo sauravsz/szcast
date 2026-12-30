@@ -37,7 +37,7 @@ struct ColorPreview: View {
                             Text(format.title)
                                 .font(metrics.typography.bar)
                                 .foregroundStyle(Theme.Colors.textSecondary)
-                                .frame(width: 60, alignment: .leading)
+                                .frame(minWidth: 60, alignment: .leading)
                             Text(formatted)
                                 .font(.system(.caption, design: .monospaced))
                                 .foregroundStyle(Theme.Colors.textPrimary)
@@ -60,7 +60,7 @@ struct ColorPreview: View {
                         .clipShape(RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .help("Copy as \(format.title)")
+                    .tooltip(String(localized: "Copy as \(format.title)"))
                 }
             }
             .padding(.horizontal, metrics.spacing.md)

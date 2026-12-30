@@ -24,7 +24,7 @@ final class SystemsReaderService {
             case .invalidInput(let msg):
                 return msg
             case .httpError(let status, let msg):
-                return "Systems Reader API error (\(status)): \(msg)"
+                return String(localized: "Systems Reader API error (\(status)): \(msg)")
             case .decodingError:
                 return String(localized: "Unexpected response from Systems Reader API.")
             }

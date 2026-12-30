@@ -64,6 +64,18 @@ struct ChatHistoryList: View {
                                 }
                             )
                             .onRightClick { onActions(conversation) }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(
+                                conversation.id == selectedID ? [.isButton, .isSelected] : [.isButton]
+                            )
+                            .accessibilityAction { onSelect(conversation) }
+                            .accessibilityAction(named: String(localized: "Open")) {
+                                onSelect(conversation)
+                                onActivate()
+                            }
+                            .accessibilityAction(named: String(localized: "Actions")) {
+                                onActions(conversation)
+                            }
                         }
                     }
                 }

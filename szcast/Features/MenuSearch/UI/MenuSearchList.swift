@@ -64,6 +64,8 @@ struct MenuSearchList: View {
                             .selectionFrame(item.id == selectedID)
                             .contentShape(Rectangle())
                             .onTapGesture { onActivate(item) }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { onActivate(item) }
                         }
                     }
                 }

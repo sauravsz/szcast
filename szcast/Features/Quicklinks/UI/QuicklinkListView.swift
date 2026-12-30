@@ -65,6 +65,18 @@ struct QuicklinkList: View {
                                 }
                             )
                             .onRightClick { onActions(quicklink) }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(
+                                quicklink.id == selectedID ? [.isButton, .isSelected] : [.isButton]
+                            )
+                            .accessibilityAction { onSelect(quicklink) }
+                            .accessibilityAction(named: String(localized: "Open")) {
+                                onSelect(quicklink)
+                                onActivate()
+                            }
+                            .accessibilityAction(named: String(localized: "Actions")) {
+                                onActions(quicklink)
+                            }
                         }
                     }
                 }

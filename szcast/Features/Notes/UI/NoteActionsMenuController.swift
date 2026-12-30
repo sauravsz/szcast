@@ -304,6 +304,7 @@ private struct NoteActionsMenuView: View {
                             .foregroundStyle(Theme.Colors.textTertiary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, Theme.Spacing.md)
