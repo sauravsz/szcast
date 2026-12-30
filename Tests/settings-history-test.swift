@@ -32,6 +32,7 @@ struct SettingsHistoryTests {
         catalogAnchorsMatchTheirPane()
         revealingRecordsANewRequestEachTime()
         flashOutlivesThePaneThatLitIt()
+        adjacentTabClampsAndSteps()
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
@@ -241,5 +242,27 @@ struct SettingsHistoryTests {
         navigation.beginFlash(.row(.clipboardHistory, "Keep history for"))
         navigation.select(.general)
         expect(navigation.flashing == nil, "navigating away clears a stale pulse")
+    }
+
+    static func adjacentTabClampsAndSteps() {
+        let tabs: [SettingsTab] = [.ai, .dictation, .modelLibrary, .notetaker]
+        expect(
+            SettingsNavigationState.adjacentTab(from: .modelLibrary, delta: -1, in: tabs) == .dictation,
+            "Cmd+1 moves upward from the third tab to the second")
+        expect(
+            SettingsNavigationState.adjacentTab(from: .modelLibrary, delta: 1, in: tabs) == .notetaker,
+            "Cmd+2 moves downward from the third tab to the fourth")
+        expect(
+            SettingsNavigationState.adjacentTab(from: .ai, delta: -1, in: tabs) == nil,
+            "Cmd+1 clamps at the top tab")
+        expect(
+            SettingsNavigationState.adjacentTab(from: .notetaker, delta: 1, in: tabs) == nil,
+            "Cmd+2 clamps at the bottom tab")
+        expect(
+            SettingsNavigationState.adjacentTab(from: .about, delta: 1, in: tabs) == .ai,
+            "stepping from an unlisted tab lands on the first visible tab")
+        expect(
+            SettingsNavigationState.adjacentTab(from: .ai, delta: 1, in: []) == nil,
+            "empty visible tab list returns nil")
     }
 }

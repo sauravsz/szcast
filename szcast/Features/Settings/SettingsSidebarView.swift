@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsSidebarView: View {
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
+    @Environment(\.settingsEditorPresenter) private var editorPresenter
     @Environment(\.appearsActive) private var appearsActive
     @State private var query = ""
     @State private var highlighted: SettingsSearchEntry.ID?
@@ -54,30 +55,48 @@ struct SettingsSidebarView: View {
         }
         .onExitCommand { query = "" }
         .background(focusShortcut)
+        .background(sectionStepShortcuts)
+    }
+
+    private var orderedVisibleSections: [(section: SettingsSection, tabs: [SettingsTab])] {
+        SettingsSection.allCases.compactMap { section in
+            let filtered = section.tabs.filter(isTabVisible)
+            let visibleTabs: [SettingsTab]
+            if section == .extendedFeatures {
+                let hub = filtered.filter { $0 == .extendedFeatures }
+                let rest = filtered.filter { $0 != .extendedFeatures }.sorted {
+                    $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+                }
+                visibleTabs = hub + rest
+            } else if section == .ai || section == .coreFeatures || section == .systemsAndAbout {
+                visibleTabs = filtered.sorted {
+                    $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+                }
+            } else {
+                visibleTabs = filtered
+            }
+            return visibleTabs.isEmpty ? nil : (section, visibleTabs)
+        }
+    }
+
+    private var orderedVisibleTabs: [SettingsTab] {
+        orderedVisibleSections.flatMap(\.tabs)
+    }
+
+    private func stepTab(by delta: Int) {
+        guard editorPresenter?.hasActivePresentation != true else { return }
+        guard let next = SettingsNavigationState.adjacentTab(
+            from: navigation.tab, delta: delta, in: orderedVisibleTabs
+        ) else { return }
+        navigation.select(next)
     }
 
     private var browse: some View {
-        List(selection: selection) {
-            ForEach(SettingsSection.allCases) { section in
-                let visibleTabs: [SettingsTab] = {
-                    let filtered = section.tabs.filter(isTabVisible)
-                    if section == .extendedFeatures {
-                        let hub = filtered.filter { $0 == .extendedFeatures }
-                        let rest = filtered.filter { $0 != .extendedFeatures }.sorted {
-                            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-                        }
-                        return hub + rest
-                    }
-                    if section == .ai || section == .coreFeatures || section == .systemsAndAbout {
-                        return filtered.sorted {
-                            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
-                        }
-                    }
-                    return filtered
-                }()
-                if !visibleTabs.isEmpty {
-                    Section(section.title) {
-                        ForEach(visibleTabs) { tab in
+        ScrollViewReader { proxy in
+            List(selection: selection) {
+                ForEach(orderedVisibleSections, id: \.section.id) { item in
+                    Section(item.section.title) {
+                        ForEach(item.tabs) { tab in
                             let isSelected = navigation.tab == tab
                             Label {
                                 Text(tab.title)
@@ -90,6 +109,7 @@ struct SettingsSidebarView: View {
                                         ? (isSelected ? DashboardPalette.rausch : Theme.Colors.settingsIconInk)
                                         : DashboardPalette.muted)
                             }
+                            .id(tab)
                             .tag(tab)
                             .settingsSidebarRowHighlight(
                                 isSelected: isSelected, appearsActive: appearsActive)
@@ -97,10 +117,13 @@ struct SettingsSidebarView: View {
                     }
                 }
             }
+            .listStyle(.sidebar)
+            // Pin the style before mounting; the implicit sidebar style paints icons a frame late.
+            .labelStyle(.titleAndIcon)
+            .onChange(of: navigation.tab) { _, tab in
+                proxy.scrollTo(tab)
+            }
         }
-        .listStyle(.sidebar)
-        // Pin the style before mounting; the implicit sidebar style paints icons a frame late.
-        .labelStyle(.titleAndIcon)
     }
 
     @ViewBuilder private var found: some View {
@@ -130,6 +153,19 @@ struct SettingsSidebarView: View {
                 navigation.select(entry.tab, revealing: entry.target, fromSearch: true)
             }
         }
+    }
+
+    private var sectionStepShortcuts: some View {
+        Group {
+            Button("Previous Settings Section") { stepTab(by: -1) }
+                .keyboardShortcut("1", modifiers: .command)
+            Button("Next Settings Section") { stepTab(by: 1) }
+                .keyboardShortcut("2", modifiers: .command)
+        }
+        .buttonStyle(.plain)
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 
     /// ⌘F with no menu item to hang it on; zero-sized so it only ever contributes the shortcut.

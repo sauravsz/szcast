@@ -196,6 +196,8 @@ final class SettingsEditorPresenter: NSObject {
     private var pending: [Pending] = []
     private var presentations: [Presentation] = []
 
+    var hasActivePresentation: Bool { !pending.isEmpty || !presentations.isEmpty }
+
     init(core: AppCore, navigation: SettingsNavigationState) {
         self.core = core
         self.navigation = navigation

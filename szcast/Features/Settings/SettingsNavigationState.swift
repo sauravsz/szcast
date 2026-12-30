@@ -54,4 +54,11 @@ final class SettingsNavigationState {
 
     func goBack() { history.goBack() }
     func goForward() { history.goForward() }
+
+    static func adjacentTab(from current: SettingsTab, delta: Int, in tabs: [SettingsTab]) -> SettingsTab? {
+        guard !tabs.isEmpty else { return nil }
+        guard let index = tabs.firstIndex(of: current) else { return tabs.first }
+        let target = min(max(index + delta, 0), tabs.count - 1)
+        return target == index ? nil : tabs[target]
+    }
 }
