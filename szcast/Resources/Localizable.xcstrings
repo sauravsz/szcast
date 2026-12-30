@@ -27761,58 +27761,6 @@
         }
       }
     },
-    "Add Selected Word to Dictionary": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ausgewähltes Wort zum Wörterbuch hinzufügen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Añadir palabra seleccionada al diccionario"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ajouter le mot sélectionné au dictionnaire"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選択した単語を辞書に追加"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "선택한 단어를 사전에 추가"
-          }
-        },
-        "pt": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adicionar palavra selecionada ao dicionário"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Добавить выбранное слово в словарь"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将所选词添加到词典"
-          }
-        }
-      }
-    },
     "Add Shortcut": {
       "localizations": {
         "de": {
@@ -28641,6 +28589,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "请将此网站的确切地址或应用 URI 添加到 Bitwarden 登录项。"
+          }
+        }
+      }
+    },
+    "Add to Dictionary": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Wörterbuch hinzufügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir al diccionario"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter au dictionnaire"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "辞書に追加"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사전에 추가"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar ao dicionário"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить в словарь"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添加到词典"
           }
         }
       }
@@ -67505,54 +67505,54 @@
         }
       }
     },
-    "Copies the selected word (default Hyper + Q) without overwriting the clipboard.": {
+    "Copies the selected word (default Hyper + X) without overwriting the clipboard.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kopiert das markierte Wort (Standard: Hyper + Q), ohne die Zwischenablage zu überschreiben."
+            "value": "Kopiert das markierte Wort (Standard: Hyper + X), ohne die Zwischenablage zu überschreiben."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copia la palabra seleccionada (atajo predeterminado Hyper + Q) sin sobrescribir el portapapeles."
+            "value": "Copia la palabra seleccionada (atajo predeterminado Hyper + X) sin sobrescribir el portapapeles."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copie le mot sélectionné (par défaut Hyper + Q) sans écraser le presse-papiers."
+            "value": "Copie le mot sélectionné (par défaut Hyper + X) sans écraser le presse-papiers."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "クリップボードを上書きせずに選択中の語句を追加します（デフォルト: Hyper + Q）。"
+            "value": "クリップボードを上書きせずに選択中の語句を追加します（デフォルト: Hyper + X）。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "클립보드를 덮어쓰지 않고 선택한 단어를 사전에 추가합니다(기본값: Hyper + Q)."
+            "value": "클립보드를 덮어쓰지 않고 선택한 단어를 사전에 추가합니다(기본값: Hyper + X)."
           }
         },
         "pt": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copia a palavra selecionada (padrão Hyper + Q) sem sobrescrever a área de transferência."
+            "value": "Copia a palavra selecionada (padrão Hyper + X) sem sobrescriver a área de transferência."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Копирует выделенное слово (по умолчанию Hyper + Q), не перезаписывая буфер обмена."
+            "value": "Копирует выделенное слово (по умолчанию Hyper + X), не перезаписывая буфер обмена."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "复制所选词语（默认 Hyper + Q），且不会覆盖剪贴板。"
+            "value": "复制所选词语（默认 Hyper + X），且不会覆盖剪贴板。"
           }
         }
       }
@@ -146542,6 +146542,58 @@
         }
       }
     },
+    "Next Settings Section": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nächster Einstellungsbereich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siguiente sección de ajustes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Section de réglages suivante"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次の設定セクション"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다음 설정 섹션"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Próxima seção de ajustes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующий раздел настроек"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一个设置分区"
+          }
+        }
+      }
+    },
     "Next Track": {
       "localizations": {
         "de": {
@@ -176447,6 +176499,58 @@
           "stringUnit": {
             "state": "translated",
             "value": "上一条笔记"
+          }
+        }
+      }
+    },
+    "Previous Settings Section": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorheriger Einstellungsbereich"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sección de ajustes anterior"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Section de réglages précédente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前の設定セクション"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이전 설정 섹션"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seção de ajustes anterior"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Предыдущий раздел настроек"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上一个设置分区"
           }
         }
       }
