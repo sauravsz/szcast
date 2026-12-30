@@ -41,7 +41,7 @@ final class CameraSession {
     private var photoOutput: AVCapturePhotoOutput?
     private var device: AVCaptureDevice?
     private var pendingPhoto: PhotoCapture?
-    private var pendingStops = 0
+    private var isSwitching = false
 
     init(_ purpose: Purpose = .preview) {
         self.purpose = purpose
@@ -78,19 +78,16 @@ final class CameraSession {
     }
 
     func stop() {
+        pendingPhoto?.cancel()
+        pendingPhoto = nil
         guard let capture else { return }
         // A reused session without an output of its own feeds a new preview layer no frames.
         self.capture = nil
         photoOutput = nil
         let box = CaptureBox(session: capture)
-        pendingStops += 1
         // The camera light must go out with the panel, so this is never left to deallocation.
-        Self.sessionQueue.async { [weak self] in
+        Self.sessionQueue.async {
             if box.session.isRunning { box.session.stopRunning() }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.pendingStops = max(0, self.pendingStops - 1)
-            }
         }
     }
 
@@ -99,45 +96,70 @@ final class CameraSession {
     /// Only the input swaps: the session keeps running, so the stage never blanks to black.
     func switchToNextDevice() async {
         let devices = Self.devices
-        guard devices.count > 1, let capture, let device else { return }
+        guard !isSwitching, pendingPhoto == nil, devices.count > 1, let capture, let device else {
+            return
+        }
         // A device the discovery session does not list wraps to the first one rather than sticking.
         let index = devices.firstIndex(of: device) ?? devices.count - 1
         let next = devices[(index + 1) % devices.count]
         guard let input = try? AVCaptureDeviceInput(device: next) else { return }
+        isSwitching = true
+        defer { isSwitching = false }
         let box = CaptureBox(session: capture, input: input)
-        await withCheckedContinuation { continuation in
+        let switched = await withCheckedContinuation { continuation in
             Self.sessionQueue.async {
+                guard let input = box.input else {
+                    continuation.resume(returning: false)
+                    return
+                }
                 box.session.beginConfiguration()
-                for existing in box.session.inputs { box.session.removeInput(existing) }
-                if let input = box.input, box.session.canAddInput(input) {
+                let previous = box.session.inputs
+                for existing in previous { box.session.removeInput(existing) }
+                let added: Bool
+                if box.session.canAddInput(input) {
                     box.session.addInput(input)
+                    added = true
+                } else {
+                    for existing in previous where box.session.canAddInput(existing) {
+                        box.session.addInput(existing)
+                    }
+                    added = false
                 }
                 box.session.commitConfiguration()
-                continuation.resume()
+                continuation.resume(returning: added)
             }
         }
-        self.device = next
+        if self.capture === capture, switched {
+            self.device = next
+        }
     }
 
     /// PNG rather than the camera's own encoding, so the clipboard history records it as an image.
     func capturePhoto(mirrored: Bool) async -> Data? {
-        guard pendingPhoto == nil, let photoOutput, capture?.isRunning == true else { return nil }
+        guard !isSwitching, pendingPhoto == nil, let capture, let photoOutput, capture.isRunning
+        else { return nil }
         if let connection = photoOutput.connection(with: .video),
             connection.isVideoMirroringSupported
         {
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = mirrored
         }
-        let capture = PhotoCapture()
-        pendingPhoto = capture
-        defer { pendingPhoto = nil }
-        guard let encoded = await capture.take(from: photoOutput) else { return nil }
-        return await withCheckedContinuation { continuation in
+        let photo = PhotoCapture()
+        pendingPhoto = photo
+        defer {
+            if pendingPhoto === photo { pendingPhoto = nil }
+        }
+        guard let encoded = await photo.take(from: photoOutput), self.capture === capture else {
+            return nil
+        }
+        let png = await withCheckedContinuation { continuation in
             Self.encodeQueue.async {
                 let png = NSBitmapImageRep(data: encoded)?.representation(using: .png, properties: [:])
                 continuation.resume(returning: png)
             }
         }
+        guard self.capture === capture else { return nil }
+        return png
     }
 
     /// Reopens on the camera last switched to, unless it has been unplugged since.
@@ -177,15 +199,31 @@ private final class PhotoCapture: NSObject, AVCapturePhotoCaptureDelegate, @unch
         }
     }
 
+    func cancel() {
+        finish(with: nil)
+    }
+
     func photoOutput(
         _ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto,
         error: Error?
     ) {
+        finish(with: error == nil ? photo.fileDataRepresentation() : nil)
+    }
+
+    func photoOutput(
+        _ output: AVCapturePhotoOutput,
+        didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings,
+        error: Error?
+    ) {
+        finish(with: nil)
+    }
+
+    private func finish(with data: Data?) {
         let pending = continuation.withLock { storage -> CheckedContinuation<Data?, Never>? in
             let current = storage
             storage = nil
             return current
         }
-        pending?.resume(returning: error == nil ? photo.fileDataRepresentation() : nil)
+        pending?.resume(returning: data)
     }
 }

@@ -15,6 +15,8 @@ final class CameraCoordinator {
     @ObservationIgnored private var panel: CameraPanel?
     /// Held across the camera warm-up too, so a chord repeating into it cannot stack panels.
     @ObservationIgnored private var opening = false
+    @ObservationIgnored private var presentationID: UInt64 = 0
+    @ObservationIgnored private var captureToken: UUID?
 
     init(core: AppCore) {
         self.core = core
@@ -29,20 +31,28 @@ final class CameraCoordinator {
         }
         guard !opening else { return }
         opening = true
-        defer { opening = false }
-        feed = await session.start()
+        presentationID &+= 1
+        let id = presentationID
+        defer {
+            if self.presentationID == id { opening = false }
+        }
+        let nextFeed = await session.start()
+        guard self.presentationID == id, panel == nil else { return }
+        feed = nextFeed
         canSwitchCamera = session.hasMultipleDevices
         present()
     }
 
     func close() {
+        captureToken = nil
         guard let closing = panel else { return }
         panel = nil
+        let closingID = presentationID
         closing.onAction = nil
         // The camera goes with the panel, not before it: tearing it down mid-close blanks the feed.
         closing.orderOutAnimated { [weak self] in
             // Unless a panel raised inside the close already owns the camera.
-            guard let self, !opening, panel == nil else { return }
+            guard let self, !opening, panel == nil, self.presentationID == closingID else { return }
             session.stop()
         }
     }
@@ -53,12 +63,16 @@ final class CameraCoordinator {
 
     /// The panel goes with the shot: the command is done, and the camera light goes out with it.
     func takePhoto() {
-        guard case .live = feed else { return }
+        guard case .live = feed, let shooting = panel, captureToken == nil else { return }
         let mirrored = mirrored
-        let shooting = panel
-        Task {
+        let token = UUID()
+        captureToken = token
+        Task { [weak self] in
+            guard let self else { return }
             let png = await session.capturePhoto(mirrored: mirrored)
-            if panel === shooting { close() }
+            guard self.captureToken == token, self.panel === shooting else { return }
+            self.captureToken = nil
+            close()
             guard let png else {
                 core.showMessage(String(localized: "Couldn't take the photo"), tone: .danger)
                 return

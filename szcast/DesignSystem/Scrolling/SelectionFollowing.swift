@@ -38,6 +38,7 @@ private struct SelectionFollowing: ViewModifier {
 
     @State private var band = Band(insetTop: 0, height: 0)
     @State private var selection: CGRect?
+    @State private var measuredRow: String?
     /// Where the selection is still owed a place; nil once it has one, and the pointer owns it.
     @State private var target: Target?
 
@@ -67,12 +68,23 @@ private struct SelectionFollowing: ViewModifier {
             }
             .onPreferenceChange(SelectionFrameKey.self) { frame in
                 selection = frame
+                measuredRow = frame == nil ? nil : row
                 align()
+            }
+            .onChange(of: row) { _, newRow in
+                if newRow != measuredRow {
+                    selection = nil
+                    measuredRow = nil
+                }
             }
             .onChange(of: scroll) { _, scroll in begin(scroll.kind) }
     }
 
     private func begin(_ kind: ScrollIntent.Kind) {
+        if measuredRow != row {
+            selection = nil
+            measuredRow = nil
+        }
         switch kind {
         case .top:
             target = nil
@@ -97,6 +109,7 @@ private struct SelectionFollowing: ViewModifier {
         guard let selection else {
             return proxy.scrollTo(row, anchor: target == .middle ? .center : nil)
         }
+        guard band.height > 0 else { return }
         // A measured row centres exactly, so there is nothing left to watch for.
         if target == .middle {
             self.target = nil

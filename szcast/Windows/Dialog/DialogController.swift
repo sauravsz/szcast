@@ -248,7 +248,7 @@ final class DialogController: NSObject, NSWindowDelegate {
     }
 
     func recordHotKey(entry: AppEntry, action: HotKeyAction, hotKeys: HotKeyManager) async {
-        guard continuation == nil else { return }
+        guard continuation == nil, hotKeys.recordingAction == nil else { return }
         let initialBinding = hotKeys.binding(for: action)
         let state = HotKeyRecordState(
             entry: entry,
@@ -276,7 +276,7 @@ final class DialogController: NSObject, NSWindowDelegate {
         let token = UUID()
         recordingToken = token
         let chosen = await present(request) { [weak self] presentedPanel in
-            guard let self, self.recordingToken == token else { return }
+            guard let self, self.recordingToken == token, hotKeys.recordingAction == nil else { return }
             hotKeys.recordingAction = action
             if let contentView = presentedPanel.contentView {
                 hotKeys.capture.setActiveRecorderView(contentView)
@@ -296,11 +296,8 @@ final class DialogController: NSObject, NSWindowDelegate {
             self.observeRecordingEnd(
                 action: action, hotKeys: hotKeys, cancelIndex: request.cancelIndex, token: token)
         }
-        if initialBinding != nil && chosen == 0 {
+        if initialBinding != nil && chosen == 0, hotKeys.binding(for: action) == initialBinding {
             hotKeys.setBinding(nil, for: action)
-        }
-        if hotKeys.recordingAction == action {
-            hotKeys.recordingAction = nil
         }
     }
 
@@ -373,7 +370,9 @@ final class DialogController: NSObject, NSWindowDelegate {
             // Non-activating like the palette: key focus without pulling the user out.
             panel.makeKeyAndOrderFront(nil)
             panel.orderFrontRegardless()
-            onPresented?(panel)
+            if panel.isKeyWindow {
+                onPresented?(panel)
+            }
         }
     }
 
@@ -383,15 +382,15 @@ final class DialogController: NSObject, NSWindowDelegate {
         recordingToken = nil
         let cleanup = recordingCleanup
         recordingCleanup = nil
-        onPresentationChanged(false)
         let closing = panel
         panel = nil
         accessory = nil
         closing?.delegate = nil
         closing?.onKey = nil
-        cleanup?()
-        continuation.resume(returning: index)
         closing?.orderOut(nil)
+        cleanup?()
+        onPresentationChanged(false)
+        continuation.resume(returning: index)
     }
 
     private var metrics: InterfaceMetrics { settings.interfaceSize.metrics }

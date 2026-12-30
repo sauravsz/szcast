@@ -8,11 +8,20 @@ final class CameraPanel: FloatingPanel {
         case cancel
     }
 
-    var onAction: ((Action) -> Void)?
+    var onAction: ((Action) -> Void)? {
+        didSet {
+            if onAction == nil { stopWatchingClicks() }
+        }
+    }
     private var clickMonitors: [Any] = []
 
     override func sendEvent(_ event: NSEvent) {
         guard event.type == .keyDown, let onAction else {
+            super.sendEvent(event)
+            return
+        }
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard !event.isARepeat, mods.isEmpty else {
             super.sendEvent(event)
             return
         }
@@ -34,7 +43,7 @@ final class CameraPanel: FloatingPanel {
     /// Losing key is a click away, unless system UI took it: a menu-bar reframe keeps the feed.
     override func resignKey() {
         super.resignKey()
-        guard let onAction else { return }
+        guard isVisible, let onAction else { return }
         if Self.systemUIIsUnderPointer { watchForClickAway() } else { onAction(.cancel) }
     }
 

@@ -13,6 +13,10 @@ final class ClipboardCoordinator {
     private unowned let core: AppCore
     /// One Copy Text at a time: a newer trigger cancels the helper an older one is waiting on.
     private var textTask: Task<Void, Never>?
+    private var textTaskID: UUID?
+    private var textTaskItemID: ClipboardItem.ID?
+    private var loadTask: Task<Void, Never>?
+    private var loadTaskID: UUID?
     private var pasteSequence: PasteSequence?
 
     init(
@@ -38,7 +42,11 @@ final class ClipboardCoordinator {
     /// Off means the poller stops, the database closes and nothing new is ever recorded.
     func applyEnabled() {
         appIndex.setCommandsVisible([.clipboardHistory, .pasteSequentially], settings.clipboardEnabled)
+        loadTaskID = nil
+        loadTask?.cancel()
+        loadTask = nil
         guard settings.clipboardEnabled else {
+            cancelTextExtraction(dismissProgress: true)
             core.applyClipboardTextSearch()
             clipboardManager.stop()
             if palette.mode == .clipboard { palette.prepare(mode: .launcher) }
@@ -50,7 +58,38 @@ final class ClipboardCoordinator {
         clipboardManager.start()
         core.applyClipboardTextSearch()
         // Deferred off the launch path: the palette fills in behind the SQLite read and prune.
-        Task { clipboardStore.load() }
+        let id = UUID()
+        loadTaskID = id
+        loadTask = Task { [weak self] in
+            defer {
+                if let self, self.loadTaskID == id {
+                    self.loadTaskID = nil
+                    self.loadTask = nil
+                }
+            }
+            guard let self, !Task.isCancelled, self.loadTaskID == id, settings.clipboardEnabled else {
+                return
+            }
+            clipboardStore.load()
+        }
+    }
+
+    func cancelTextExtraction(dismissProgress: Bool = true) {
+        let hadTask = textTaskID != nil
+        textTaskID = nil
+        textTaskItemID = nil
+        textTask?.cancel()
+        textTask = nil
+        if dismissProgress && hadTask {
+            core.hideProgress()
+        }
+    }
+
+    func stop() {
+        loadTaskID = nil
+        loadTask?.cancel()
+        loadTask = nil
+        cancelTextExtraction(dismissProgress: true)
     }
 
     func followSearchResults(query: String, previous: [ClipboardItem], current: [ClipboardItem]) {
@@ -167,6 +206,9 @@ final class ClipboardCoordinator {
     }
 
     func delete(_ item: ClipboardItem) {
+        if textTaskItemID == item.id {
+            cancelTextExtraction(dismissProgress: true)
+        }
         clipboardStore.remove(item)
         QuickLookCoordinator.shared.close()
     }
@@ -189,6 +231,7 @@ final class ClipboardCoordinator {
 
     /// Reachable with the feature off, so what was kept before can still be erased afterwards.
     func clearHistory() {
+        cancelTextExtraction(dismissProgress: true)
         clipboardStore.open()
         defer {
             if !settings.clipboardEnabled { clipboardStore.close() }
@@ -280,18 +323,33 @@ final class ClipboardCoordinator {
     }
 
     func copyImageText(_ item: ClipboardItem) {
-        guard let path = item.imagePath ?? item.filePath else { return }
+        guard settings.clipboardEnabled, let path = item.imagePath ?? item.filePath else { return }
+        cancelTextExtraction(dismissProgress: false)
         paletteCoordinator.hidePalette(restoreFocus: false)
         core.showProgress(String(localized: "Reading text…"))
         let changeCount = NSPasteboard.general.changeCount
-        textTask?.cancel()
-        textTask = Task {
+        let id = UUID()
+        textTaskID = id
+        textTaskItemID = item.id
+        textTask = Task { [weak self] in
+            defer {
+                if let self, self.textTaskID == id {
+                    self.textTaskID = nil
+                    self.textTaskItemID = nil
+                    self.textTask = nil
+                }
+            }
+            guard let self else { return }
             do {
-                // A stat on an unmounted or network volume can stall, so it stays off-main.
-                let exists = await Task.detached { FileManager.default.fileExists(atPath: path) }.value
                 try Task.checkCancellation()
+                // A stat on an unmounted or network volume can stall, so it stays off-main.
+                let exists = await Self.fileExists(atPath: path)
+                try Task.checkCancellation()
+                guard self.isCurrentTextExtraction(id: id, itemID: item.id) else { return }
                 guard exists else { return reportUnavailable(item) }
                 let text = try await ClipboardTextWorker.extract(item)
+                try Task.checkCancellation()
+                guard self.isCurrentTextExtraction(id: id, itemID: item.id) else { return }
                 guard !text.isEmpty else {
                     return core.showMessage(String(localized: "No text found"), tone: .neutral)
                 }
@@ -303,9 +361,21 @@ final class ClipboardCoordinator {
                 core.showMessage(String(localized: "Copied text"))
             } catch is CancellationError {
             } catch {
+                guard self.isCurrentTextExtraction(id: id, itemID: item.id) else { return }
                 core.showMessage(String(localized: "Couldn’t read the text"), tone: .danger)
             }
         }
+    }
+
+    private func isCurrentTextExtraction(id: UUID, itemID: ClipboardItem.ID) -> Bool {
+        textTaskID == id && !Task.isCancelled && settings.clipboardEnabled
+            && clipboardStore.items.contains(where: { $0.id == itemID })
+    }
+
+    @concurrent
+    private static func fileExists(atPath path: String) async -> Bool {
+        guard !Task.isCancelled else { return false }
+        return FileManager.default.fileExists(atPath: path)
     }
 
     /// Nil once the file is gone, so every action reports rather than silently no-opping.

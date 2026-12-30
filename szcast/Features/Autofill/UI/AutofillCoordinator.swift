@@ -13,8 +13,11 @@ final class AutofillCoordinator {
     private unowned let core: AppCore
     private let clipboard = AutofillClipboard()
     private var operation: Task<Void, Never>?
+    private var operationID: UUID?
     private var detection: Task<Void, Never>?
+    private var detectionID: UUID?
     private var siteCheck: Task<Void, Never>?
+    private var siteCheckID: UUID?
     private var explicitPicker = false
     private var activeProvider: AutofillProvider?
 
@@ -45,6 +48,9 @@ final class AutofillCoordinator {
             return
         }
         guard canOpenPicker(for: provider) else { return }
+        if core.paletteCoordinator.isShowing(mode(for: provider)) && activeProvider == provider {
+            return
+        }
         explicitPicker = true
         defer { explicitPicker = false }
         core.paletteCoordinator.showPalette(mode: mode(for: provider), seeding: "")
@@ -58,7 +64,12 @@ final class AutofillCoordinator {
         let browser = AutofillBrowser(rawValue: target?.bundleIdentifier ?? "")
         let automatic = provider == core.settings.autofillProvider && browser != nil && core.palette.query.isEmpty
         guard explicitPicker || automatic else { return }
+        let wasUnlocked = isUnlocked(for: provider)
         enforceAutoLock(for: provider)
+        guard !wasUnlocked || (isUnlocked(for: provider) && canOpenPicker(for: provider)) else {
+            closePicker()
+            return
+        }
         activeProvider = provider
         setPicker(.resolving, on: provider)
         core.palette.selection = 0
@@ -66,10 +77,18 @@ final class AutofillCoordinator {
             setPicker(.unavailable, on: provider)
             return
         }
+        let id = UUID()
+        detectionID = id
         detection = Task { [weak self] in
+            defer {
+                if let self, self.detectionID == id {
+                    self.detectionID = nil
+                    self.detection = nil
+                }
+            }
             guard !Task.isCancelled else { return }
             let site = await AutofillTarget.suggestion(for: target)
-            guard let self, !Task.isCancelled, activeProvider == provider,
+            guard let self, self.detectionID == id, !Task.isCancelled, activeProvider == provider,
                   core.isAutofillProviderEnabled(provider),
                   core.paletteCoordinator.isShowing(mode(for: provider)),
                   core.paletteCoordinator.targetApp == target,
@@ -91,9 +110,18 @@ final class AutofillCoordinator {
         ) { [weak self] in
             guard let self, activeProvider == provider, currentPicker(on: provider)?.webOrigin == origin else { return }
             siteCheck?.cancel()
+            let id = UUID()
+            siteCheckID = id
             siteCheck = Task { [weak self] in
+                defer {
+                    if let self, self.siteCheckID == id {
+                        self.siteCheckID = nil
+                        self.siteCheck = nil
+                    }
+                }
+                guard !Task.isCancelled else { return }
                 let page = await AutofillTarget.suggestion(for: app)
-                guard let self, !Task.isCancelled, activeProvider == provider,
+                guard let self, self.siteCheckID == id, !Task.isCancelled, activeProvider == provider,
                       core.isAutofillProviderEnabled(provider), core.paletteCoordinator.isShowing(mode(for: provider)),
                       core.paletteCoordinator.targetApp == app, currentPicker(on: provider)?.webOrigin == origin else { return }
                 guard case .web(let url)? = page, AutofillDestination.origin(url) == origin else {
@@ -106,8 +134,10 @@ final class AutofillCoordinator {
     }
 
     func closePicker() {
+        siteCheckID = nil
         siteCheck?.cancel()
         siteCheck = nil
+        detectionID = nil
         detection?.cancel()
         detection = nil
         guard let provider = activeProvider else { return }
@@ -117,6 +147,7 @@ final class AutofillCoordinator {
 
     func stop() {
         closePicker()
+        operationID = nil
         operation?.cancel()
         operation = nil
         clipboard.clearIfOwned()
@@ -205,21 +236,31 @@ final class AutofillCoordinator {
         let session = core.palette.focusToken
         let initialChangeCount = clipboard.changeCount
         let deadline = ContinuousClock.now + .seconds(45)
+        let opID = UUID()
+        operationID = opID
         operation = Task { [weak self] in
-            guard let self, !Task.isCancelled else { return }
-            defer { if !Task.isCancelled { operation = nil } }
+            defer {
+                if let self, self.operationID == opID {
+                    self.operationID = nil
+                    self.operation = nil
+                }
+            }
+            guard let self, !Task.isCancelled, self.operationID == opID else { return }
             guard ContinuousClock.now < deadline,
                   core.isAutofillProviderEnabled(provider),
                   core.paletteCoordinator.isShowing(mode(for: provider)),
                   core.palette.focusToken == session, core.paletteCoordinator.targetApp == app else { return }
             core.paletteCoordinator.hidePalette()
             for _ in 0..<20 {
-                guard !core.paletteCoordinator.isVisible else { return }
+                guard !Task.isCancelled, self.operationID == opID,
+                      !core.paletteCoordinator.isVisible else { return }
                 let active = NSWorkspace.shared.frontmostApplication
                 if active == app || (active != nil && active != NSRunningApplication.current) { break }
                 do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
             }
-            guard !Task.isCancelled, !core.paletteCoordinator.isVisible else { return }
+            guard !Task.isCancelled, self.operationID == opID,
+                  !core.paletteCoordinator.isVisible,
+                  core.palette.focusToken == session else { return }
             guard ContinuousClock.now < deadline, NSWorkspace.shared.frontmostApplication == app,
                   core.isAutofillProviderEnabled(provider),
                   let item = authorize(),
@@ -241,6 +282,13 @@ final class AutofillCoordinator {
             !core.bitwardenService.isFormActive && core.bitwardenService.pendingReprompt == nil
         case .keesz:
             !core.keeSZService.isFormActive
+        }
+    }
+
+    private func isUnlocked(for provider: AutofillProvider) -> Bool {
+        switch provider {
+        case .bitwarden: core.bitwardenService.isUnlocked
+        case .keesz: core.keeSZService.isUnlocked
         }
     }
 

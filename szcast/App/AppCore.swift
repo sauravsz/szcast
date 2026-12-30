@@ -1216,6 +1216,7 @@ final class AppCore {
         fileIndexer.prepareForTermination()
         settingsFile?.flush()
         clipboardTextIndexer?.stop()
+        clipboardCoordinator.stop()
         // HID remaps first: they outlive the process.
         usageCounter.stop()
         autofillCoordinator.stop()

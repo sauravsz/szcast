@@ -1,5 +1,6 @@
 import AppKit
 import SQLite3
+import Synchronization
 
 @main
 @MainActor
@@ -16,6 +17,11 @@ struct ClipboardCoordinatorTests {
         await tooLongEditIsRefused()
         await changedScreenKeepsItsSelection()
         await cancelledAndEmptyEditsChangeNothing()
+        try await textExtractionCancelsOnDisable()
+        try await textExtractionCancelsOnlyForDeletedItem()
+        try await textExtractionCancelsOnClearAndStop()
+        try await textExtractionReplacementIgnoresStaleResult()
+        try await textExtractionIgnoresStaleError()
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
     }
@@ -212,6 +218,150 @@ struct ClipboardCoordinatorTests {
             "a screen opened during editing keeps its own query and selection")
     }
 
+    static func textExtractionCancelsOnDisable() async throws {
+        let fixture = Fixture()
+        defer {
+            ClipboardTextWorker.reset()
+            fixture.cleanUp()
+        }
+        let fileItem = try fixture.addFileItem(named: "scan.png")
+        let gate = ExtractionGate()
+        ClipboardTextWorker.setHandler { _ in try await gate.wait() }
+
+        fixture.coordinator.copyImageText(fileItem)
+        expect(await gate.waitUntilStarted(), "disable test reaches extraction")
+        fixture.settings.clipboardEnabled = false
+        fixture.coordinator.applyEnabled()
+        gate.resume(with: .success("stale disabled text"))
+        await settle()
+
+        expect(fixture.core.hideProgressCount == 1, "disabling dismisses active text progress")
+        expect(Paster.plainCopies.isEmpty, "disabled extraction never copies stale text")
+        expect(fixture.core.messages.isEmpty, "disabled extraction emits no stale message")
+    }
+
+    static func textExtractionCancelsOnlyForDeletedItem() async throws {
+        let fixture = Fixture()
+        defer {
+            ClipboardTextWorker.reset()
+            fixture.cleanUp()
+        }
+        let target = try fixture.addFileItem(named: "target.png")
+        let other = try fixture.addFileItem(named: "other.png")
+        let gate = ExtractionGate()
+        ClipboardTextWorker.setHandler { _ in try await gate.wait() }
+
+        fixture.coordinator.copyImageText(target)
+        expect(await gate.waitUntilStarted(), "delete-other test reaches extraction")
+        fixture.coordinator.delete(other)
+        expect(fixture.core.hideProgressCount == 0, "deleting another item leaves active extraction running")
+        gate.resume(with: .success("kept text"))
+        await settle()
+        expect(Paster.plainCopies == ["kept text"], "deleting another item lets extraction copy")
+        expect(fixture.core.messages == ["Copied text"], "deleting another item reports success")
+
+        Paster.plainCopies = []
+        fixture.core.messages = []
+        let secondGate = ExtractionGate()
+        ClipboardTextWorker.setHandler { _ in try await secondGate.wait() }
+        fixture.coordinator.copyImageText(target)
+        expect(await secondGate.waitUntilStarted(), "delete-target test reaches extraction")
+        fixture.coordinator.delete(target)
+        secondGate.resume(with: .success("stale deleted text"))
+        await settle()
+
+        expect(fixture.core.hideProgressCount == 1, "deleting the active item dismisses progress")
+        expect(Paster.plainCopies.isEmpty, "deleted item extraction never copies stale text")
+        expect(fixture.core.messages.isEmpty, "deleted item extraction emits no stale message")
+    }
+
+    static func textExtractionCancelsOnClearAndStop() async throws {
+        let fixture = Fixture()
+        defer {
+            ClipboardTextWorker.reset()
+            fixture.cleanUp()
+        }
+        let fileItem = try fixture.addFileItem(named: "clear.png")
+        let clearGate = ExtractionGate()
+        ClipboardTextWorker.setHandler { _ in try await clearGate.wait() }
+        fixture.coordinator.copyImageText(fileItem)
+        expect(await clearGate.waitUntilStarted(), "clearHistory test reaches extraction")
+        fixture.coordinator.clearHistory()
+        clearGate.resume(with: .success("stale cleared text"))
+        await settle()
+        expect(fixture.core.hideProgressCount == 1, "clearHistory dismisses active text progress")
+        expect(Paster.plainCopies.isEmpty, "clearHistory extraction never copies stale text")
+        expect(fixture.core.messages.isEmpty, "clearHistory extraction emits no stale message")
+
+        let stopItem = try fixture.addFileItem(named: "stop.png")
+        let stopGate = ExtractionGate()
+        ClipboardTextWorker.setHandler { _ in try await stopGate.wait() }
+        fixture.coordinator.copyImageText(stopItem)
+        expect(await stopGate.waitUntilStarted(), "stop test reaches extraction")
+        fixture.coordinator.stop()
+        stopGate.resume(with: .success("stale stopped text"))
+        await settle()
+        expect(fixture.core.hideProgressCount == 2, "stop dismisses active text progress")
+        expect(Paster.plainCopies.isEmpty, "stopped extraction never copies stale text")
+        expect(fixture.core.messages.isEmpty, "stopped extraction emits no stale message")
+    }
+
+    static func textExtractionReplacementIgnoresStaleResult() async throws {
+        let fixture = Fixture()
+        defer {
+            ClipboardTextWorker.reset()
+            fixture.cleanUp()
+        }
+        let first = try fixture.addFileItem(named: "first.png")
+        let second = try fixture.addFileItem(named: "second.png")
+        let firstGate = ExtractionGate()
+        let secondGate = ExtractionGate()
+        ClipboardTextWorker.setHandler { item in
+            item.id == first.id ? try await firstGate.wait() : try await secondGate.wait()
+        }
+
+        fixture.coordinator.copyImageText(first)
+        expect(await firstGate.waitUntilStarted(), "first extraction starts")
+        fixture.coordinator.copyImageText(second)
+        expect(await secondGate.waitUntilStarted(), "second extraction starts")
+        expect(fixture.core.hideProgressCount == 0, "replacing extraction keeps progress visible")
+
+        firstGate.resume(with: .success("stale first"))
+        await settle()
+        expect(Paster.plainCopies.isEmpty, "replaced extraction ignores stale first result")
+        expect(fixture.core.messages.isEmpty, "replaced extraction emits no stale first message")
+
+        secondGate.resume(with: .success("fresh second"))
+        await settle()
+        expect(Paster.plainCopies == ["fresh second"], "second extraction copies its result")
+        expect(fixture.core.messages == ["Copied text"], "second extraction reports success")
+    }
+
+    static func textExtractionIgnoresStaleError() async throws {
+        let fixture = Fixture()
+        defer {
+            ClipboardTextWorker.reset()
+            fixture.cleanUp()
+        }
+        let fileItem = try fixture.addFileItem(named: "err.png")
+        let gate = ExtractionGate()
+        ClipboardTextWorker.setHandler { _ in try await gate.wait() }
+
+        fixture.coordinator.copyImageText(fileItem)
+        expect(await gate.waitUntilStarted(), "stale error test reaches extraction")
+        fixture.coordinator.delete(fileItem)
+        gate.resume(with: .failure(CocoaError(.fileReadCorruptFile)))
+        await settle()
+
+        expect(fixture.core.hideProgressCount == 1, "stale error cancellation dismisses progress")
+        expect(fixture.core.messages.isEmpty, "stale extraction error is suppressed")
+    }
+
+    static func settle() async {
+        for _ in 0..<10 { await Task.yield() }
+        try? await Task.sleep(for: .milliseconds(30))
+    }
+
     static func expect(_ condition: Bool, _ message: String) {
         if condition {
             passes += 1
@@ -226,6 +376,7 @@ struct ClipboardCoordinatorTests {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("szcast-clipboard-coordinator-\(UUID().uuidString)")
         let store: ClipboardStore
+        let settings = AppSettings()
         let palette = PaletteState()
         let core: AppCore
         let item: ClipboardItem
@@ -244,9 +395,16 @@ struct ClipboardCoordinatorTests {
             store.addText("draft another row", sourceBundleID: nil)
             palette.prepare(mode: .clipboard)
             coordinator = ClipboardCoordinator(
-                clipboardStore: store, clipboardManager: ClipboardManager(), settings: AppSettings(),
+                clipboardStore: store, clipboardManager: ClipboardManager(), settings: settings,
                 appIndex: AppIndex(), palette: palette, windowController: PaletteWindowController(),
                 paletteCoordinator: PaletteCoordinator(), core: core)
+        }
+
+        func addFileItem(named name: String) throws -> ClipboardItem {
+            let url = directory.appendingPathComponent(name)
+            try Data([0x89, 0x50, 0x4E, 0x47]).write(to: url)
+            store.addFiles([url.path], sourceBundleID: "test.source")
+            return store.items[0]
         }
 
         func cleanUp() {
@@ -266,11 +424,14 @@ final class AppCore {
     var editedText: String? = "final selected"
     var onEdit: (() -> Void)?
     var messages: [String] = []
+    var progressMessages: [String] = []
+    var hideProgressCount = 0
     init(databaseURL: URL) { self.learningStore = BehaviorLearningStore(databaseURL: databaseURL) }
     func currentLearningContext() -> LearningContext { LearningContext() }
     func editClipboardText(_ text: String) async -> String? { onEdit?(); return editedText }
     func showMessage(_ text: String, tone: DialogTone = .neutral) { messages.append(text) }
-    func showProgress(_ text: String) {}
+    func showProgress(_ text: String) { progressMessages.append(text) }
+    func hideProgress() { hideProgressCount += 1 }
     func applyClipboardTextSearch() {}
     func confirm(title: String, message: String, symbol: String, confirmTitle: String) async -> Bool { false }
 }
@@ -326,8 +487,75 @@ enum AppLauncher {
     static func open(_ url: URL) {}
 }
 
+final class ExtractionGate: @unchecked Sendable {
+    private let state = Mutex<(
+        started: Bool,
+        result: Result<String, any Error>?,
+        waiter: CheckedContinuation<String, any Error>?,
+        startWaiter: CheckedContinuation<Bool, Never>?
+    )>((false, nil, nil, nil))
+
+    func wait() async throws -> String {
+        try await withCheckedThrowingContinuation { continuation in
+            let immediate: Result<String, any Error>? = state.withLock { s in
+                s.started = true
+                let startWaiter = s.startWaiter
+                s.startWaiter = nil
+                if let result = s.result {
+                    s.result = nil
+                    startWaiter?.resume(returning: true)
+                    return result
+                }
+                s.waiter = continuation
+                startWaiter?.resume(returning: true)
+                return nil
+            }
+            if let immediate {
+                continuation.resume(with: immediate)
+            }
+        }
+    }
+
+    func waitUntilStarted() async -> Bool {
+        await withCheckedContinuation { continuation in
+            let alreadyStarted = state.withLock { s -> Bool in
+                if s.started { return true }
+                s.startWaiter = continuation
+                return false
+            }
+            if alreadyStarted { continuation.resume(returning: true) }
+        }
+    }
+
+    func resume(with result: Result<String, any Error>) {
+        let waiter = state.withLock { s -> CheckedContinuation<String, any Error>? in
+            if let waiter = s.waiter {
+                s.waiter = nil
+                return waiter
+            }
+            s.result = result
+            return nil
+        }
+        waiter?.resume(with: result)
+    }
+}
+
 enum ClipboardTextWorker {
-    static func extract(_ item: ClipboardItem) async throws -> String { "" }
+    private static let handler = Mutex<(@Sendable (ClipboardItem) async throws -> String)?>(nil)
+
+    static func setHandler(_ block: @escaping @Sendable (ClipboardItem) async throws -> String) {
+        handler.withLock { $0 = block }
+    }
+
+    static func reset() {
+        handler.withLock { $0 = nil }
+    }
+
+    static func extract(_ item: ClipboardItem) async throws -> String {
+        let current = handler.withLock { $0 }
+        guard let current else { return "" }
+        return try await current(item)
+    }
 }
 
 @MainActor
