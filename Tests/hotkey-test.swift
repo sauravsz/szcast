@@ -278,6 +278,21 @@ struct DoubleTapDetectorTests {
         expect(
             ModifierKey.held(in: 0xFFFF_0080, globeDown: false).isEmpty,
             "generic flags and Caps Lock alone cannot invent a physical key")
+        let fallbackUptime: TimeInterval = 500.0
+        expect(
+            ModifierEventClock.uptime(forEventTimestamp: 0, fallback: fallbackUptime) == fallbackUptime,
+            "synthetic zero CGEvent timestamp falls back to monotonic systemUptime")
+        expect(
+            abs(
+                ModifierEventClock.uptime(
+                    forEventTimestamp: 500_250_000_000,
+                    fallback: fallbackUptime
+                ) - 500.25
+            ) < 0.000_1,
+            "CGEvent nanosecond timestamp converts accurately into monotonic uptime seconds")
+        expect(
+            ModifierEventClock.uptime(forEventTimestamp: 1_000, fallback: fallbackUptime) == fallbackUptime,
+            "out-of-epoch CGEvent timestamp falls back cleanly to systemUptime")
         expect(
             ModifierKey.leftCommand.singleBinding.keycaps == ["Left", "⌘"],
             "the physical side is visible in every shortcut display")

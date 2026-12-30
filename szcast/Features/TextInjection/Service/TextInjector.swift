@@ -660,9 +660,8 @@ final class TextInjector {
         isValid: @MainActor () -> Bool
     ) async -> Bool {
         guard isValid(), let deletions = makeDeletionEvents(count: keywordLength) else { return false }
-        let isShortSingleLine = text.count <= 100 && !text.contains("\n") && !text.contains("\r")
         // Copy-only expansion deletes the trigger; it must not paste an empty item.
-        if !text.isEmpty, !isShortSingleLine || settings.dictationPasteMode == .allAtOnce {
+        if !text.isEmpty {
             let pasted = await withTemporaryPaste(
                 text, keywordLength: keywordLength, isValid: isValid,
                 delete: { lease in

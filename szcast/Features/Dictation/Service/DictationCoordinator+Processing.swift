@@ -11,7 +11,7 @@ extension DictationCoordinator {
     func processHistoryTranscript(_ transcript: String, bundleID: String?, settings: AppSettings) -> String {
         var processed = DictationInsertionContext.stripControlCharacters(transcript)
         processed = DictationTextFormatter.stripHallucinations(processed)
-        if settings.dictationS1Enabled || settings.dictationDeterministicBacktracks {
+        if settings.dictationDeterministicBacktracks {
             processed = DictationTextFormatter.resolveBacktracks(processed)
         }
         processed = DictationTextFormatter.collapseRepetitions(processed)

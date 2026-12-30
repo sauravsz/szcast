@@ -619,7 +619,7 @@ struct DictationFieldTest {
             }
         }
 
-        // 2. Speculative pause chunking stitches pre-transcribed chunk cleanly with release tail.
+        // 2. Toggle mode ignores speculative pause boundaries so sentences never split mid-utterance.
         do {
             Permissions.accessibilityTrusted = true
             defer { Permissions.accessibilityTrusted = false }
@@ -630,24 +630,58 @@ struct DictationFieldTest {
             try await wait { fixture.capture.isRecording }
             fixture.capture.snapshotSamples = [Float](repeating: 0.05, count: 56_000)
             fixture.capture.onPauseBoundary?(56_000)
-            try await wait { fixture.models.pending != nil }
-            fixture.models.finish("Alpha clause.")
-            try await wait { !fixture.models.transcribing && fixture.models.finished }
-            fixture.models.finished = false
+            try await Task.sleep(for: .milliseconds(25))
+            expect(
+                fixture.models.pending == nil,
+                "Toggle mode ignores speculative pause boundary to keep a single contiguous buffer"
+            )
             fixture.capture.simulatedSamples = [Float](repeating: 0.05, count: 72_000)
             fixture.coordinator.pressed()
             try await wait { fixture.models.pending != nil }
-            fixture.models.finish("Beta clause.")
+            fixture.models.finish("Alpha clause. Beta clause.")
             try await wait {
                 Paster.copies.last?.trimmingCharacters(in: .whitespaces) == "Alpha clause. Beta clause."
             }
             expect(
                 Paster.copies.last?.trimmingCharacters(in: .whitespaces) == "Alpha clause. Beta clause.",
-                "Speculative pause chunk stitches seamlessly with final release tail"
+                "Contiguous toggle dictation delivers full utterance in one pass"
             )
             expect(
                 fixture.coordinator.lastStageTelemetry != nil,
                 "Coordinator records per-stage latency telemetry snapshot"
+            )
+        }
+
+        // 2b. Cancelling while capture.stop() is awaiting must rescue returned audio without losing it (D-P1-04).
+        do {
+            Permissions.accessibilityTrusted = true
+            defer { Permissions.accessibilityTrusted = false }
+            let fixture = Fixture()
+            fixture.settings.dictationMode = .toggle
+            fixture.settings.dictationRetainCancelled = false
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            let marker = String(UUID().uuidString.prefix(6)).lowercased()
+            fixture.capture.simulatedSamples = [Float](repeating: 0.04, count: 48_000)
+            fixture.capture.holdNextStop()
+            fixture.coordinator.pressed() // accept() enters await capture.stop()
+            try await wait { fixture.capture.isAwaitingStop }
+            fixture.coordinator.cancel() // cancels while capture.stop() is still suspended
+            fixture.capture.releaseHeldStop()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("rescued during stop \(marker)")
+            let expected = "Rescued during stop \(marker)"
+            try await wait {
+                fixture.coordinator.historyStore.items.contains { $0.text == expected }
+                    && fixture.coordinator.lastDictation == expected
+            }
+            expect(
+                fixture.coordinator.historyStore.items.contains { $0.text == expected },
+                "Cancelling while capture.stop() awaits rescues returned audio into History (D-P1-04)"
+            )
+            expect(
+                Paster.copies.last?.contains(marker) != true,
+                "Rescued cancelled dictation never pastes into the focused app"
             )
         }
 
@@ -683,6 +717,26 @@ struct DictationFieldTest {
                 "Deterministic backtrack resolution works cleanly when AI Polish is off and toggle is on"
             )
 
+            // With AI Polish enabled (Smart + localS1), deterministic self-repairs run BEFORE LLM gating.
+            Paster.copies.removeAll()
+            fixture.settings.dictationS1Enabled = true
+            fixture.settings.dictationAlwaysPolish = false
+            fixture.settings.dictationPolishProvider = .localS1
+            fixture.settings.dictationDeterministicBacktracks = true
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.capture.simulatedSamples = [Float](repeating: 0.05, count: 80_000)
+            fixture.coordinator.released()
+            try await wait { fixture.models.pending != nil }
+            fixture.models.finish("Call John, sorry I mean Sarah.")
+            try await wait { !Paster.copies.isEmpty }
+            expect(
+                Paster.copies.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "Call Sarah.",
+                "Rules-first backtrack resolution repairs before S1 gating even when Smart mode is on (D-P1-05)"
+            )
+
+            Paster.copies.removeAll()
+            fixture.settings.dictationS1Enabled = false
             fixture.settings.dictationDeterministicBacktracks = false
             fixture.coordinator.pressed()
             try await wait { fixture.capture.isRecording }
@@ -690,9 +744,7 @@ struct DictationFieldTest {
             fixture.coordinator.released()
             try await wait { fixture.models.pending != nil }
             fixture.models.finish("Call John, sorry I mean Sarah.")
-            try await wait {
-                Paster.copies.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "Call John, sorry I mean Sarah."
-            }
+            try await wait { !Paster.copies.isEmpty }
             expect(
                 Paster.copies.last?.trimmingCharacters(in: .whitespacesAndNewlines) == "Call John, sorry I mean Sarah.",
                 "Deterministic backtrack resolution stays off when user disables toggle while AI Polish is off"
@@ -770,6 +822,108 @@ struct DictationFieldTest {
                 && !jsonStr.contains("Accessibility fallback phrase"),
             "Diagnostic export produces valid redacted JSON excluding secrets and transcripts"
         )
+
+        // 4. D-P2-08: Single-source pill layout widths, anchor symmetry, debounce bypass, and resize triggers.
+        let compactIdle = DictationPillLayout.widthBounds(for: .init(
+            isCompact: true, isLockedHandsFree: false, isHovering: false,
+            isRawMode: false, isMicSilent: false, isClamshellMuffled: false,
+            commandModeText: nil, previewText: ""
+        ))
+        let compactLocked = DictationPillLayout.widthBounds(for: .init(
+            isCompact: true, isLockedHandsFree: true, isHovering: false,
+            isRawMode: false, isMicSilent: false, isClamshellMuffled: false,
+            commandModeText: nil, previewText: ""
+        ))
+        let compactHover = DictationPillLayout.widthBounds(for: .init(
+            isCompact: true, isLockedHandsFree: false, isHovering: true,
+            isRawMode: false, isMicSilent: false, isClamshellMuffled: false,
+            commandModeText: nil, previewText: ""
+        ))
+        expect(
+            compactIdle.target == 84 && compactIdle.max == 84
+                && compactLocked.target == 116 && compactLocked.max == 116
+                && compactHover.target == 116 && compactHover.max == 116,
+            "Compact pill layout matches 84 pt idle and 116 pt locked/hover with zero drift (D-P2-08)"
+        )
+        let stdIdle = DictationPillLayout.widthBounds(for: .init(
+            isCompact: false, isLockedHandsFree: false, isHovering: false,
+            isRawMode: false, isMicSilent: false, isClamshellMuffled: false,
+            commandModeText: nil, previewText: ""
+        ))
+        let stdLocked = DictationPillLayout.widthBounds(for: .init(
+            isCompact: false, isLockedHandsFree: true, isHovering: false,
+            isRawMode: false, isMicSilent: false, isClamshellMuffled: false,
+            commandModeText: nil, previewText: ""
+        ))
+        let stdLockedShortPreview = DictationPillLayout.widthBounds(for: .init(
+            isCompact: false, isLockedHandsFree: true, isHovering: false,
+            isRawMode: false, isMicSilent: false, isClamshellMuffled: false,
+            commandModeText: nil, previewText: "Hi"
+        ))
+        expect(
+            stdIdle.target == 192 && stdIdle.max == 192
+                && stdLocked.target == 248 && stdLocked.max == 248
+                && stdLockedShortPreview.target >= 248,
+            "Standard pill layout matches 192/248 pt and never shrinks while locked on short preview (D-P2-08)"
+        )
+        let visible = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let full = CGRect(x: 0, y: 0, width: 1440, height: 938)
+        let f84 = DictationPillLayout.frameForPill(
+            size: CGSize(width: 84, height: 34), position: .bottomCenter,
+            visibleFrame: visible, fullFrame: full, caretRect: nil
+        )
+        let f116 = DictationPillLayout.frameForPill(
+            size: CGSize(width: 116, height: 34), position: .bottomCenter,
+            visibleFrame: visible, fullFrame: full, caretRect: nil
+        )
+        let tr84 = DictationPillLayout.frameForPill(
+            size: CGSize(width: 84, height: 34), position: .topRight,
+            visibleFrame: visible, fullFrame: full, caretRect: nil
+        )
+        let tr116 = DictationPillLayout.frameForPill(
+            size: CGSize(width: 116, height: 34), position: .topRight,
+            visibleFrame: visible, fullFrame: full, caretRect: nil
+        )
+        expect(
+            abs(f84.midX - f116.midX) < 0.01 && abs(tr84.maxX - tr116.maxX) < 0.01,
+            "Pill resize preserves center anchor on bottomCenter and right edge on topRight (D-P2-08)"
+        )
+        expect(
+            DictationPillLayout.shouldResize(
+                current: CGSize(width: 84, height: 34),
+                target: CGSize(width: 89, height: 34),
+                elapsed: 0.01,
+                immediate: true,
+                previewCleared: false
+            ),
+            "Discrete pill transitions bypass preview debounce and deadband (D-P2-08)"
+        )
+
+        // Verify coordinator invokes resizeForCurrentState on PTT double-tap lock and silence/clamshell warnings.
+        let pttFixture = Fixture()
+        pttFixture.settings.dictationMode = .pushToTalk
+        pttFixture.settings.dictationCompactPill = true
+        pttFixture.settings.dictationDoubleTapToLock = true
+        pttFixture.hotKeys.dictationBinding = .init(shortcut: 49, holdKey: nil)
+        pttFixture.coordinator.pressed()
+        try await wait { pttFixture.capture.isRecording }
+        let resizesBeforeLock = pttFixture.panel.resizeCallCount
+        pttFixture.coordinator.pressed() // second press locks hands-free
+        expect(
+            pttFixture.coordinator.isHandsFreeLocked
+                && pttFixture.panel.state.isLockedHandsFree
+                && pttFixture.panel.resizeCallCount == resizesBeforeLock + 1,
+            "Double-tap PTT lock triggers resizeForCurrentState immediately (D-P2-08)"
+        )
+        let resizesBeforeWarn = pttFixture.panel.resizeCallCount
+        pttFixture.capture.onSilenceWarning?(true)
+        pttFixture.capture.onClamshellWarning?(true)
+        expect(
+            pttFixture.panel.resizeCallCount == resizesBeforeWarn + 2,
+            "Silence and clamshell warnings trigger immediate pill resize (D-P2-08)"
+        )
+        pttFixture.coordinator.cancel()
+        try await wait { !pttFixture.capture.isRecording }
     }
 
     private static func testOffMainAudioCallbacks() async throws {
@@ -2005,7 +2159,8 @@ struct DictationFieldTest {
                 }
                 let decoded = try JSONDecoder().decode(TestChatReq.self, from: req.httpBody ?? Data())
                 let userMsg = decoded.messages.last?.content ?? ""
-                let transcript = userMsg.split(separator: "\n", maxSplits: 1).last.map(String.init) ?? userMsg
+                let bodyAfterHeader = userMsg.split(separator: "\n", maxSplits: 1).last.map(String.init) ?? userMsg
+                let transcript = bodyAfterHeader.components(separatedBy: "\n[Vocabulary:").first ?? bodyAfterHeader
                 let reply = try JSONSerialization.data(withJSONObject: [
                     "choices": [["message": ["content": transcript]]]
                 ])
@@ -2080,7 +2235,9 @@ struct DictationFieldTest {
                     }
                     let decoded = try JSONDecoder().decode(TestChatReq.self, from: req.httpBody ?? Data())
                     let userMsg = decoded.messages.last?.content ?? ""
-                    let transcript = userMsg.components(separatedBy: "Transcript:\n").last ?? userMsg
+                    let afterTranscript = userMsg.components(separatedBy: "Transcript:\n").last ?? userMsg
+                    let transcript = afterTranscript
+                        .components(separatedBy: "\n\nPreferred vocabulary spelling").first ?? afterTranscript
                     let reply = try JSONSerialization.data(withJSONObject: [
                         "choices": [["message": ["content": transcript]]]
                     ])
@@ -2880,7 +3037,6 @@ final class AppSettings {
     var dictationLanguage: String?
     var dictationDestination = DictationDestination.copy
     var dictationAdaptsCapitalization = true
-    var dictationLiveInsertion = false
     var dictationPlaysSounds = true
     var dictationOtherAudioMode = DictationOtherAudioMode.lower
     var dictationConvertSpokenEmoji = true
@@ -2888,12 +3044,12 @@ final class AppSettings {
     var dictationRemoveFillerWords = false
     var dictationAutoCopyToClipboard = false
     var dictationS1Enabled = false
+    var dictationAlwaysPolish = false
     var dictationDeterministicBacktracks = true
     var dictationS1Tone = S1Tone.casual
     var dictationS1Structure = S1Structure.prose
     var dictationS1Context = S1Context.general
     var dictationS1IdleRelease = DictationIdleRelease.tenMinutes
-    var dictationPasteMode = DictationPasteMode.allAtOnce
     var dictationLivePreviewEnabled = false
     var dictationTranscriptionProvider = DictationTranscriptionProvider.local
     var dictationCloudSpeechProvider = DictationCloudSpeechProvider.groq
@@ -2967,6 +3123,17 @@ final class DictationCapture {
     var stopCount = 0
     var lastAutoStopSilenceSeconds: TimeInterval = 0
     var simulatedSamples: [Float]?
+    private var shouldHoldNextStop = false
+    private(set) var isAwaitingStop = false
+    private var stopGate: CheckedContinuation<Void, Never>?
+
+    func holdNextStop() { shouldHoldNextStop = true }
+    func releaseHeldStop() {
+        let gate = stopGate
+        stopGate = nil
+        isAwaitingStop = false
+        gate?.resume()
+    }
 
     init() { Self.latest = self }
     nonisolated static func warmDeviceDiscovery() {}
@@ -2994,6 +3161,13 @@ final class DictationCapture {
         return (upper, Array(snapshotSamples[lower..<upper]))
     }
     func stop() async -> [Float] {
+        if shouldHoldNextStop {
+            shouldHoldNextStop = false
+            isAwaitingStop = true
+            await withCheckedContinuation { continuation in
+                stopGate = continuation
+            }
+        }
         isRecording = false
         stopCount += 1
         let out = simulatedSamples ?? [Float](repeating: 0, count: 1_600)
@@ -3085,7 +3259,13 @@ final class DictationPanelController {
     var onClose: (() -> Void)?
     var fallbackToken: UUID?
     var isVisible = false
+    var resizeCallCount = 0
     init() { Self.latest = self }
+    func resizeForCurrentState(animated: Bool = true, immediate: Bool = true) {
+        _ = animated
+        _ = immediate
+        resizeCallCount += 1
+    }
     func show(
         position: DictationPillPosition = .bottomCenter,
         compact: Bool = false,

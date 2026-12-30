@@ -199,6 +199,53 @@ enum DictationVADChunker {
         return merged
     }
 
+    /// Returns one outer-edge-trimmed span across all detected speech (equivalent to
+    /// `maxSpeechDuration = .infinity`) so pauses never split sentences or reset the decoder.
+    static func outerTrimSpan(
+        from rawSpans: [SpeechSpan],
+        totalSamples: Int,
+        minimumSpeechSamples: Int = 4_800,
+        leadingGuardSamples: Int = 2_400,
+        trailingGuardSamples: Int = 2_400,
+        hasUsableEnergy: (Int, Int) -> Bool
+    ) -> SpeechSpan? {
+        guard totalSamples > 0, !rawSpans.isEmpty else { return nil }
+        let clamped = rawSpans.compactMap { span -> SpeechSpan? in
+            let start = max(0, min(totalSamples, span.startSample))
+            let end = max(0, min(totalSamples, span.endSample))
+            return end > start ? SpeechSpan(startSample: start, endSample: end) : nil
+        }.sorted { lhs, rhs in
+            lhs.startSample == rhs.startSample ? lhs.endSample < rhs.endSample : lhs.startSample < rhs.startSample
+        }
+        guard !clamped.isEmpty else { return nil }
+
+        // Sum non-overlapping speech length so overlapping raw spans cannot inflate duration.
+        var mergedStart = clamped[0].startSample
+        var mergedEnd = clamped[0].endSample
+        var totalSpeechSamples = 0
+        for span in clamped.dropFirst() {
+            if span.startSample <= mergedEnd {
+                mergedEnd = max(mergedEnd, span.endSample)
+            } else {
+                totalSpeechSamples += mergedEnd - mergedStart
+                mergedStart = span.startSample
+                mergedEnd = span.endSample
+            }
+        }
+        totalSpeechSamples += mergedEnd - mergedStart
+        guard totalSpeechSamples >= minimumSpeechSamples else { return nil }
+
+        var start = clamped[0].startSample
+        var end = mergedEnd
+        if start > leadingGuardSamples, hasUsableEnergy(0, start) {
+            start = 0
+        }
+        if totalSamples - end > trailingGuardSamples, hasUsableEnergy(end, totalSamples) {
+            end = totalSamples
+        }
+        return SpeechSpan(startSample: start, endSample: end)
+    }
+
     /// Fallback fast RMS energy VAD for tests or when Silero VAD weights aren't installed yet.
     static func energySpeechSpans(
         samples: [Float],

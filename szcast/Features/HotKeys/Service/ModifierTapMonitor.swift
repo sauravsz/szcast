@@ -20,11 +20,17 @@ private func modifierTapEventTapCallback(
     }
     let isFlagsChanged = type == .flagsChanged
     let flagsRaw = event.flags.rawValue
+    let eventTimestamp = event.timestamp
     let keyCode =
         type == .keyDown || isFlagsChanged
         ? Int(event.getIntegerValueField(.keyboardEventKeycode)) : -1
     MainActor.assumeIsolated {
-        monitor.process(isFlagsChanged: isFlagsChanged, flagsRaw: flagsRaw, keyCode: keyCode)
+        monitor.process(
+            isFlagsChanged: isFlagsChanged,
+            flagsRaw: flagsRaw,
+            keyCode: keyCode,
+            timestamp: eventTimestamp
+        )
     }
     return Unmanaged.passUnretained(event)
 }
@@ -133,10 +139,10 @@ final class ModifierTapMonitor: HealthCheckable {
 
     // MARK: - Detection
 
-    fileprivate func process(isFlagsChanged: Bool, flagsRaw: UInt64, keyCode: Int) {
+    fileprivate func process(isFlagsChanged: Bool, flagsRaw: UInt64, keyCode: Int, timestamp: UInt64) {
         guard !isPaused else { return }
-        // `systemUptime` is monotonic, so a wall-clock adjustment can't turn a tap into a hold.
-        let now = ProcessInfo.processInfo.systemUptime
+        // Convert CGEvent.timestamp (monotonic ns) to systemUptime seconds so queue jitter never skews holds.
+        let now = ModifierEventClock.uptime(forEventTimestamp: timestamp)
         let input: DoubleTapDetector.Input
         // Reconcile Globe state from live hardware flags so a missed keyUp never wedges Fn push-to-talk.
         let flags = CGEventFlags(rawValue: flagsRaw)
@@ -184,7 +190,7 @@ final class ModifierTapMonitor: HealthCheckable {
             }
 
             if let event = modifierDetector.handle(effectiveHeld, at: now) {
-                handleModifier(event)
+                handleModifier(event, at: now)
             }
             let effectiveModifiers = effectiveHeld.compactMap(\.modifier)
             input = .modifiers(
@@ -216,7 +222,7 @@ final class ModifierTapMonitor: HealthCheckable {
         onTrigger?(.doubleTap(modifier))
     }
 
-    private func handleModifier(_ event: ModifierKeyDetector.Event) {
+    private func handleModifier(_ event: ModifierKeyDetector.Event, at now: TimeInterval) {
         switch event {
         case .pressed(let key):
             if let holdKey, key == holdKey {
@@ -225,7 +231,7 @@ final class ModifierTapMonitor: HealthCheckable {
                 pendingHold = nil
                 cancelPendingSingle()
                 holding = true
-                holdStartedAt = ProcessInfo.processInfo.systemUptime
+                holdStartedAt = now
                 onHoldPressed?()
             } else if let secondaryHoldKey, key == secondaryHoldKey {
                 pendingHold?.cancel()

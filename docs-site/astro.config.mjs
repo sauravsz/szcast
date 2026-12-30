@@ -1,0 +1,90 @@
+import { defineConfig } from 'astro/config';
+import starlight from '@astrojs/starlight';
+import starlightLlmsTxt from 'starlight-llms-txt';
+
+export default defineConfig({
+  site: 'https://szcast-docs.vercel.app',
+  output: 'static',
+  integrations: [
+    starlight({
+      title: 'szcast Docs',
+      description: 'User manual for szcast, a free native macOS launcher with local dictation and Raycast extensions.',
+      logo: {
+        src: './src/assets/icon.png',
+        alt: 'szcast app icon',
+      },
+      favicon: '/favicon.png',
+      social: [
+        {
+          icon: 'github',
+          label: 'GitHub',
+          href: 'https://github.com/sauravsz/szcast',
+        },
+      ],
+      head: [
+        {
+          tag: 'meta',
+          attrs: {
+            property: 'og:image',
+            content: 'https://szcast-docs.vercel.app/og-card.jpg',
+          },
+        },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'apple-touch-icon',
+            href: '/apple-touch-icon.png',
+          },
+        },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'preconnect',
+            href: 'https://fonts.googleapis.com',
+          },
+        },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'preconnect',
+            href: 'https://fonts.gstatic.com',
+            crossorigin: '',
+          },
+        },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'stylesheet',
+            href: 'https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap',
+          },
+        },
+      ],
+      customCss: ['./src/styles/custom.css'],
+      plugins: [
+        starlightLlmsTxt({
+          projectName: 'szcast',
+          description:
+            'User documentation for szcast, an open-source native macOS launcher with offline dictation, notes, clipboard history, window layouts, and Raycast extension support.',
+        }),
+      ],
+      sidebar: [
+        {
+          label: 'Start Here',
+          items: [
+            { label: 'Overview', slug: 'index' },
+            { label: 'Install & First Launch', slug: 'getting-started/install' },
+            { label: 'Keyboard Shortcuts', slug: 'getting-started/shortcuts' },
+          ],
+        },
+        {
+          label: 'Privacy & Reference',
+          items: [
+            { label: 'Privacy & Usage Count', slug: 'privacy' },
+            { label: 'Settings Map (34 Tabs)', slug: 'reference/settings-map' },
+            { label: 'Changelog & Releases', slug: 'reference/changelog' },
+          ],
+        },
+      ],
+    }),
+  ],
+});

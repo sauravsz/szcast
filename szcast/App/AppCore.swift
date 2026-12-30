@@ -515,10 +515,9 @@ final class AppCore {
     }()
     @ObservationIgnored private var browserLinkBridge: BrowserLinkBridge?
     @ObservationIgnored private(set) lazy var autofillCoordinator = AutofillCoordinator(core: self)
-    @ObservationIgnored private(set) lazy var usageCounter = UsageCounter { [weak self] in
+    @ObservationIgnored private(set) lazy var usageCounter = UsageCounter(settings: settings) { [weak self] in
         let msg = String(
-            localized:
-                "Daily usage count is on to count active Macs anonymously. No logins, links, or command names are sent."
+            localized: "Daily usage count is on. Turn it off in Settings → General."
         )
         self?.showMessage(msg, tone: .neutral)
     }

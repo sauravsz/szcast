@@ -27,11 +27,11 @@ Press **⌘ Space** to open apps, find files, paste clipboard history, or check 
 ## Privacy
 
 - **Autofill (⌘⇧L):** Requires Accessibility access and never submits forms. If a login has a one-time code, szcast copies it locally, skips clipboard history, and clears it after 30 seconds or on quit.
-- **Daily usage count:** Always on — since we don’t track users, this is our only metric to see how many Macs actually use szcast, counting daily and all-time totals without activity details.
+- **Daily usage count:** On by default to count active Macs anonymously (random ID + app version, once per active day, no activity details). Turn it off anytime in **Settings → General → Share daily usage count**.
 
 ## Quick Install
 
-Requires **macOS 26 or later**.
+Requires **Apple silicon (arm64)** and **macOS 26 or later**. Currently distributed as a **self-signed technical beta** (not notarized — no Apple Developer ID).
 
 1. Download the `.dmg` from the [latest release](https://github.com/sauravsz/szcast/releases/latest) and drag **szcast** to **Applications**.
 2. First launch is self-signed — follow [Apple’s steps to open it](https://support.apple.com/en-us/102445) if prompted.

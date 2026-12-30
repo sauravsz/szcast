@@ -368,6 +368,7 @@ final class DictationModelStore {
             var allWords = [TranscriptWord]()
             var allSegments = [TranscriptSegment]()
             var texts = [String]()
+            var totalTimings: DictationStageTimings?
             var retriedCrashedWorker = false
 
             for range in ranges {
@@ -400,6 +401,8 @@ final class DictationModelStore {
                         retriedCrashedWorker = true
                         Self.logger.warning("Dictation worker failed mid-chunk; respawning for one retry")
                         await release()
+                        try Task.checkCancellation()
+                        guard !isTerminated, removing != model else { throw CancellationError() }
                         worker = try getOrMakeWorker()
                     }
                 }
@@ -408,9 +411,20 @@ final class DictationModelStore {
                 let cleanPart = resolvedPart.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !cleanPart.isEmpty { texts.append(cleanPart) }
                 Self.appendShifted(resolvedPart, offset: offset, words: &allWords, segments: &allSegments)
+                if let partTimings = resolvedPart.timings {
+                    if var accumulated = totalTimings {
+                        accumulated.vadMs += partTimings.vadMs
+                        accumulated.asrMs += partTimings.asrMs
+                        accumulated.diarizationMs += partTimings.diarizationMs
+                        accumulated.totalMs += partTimings.totalMs
+                        totalTimings = accumulated
+                    } else {
+                        totalTimings = partTimings
+                    }
+                }
             }
             let fullText = texts.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-            return TimedTranscript(text: fullText, words: allWords, segments: allSegments)
+            return TimedTranscript(text: fullText, words: allWords, segments: allSegments, timings: totalTimings)
         } catch {
             await release()
             throw error
@@ -610,12 +624,16 @@ final class DictationModelStore {
                 }
                 let worker = try self.getOrMakeWorker()
                 if self.loadedModel != model {
+                    let vadDir = self.removingSupport == .sileroVAD
+                        ? nil : self.supportDirectoryIfInstalled(.sileroVAD)
                     let request = DictationWire.Request(
                         id: UUID(),
                         model: model,
                         directory: self.directory(for: model),
                         sampleCount: 0,
                         language: nil,
+                        useVAD: vadDir != nil,
+                        vadDirectory: vadDir,
                         prewarmOnly: true
                     )
                     _ = try await worker.transcribeTimed([], request: request) { [weak self] in

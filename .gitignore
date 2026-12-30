@@ -89,3 +89,6 @@ Index.md
 
 # Local development plan docs
 docs/development-plan/
+
+# Astro Starlight generated cache
+docs-site/.astro/

@@ -15,15 +15,38 @@ final class DictationCoordinator {
         let totalMs: Double
         let wordCount: Int
         let modelID: String
+        var releaseGraceMs: Double = 0
+        var stopCaptureMs: Double = 0
+        var specWaitMs: Double = 0
+        var ctxWaitMs: Double = 0
+        var s1BootMs: Double = 0
+        var s1CacheN: Int?
+        var s1PromptN: Int?
+        var s1DecodeMs: Double?
+        var s1Tokens: Int?
+        var s1Rejected: Bool = false
+        var bookkeepingMs: Double = 0
+        var pasteMs: Double = 0
 
         var rtf: Double {
             audioSeconds > 0 ? (totalMs / 1000.0) / audioSeconds : 0
         }
 
         var summaryLine: String {
-            String(
-                format: "Audio %.2fs · Prep %.0fms · VAD %.0fms · ASR %.0fms · Format %.0fms · Total %.0fms · %.2fx RTF",
-                audioSeconds, preprocessMs, vadMs, asrMs, formatAndPolishMs, totalMs, rtf
+            let s1Cache = s1CacheN.map(String.init) ?? "-"
+            let s1Prompt = s1PromptN.map(String.init) ?? "-"
+            let s1Decode = s1DecodeMs.map { String(format: "%.0fms", $0) } ?? "-"
+            let s1Tok = s1Tokens.map(String.init) ?? "-"
+            let fmt =
+                "Audio %.2fs · Grace %.0fms · Stop %.0fms · Spec %.0fms · DSP %.0fms "
+                + "· VAD %.0fms · ASR %.0fms · Ctx %.0fms · Format %.0fms · S1Boot %.0fms "
+                + "· S1Cache %@ · S1Prompt %@ · S1Decode %@ · S1Tok %@ · S1Rej %d "
+                + "· Book %.0fms · Paste %.0fms · Total %.0fms · %.2fx RTF"
+            return String(
+                format: fmt,
+                audioSeconds, releaseGraceMs, stopCaptureMs, specWaitMs, preprocessMs, vadMs, asrMs,
+                ctxWaitMs, formatAndPolishMs, s1BootMs, s1Cache, s1Prompt, s1Decode, s1Tok,
+                s1Rejected ? 1 : 0, bookkeepingMs, pasteMs, totalMs, rtf
             )
         }
     }
@@ -144,7 +167,7 @@ final class DictationCoordinator {
     private(set) var lastDeliveryWasDirectAX = false
     private(set) var isHandsFreeLocked = false
     private(set) var commandModeSelectedText: String?
-    @ObservationIgnored private var lastPressTime: Date = .distantPast
+    @ObservationIgnored private var lastPressUptime: TimeInterval?
     private let capture = DictationCapture()
     private let audioDucker: DictationAudioDucker
     private let cues = DictationCueRunner()
@@ -166,6 +189,7 @@ final class DictationCoordinator {
     @ObservationIgnored private var isAddingSelectedWord = false
     @ObservationIgnored private var cueTask: Task<Void, Never>?
     @ObservationIgnored private var releaseGraceTask: Task<Void, Never>?
+    @ObservationIgnored private var releaseGraceStartedAt: ContinuousClock.Instant?
     @ObservationIgnored private var autoLearnTask: Task<Void, Never>?
     @ObservationIgnored private var historyTranscriptionTask: Task<Void, Never>?
     @ObservationIgnored private var screenContextTask: Task<DictationScreenContext, Never>?
@@ -184,6 +208,8 @@ final class DictationCoordinator {
     @ObservationIgnored nonisolated private let deepgramForwarder = Mutex<StreamForwardState?>(nil)
     @ObservationIgnored private var pendingStartCue: UUID?
     @ObservationIgnored private var activeTranscriptionSamples: [Float] = []
+    @ObservationIgnored private var awaitingCancelledStopToken: UUID?
+    @ObservationIgnored private var rescuedCancelledStopSamples: (token: UUID, samples: [Float])?
     @ObservationIgnored private var finishWhenStarted = false
     @ObservationIgnored private var rawModeSession = false
     @ObservationIgnored private var target: InjectionTarget?
@@ -242,7 +268,9 @@ final class DictationCoordinator {
         capture.onLimit = { [weak self] in self?.accept() }
         capture.onAutoStopSilence = { [weak self] in self?.accept() }
         capture.onSilenceWarning = { [weak self] silent in
-            self?.panel.state.isMicSilent = silent
+            guard let self else { return }
+            panel.state.isMicSilent = silent
+            panel.resizeForCurrentState()
         }
         capture.onClippingWarning = { clipping in
             if clipping {
@@ -250,7 +278,9 @@ final class DictationCoordinator {
             }
         }
         capture.onClamshellWarning = { [weak self] muffled in
-            self?.panel.state.isClamshellMuffled = muffled
+            guard let self else { return }
+            panel.state.isClamshellMuffled = muffled
+            panel.resizeForCurrentState()
         }
         capture.onSamples = Self.makeSampleHandler(
             coordinator: self, livePreview: livePreviewCoordinator
@@ -454,6 +484,7 @@ final class DictationCoordinator {
         {
             isHandsFreeLocked = false
             panel.state.isLockedHandsFree = false
+            panel.resizeForCurrentState()
             finishWhenStarted = false
             finish()
         }
@@ -465,15 +496,17 @@ final class DictationCoordinator {
         if phase == .starting || phase == .listening {
             isHandsFreeLocked = false
             panel.state.isLockedHandsFree = false
+            panel.resizeForCurrentState()
             finishWhenStarted = false
             finish()
             return
         }
         guard phase == .idle else { return }
         guard settings.dictationDoubleTapToLock else { return }
-        lastPressTime = .distantPast
+        lastPressUptime = nil
         releaseGraceTask?.cancel()
         releaseGraceTask = nil
+        releaseGraceStartedAt = nil
         rawModeSession = false
         isHandsFreeLocked = true
         panel.state.isLockedHandsFree = true
@@ -494,9 +527,9 @@ final class DictationCoordinator {
             return
         }
 
-        let now = Date()
-        let interval = now.timeIntervalSince(lastPressTime)
-        lastPressTime = now
+        let now = ProcessInfo.processInfo.systemUptime
+        let interval = lastPressUptime.map { now - $0 } ?? .greatestFiniteMagnitude
+        lastPressUptime = now
         let wasHandsFreeLocked = isHandsFreeLocked
 
         if phase != .idle {
@@ -510,15 +543,18 @@ final class DictationCoordinator {
             {
                 releaseGraceTask?.cancel()
                 releaseGraceTask = nil
+                releaseGraceStartedAt = nil
                 isHandsFreeLocked = true
                 finishWhenStarted = false
                 panel.state.isLockedHandsFree = true
+                panel.resizeForCurrentState()
                 environment.feedback(.generic)
                 return
             }
             if wasHandsFreeLocked || settings.dictationMode == .toggle || rawMode {
                 isHandsFreeLocked = false
                 panel.state.isLockedHandsFree = false
+                panel.resizeForCurrentState()
                 finishWhenStarted = false
                 finish()
             }
@@ -557,7 +593,8 @@ final class DictationCoordinator {
             tone: settings.dictationS1Tone,
             structure: settings.dictationS1Structure,
             context: settings.dictationS1Context,
-            idleRelease: settings.dictationS1IdleRelease
+            idleRelease: settings.dictationS1IdleRelease,
+            alwaysPolish: settings.dictationAlwaysPolish
         )
     }
 
@@ -581,6 +618,7 @@ final class DictationCoordinator {
         // On 8 GB Macs, keep RAM free until hotkey-down (`begin`), avoiding premature swap pressure.
         if !Self.isLowMemoryMac,
            settings.dictationS1Enabled,
+           DictationLlamaServerManager.isModelAvailable,
            DictationPolishProvider.resolved(
                preferred: settings.dictationPolishProvider,
                groqAPIKey: effectiveGroqAPIKey,
@@ -597,6 +635,7 @@ final class DictationCoordinator {
         invalidateContextSession()
         releaseGraceTask?.cancel()
         releaseGraceTask = nil
+        releaseGraceStartedAt = nil
         autoLearnTask?.cancel()
         autoLearnTask = nil
         let sourceApp = target?.externalApp ?? environment.foreground()
@@ -641,7 +680,7 @@ final class DictationCoordinator {
         speculativeTask = nil
         speculativeCoveredSample = 0
         speculativeChunks = []
-        captureStartInstant = CFAbsoluteTimeGetCurrent()
+        captureStartInstant = ProcessInfo.processInfo.systemUptime
         self.target = target
         publishContextGate(usedOCR: false, deadline: nil)
         self.commandModeSelectedText = nil
@@ -683,6 +722,7 @@ final class DictationCoordinator {
         if let sel = wakeSnapshot.selectedText, !sel.isEmpty {
             self.commandModeSelectedText = sel
             panel.state.commandModeText = sel
+            panel.resizeForCurrentState()
         }
         if let caretRect = wakeSnapshot.caretRect {
             panel.show(
@@ -693,6 +733,7 @@ final class DictationCoordinator {
             )
         }
         if settings.dictationS1Enabled, !settings.dictationInstantInsertion,
+           DictationLlamaServerManager.isModelAvailable,
            DictationPolishProvider.resolved(
                preferred: settings.dictationPolishProvider,
                groqAPIKey: effectiveGroqAPIKey,
@@ -810,52 +851,9 @@ final class DictationCoordinator {
     }
 
     private func handlePauseBoundary(candidateEndSample: Int) {
-        guard phase == .listening,
-              isHandsFreeLocked || settings.dictationMode == .toggle || field != nil,
-              settings.dictationEnabled,
-              settings.dictationTranscriptionProvider == .local,
-              !rawModeSession,
-              commandModeSelectedText == nil,
-              speculativeTask == nil,
-              !models.transcribing,
-              candidateEndSample > speculativeCoveredSample
-        else { return }
-
-        let startSample = speculativeCoveredSample
-        guard let slice = capture.slice(from: startSample, upTo: candidateEndSample),
-              slice.endSample > startSample
-        else { return }
-
-        let resolved = resolvedLocalModelAndLanguage()
-        let model = resolved.model
-        guard models.isInstalled(model) else { return }
-        let language = resolved.language
-        let whisperMode = settings.dictationWhisperMode
-        let current = token
-        let offsetSeconds = Double(startSample) / Double(DictationWire.sampleRate)
-
-        speculativeTask = Task { [weak self] in
-            guard let self else { return }
-            defer { self.speculativeTask = nil }
-            let conditioned = await Task.detached(priority: .userInitiated) {
-                DictationAudioChunks.conditionForTranscription(slice.samples, whisperMode: whisperMode)
-            }.value
-            guard !Task.isCancelled, token == current else { return }
-            guard conditioned.count >= 1_600 else { return }
-            guard let timed = try? await models.transcribeTimed(
-                conditioned,
-                model: model,
-                language: language,
-                useVAD: false
-            ), !Task.isCancelled, token == current else { return }
-
-            let shiftedWords = timed.words.map { $0.shiftedForDictation(by: offsetSeconds) }
-            let shiftedSegments = timed.segments.map { $0.shiftedForDictation(by: offsetSeconds) }
-            guard startSample == speculativeCoveredSample else { return }
-            speculativeCoveredSample = slice.endSample
-            let clean = timed.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            speculativeChunks.append((startSample, slice.endSample, clean, shiftedWords, shiftedSegments))
-        }
+        // Local dictation stays in one contiguous buffer; ParakeetRecognizer carries decoder state
+        // across its internal 15s windows so pauses never split sentences or duplicate overlap words.
+        _ = candidateEndSample
     }
 
     /// A Bluetooth headset's output resumes up to a quarter second after the first samples.
@@ -880,6 +878,7 @@ final class DictationCoordinator {
         if phase == .listening {
             let current = token
             releaseGraceTask?.cancel()
+            releaseGraceStartedAt = ContinuousClock.now
             releaseGraceTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(220))
                 guard let self,
@@ -897,11 +896,12 @@ final class DictationCoordinator {
     func releasedSecondary() {
         guard settings.dictationMode == .pushToTalk, rawModeSession else { return }
         if isHandsFreeLocked { return }
-        guard CFAbsoluteTimeGetCurrent() - captureStartInstant > 0.28 else { return }
+        guard ProcessInfo.processInfo.systemUptime - captureStartInstant > 0.28 else { return }
         if phase == .starting { finishWhenStarted = true }
         if phase == .listening {
             let current = token
             releaseGraceTask?.cancel()
+            releaseGraceStartedAt = ContinuousClock.now
             releaseGraceTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(220))
                 guard let self,
@@ -919,6 +919,7 @@ final class DictationCoordinator {
         phase = .transcribing
         panel.state.phase = .transcribing
         panel.updatePreviewText("")
+        panel.resizeForCurrentState()
         livePreviewCoordinator.stop()
         field?.isTranscribing = true
         if settings.dictationPlaysSounds {
@@ -929,6 +930,8 @@ final class DictationCoordinator {
         }
 
         let current = token
+        let releaseGraceMs = releaseGraceStartedAt.map { Self.milliseconds(since: $0) } ?? 0
+        releaseGraceStartedAt = nil
         let resolved = resolvedLocalModelAndLanguage()
         let model = resolved.model
         let language = resolved.language
@@ -941,9 +944,17 @@ final class DictationCoordinator {
             let wallDeadline = ContinuousClock.now.advanced(
                 by: environment.contextEnvironment?.maxLookupWait ?? .milliseconds(budgetMs)
             )
+            let stopCaptureStart = ContinuousClock.now
             let rawSamples = await capture.stop()
+            let stopCaptureMs = Self.milliseconds(since: stopCaptureStart)
+            // Preserve samples if cancel() fired while capture.stop() was suspended (D-P1-04).
+            if awaitingCancelledStopToken == current {
+                rescuedCancelledStopSamples = (current, rawSamples)
+            }
             guard token == current, !Task.isCancelled else { return }
+            let specWaitStart = ContinuousClock.now
             await speculativeTask?.value
+            let specWaitMs = Self.milliseconds(since: specWaitStart)
             guard token == current, !Task.isCancelled else { return }
             speculativeTask = nil
             activeTranscriptionSamples = rawSamples
@@ -1103,7 +1114,9 @@ final class DictationCoordinator {
                 let wallAsrMs = (CFAbsoluteTimeGetCurrent() - asrStart) * 1000
                 guard token == current, !Task.isCancelled else { return }
                 let formatStart = CFAbsoluteTimeGetCurrent()
+                var polishMetrics = DictationS1Polisher.PolishMetrics()
                 let transcript = DictationInsertionContext.stripControlCharacters(timed.text)
+                let ctxWaitStart = ContinuousClock.now
                 let resolvedScreenContext = await resolvedScreenContextForCurrentSession(
                     until: deadline, wallDeadline: wallDeadline)
                 guard token == current, !Task.isCancelled else { return }
@@ -1113,6 +1126,7 @@ final class DictationCoordinator {
                     deadline: deadline,
                     wallDeadline: wallDeadline
                 )
+                let ctxWaitMs = Self.milliseconds(since: ctxWaitStart)
                 guard token == current, !Task.isCancelled else { return }
                 let screenSafeForIngest = settings.dictationEnabled && !rawModeSession
                     && !environment.isSecureInput() && !isFocusedFieldSecure(in: target)
@@ -1136,7 +1150,8 @@ final class DictationCoordinator {
                             && transformStore.transform(with: settings.dictationActiveTransformID) != nil)
                         || usePolish
                 )
-                if !willRunAIPolish && settings.dictationDeterministicBacktracks {
+                // Rules-first pipeline: resolve self-repairs, repetitions, and fillers BEFORE LLM gating (D-P1-05).
+                if settings.dictationDeterministicBacktracks {
                     processed = DictationTextFormatter.resolveBacktracks(processed)
                 }
                 processed = DictationTextFormatter.collapseRepetitions(processed)
@@ -1208,7 +1223,8 @@ final class DictationCoordinator {
                     tone: settings.dictationS1Tone,
                     structure: settings.dictationS1Structure,
                     context: settings.dictationS1Context,
-                    idleRelease: settings.dictationS1IdleRelease
+                    idleRelease: settings.dictationS1IdleRelease,
+                    alwaysPolish: settings.dictationAlwaysPolish
                 )
                 if settings.dictationAutoAppRouting {
                     s1 = AppStyleRouter.resolvedS1Settings(
@@ -1326,7 +1342,7 @@ final class DictationCoordinator {
                         token: current,
                         base: aiTextCompletion
                     )
-                    processed = await TranscriptAIService.polishLongTranscript(
+                    let polishResult = await TranscriptAIService.polishLongTranscriptWithMetrics(
                         processed,
                         provider: polishProvider,
                         s1Settings: s1,
@@ -1342,9 +1358,12 @@ final class DictationCoordinator {
                         vocabularyProvider: polishVocab,
                         ollamaTransport: environment.ollamaTransport
                     )
+                    processed = polishResult.text
+                    polishMetrics = polishResult.metrics
                     guard token == current, !Task.isCancelled else { return }
                     // Resolve any leftover explicit restart cues if AI Polish skipped or couldn't run.
-                    if DictationTextFormatter.hasExplicitBacktrackCue(processed) {
+                    if settings.dictationDeterministicBacktracks,
+                       DictationTextFormatter.hasExplicitBacktrackCue(processed) {
                         processed = DictationTextFormatter.resolveBacktracks(processed)
                     }
                     // Reapply user vocabulary after normalization.
@@ -1498,7 +1517,7 @@ final class DictationCoordinator {
                 let totalMs = (CFAbsoluteTimeGetCurrent() - acceptStart) * 1000
                 let audioSeconds = Double(rawSamples.count) / Double(DictationWire.sampleRate)
                 let wordCount = text.split { $0.isWhitespace || $0.isNewline }.count
-                let telemetry = StageTelemetry(
+                var telemetry = StageTelemetry(
                     audioSeconds: audioSeconds,
                     preprocessMs: prepMs,
                     vadMs: timed.timings?.vadMs ?? 0,
@@ -1506,20 +1525,19 @@ final class DictationCoordinator {
                     formatAndPolishMs: formatMs,
                     totalMs: totalMs,
                     wordCount: wordCount,
-                    modelID: model.rawValue
+                    modelID: model.rawValue,
+                    releaseGraceMs: releaseGraceMs,
+                    stopCaptureMs: stopCaptureMs,
+                    specWaitMs: specWaitMs,
+                    ctxWaitMs: ctxWaitMs,
+                    s1BootMs: polishMetrics.bootMs,
+                    s1CacheN: polishMetrics.cacheN,
+                    s1PromptN: polishMetrics.promptN,
+                    s1DecodeMs: polishMetrics.decodeMs,
+                    s1Tokens: polishMetrics.tokens,
+                    s1Rejected: polishMetrics.rejected
                 )
                 lastStageTelemetry = telemetry
-                Self.logger.notice(
-                    """
-                    Dictation telemetry: audio=\(audioSeconds, format: .fixed(precision: 2))s \
-                    prep=\(prepMs, format: .fixed(precision: 1))ms \
-                    vad=\(telemetry.vadMs, format: .fixed(precision: 1))ms \
-                    asr=\(telemetry.asrMs, format: .fixed(precision: 1))ms \
-                    format=\(formatMs, format: .fixed(precision: 1))ms \
-                    total=\(totalMs, format: .fixed(precision: 1))ms \
-                    words=\(wordCount) model=\(model.rawValue, privacy: .public)
-                    """
-                )
 
                 let savedRecordID = historyStore.addAsync(
                     text: text, rawText: transcript, duration: audioSeconds,
@@ -1538,24 +1556,39 @@ final class DictationCoordinator {
                     createdAt: Date()
                 )
 
-                if settings.dictationEnabled, settings.dictationMacWordRepoEnabled,
-                   !sensitiveContext, !rawModeSession, !environment.isSecureInput() {
-                    let screenAllowed = settings.dictationScreenContextEnabled
-                        && (!resolvedScreenContext.usedOCR || settings.dictationScreenOCREnabled)
-                    wordRepository.recordDictationOutcome(
-                        transcript: transcript,
-                        finalText: text,
-                        screenContext: screenAllowed ? resolvedScreenContext : nil,
-                        appBundleID: contextBundleID
-                    )
-                    if let sourceProvider = macVocabularySourceProvider {
-                        wordRepository.refreshIfNeeded(minimumInterval: 300, sourceProvider: sourceProvider)
+                // Defer synchronous word-repository sort/index rebuild until after delivery starts (D-P2-04).
+                let shouldRecordWords = settings.dictationEnabled && settings.dictationMacWordRepoEnabled
+                    && !sensitiveContext && !rawModeSession && !environment.isSecureInput()
+                let deferredScreenAllowed = settings.dictationScreenContextEnabled
+                    && (!resolvedScreenContext.usedOCR || settings.dictationScreenOCREnabled)
+                let deferredScreenContext = deferredScreenAllowed ? resolvedScreenContext : nil
+                let deferredSourceProvider = macVocabularySourceProvider
+                defer {
+                    if shouldRecordWords {
+                        Task { @MainActor [weak self] in
+                            guard let self else { return }
+                            self.wordRepository.recordDictationOutcome(
+                                transcript: transcript,
+                                finalText: text,
+                                screenContext: deferredScreenContext,
+                                appBundleID: contextBundleID
+                            )
+                            if let deferredSourceProvider {
+                                self.wordRepository.refreshIfNeeded(
+                                    minimumInterval: 300,
+                                    sourceProvider: deferredSourceProvider
+                                )
+                            }
+                        }
                     }
                 }
 
                 environment.feedback(.levelChange)
 
                 Self.logStage("before delivery bookkeeping", since: bookkeepingStart)
+                let bookkeepingMs = Self.milliseconds(since: bookkeepingStart)
+                telemetry.bookkeepingMs = bookkeepingMs
+                lastStageTelemetry = telemetry
                 let deliveryStart = ContinuousClock.now
                 if destination.pastes {
                     let app = target?.externalApp ?? environment.foreground()
@@ -1572,6 +1605,11 @@ final class DictationCoordinator {
                             onDelivered: { [weak self] in
                                 guard let self, token == current else { return }
                                 Self.logStage("editor callback", since: deliveryStart)
+                                finalizeTelemetry(
+                                    token: current,
+                                    bookkeepingMs: bookkeepingMs,
+                                    pasteMs: Self.milliseconds(since: deliveryStart)
+                                )
                                 if field == nil, destination.copies || settings.dictationAutoCopyToClipboard {
                                     Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                                 }
@@ -1579,12 +1617,22 @@ final class DictationCoordinator {
                             },
                             onFailed: { [weak self] in
                                 guard let self, token == current else { return }
+                                finalizeTelemetry(
+                                    token: current,
+                                    bookkeepingMs: bookkeepingMs,
+                                    pasteMs: Self.milliseconds(since: deliveryStart)
+                                )
                                 reset(cancelTranscription: false)
                                 showMessage(String(localized: "Couldn't paste dictation into this app"), .danger)
                             })
                     } else if environment.isSecureInput() {
                         lastDeliveryWasDirectAX = false
                         Paster.copyConcealedText(text)
+                        finalizeTelemetry(
+                            token: current,
+                            bookkeepingMs: bookkeepingMs,
+                            pasteMs: Self.milliseconds(since: deliveryStart)
+                        )
                         presentFallbackCard(
                             text: text,
                             subtitle: String(localized: "Secure input active — copied to clipboard"),
@@ -1596,6 +1644,11 @@ final class DictationCoordinator {
                     } else if !Permissions.isAccessibilityTrusted() {
                         lastDeliveryWasDirectAX = false
                         Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
+                        finalizeTelemetry(
+                            token: current,
+                            bookkeepingMs: bookkeepingMs,
+                            pasteMs: Self.milliseconds(since: deliveryStart)
+                        )
                         presentFallbackCard(
                             text: text,
                             subtitle: String(localized: "Copied — Enable Accessibility to auto-paste"),
@@ -1619,11 +1672,21 @@ final class DictationCoordinator {
                         switch insertion {
                         case .secure:
                             lastDeliveryWasDirectAX = false
+                            finalizeTelemetry(
+                                token: current,
+                                bookkeepingMs: bookkeepingMs,
+                                pasteMs: Self.milliseconds(since: deliveryStart)
+                            )
                             reset(cancelTranscription: false)
                             showMessage(String(localized: "Dictation is paused inside password fields"), .neutral)
                         case .uncertain:
                             Self.logStage("unconfirmed insertion", since: deliveryStart)
                             lastDeliveryWasDirectAX = false
+                            finalizeTelemetry(
+                                token: current,
+                                bookkeepingMs: bookkeepingMs,
+                                pasteMs: Self.milliseconds(since: deliveryStart)
+                            )
                             presentFallbackCard(
                                 text: text,
                                 subtitle: String(localized: "Check before pasting again"),
@@ -1633,6 +1696,11 @@ final class DictationCoordinator {
                         case .inserted:
                             Self.logStage("direct insertion", since: deliveryStart)
                             lastDeliveryWasDirectAX = true
+                            finalizeTelemetry(
+                                token: current,
+                                bookkeepingMs: bookkeepingMs,
+                                pasteMs: Self.milliseconds(since: deliveryStart)
+                            )
                             if destination.copies || settings.dictationAutoCopyToClipboard {
                                 Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                             }
@@ -1678,6 +1746,11 @@ final class DictationCoordinator {
                             ) { [weak self] outcome in
                                 guard let self, token == current else { return }
                                 Self.logStage("paste callback", since: pasteStart)
+                                finalizeTelemetry(
+                                    token: current,
+                                    bookkeepingMs: bookkeepingMs,
+                                    pasteMs: Self.milliseconds(since: pasteStart)
+                                )
                                 switch outcome {
                                 case .pasted:
                                     // Paster already made the persistent copy before posting the keystroke.
@@ -1713,6 +1786,11 @@ final class DictationCoordinator {
                     lastDeliveryWasDirectAX = false
                     Paster.copyPlainText(text, plainTextOnly: plainTextOnly)
                     Self.logStage("copy only", since: deliveryStart)
+                    finalizeTelemetry(
+                        token: current,
+                        bookkeepingMs: bookkeepingMs,
+                        pasteMs: Self.milliseconds(since: deliveryStart)
+                    )
                     panel.showSuccessAndClose()
                     reset(cancelTranscription: false, keepPanel: true)
                 }
@@ -1867,10 +1945,13 @@ final class DictationCoordinator {
         invalidateContextSession()
         releaseGraceTask?.cancel()
         releaseGraceTask = nil
+        releaseGraceStartedAt = nil
         autoLearnTask?.cancel()
         autoLearnTask = nil
         let pendingStart = startTask
         let pendingTranscription = transcriptionTask
+        let cancelledSessionToken = token
+        awaitingCancelledStopToken = cancelledSessionToken
         let retainCancelled = settings.dictationRetainCancelled
         let capturedSnapshot = phase == .listening ? capture.snapshot() : []
         let inFlightSamples = activeTranscriptionSamples
@@ -1887,8 +1968,19 @@ final class DictationCoordinator {
             guard let self else { return }
             await pendingStart?.value
             await pendingTranscription?.value
-            let stoppedSamples = inFlightSamples.isEmpty ? await capture.stop() : []
-            let samplesToKeep = [stoppedSamples, capturedSnapshot, inFlightSamples]
+            let rescuedFromAccept = rescuedCancelledStopSamples?.token == cancelledSessionToken
+                ? rescuedCancelledStopSamples?.samples ?? []
+                : []
+            if rescuedCancelledStopSamples?.token == cancelledSessionToken {
+                rescuedCancelledStopSamples = nil
+            }
+            if awaitingCancelledStopToken == cancelledSessionToken {
+                awaitingCancelledStopToken = nil
+            }
+            let stoppedSamples = (inFlightSamples.isEmpty && rescuedFromAccept.isEmpty)
+                ? await capture.stop()
+                : []
+            let samplesToKeep = [stoppedSamples, capturedSnapshot, inFlightSamples, rescuedFromAccept]
                 .max(by: { $0.count < $1.count }) ?? []
             // Always rescue long interrupted sessions (>= 2.5s) or any session when retainCancelled is enabled.
             let shouldRescueAudio = (retainCancelled && samplesToKeep.count >= 8_000)
@@ -1996,6 +2088,7 @@ final class DictationCoordinator {
         invalidateContextSession()
         enableTask?.cancel()
         releaseGraceTask?.cancel()
+        releaseGraceStartedAt = nil
         autoLearnTask?.cancel()
         screenContextTask?.cancel()
         speculativeTask?.cancel()
@@ -2011,11 +2104,51 @@ final class DictationCoordinator {
         voiceProfileStore.prepareForTermination()
     }
 
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Double {
+        let elapsed = start.duration(to: ContinuousClock.now)
+        return Double(elapsed.components.seconds) * 1_000.0 + Double(elapsed.components.attoseconds) / 1e15
+    }
+
+    private func finalizeTelemetry(token expected: UUID, bookkeepingMs: Double, pasteMs: Double) {
+        guard token == expected, var telemetry = lastStageTelemetry else { return }
+        telemetry.bookkeepingMs = bookkeepingMs
+        telemetry.pasteMs = pasteMs
+        lastStageTelemetry = telemetry
+        let s1Cache = telemetry.s1CacheN.map(String.init) ?? "-"
+        let s1Prompt = telemetry.s1PromptN.map(String.init) ?? "-"
+        let s1Decode = telemetry.s1DecodeMs.map { String(format: "%.1f", $0) } ?? "-"
+        let s1Tokens = telemetry.s1Tokens.map(String.init) ?? "-"
+        Self.logger.notice(
+            """
+            Dictation telemetry: audio=\(telemetry.audioSeconds, format: .fixed(precision: 2))s \
+            releaseGrace=\(telemetry.releaseGraceMs, format: .fixed(precision: 1))ms \
+            stopCapture=\(telemetry.stopCaptureMs, format: .fixed(precision: 1))ms \
+            specWait=\(telemetry.specWaitMs, format: .fixed(precision: 1))ms \
+            dsp=\(telemetry.preprocessMs, format: .fixed(precision: 1))ms \
+            vad=\(telemetry.vadMs, format: .fixed(precision: 1))ms \
+            asr=\(telemetry.asrMs, format: .fixed(precision: 1))ms \
+            ctxWait=\(telemetry.ctxWaitMs, format: .fixed(precision: 1))ms \
+            format=\(telemetry.formatAndPolishMs, format: .fixed(precision: 1))ms \
+            s1Boot=\(telemetry.s1BootMs, format: .fixed(precision: 1))ms \
+            s1CacheN=\(s1Cache, privacy: .public) \
+            s1PromptN=\(s1Prompt, privacy: .public) \
+            s1Decode=\(s1Decode, privacy: .public)ms \
+            s1Tokens=\(s1Tokens, privacy: .public) \
+            s1Rejected=\(telemetry.s1Rejected ? 1 : 0) \
+            bookkeeping=\(telemetry.bookkeepingMs, format: .fixed(precision: 1))ms \
+            paste=\(telemetry.pasteMs, format: .fixed(precision: 1))ms \
+            total=\(telemetry.totalMs, format: .fixed(precision: 1))ms \
+            words=\(telemetry.wordCount) model=\(telemetry.modelID, privacy: .public)
+            """
+        )
+    }
+
     private func reset(cancelTranscription: Bool = true, keepPanel: Bool = false) {
         invalidateContextSession()
         token = UUID()
         releaseGraceTask?.cancel()
         releaseGraceTask = nil
+        releaseGraceStartedAt = nil
         screenContextTask?.cancel()
         screenContextTask = nil
         activeScreenContext = .empty
@@ -2928,7 +3061,8 @@ final class DictationCoordinator {
                     tone: settings.dictationS1Tone,
                     structure: settings.dictationS1Structure,
                     context: settings.dictationS1Context,
-                    idleRelease: settings.dictationS1IdleRelease
+                    idleRelease: settings.dictationS1IdleRelease,
+                    alwaysPolish: settings.dictationAlwaysPolish
                 )
                 let ollamaConfig = effectiveOllamaConfig
                 let groqKey = effectiveGroqAPIKey
@@ -2977,7 +3111,8 @@ final class DictationCoordinator {
                     ollamaTransport: environment.ollamaTransport
                 )
                 guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
-                if DictationTextFormatter.hasExplicitBacktrackCue(processed) {
+                if settings.dictationDeterministicBacktracks,
+                   DictationTextFormatter.hasExplicitBacktrackCue(processed) {
                     processed = DictationTextFormatter.resolveBacktracks(processed)
                 }
                 processed = dictionaryStore.applyDictionaryAndPacks(processed)

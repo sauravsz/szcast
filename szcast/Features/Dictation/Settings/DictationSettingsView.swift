@@ -213,7 +213,7 @@ struct DictationSettingsView: View {
             if case .row(_, let title) = request?.target {
                 switch title {
                 case "Input device", "Media during dictation",
-                    "Enable AI Polish (S1-mini)", "Cleanup model", "Cleanup reasoning effort":
+                    "Cleanup mode", "Enable AI Polish (S1-mini)", "Cleanup model", "Cleanup reasoning effort":
                     selectedSection = .general
                 case "Audio archive retention":
                     selectedSection = .history
@@ -429,18 +429,29 @@ struct DictationSettingsView: View {
 
     @ViewBuilder
     private func generalCleanupCard(settings: AppSettings) -> some View {
-        @Bindable var bSettings = settings
-
-        DashboardSettingsCard(anchor: .dictationOutput, title: "AI Polish (S1-mini)") {
-            DashboardLabeledRow {
-                SettingsRowTitle(.dictationOutput, "Enable AI Polish (S1-mini)")
-                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                    .foregroundStyle(DashboardPalette.ink)
-            } control: {
-                Toggle("", isOn: $bSettings.dictationS1Enabled)
+        DashboardSettingsCard(anchor: .dictationOutput, title: "Cleanup & AI Polish") {
+            let modeBinding = Binding<DictationCleanupMode>(
+                get: { settings.dictationCleanupMode },
+                set: { settings.dictationCleanupMode = $0 }
+            )
+            VStack(alignment: .leading, spacing: 6) {
+                DashboardLabeledRow {
+                    SettingsRowTitle(.dictationOutput, "Cleanup mode")
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                } control: {
+                    Picker("", selection: modeBinding) {
+                        ForEach(DictationCleanupMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
                     .labelsHidden()
-                    .toggleStyle(.switch)
-                    .tint(DashboardPalette.switchTint)
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 340)
+                }
+                Text(settings.dictationCleanupMode.summary)
+                    .dashboardFont(size: 12)
+                    .foregroundStyle(DashboardPalette.muted)
             }
 
             if settings.dictationS1Enabled {
@@ -458,6 +469,45 @@ struct DictationSettingsView: View {
                             .foregroundStyle(DashboardPalette.ink)
                     }
                 )
+
+                if settings.dictationPolishProvider == .localS1,
+                   !coordinator.s1Downloader.isInstalled(settings.dictationLocalTextModel) {
+                    let targetModel = settings.dictationLocalTextModel
+                    DashboardDivider()
+                    if case .downloading(let progress, let statusText) = coordinator.s1Downloader.status {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                ProgressView(value: progress > 0 ? progress : nil)
+                                    .tint(DashboardPalette.rausch)
+                                Text(statusText)
+                                    .dashboardFont(size: 11.5)
+                                    .foregroundStyle(DashboardPalette.muted)
+                            }
+                            Button("Cancel") {
+                                coordinator.s1Downloader.cancelDownload()
+                            }
+                            .buttonStyle(.brandSecondary(compact: true))
+                        }
+                    } else {
+                        let sizeMB = Int((Double(targetModel.expectedBytes) / 1_048_576.0).rounded())
+                        HStack(spacing: 10) {
+                            Text(
+                                "\(targetModel.title) is not downloaded yet (\(sizeMB) MB). "
+                                    + "Dictation uses Fast rules until installed."
+                            )
+                                .dashboardFont(size: 12)
+                                .foregroundStyle(DashboardPalette.muted)
+                            Spacer()
+                            Button {
+                                coordinator.s1Downloader.download(targetModel)
+                            } label: {
+                                Label("Download \(targetModel.title)", systemImage: "icloud.and.arrow.down")
+                            }
+                            .buttonStyle(.brandSecondary(compact: true))
+                            .disabled(coordinator.s1Downloader.isDownloading)
+                        }
+                    }
+                }
 
                 HStack {
                     Spacer()

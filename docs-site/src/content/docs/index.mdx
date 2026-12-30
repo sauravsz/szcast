@@ -1,0 +1,42 @@
+---
+title: szcast Documentation
+description: Free, open-source native macOS launcher with local dictation and Raycast extensions.
+template: splash
+hero:
+  tagline: A free, native Mac launcher with offline dictation, notes, clipboard history, window layouts, and Raycast extension support. Built for Apple silicon on macOS 26 or later.
+  image:
+    file: ../../assets/icon.png
+    alt: szcast app icon
+  actions:
+    - text: Install szcast
+      link: /getting-started/install/
+      icon: right-arrow
+    - text: Privacy & Usage Count
+      link: /privacy/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="Install & First Launch" icon="rocket">
+    Download the self-signed Apple silicon beta, clear macOS Gatekeeper once, and grant only the permissions you use.
+    [Read setup guide](/getting-started/install/)
+  </Card>
+  <Card title="Keyboard Shortcuts" icon="laptop">
+    Default hotkeys for the launcher, dictation, clipboard history, AI chat, screen capture, and Settings navigation.
+    [View shortcuts](/getting-started/shortcuts/)
+  </Card>
+  <Card title="Privacy & Usage Count" icon="approve-check">
+    What stays on your Mac, the exact two-field daily usage ping, and how to turn it off in Settings.
+    [Read privacy policy](/privacy/)
+  </Card>
+  <Card title="Settings Map" icon="list-format">
+    Every section of Settings with its `szcast://settings/` deep link so you can jump straight to any option.
+    [Browse all 34 tabs](/reference/settings-map/)
+  </Card>
+</CardGrid>
+
+:::note
+These docs are actively expanding. Full feature guides for dictation, notes, workflows, extensions, and Mac tools are queued right after the dictation reliability update lands.
+:::

@@ -1,5 +1,19 @@
 import Foundation
 
+enum ModifierEventClock {
+    /// Converts a `CGEvent.timestamp` (monotonic nanoseconds since boot) to `systemUptime` seconds,
+    /// falling back cleanly when a synthetic event omits a timestamp or uses another clock epoch.
+    static func uptime(
+        forEventTimestamp timestamp: UInt64,
+        fallback: TimeInterval = ProcessInfo.processInfo.systemUptime
+    ) -> TimeInterval {
+        guard timestamp > 0 else { return fallback }
+        let seconds = TimeInterval(timestamp) / 1_000_000_000.0
+        guard abs(seconds - fallback) <= 60.0 else { return fallback }
+        return seconds
+    }
+}
+
 struct ModifierKeyDetector: Sendable {
     enum Event: Equatable {
         case pressed(ModifierKey)

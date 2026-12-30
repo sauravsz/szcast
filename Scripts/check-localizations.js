@@ -12,7 +12,7 @@ const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.join(__dirname, "..");
-const CATALOGS = ["Szcast/Resources/Localizable.xcstrings", "Szcast/Resources/InfoPlist.xcstrings"];
+const CATALOGS = ["szcast/Resources/Localizable.xcstrings", "szcast/Resources/InfoPlist.xcstrings"];
 
 // CLDR cardinal categories each language must spell out.
 const LANGUAGES = {

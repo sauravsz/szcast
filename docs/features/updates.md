@@ -6,29 +6,21 @@ and no appcast: the release feed the website already reads is the feed the app r
 
 ## Invariants
 
-- **szcast installs its own updates, and Homebrew stays out of the way.** Every cask declares
-  `auto_updates true`, which is Homebrew's own flag for an app that manages its own version. `brew
-update && brew upgrade` therefore skips szcast entirely — it is never reported outdated, never
-  re-downloaded, and a self-updated copy is never trashed or rolled back. `brew install`, `brew
-uninstall` and `brew list` keep working unchanged.
+- **Local self-signed arm64 fork (no Homebrew Cask, no Developer ID).** This fork does not publish a Homebrew cask or buy an Apple Developer ID. Upstream Homebrew/Intel notes below are retained only as historical updater behavior. Users install the arm64 DMG directly from approved releases.
 - **The archive is a zip, never the DMG.** A zip expands with `ditto`; a DMG would have to be mounted,
   which means a volume, a Spotlight handle and a detach that can fail. A release published without a
   zip is not installable and is not offered.
-- **The zip is chosen by architecture.** A stable release carries a thin arm64 zip and a
-  `-Universal-` one. Intel takes the universal zip and is offered _nothing_ if it is missing, since a
-  thin build would install and then refuse to launch; Apple silicon prefers the thin zip and falls
-  back to universal.
+- **The zip is chosen by architecture (arm64-only in this fork).** Local builds ship arm64 only (Apple silicon, macOS 26+). No universal or Intel zips are produced in this fork.
 - **A downloaded update is never quarantined.** macOS sets that flag for sandboxed downloaders and
   for apps that opt in with `LSFileQuarantineEnabled`, and szcast is neither. `Quarantine` checks
   anyway, and an app that still carries the flag is refused rather than installed.
 - **Two independent trust roots, either of which may change alone.** A downloaded bundle is trusted
   when its seal passes strict validation, nested helpers included, _and_ either its zip carries a
-  valid Ed25519 signature from the release key in `SzcastUpdatePublicKey` and the bundle is
-  Developer ID signed by any team, or it satisfies the running copy's own designated requirement.
-  Nothing is pinned: a new Apple team still updates through the key, and a new key through an
-  unchanged identity. Changing both in one release strands everyone. `notarized` is deliberately not
-  checked — it resolves the ticket through `syspolicyd` or the network, so an offline Mac would
-  refuse a bundle the signature already proves is ours.
+  valid Ed25519 signature from the release key in `SzcastUpdatePublicKey` (and passes Developer ID
+  when present), or it satisfies the running copy's own designated requirement. Local fork builds are
+  self-signed (`szcast Self-Signed`) without a Developer ID or notarization. Nothing is pinned: a new
+  key rotates through an unchanged identity. `notarized` is deliberately not checked — it resolves the
+  ticket through `syspolicyd` or the network, so an offline Mac would refuse a valid bundle.
 - **A build only ever updates within its own channel.** The channels are separate bundle ids installed
   side by side; crossing would mean installing a different app. `com.sauravsz.szcast.dev` never updates
   at all, and does not advertise the command.
@@ -39,7 +31,7 @@ uninstall` and `brew list` keep working unchanged.
 - **Only the exact bytes verified are installed.** Any process can write to Caches while the update
   waits, so the swap re-runs the trust check and requires the code-directory hash recorded at
   verification. It also skips the swap when the installed app is no longer the version running, so
-  a `brew upgrade` made meanwhile is never rolled back.
+  a manual DMG replace made meanwhile is never rolled back.
 - **Relaunching goes through `NSApp.terminate`, never `exit`.** That is what flushes a pending note
   draft and hands back the Hyper Key's HID-level caps remap, which outlives the process.
   Relaunch schedules termination through the main run loop, outside any Swift task or dispatch
@@ -144,19 +136,17 @@ One route, whatever the install came from:
 A successful install records its version as `installedVersion`. The first launch running that
 version takes it and shows an "Updated to szcast <version>" HUD, whether it came from Relaunch or a
 later quit and reopen. A launch of an older version shows that the update could not be installed,
-since the swap at quit has no window to report in. A newer version only clears it, so a brew or DMG
+since the swap at quit has no window to report in. A newer version only clears it, so a manual DMG
 install never reports.
 
 Nothing here touches `~/Library/Preferences`, `~/Library/Caches` or `Application Support`, so no
-setting, clipboard entry, note or snippet is affected by an update, by `brew upgrade`, or by both.
+setting, clipboard entry, note or snippet is affected by an update or DMG reinstall.
 
 ## Releasing into it
 
-`.github/workflows/release.yml` publishes two assets from one build: the DMG people download by hand
-and the cask installs, and `szcast-<version>.zip` for the updater. A stable run adds a
-`szcast-Universal-<version>` pair from its `universal` job, uploaded second so the thin zip stays
-first in the asset list — builds predating architecture-aware selection take whichever comes first.
-The zip is made with
+This fork builds and signs arm64 DMGs locally (`Scripts/build-dmg.sh`). `.github/workflows/release.yml`
+is upstream CI infrastructure and is not active without Developer ID / notarization secrets. The zip
+is made with
 
 ```sh
 ditto -c -k --keepParent --sequesterRsrc "$APP" "dist/$ZIP_FILE"
@@ -165,11 +155,7 @@ ditto -c -k --keepParent --sequesterRsrc "$APP" "dist/$ZIP_FILE"
 which is the only zip that leaves the code signature verifiable — plain `zip` drops symlinks and
 breaks the seal, and the signature check above would then reject every update.
 
-The body it publishes is composed by `Scripts/release-notes.sh`: GitHub's generated changelog first,
-then `<!-- szcast:install -->`, then the install text. The app does not read the body. Anything a
+The body format used by `Scripts/release-notes.sh` keeps GitHub's generated changelog first,
+then `<!-- szcast:install -->`, then the DMG install text. The app does not read the body. Anything a
 release wants the website's changelog to show has to go above that marker — see
 [release.md](../release.md#release-notes).
-
-**Every cask must declare `auto_updates true`**, in homebrew/cask and in the tap. Without it Homebrew
-compares its Caskroom receipt against the cask version, sees a self-updated app as outdated forever,
-and re-installs over it on the next `brew upgrade`.

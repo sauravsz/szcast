@@ -3,7 +3,12 @@ import UniformTypeIdentifiers
 
 extension DictationCoordinator {
     typealias SpeculativeChunk = (
-        startSample: Int, endSample: Int, text: String, words: [TranscriptWord], segments: [TranscriptSegment]
+        startSample: Int,
+        endSample: Int,
+        text: String,
+        words: [TranscriptWord],
+        segments: [TranscriptSegment],
+        timings: DictationStageTimings?
     )
 
     static func hasContinuousCoverage(_ chunks: [SpeculativeChunk], through end: Int, sampleCount: Int) -> Bool {
@@ -22,14 +27,42 @@ extension DictationCoordinator {
         var combinedTexts = chunks.map(\.text).filter { !$0.isEmpty }
         var combinedWords = chunks.flatMap(\.words)
         var combinedSegments = chunks.flatMap(\.segments)
+        var totalTimings: DictationStageTimings?
+        for chunkTimings in chunks.compactMap(\.timings) {
+            if var acc = totalTimings {
+                acc.vadMs += chunkTimings.vadMs
+                acc.asrMs += chunkTimings.asrMs
+                acc.diarizationMs += chunkTimings.diarizationMs
+                acc.totalMs += chunkTimings.totalMs
+                totalTimings = acc
+            } else {
+                totalTimings = chunkTimings
+            }
+        }
         if let tail {
             let cleanTail = tail.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if !cleanTail.isEmpty { combinedTexts.append(cleanTail) }
             let offset = Double(coveredOffset) / Double(DictationWire.sampleRate)
             combinedWords.append(contentsOf: tail.words.map { $0.shiftedForDictation(by: offset) })
             combinedSegments.append(contentsOf: tail.segments.map { $0.shiftedForDictation(by: offset) })
+            if let tailTimings = tail.timings {
+                if var acc = totalTimings {
+                    acc.vadMs += tailTimings.vadMs
+                    acc.asrMs += tailTimings.asrMs
+                    acc.diarizationMs += tailTimings.diarizationMs
+                    acc.totalMs += tailTimings.totalMs
+                    totalTimings = acc
+                } else {
+                    totalTimings = tailTimings
+                }
+            }
         }
-        return TimedTranscript(text: combinedTexts.joined(separator: " "), words: combinedWords, segments: combinedSegments)
+        return TimedTranscript(
+            text: combinedTexts.joined(separator: " "),
+            words: combinedWords,
+            segments: combinedSegments,
+            timings: totalTimings
+        )
     }
 
     func diagnosticBundle(settings: AppSettings, model: DictationModel) -> String {
@@ -56,17 +89,30 @@ extension DictationCoordinator {
                 "accessibilityTrusted": Permissions.isAccessibilityTrusted()
             ],
             "lastTelemetry": lastStageTelemetry.map { t in
-                [
+                var fields: [String: Any] = [
                     "audioSeconds": t.audioSeconds,
+                    "releaseGraceMs": t.releaseGraceMs,
+                    "stopCaptureMs": t.stopCaptureMs,
+                    "specWaitMs": t.specWaitMs,
                     "preprocessMs": t.preprocessMs,
                     "vadMs": t.vadMs,
                     "asrMs": t.asrMs,
+                    "ctxWaitMs": t.ctxWaitMs,
                     "formatAndPolishMs": t.formatAndPolishMs,
+                    "s1BootMs": t.s1BootMs,
+                    "s1Rejected": t.s1Rejected,
+                    "bookkeepingMs": t.bookkeepingMs,
+                    "pasteMs": t.pasteMs,
                     "totalMs": t.totalMs,
                     "rtf": t.rtf,
                     "wordCount": t.wordCount,
                     "modelID": t.modelID
-                ] as [String: Any]
+                ]
+                fields["s1CacheN"] = t.s1CacheN ?? NSNull()
+                fields["s1PromptN"] = t.s1PromptN ?? NSNull()
+                fields["s1DecodeMs"] = t.s1DecodeMs ?? NSNull()
+                fields["s1Tokens"] = t.s1Tokens ?? NSNull()
+                return fields
             } ?? NSNull()
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]),
@@ -114,7 +160,7 @@ extension DictationCoordinator {
     func prepareFileTranscript(_ transcript: String, settings: AppSettings) -> String {
         var processed = transcript
         processed = DictationTextFormatter.stripHallucinations(processed)
-        if !settings.dictationS1Enabled && settings.dictationDeterministicBacktracks {
+        if settings.dictationDeterministicBacktracks {
             processed = DictationTextFormatter.resolveBacktracks(processed)
         }
         processed = DictationTextFormatter.collapseRepetitions(processed)

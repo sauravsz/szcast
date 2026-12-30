@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 @main
 struct DictationVADDiarizationTest {
@@ -16,6 +17,70 @@ struct DictationVADDiarizationTest {
             spans[1].startSample > 50_000
         else {
             fatalError("VAD spans unexpected: \(spans)")
+        }
+
+        // 1b. Outer-edge trim keeps 2s/4s/8s pauses unsplit and rescues soft leading/trailing tails.
+        for pauseSeconds in [2, 4, 8] {
+            let pauseSamples = pauseSeconds * 16_000
+            let total = 16_000 + 32_000 + pauseSamples + 32_000 + 16_000
+            let first = DictationVADChunker.SpeechSpan(startSample: 16_000, endSample: 48_000)
+            let second = DictationVADChunker.SpeechSpan(
+                startSample: 48_000 + pauseSamples,
+                endSample: 48_000 + pauseSamples + 32_000
+            )
+            let trimmed = DictationVADChunker.outerTrimSpan(
+                from: [first, second],
+                totalSamples: total,
+                hasUsableEnergy: { _, _ in false }
+            )
+            guard trimmed == DictationVADChunker.SpeechSpan(
+                startSample: first.startSample,
+                endSample: second.endSample
+            ) else {
+                fatalError("Outer trim split or shifted \(pauseSeconds)s pause: \(String(describing: trimmed))")
+            }
+        }
+        let rescuedBoth = DictationVADChunker.outerTrimSpan(
+            from: [DictationVADChunker.SpeechSpan(startSample: 8_000, endSample: 24_000)],
+            totalSamples: 40_000,
+            hasUsableEnergy: { lower, upper in
+                (lower == 0 && upper == 8_000) || (lower == 24_000 && upper == 40_000)
+            }
+        )
+        guard rescuedBoth == DictationVADChunker.SpeechSpan(startSample: 0, endSample: 40_000) else {
+            fatalError("Outer trim failed symmetric leading/trailing rescue: \(String(describing: rescuedBoth))")
+        }
+        let rescuedTrailingOnly = DictationVADChunker.outerTrimSpan(
+            from: [DictationVADChunker.SpeechSpan(startSample: 8_000, endSample: 24_000)],
+            totalSamples: 36_000,
+            hasUsableEnergy: { lower, upper in lower == 24_000 && upper == 36_000 }
+        )
+        guard rescuedTrailingOnly == DictationVADChunker.SpeechSpan(startSample: 8_000, endSample: 36_000) else {
+            fatalError("Outer trim failed trailing-only soft-tail rescue: \(String(describing: rescuedTrailingOnly))")
+        }
+        let tooShortOverlap = DictationVADChunker.outerTrimSpan(
+            from: [
+                DictationVADChunker.SpeechSpan(startSample: 1_000, endSample: 4_000),
+                DictationVADChunker.SpeechSpan(startSample: 1_500, endSample: 4_500)
+            ],
+            totalSamples: 16_000,
+            hasUsableEnergy: { _, _ in false }
+        )
+        guard tooShortOverlap == nil else {
+            fatalError("Overlapping short spans double-counted speech duration: \(String(describing: tooShortOverlap))")
+        }
+        let sourceRoot = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        let runnerURL = sourceRoot.appendingPathComponent("szcast/Features/Dictation/Helper/DictationInferenceRunner.swift")
+        let runnerSource = (try? String(contentsOf: runnerURL, encoding: .utf8)) ?? ""
+        guard runnerSource.contains("DictationVADChunker.outerTrimSpan"),
+            !runnerSource.contains("coalesced")
+        else {
+            fatalError("DictationInferenceRunner must use single outerTrimSpan without pause coalescing splits")
+        }
+        let coordURL = sourceRoot.appendingPathComponent("szcast/Features/Dictation/Service/DictationCoordinator.swift")
+        let coordSource = (try? String(contentsOf: coordURL, encoding: .utf8)) ?? ""
+        guard !coordSource.contains("capture.slice(") else {
+            fatalError("DictationCoordinator must not call capture.slice( during local dictation")
         }
 
         // 2. Validate AHC Speaker Clustering (Auto & pinned N).
@@ -54,6 +119,131 @@ struct DictationVADDiarizationTest {
         }
         guard deadlineNil == nil, TranscriptAIService.usableAppleContextWindow(reported: 0) == 4_096 else {
             fatalError("Apple deadline or context window fallback failed")
+        }
+
+        // 2b. D-P1-01: S1 polisher uses 1 attempt (0 restarts), stop tokens, tight max_tokens, and hard timeout.
+        let testEndpoint = URL(string: "http://127.0.0.1:59999")!
+        let lengthCalls = Mutex(0)
+        let capturedMaxTokens = Mutex<Int?>(nil)
+        let capturedStops = Mutex<[String]?>(nil)
+        let truncatingPolisher = DictationS1Polisher(transport: { req in
+            lengthCalls.withLock { $0 += 1 }
+            if let body = req.httpBody,
+               let obj = try? JSONSerialization.jsonObject(with: body) as? [String: Any] {
+                capturedMaxTokens.withLock { $0 = obj["max_tokens"] as? Int }
+                capturedStops.withLock { $0 = obj["stop"] as? [String] }
+            }
+            let payload = try JSONSerialization.data(withJSONObject: [
+                "choices": [[
+                    "message": ["content": "partial output"],
+                    "finish_reason": "length"
+                ]]
+            ])
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (payload, resp)
+        })
+        let truncOut = await truncatingPolisher.polishCheckedWithMetrics(
+            "one two three four five six seven eight nine ten",
+            settings: .default,
+            endpointURL: testEndpoint,
+            timeoutSeconds: 0.5
+        )
+        guard truncOut.text == nil,
+            truncOut.metrics.rejected,
+            lengthCalls.withLock({ $0 }) == 1,
+            capturedMaxTokens.withLock({ $0 }) == 40,
+            capturedStops.withLock({ $0 }) == DictationS1Polisher.stopTokens
+        else {
+            fatalError("Truncated S1 response did not fail cleanly in 1 attempt: \(truncOut)")
+        }
+
+        let hangingCalls = Mutex(0)
+        let hangingPolisher = DictationS1Polisher(transport: { req in
+            hangingCalls.withLock { $0 += 1 }
+            try await Task.sleep(for: .seconds(5))
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(), resp)
+        })
+        let hangStart = ContinuousClock.now
+        let hangOut = await hangingPolisher.polishCheckedWithMetrics(
+            "Wait no, send it to Sarah instead",
+            settings: .default,
+            endpointURL: testEndpoint,
+            timeoutSeconds: 0.25
+        )
+        let hangElapsed = hangStart.duration(to: .now)
+        guard hangOut.text == nil,
+            hangingCalls.withLock({ $0 }) == 1,
+            hangElapsed < .milliseconds(1_200)
+        else {
+            fatalError("Hanging S1 request did not honor hard timeout: \(hangElapsed), calls=\(hangingCalls.withLock { $0 })")
+        }
+
+        let overCapCalls = Mutex(0)
+        let overCapPolisher = DictationS1Polisher(transport: { req in
+            overCapCalls.withLock { $0 += 1 }
+            let resp = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(), resp)
+        })
+        let longInput = (1...160).map { "word\($0)" }.joined(separator: " ")
+        let overCapOut = await overCapPolisher.polishCheckedWithMetrics(
+            longInput,
+            settings: .default,
+            endpointURL: testEndpoint,
+            timeoutSeconds: 0.5
+        )
+        guard overCapOut.text == nil, overCapCalls.withLock({ $0 }) == 0 else {
+            fatalError("Over-150-word transcript must skip S1 without hitting server")
+        }
+
+        let longLocalSettings = DictationS1Settings(
+            enabled: true, tone: .semiFormal, structure: .prose, context: .general, alwaysPolish: true
+        )
+        let longLocalResult = await TranscriptAIService.polishLongTranscriptWithMetrics(
+            longInput,
+            provider: .localS1,
+            s1Settings: longLocalSettings,
+            vocabularyTerms: [],
+            groqAPIKey: "",
+            groqModel: "openai/gpt-oss-120b",
+            polisher: overCapPolisher,
+            groq: GroqPolishService()
+        )
+        guard longLocalResult.text == longInput, overCapCalls.withLock({ $0 }) == 0 else {
+            fatalError("TranscriptAIService must return rules-cleaned text for >150w localS1 without calling server")
+        }
+
+        // Verify DictationLlamaServerManager does not silently download GGUF in startDaemon and enables ngram-mod.
+        let mgrSource = (try? String(
+            contentsOf: sourceRoot.appendingPathComponent("szcast/Features/Dictation/Service/DictationLlamaServerManager.swift"),
+            encoding: .utf8
+        )) ?? ""
+        guard !mgrSource.contains("await Self.ensureModelDownloaded()"),
+            mgrSource.contains("\"--spec-type\", \"ngram-mod\"")
+        else {
+            fatalError("DictationLlamaServerManager must drop silent download and enable --spec-type ngram-mod for S1-mini")
+        }
+
+        // DICT-4 source guards: VAD prewarm, Paster fast path (no discarded Antigravity AX read), .never idle persistence.
+        let helperSource = (try? String(
+            contentsOf: sourceRoot.appendingPathComponent("szcast/Features/Dictation/Helper/DictationHelper.swift"),
+            encoding: .utf8
+        )) ?? ""
+        let pasterSource = (try? String(
+            contentsOf: sourceRoot.appendingPathComponent("szcast/Features/Clipboard/Service/Paster.swift"),
+            encoding: .utf8
+        )) ?? ""
+        let appSettingsSource = (try? String(
+            contentsOf: sourceRoot.appendingPathComponent("szcast/Features/Settings/AppSettings.swift"),
+            encoding: .utf8
+        )) ?? ""
+        guard helperSource.contains("warmupIfNeeded(useVAD:"),
+            !pasterSource.contains("readTextLandingSignature"),
+            !appSettingsSource.contains("storedASRIdle == .never"),
+            !appSettingsSource.contains("storedS1Idle == .never"),
+            !appSettingsSource.contains("dictationLiveInsertion")
+        else {
+            fatalError("DICT-4 guard failed: check VAD prewarm, Paster witness read, .never idle, or dictationLiveInsertion")
         }
 
         // 3. Validate Support models metadata invariants.

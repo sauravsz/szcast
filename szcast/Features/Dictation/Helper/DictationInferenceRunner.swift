@@ -46,8 +46,13 @@ final class DictationInferenceSession {
         loadedModelDir = directory
     }
 
-    func warmupIfNeeded() {
+    func warmupIfNeeded(useVAD: Bool = false, vadDirectory: URL? = nil) {
         recognizer?.warmupIfNeeded()
+        // Prewarm Silero VAD alongside the ASR helper so the first >1.5s clip avoids lazy Core ML load (D-P2-05).
+        if useVAD, let vadDirectory, vadDirectory.isFileURL, loadedVADDir != vadDirectory || vad == nil {
+            vad = try? SileroVADProcessor(directory: vadDirectory)
+            loadedVADDir = vadDirectory
+        }
     }
 
     func transcribe(
@@ -146,26 +151,16 @@ final class DictationInferenceSession {
             rawSpans = DictationVADChunker.energySpeechSpans(samples: samples)
         }
         guard !rawSpans.isEmpty else { return [] }
-        // Merge spans closer than 2.5s so pauses do not fragment opening or trailing context.
-        var coalesced = [rawSpans[0]]
-        for span in rawSpans.dropFirst() {
-            if span.startSample - coalesced[coalesced.count - 1].endSample <= 40_000 {
-                coalesced[coalesced.count - 1].endSample = max(
-                    coalesced[coalesced.count - 1].endSample, span.endSample)
-            } else {
-                coalesced.append(span)
+        // Trim outer silence edges only so mid-sentence pauses never split utterances or reset the decoder.
+        guard let trimmed = DictationVADChunker.outerTrimSpan(
+            from: rawSpans,
+            totalSamples: samples.count,
+            hasUsableEnergy: { lower, upper in
+                DictationAudioChunks.hasUsableSpeechEnergy(Array(samples[lower..<upper]))
             }
-        }
-        // Retain leading audio whenever usable speech exists before the first detected VAD span.
-        if coalesced[0].startSample > 2_400,
-           DictationAudioChunks.hasUsableSpeechEnergy(Array(samples[0..<coalesced[0].startSample]))
-        {
-            coalesced[0].startSample = 0
-        }
-        let totalSpeechSamples = coalesced.reduce(0) { $0 + ($1.endSample - $1.startSample) }
-        if totalSpeechSamples < 4_800 {
+        ) else {
             return []
         }
-        return coalesced
+        return [trimmed]
     }
 }

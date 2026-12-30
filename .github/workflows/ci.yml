@@ -1,0 +1,120 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Static & Usage Checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Usage counter Node tests
+        run: npm run test:usage
+      - name: Settings search catalog check
+        run: node Scripts/check-settings-search.js
+      - name: Localization catalog check
+        run: node Scripts/check-localizations.js
+      - name: Migration immutability check
+        run: ./Scripts/check-migrations.sh
+      - name: Pure model layer import ratchet
+        run: |
+          # Pre-existing exceptions tracked for later cleanup:
+          # DefaultHotKeys.swift, SnippetTemplateEngine.swift
+          hits="$(grep -rlnE 'import (AppKit|SwiftUI|Cocoa)' szcast/Features/*/Model/ \
+            | grep -vE 'szcast/Features/(HotKeys/Model/DefaultHotKeys|Snippets/Model/SnippetTemplateEngine)\.swift$' || true)"
+          if [ -n "$hits" ]; then
+            echo "New pure Model file imports AppKit/SwiftUI/Cocoa:" >&2
+            echo "$hits" >&2
+            exit 1
+          fi
+
+  macos:
+    name: Lint & Core Swift Harnesses
+    runs-on: macos-26
+    env:
+      SZCAST_TEST_JOBS: "4"
+      SZCAST_TEST_TIMEOUT: "300"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Select Xcode 27
+        run: |
+          XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_27(\.[0-9]+)*\.app' | sort -V | tail -n1)"
+          if [ -z "$XCODE_PATH" ]; then
+            echo "Xcode 27 not found on runner" >&2
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Install SwiftLint if missing
+        run: command -v swiftlint >/dev/null || brew install swiftlint
+      - name: Run lint script
+        run: ./Scripts/lint.sh
+      - name: Run core non-redacted Swift test harnesses
+        run: |
+          for test in \
+            usage-day-test \
+            settings-backup-test \
+            settings-file-test \
+            launcher-settings-file-test \
+            backup-archive-test \
+            updates-test \
+            update-check-test \
+            settings-history-test \
+            dictation-worker-test \
+            dictation-inference-test \
+            dictation-vad-diarization-test \
+            calc-test \
+            url-sanitizer-test \
+            scopes-test \
+            deeplink-test \
+            file-search-test \
+            file-index-test \
+            ranking-test \
+            favorites-test \
+            favorite-slot-target-test \
+            window-command-test \
+            window-layout-test \
+            window-room-test \
+            window-file-test \
+            clipboard-test \
+            paste-sequence-test \
+            snippets-test \
+            quicklink-test \
+            notes-test \
+            apple-shortcut-test \
+            ext-install-policy-test \
+            ext-store-test \
+            ext-refresh-test \
+            ext-version-test \
+            ext-metadata-test \
+            autofill-policy-test \
+            autofill-clipboard-test \
+            eye-break-test \
+            focus-timer-test \
+            language-test \
+            localized-resource-test \
+            apple-intelligence-test \
+            text-diff-test \
+            syntax-highlight-test; do
+            ./Scripts/run-tests.sh "$test"
+          done
+      - name: Debug compile check (unsigned)
+        run: xcodebuild build -project szcast.xcodeproj -scheme Szcast -configuration Debug CODE_SIGNING_ALLOWED=NO -quiet

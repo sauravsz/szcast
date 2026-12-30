@@ -91,10 +91,21 @@ struct DictationWorkerTest {
             fatalError("Cancelled transcription launched a helper")
         }
         for model in [DictationModel.redux, .redux, .ultra] {
-            let text = try await store.transcribeTimed([0], model: model).text
-            guard text == model.rawValue, store.loadedModel == model, !store.transcribing else {
+            let timed = try await store.transcribeTimed([0], model: model)
+            guard timed.text == model.rawValue, store.loadedModel == model, !store.transcribing else {
                 fatalError("Model store failed to finish a request")
             }
+            guard let timings = timed.timings, timings.vadMs == 12.5, timings.asrMs == 34.0,
+                  timings.diarizationMs == 5.0, timings.totalMs == 51.5 else {
+                fatalError("DictationModelStore.transcribeTimed dropped DictationStageTimings (D-P2-01)")
+            }
+        }
+        let multiSamples = [Float](repeating: 0, count: DictationWire.maximumSamples + 16_000)
+        let multiTimed = try await store.transcribeTimed(multiSamples, model: .ultra)
+        guard let multiTimings = multiTimed.timings,
+              multiTimings.vadMs == 25.0, multiTimings.asrMs == 68.0,
+              multiTimings.diarizationMs == 10.0, multiTimings.totalMs == 103.0 else {
+            fatalError("DictationModelStore.transcribeTimed failed to sum multi-chunk timings (D-P2-01)")
         }
         guard readiness.workers == 2 else { fatalError("Worker reuse or model-switch cleanup failed") }
         store.prewarm(.redux)
@@ -659,7 +670,9 @@ struct DictationWorkerTest {
             try DictationWire.write(
                 DictationWire.Response(
                     id: request.id, status: .result,
-                    text: request.model.rawValue), to: .standardOutput)
+                    text: request.model.rawValue,
+                    timings: DictationStageTimings(vadMs: 12.5, asrMs: 34.0, diarizationMs: 5.0, totalMs: 51.5)),
+                to: .standardOutput)
         }
     }
 }

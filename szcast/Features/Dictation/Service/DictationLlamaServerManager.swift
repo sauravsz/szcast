@@ -56,9 +56,7 @@ final class DictationLlamaServerManager {
         }
         Task { [weak self] in
             guard let self else { return }
-            if !Self.isModelAvailable {
-                _ = await Self.ensureModelDownloaded()
-            }
+            // Never silently download ~462 MB on launch or hotkey-down (D-P2-03).
             guard Self.isModelAvailable, Self.isBinaryAvailable else { return }
             _ = try? await self.ensureRunning(idleRelease: resolvedRelease)
             self.prewarm(idleRelease: resolvedRelease, settings: settings)
@@ -328,7 +326,7 @@ final class DictationLlamaServerManager {
         let threadCount = String(max(2, min(6, ProcessInfo.processInfo.activeProcessorCount / 2)))
         let p = Process()
         p.executableURL = binaryURL
-        p.arguments = [
+        var args = [
             "-m", modelURL.path,
             "--host", "127.0.0.1",
             "--port", String(port),
@@ -346,6 +344,10 @@ final class DictationLlamaServerManager {
             "--jinja",
             "--chat-template-kwargs", "{\"enable_thinking\":false}"
         ]
+        if DictationS1Polisher.isS1Mini(targetModel.rawValue) {
+            args.append(contentsOf: ["--spec-type", "ngram-mod"])
+        }
+        p.arguments = args
 
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice

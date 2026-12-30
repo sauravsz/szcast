@@ -176,6 +176,7 @@ struct SettingsFileTest {
         let text = #"{"bogus": {}, "general": {"usageCountEnabled": false, "nope": 1, "showInMenuBar": false}, "notes": 3}"#
         let parsed = try? SettingsFileFormat.parse(Data(text.utf8))
         check("a known key reads", parsed?.values[.showInMenuBar] == false)
+        check("usageCountEnabled reads", parsed?.values[.usageCountEnabled] == false)
         check(
             "unknown sections and keys, and a section that is no object, are each reported",
             parsed?.issues == [
@@ -417,6 +418,12 @@ struct SettingsFileTest {
         check("clampedDouble zero falls back when requirePositive", StoredDefaults.clampedDouble(forKey: "zero", in: defaults, range: 0.25...60, fallback: 1.0, requirePositive: true) == 1.0)
         check("clampedDouble parses string", StoredDefaults.clampedDouble(forKey: "strNum", in: defaults, range: 0.25...60, fallback: 1.0) == 12.5)
         check("clampedInt clamps Int.max", StoredDefaults.clampedInt(forKey: "intMax", in: defaults, range: 0...64, fallback: 0) == 64)
+        let retiredJSON = Data(#"{"dictation":{"liveInsertion":false}}"#.utf8)
+        let retiredParsed = try? SettingsFileFormat.parse(retiredJSON)
+        check(
+            "retired dictation.liveInsertion key is silently ignored on upgrade",
+            retiredParsed?.issues.isEmpty == true
+        )
         check("clampedInt clamps negative", StoredDefaults.clampedInt(forKey: "neg", in: defaults, range: 0...64, fallback: 0) == 0)
 
         let dir = scratchFolder()

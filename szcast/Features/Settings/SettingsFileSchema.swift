@@ -31,6 +31,8 @@ enum SettingsFileSchema {
         case .launcherShortcut:
             return shortcuts.binding(
                 for: key, action: .togglePalette, name: String(localized: "App Launcher"))
+        case .usageCountEnabled:
+            return bind(settings, \.usageCountEnabled) { !$0 || settings.usageCountEnabled ? $0 : nil }
         case .eyeBreaksEnabled:
             return bind(settings, \.eyeBreaksEnabled)
         case .eyeBreakInterval:
@@ -128,7 +130,6 @@ enum SettingsFileSchema {
         case .dictationMicrophone: return bind(settings, \.dictationMicrophone)
         case .dictationDestination: return bind(settings, \.dictationDestination)
         case .dictationAdaptsCapitalization: return bind(settings, \.dictationAdaptsCapitalization)
-        case .dictationLiveInsertion: return bind(settings, \.dictationLiveInsertion)
         case .dictationInstantInsertion: return bind(settings, \.dictationInstantInsertion)
         case .dictationIdleRelease: return bind(settings, \.dictationIdleRelease)
         case .dictationLanguage:

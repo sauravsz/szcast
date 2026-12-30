@@ -2,6 +2,8 @@ import Accelerate
 import Foundation
 
 enum DictationAudioChunks {
+    /// Local dictation stays in one contiguous buffer up to 120s so pauses never split utterances.
+    static let contiguousLocalLimitSamples = 120 * 16_000
     /// Audio shorter than this never leaves the microphone: a round-trip costs more than it says.
     static let minimumLiveSamples = 32_000
     /// Forced flush without pause: bounds the final pass and how stale visible text gets.

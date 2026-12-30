@@ -147,6 +147,9 @@ enum SettingsSearchCatalog {
             .generalGeneral, "Show in menu bar",
             keywords: ["menubar", "status item", "icon", "hide"]),
         .init(
+            .generalGeneral, "Share daily usage count",
+            keywords: ["privacy", "analytics", "telemetry", "daily", "installation", "opt out"]),
+        .init(
             .generalGeneral, "Automatically check for updates",
             keywords: ["software", "update", "automatic", "disable", "popup"]),
         .init(
@@ -480,7 +483,7 @@ enum SettingsSearchCatalog {
         .init(.dictationOutput, "Blocked words", keywords: [
             "blocked", "ignore", "never learn", "csv", "spreadsheet", "words", "word atlas"
         ]),
-        .init(.dictationOutput, "Enable AI Polish (S1-mini)", keywords: ["s1", "polish", "clean", "normalize"]),
+        .init(.dictationOutput, "Cleanup mode", keywords: ["s1", "polish", "clean", "normalize", "fast", "smart", "rules"]),
         .init(.dictationOutput, "Cleanup model", keywords: ["cleanup", "polish", "s1-mini", "groq", "byok", "local"]),
         .init(.dictationOutput, "Screen context awareness", keywords: [
             "context", "window", "screen", "accessibility", "vocabulary", "word atlas"

@@ -87,8 +87,55 @@ SWIFT
     exit 0
 fi
 
+if [ "${1:-}" = "--e2e" ]; then
+    shift
+    if (( $# < 1 || $# > 6 )); then
+        printf 'Usage: %s --e2e AUDIO [HELPER_APP] [MODEL_DIRECTORY] [MODEL] [s1|none] [REF_TXT]\n' "${0##*/}" >&2
+        exit 2
+    fi
+    audio="$1"
+    helper=${2:-"/Applications/szcast.app/Contents/Helpers/szcast Dictation.app"}
+    models=${3:-"$HOME/Library/Caches/com.sauravsz.szcast/Dictation"}
+    model=${4:-"redux"}
+    s1_arg=${5:-"none"}
+    ref_txt=${6:-""}
+    binary=$(mktemp /tmp/szcast-dictation-e2e.XXXXXX)
+    trap 'rm -f "$binary"' EXIT
+    swiftc -O -swift-version 6 -target "$(uname -m)-apple-macos26.0" \
+        "$repo/Tests/dictation-e2e-benchmark.swift" \
+        "$repo/szcast/Platform/ProcessExit.swift" \
+        "$repo/szcast/Platform/AppPaths.swift" \
+        "$repo/szcast/Platform/Compression/Zlib.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationProvider.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationModel.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationTextModel.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationSupportModel.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationLanguage.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationAudioChunks.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationTextFormatter.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationS1Settings.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationIdleRelease.swift" \
+        "$repo/szcast/Features/Dictation/Model/OffMainModelTeardown.swift" \
+        "$repo/szcast/Features/Dictation/Model/CustomWord.swift" \
+        "$repo/szcast/Features/Dictation/Model/CustomWordsCSV.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationSnippet.swift" \
+        "$repo/szcast/Features/Dictation/Model/VocabularyPack.swift" \
+        "$repo/szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift" \
+        "$repo/szcast/Features/Dictation/Model/TimedTranscript.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationWire.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationDictionaryStore.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationWordRepository.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationS1Polisher.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationS1Downloader.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationLlamaServerManager.swift" \
+        "$repo/szcast/Features/Dictation/Service/DictationServerIdentity.swift" \
+        -o "$binary"
+    "$binary" "$audio" "$helper" "$models" "$model" "$s1_arg" "$ref_txt"
+    exit 0
+fi
+
 if (( $# < 1 || $# > 4 )); then
-    printf 'Usage: %s [--ci | AUDIO [HELPER_APP] [MODEL_DIRECTORY] [MODEL]]\n' "${0##*/}" >&2
+    printf 'Usage: %s [--ci | --synthetic | --e2e AUDIO [HELPER_APP] [MODEL_DIRECTORY] [MODEL] [s1|none] [REF_TXT] | AUDIO [HELPER_APP] [MODEL_DIRECTORY] [MODEL]]\n' "${0##*/}" >&2
     exit 2
 fi
 helper=${2:-"$repo/build/DerivedData/Build/Products/Debug/szcast Dev.app/Contents/Helpers/szcast Dev Dictation.app"}

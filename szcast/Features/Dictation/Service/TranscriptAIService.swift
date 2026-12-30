@@ -44,6 +44,11 @@ enum TranscriptAIService {
     typealias VocabularyConsentProvider = @Sendable (_ provider: DictationPolishProvider) async -> [String]
     typealias HTTPTransport = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
+    struct PolishResult: Sendable, Equatable {
+        let text: String
+        let metrics: DictationS1Polisher.PolishMetrics
+    }
+
     static func polishLongTranscript(
         _ text: String,
         provider: DictationPolishProvider,
@@ -60,16 +65,55 @@ enum TranscriptAIService {
         vocabularyProvider: VocabularyConsentProvider? = nil,
         ollamaTransport: HTTPTransport? = nil
     ) async -> String {
-        let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
+        await polishLongTranscriptWithMetrics(
+            text,
+            provider: provider,
+            s1Settings: s1Settings,
+            vocabularyTerms: vocabularyTerms,
+            groqAPIKey: groqAPIKey,
+            groqModel: groqModel,
+            ollamaModel: ollamaModel,
+            ollamaBaseURL: ollamaBaseURL,
+            polisher: polisher,
+            groq: groq,
+            aiCleanup: aiCleanup,
+            canShareVocabulary: canShareVocabulary,
+            vocabularyProvider: vocabularyProvider,
+            ollamaTransport: ollamaTransport
+        ).text
+    }
+
+    static func polishLongTranscriptWithMetrics(
+        _ text: String,
+        provider: DictationPolishProvider,
+        s1Settings: DictationS1Settings,
+        vocabularyTerms: [String] = [],
+        groqAPIKey: String,
+        groqModel: String,
+        ollamaModel: String = "",
+        ollamaBaseURL: String = "http://localhost:11434/v1",
+        polisher: DictationS1Polisher,
+        groq: GroqPolishService,
+        aiCleanup: AICleanupHandler? = nil,
+        canShareVocabulary: (@Sendable () async -> Bool)? = nil,
+        vocabularyProvider: VocabularyConsentProvider? = nil,
+        ollamaTransport: HTTPTransport? = nil
+    ) async -> PolishResult {
+        let wordCount = text.split(whereSeparator: \.isWhitespace).count
+        // Skip S1-mini on long dictations so live stop never blocks on multi-chunk local LLM passes (D-P1-01).
+        if provider == .localS1, wordCount > DictationS1Polisher.maxPreDeletionWords {
+            return PolishResult(text: text, metrics: DictationS1Polisher.PolishMetrics())
+        }
         let wordLimit = (provider == .groq || provider == .aiDefault || provider == .ollama)
-            ? 1_600 : (lowMemoryMac ? 320 : 650)
+            ? 1_600 : DictationS1Polisher.maxPreDeletionWords
         let chunks = splitIntoWordChunks(text, maxWords: wordLimit)
-        guard !chunks.isEmpty else { return text }
+        guard !chunks.isEmpty else { return PolishResult(text: text, metrics: DictationS1Polisher.PolishMetrics()) }
 
         var cleaned = [String]()
         cleaned.reserveCapacity(chunks.count)
+        var totalMetrics = DictationS1Polisher.PolishMetrics()
         for chunk in chunks {
-            guard !Task.isCancelled else { return text }
+            guard !Task.isCancelled else { return PolishResult(text: text, metrics: totalMetrics) }
             let result = await polishChunkWithCascade(
                 chunk,
                 provider: provider,
@@ -86,10 +130,11 @@ enum TranscriptAIService {
                 vocabularyProvider: vocabularyProvider,
                 ollamaTransport: ollamaTransport
             )
-            guard !Task.isCancelled else { return text }
-            cleaned.append(DictationS1Settings.normalizeSentenceCapitalization(result))
+            guard !Task.isCancelled else { return PolishResult(text: text, metrics: totalMetrics) }
+            totalMetrics.merge(result.metrics)
+            cleaned.append(DictationS1Settings.normalizeSentenceCapitalization(result.text))
         }
-        return cleaned.joined(separator: "\n\n")
+        return PolishResult(text: cleaned.joined(separator: "\n\n"), metrics: totalMetrics)
     }
 
     private static func polishChunkWithCascade(
@@ -107,19 +152,32 @@ enum TranscriptAIService {
         canShareVocabulary: (@Sendable () async -> Bool)?,
         vocabularyProvider: VocabularyConsentProvider?,
         ollamaTransport: HTTPTransport?
-    ) async -> String {
+    ) async -> PolishResult {
+        var metrics = DictationS1Polisher.PolishMetrics()
         // Skip the on-device S1-mini round-trip for short clean prose; cloud/BYOK providers
         // still run so they can apply vocabulary hints and formatting rules.
         if provider == .localS1,
+           !s1Settings.alwaysPolish,
            !DictationS1Settings.needsLLMCleanup(chunk, s1Settings: s1Settings) {
-            return chunk
+            return PolishResult(text: chunk, metrics: metrics)
         }
 
         func accepted(_ candidate: String?) -> String? {
             guard let candidate else { return nil }
-            return Self.isSafePolishEdit(
+            let safe = Self.isSafePolishEdit(
                 original: chunk, candidate: candidate, structure: s1Settings.structure
-            ) ? candidate : nil
+            )
+            if !safe { metrics.rejected = true }
+            return safe ? candidate : nil
+        }
+
+        func runLocalS1() async -> String? {
+            let s1Terms = await resolvedTerms(for: .localS1)
+            let output = await polisher.polishCheckedWithMetrics(
+                chunk, settings: s1Settings, vocabularyTerms: s1Terms
+            )
+            metrics.merge(output.metrics)
+            return accepted(output.text)
         }
 
         func resolvedTerms(for stepProvider: DictationPolishProvider) async -> [String] {
@@ -135,15 +193,11 @@ enum TranscriptAIService {
 
         switch provider {
         case .localS1:
-            let s1Terms = await resolvedTerms(for: .localS1)
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
-                return hit
+            if let hit = await runLocalS1() {
+                return PolishResult(text: hit, metrics: metrics)
             }
-            let appleTerms = await resolvedTerms(for: .appleIntelligence)
-            if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
-                return apple
-            }
-            return chunk
+            // Fall straight back to rules-cleaned text; never cascade into a 10s Apple AI pass (D-P1-01).
+            return PolishResult(text: chunk, metrics: metrics)
         case .aiDefault:
             if let aiCleanup {
                 let aiTerms = await resolvedTerms(for: .aiDefault)
@@ -152,18 +206,17 @@ enum TranscriptAIService {
                 if let rawOut = try? await aiCleanup(sys, prompt),
                    let hit = accepted(DictationS1Polisher.cleanOutput(rawOut))
                 {
-                    return hit
+                    return PolishResult(text: hit, metrics: metrics)
                 }
             }
-            let s1Terms = await resolvedTerms(for: .localS1)
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
-                return hit
+            if let hit = await runLocalS1() {
+                return PolishResult(text: hit, metrics: metrics)
             }
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
             if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
-                return apple
+                return PolishResult(text: apple, metrics: metrics)
             }
-            return chunk
+            return PolishResult(text: chunk, metrics: metrics)
         case .ollama:
             let ollamaTerms = await resolvedTerms(for: .ollama)
             let sys = s1Settings.effectiveSystemPrompt(for: chunk, isS1Mini: false)
@@ -179,27 +232,25 @@ enum TranscriptAIService {
                     transport: ollamaTransport
                 )
             ) {
-                return hit
+                return PolishResult(text: hit, metrics: metrics)
             }
-            let s1Terms = await resolvedTerms(for: .localS1)
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
-                return hit
+            if let hit = await runLocalS1() {
+                return PolishResult(text: hit, metrics: metrics)
             }
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
             if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
-                return apple
+                return PolishResult(text: apple, metrics: metrics)
             }
-            return chunk
+            return PolishResult(text: chunk, metrics: metrics)
         case .appleIntelligence:
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
             if let hit = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
-                return hit
+                return PolishResult(text: hit, metrics: metrics)
             }
-            let s1Terms = await resolvedTerms(for: .localS1)
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
-                return hit
+            if let hit = await runLocalS1() {
+                return PolishResult(text: hit, metrics: metrics)
             }
-            return chunk
+            return PolishResult(text: chunk, metrics: metrics)
         case .groq:
             let groqTerms = await resolvedTerms(for: .groq)
             let groqShareCheck: (@Sendable () async -> Bool)? = if let canShareVocabulary {
@@ -217,17 +268,16 @@ enum TranscriptAIService {
                 model: groqModel,
                 canShareVocabulary: groqShareCheck
             ), let hit = accepted(rawGroq) {
-                return hit
+                return PolishResult(text: hit, metrics: metrics)
             }
-            let s1Terms = await resolvedTerms(for: .localS1)
-            if let hit = accepted(await polisher.polishChecked(chunk, settings: s1Settings, vocabularyTerms: s1Terms)) {
-                return hit
+            if let hit = await runLocalS1() {
+                return PolishResult(text: hit, metrics: metrics)
             }
             let appleTerms = await resolvedTerms(for: .appleIntelligence)
             if let apple = accepted(await polishWithAppleIntelligence(chunk, settings: s1Settings, vocabularyTerms: appleTerms)) {
-                return apple
+                return PolishResult(text: apple, metrics: metrics)
             }
-            return chunk
+            return PolishResult(text: chunk, metrics: metrics)
         }
     }
 

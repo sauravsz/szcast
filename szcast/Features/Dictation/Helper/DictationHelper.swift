@@ -25,7 +25,7 @@ enum DictationHelper {
                 }
                 try DictationWire.write(DictationWire.Response(id: request.id, status: .ready), to: output)
                 if request.prewarmOnly {
-                    session.warmupIfNeeded()
+                    session.warmupIfNeeded(useVAD: request.useVAD, vadDirectory: request.vadDirectory)
                     try DictationWire.write(
                         DictationWire.Response(id: request.id, status: .result), to: output)
                     continue

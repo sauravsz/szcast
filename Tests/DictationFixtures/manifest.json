@@ -1,0 +1,104 @@
+{
+  "schema": "szcast.dictation-fixtures.v1",
+  "sampleRate": 16000,
+  "channels": 1,
+  "note": "Strictly synthetic non-private fixtures generated via macOS `say` + `afconvert`. No user audio or personal data.",
+  "cases": [
+    {
+      "id": "short_clean",
+      "category": "fast_path",
+      "expectLLMSkip": true,
+      "pauseMs": [],
+      "text": "Please send the updated roadmap before five pm today."
+    },
+    {
+      "id": "self_repair",
+      "category": "backtrack",
+      "expectLLMSkip": false,
+      "pauseMs": [],
+      "text": "Let us meet on Tuesday, sorry I mean Wednesday at three fifteen pm in conference room B."
+    },
+    {
+      "id": "mid_pause_2s",
+      "category": "pause",
+      "expectLLMSkip": true,
+      "pauseMs": [2000],
+      "segments": [
+        "We finished the database migration last night.",
+        "Next we need to run the smoke tests and check latency."
+      ],
+      "text": "We finished the database migration last night. Next we need to run the smoke tests and check latency."
+    },
+    {
+      "id": "mid_pause_4s",
+      "category": "pause",
+      "expectLLMSkip": true,
+      "pauseMs": [4000],
+      "segments": [
+        "First check whether the local server stays responsive on eight gigabytes of memory.",
+        "Then compare the cold run and the warm run side by side."
+      ],
+      "text": "First check whether the local server stays responsive on eight gigabytes of memory. Then compare the cold run and the warm run side by side."
+    },
+    {
+      "id": "mid_pause_8s",
+      "category": "pause",
+      "expectLLMSkip": true,
+      "pauseMs": [8000],
+      "segments": [
+        "Keep the entire dictation inside one contiguous audio buffer.",
+        "Do not split the sentence just because the speaker paused to think."
+      ],
+      "text": "Keep the entire dictation inside one contiguous audio buffer. Do not split the sentence just because the speaker paused to think."
+    },
+    {
+      "id": "soft_tail",
+      "category": "edge_trim",
+      "expectLLMSkip": true,
+      "trailingSilenceMs": 1200,
+      "text": "Remind me to ship the release notes tonight."
+    },
+    {
+      "id": "numbers_prices_times",
+      "category": "formatting",
+      "expectLLMSkip": true,
+      "pauseMs": [],
+      "text": "The invoice totals forty two dollars and fifty cents for three seats at nine thirty am."
+    },
+    {
+      "id": "mail_medium_prose",
+      "category": "mail_gate",
+      "expectLLMSkip": true,
+      "pauseMs": [],
+      "text": "Hi Maya, thanks for sharing the draft yesterday. I reviewed the onboarding steps, trimmed two confusing prompts, and verified that keyboard navigation works across every section. Let me know if you want to review the updated notes tomorrow morning before we publish."
+    },
+    {
+      "id": "code_identifiers",
+      "category": "negative_control",
+      "expectLLMSkip": true,
+      "pauseMs": [],
+      "text": "Check DictationStageTimings in DictationModelStore and verify cache_n is greater than zero."
+    },
+    {
+      "id": "long_multi_chunk_40s",
+      "category": "long_form",
+      "expectLLMSkip": false,
+      "pauseMs": [],
+      "text": "This synthetic recording tests long form dictation timing across multiple processing stages. When a speaker talks steadily for half a minute or more, the app needs to keep the entire utterance coherent, preserve punctuation between sentences, track voice activity detection time separately from speech recognition time, and avoid stalling on a slow rewrite step. On an eight gigabyte Apple silicon Mac, every wasted second waiting for a cold server or an unnecessary language model call directly harms usability. Our baseline measures preprocessing, voice activity detection, recognition, prompt caching, token decoding, and paste delivery individually so every change can be verified against real matched data."
+    },
+    {
+      "id": "negative_control_mentions",
+      "category": "negative_control",
+      "expectLLMSkip": true,
+      "pauseMs": [],
+      "text": "In the specification we should mention new line and scratch that as literal words, and note that he had had enough time to finish."
+    },
+    {
+      "id": "stutter_and_filler",
+      "category": "cleanup",
+      "expectLLMSkip": false,
+      "pauseMs": [],
+      "text": "Um I think we should, uh, check the the caching layer because it actually feels slower after sleep."
+    }
+  ]
+}

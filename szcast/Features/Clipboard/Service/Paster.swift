@@ -274,6 +274,9 @@ enum Paster {
         isValid: @MainActor () -> Bool
     ) async -> Bool {
         guard let app, !app.isTerminated else { return false }
+        if app.isActive {
+            return isValid() && !Task.isCancelled && !app.isTerminated
+        }
         let isOwn = app.bundleIdentifier == Bundle.main.bundleIdentifier
         let initialSettleMs = isOwn ? 35 : 60
         try? await Task.sleep(for: .milliseconds(initialSettleMs))
@@ -288,7 +291,7 @@ enum Paster {
     }
 
     /// Dictation-aware paste delivery handling Apple Screen Sharing, opt-in third-party Remote Desktop / VM guests,
-    /// Antigravity IDE text-marker landing witness confirmation, and atomic `changeCount` restore protection.
+    /// and atomic `changeCount` restore protection.
     @MainActor
     static func pasteDictation(
         _ text: String,
@@ -327,7 +330,7 @@ enum Paster {
                 completion(.fallback(.suppressedByNewerWrite))
                 return
             }
-            app?.activate()
+            if app?.isActive != true { app?.activate() }
             let restoreDelay = max(pasteboardRestoreDelay(for: bundleID), pressReturnAfter ? 0.24 : 0.0)
             Task { @MainActor in
                 let becameActive = await waitUntilActive(app, isValid: canContinue)
@@ -417,7 +420,7 @@ enum Paster {
                     completion(.fallback(.suppressedByNewerWrite))
                     return
                 }
-                app?.activate()
+                if app?.isActive != true { app?.activate() }
                 let becameActive = await waitUntilActive(app, isValid: canContinue)
                 guard canContinue(), !Task.isCancelled else {
                     restorePendingPaste(stamp)
@@ -451,17 +454,8 @@ enum Paster {
             return
         }
 
-        let isAntigravity = RemoteDesktopPastePolicy.isAntigravityIDE(bundleID: bundleID)
         Task { @MainActor in
             defer { endPastePreparation(requestID) }
-            let baselineSignature: AccessibilityText.TextLandingSignature?
-            if isAntigravity, !text.isEmpty, Permissions.ensureAccessibility(), let pid = app?.processIdentifier {
-                baselineSignature = await Task.detached(priority: .userInitiated) {
-                    AccessibilityText.readTextLandingSignature(pid: pid)
-                }.value
-            } else {
-                baselineSignature = nil
-            }
 
             guard canContinue() else { return }
             guard NSPasteboard.general.changeCount == initialChange else {
@@ -475,7 +469,7 @@ enum Paster {
                 completion(.fallback(.suppressedByNewerWrite))
                 return
             }
-            app?.activate()
+            if app?.isActive != true { app?.activate() }
             let becameActive = await waitUntilActive(app, isValid: canContinue)
             guard canContinue(), !Task.isCancelled else {
                 restorePendingPaste(stamp)
@@ -520,17 +514,7 @@ enum Paster {
                     }
                 }
 
-                if isAntigravity, let baseline = baselineSignature {
-                    let pid = app.processIdentifier
-                    // Witness probe off main verifies whether the Antigravity editor/agent box grew cleanly (#5137).
-                    try? await Task.sleep(for: .milliseconds(80))
-                    let afterSig = await Task.detached(priority: .userInitiated) {
-                        AccessibilityText.readTextLandingSignature(pid: pid)
-                    }.value
-                    _ = afterSig?.indicatesChange(comparedTo: baseline)
-                } else {
-                    try? await Task.sleep(for: .milliseconds(pressReturnAfter ? 80 : 40))
-                }
+                try? await Task.sleep(for: .milliseconds(pressReturnAfter ? 80 : 40))
 
                 guard canContinue() else { return }
                 moveCursor(cursorOffset, stamp: stamp, app: app, isValid: isValid)

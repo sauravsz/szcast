@@ -26,8 +26,8 @@ struct DictationBenchmark {
             selection == "all" ? DictationModel.allCases : DictationModel(rawValue: selection).map { [$0] }
         guard let models else { throw CocoaError(.coderInvalidValue) }
         print("Cold means a fresh helper; macOS's file and Core ML caches are left untouched.")
-        print("| Model | Run | Load | Transcribe | Sampled peak |")
-        print("| --- | --- | --- | --- | --- |")
+        print("| Model | Run | Load | Transcribe | VAD | ASR | Diar | Sampled peak |")
+        print("| --- | --- | --- | --- | --- | --- | --- | --- |")
         var transcripts = [String]()
         for model in models {
             let directory = root.appending(path: model.folderName)
@@ -92,9 +92,13 @@ struct DictationBenchmark {
                 let audioSec = Double(samples.count) / Double(DictationWire.sampleRate)
                 let rtf = audioSec > 0 ? transcribeSec / audioSec : 0
                 let peak = await monitor.value.map { "\($0 / 1_000_000) MB" } ?? "Unavailable"
+                let vadText = result.timings.map { String(format: "%.1f ms", $0.vadMs) } ?? "-"
+                let asrText = result.timings.map { String(format: "%.1f ms", $0.asrMs) } ?? "-"
+                let diarText = result.timings.map { String(format: "%.1f ms", $0.diarizationMs) } ?? "-"
                 print(
                     "| \(model.title) | \(run) | \(seconds(started.duration(to: loaded))) s | "
-                        + "\(seconds(elapsed)) s (\(String(format: "%.3fx", rtf)) RTF) | \(peak) |")
+                        + "\(seconds(elapsed)) s (\(String(format: "%.3fx", rtf)) RTF) | "
+                        + "\(vadText) | \(asrText) | \(diarText) | \(peak) |")
                 transcripts.append("Transcript (\(model.rawValue), \(run)): \(result.text)")
             }
         }

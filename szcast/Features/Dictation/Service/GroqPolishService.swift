@@ -38,7 +38,8 @@ actor GroqPolishService {
         }
     }
 
-    /// Clean, normalize, and format speech transcript using Groq's low-latency LLM endpoint (~120ms).
+    /// Clean, normalize, and format speech transcript via Groq (`openai/gpt-oss-120b`, non-streaming, 20s timeout).
+    /// Benchmark matched p50/p95 against `openai/gpt-oss-20b` or streaming before claiming latency figures.
     func polish(
         _ transcript: String,
         apiKey: String,

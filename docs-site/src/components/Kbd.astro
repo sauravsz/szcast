@@ -1,0 +1,22 @@
+---
+interface Props {
+  keys: string[];
+}
+
+const { keys } = Astro.props;
+---
+
+<span class="sz-kbd-group" aria-label={keys.join(' plus ')}>
+  {keys.map((key) => (
+    <kbd class="sz-kbd">{key}</kbd>
+  ))}
+</span>
+
+<style>
+  .sz-kbd-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2em;
+    vertical-align: middle;
+  }
+</style>

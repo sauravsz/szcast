@@ -1315,17 +1315,22 @@ private final class AudioCollector: NSObject, AVCaptureAudioDataOutputSampleBuff
             }
         }
 
-        // Notify pause boundary after >=10s speech + 1.5s pause without advancing collector read cursor.
+        // Only notify pause boundaries past the contiguous local buffer limit (120s).
         if !muted, onPauseBoundary != nil {
-            if chunkRms < 0.002 {
-                trailingPauseSamples += chunk.count
-                if activeSpeechSinceNotifySamples >= 160_000, trailingPauseSamples >= 24_000 {
-                    activeSpeechSinceNotifySamples = 0
+            if samples.count > DictationAudioChunks.contiguousLocalLimitSamples {
+                if chunkRms < 0.002 {
+                    trailingPauseSamples += chunk.count
+                    if activeSpeechSinceNotifySamples >= 160_000, trailingPauseSamples >= 24_000 {
+                        activeSpeechSinceNotifySamples = 0
+                        trailingPauseSamples = 0
+                        onPauseBoundary?(samples.count)
+                    }
+                } else if chunkRms >= 0.006 {
+                    activeSpeechSinceNotifySamples += chunk.count
                     trailingPauseSamples = 0
-                    onPauseBoundary?(samples.count)
                 }
-            } else if chunkRms >= 0.006 {
-                activeSpeechSinceNotifySamples += chunk.count
+            } else {
+                activeSpeechSinceNotifySamples = 0
                 trailingPauseSamples = 0
             }
         }

@@ -51,8 +51,7 @@ CHANGELOG="$(printf '%s\n' "$GENERATED" | sed -E \
     printf 'Built from %s.' "$SHA"
     if [ -n "$COMPARE_URL" ]; then printf ' [Full changelog](%s)' "$COMPARE_URL"; fi
     printf '\n\n'
-    printf 'Install via Homebrew, or open the DMG below and drag %s to Applications:\n' "$DISPLAY_NAME"
-    printf '```sh\nbrew install --cask %s\n```\n' "$CASK"
+    printf 'Requires Apple silicon (arm64) and macOS 26+. Open the DMG below and drag %s to Applications (self-signed beta — follow Apple'\''s instructions to open if prompted).\n' "$DISPLAY_NAME"
 } > "$BODY_OUT"
 
 printf '%s\n' "$CHANGELOG" | awk -v budget="$DISCORD_BUDGET" -v bullets="$DISCORD_BULLETS" '

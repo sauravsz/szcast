@@ -192,6 +192,10 @@ final class AppSettings {
         didSet { LaunchAtLogin.set(launchAtLogin) }
     }
 
+    var usageCountEnabled: Bool {
+        didSet { defaults.set(usageCountEnabled, forKey: Key.usageCountEnabled.rawValue) }
+    }
+
     var eyeBreaksEnabled: Bool {
         didSet { defaults.set(eyeBreaksEnabled, forKey: Key.eyeBreaksEnabled.rawValue) }
     }
@@ -614,10 +618,6 @@ final class AppSettings {
         didSet { defaults.set(dictationDestination.rawValue, forKey: Key.dictationDestination.rawValue) }
     }
 
-    var dictationPasteMode: DictationPasteMode {
-        didSet { defaults.set(dictationPasteMode.rawValue, forKey: Key.dictationPasteMode.rawValue) }
-    }
-
     var remoteDesktopPasteMode: RemoteDesktopPasteMode {
         didSet { defaults.set(remoteDesktopPasteMode.rawValue, forKey: Key.remoteDesktopPasteMode.rawValue) }
     }
@@ -630,11 +630,6 @@ final class AppSettings {
         didSet {
             defaults.set(dictationAdaptsCapitalization, forKey: Key.dictationAdaptsCapitalization.rawValue)
         }
-    }
-
-    /// Off by default: chunked transcription costs extra inference while recording.
-    var dictationLiveInsertion: Bool {
-        didSet { defaults.set(dictationLiveInsertion, forKey: Key.dictationLiveInsertion.rawValue) }
     }
 
     var dictationPlaysSounds: Bool {
@@ -671,6 +666,19 @@ final class AppSettings {
 
     var dictationS1Enabled: Bool {
         didSet { defaults.set(dictationS1Enabled, forKey: Key.dictationS1Enabled.rawValue) }
+    }
+
+    var dictationAlwaysPolish: Bool {
+        didSet { defaults.set(dictationAlwaysPolish, forKey: Key.dictationAlwaysPolish.rawValue) }
+    }
+
+    var dictationCleanupMode: DictationCleanupMode {
+        get { DictationCleanupMode.resolve(s1Enabled: dictationS1Enabled, alwaysPolish: dictationAlwaysPolish) }
+        set {
+            let flags = newValue.flags
+            dictationS1Enabled = flags.s1Enabled
+            dictationAlwaysPolish = flags.alwaysPolish
+        }
     }
 
     var dictationDeterministicBacktracks: Bool {
@@ -1497,6 +1505,7 @@ final class AppSettings {
             defaults.string(forKey: Key.clipboardDefaultAction.rawValue)
             .flatMap(ClipboardDefaultAction.init) ?? .paste
         launchAtLogin = LaunchAtLogin.isEnabled
+        usageCountEnabled = defaults.object(forKey: Key.usageCountEnabled.rawValue) as? Bool ?? true
         eyeBreaksEnabled = defaults.object(forKey: Key.eyeBreaksEnabled.rawValue) as? Bool ?? false
         let eyeBreakIntervalValue = defaults.integer(forKey: Key.eyeBreakInterval.rawValue)
         eyeBreakInterval = (1...120).contains(eyeBreakIntervalValue) ? eyeBreakIntervalValue : 20
@@ -1650,9 +1659,6 @@ final class AppSettings {
         dictationDestination =
             defaults.string(forKey: Key.dictationDestination.rawValue)
             .flatMap(DictationDestination.init) ?? .paste
-        dictationPasteMode =
-            defaults.string(forKey: Key.dictationPasteMode.rawValue)
-            .flatMap(DictationPasteMode.init) ?? .allAtOnce
         remoteDesktopPasteMode =
             defaults.string(forKey: Key.remoteDesktopPasteMode.rawValue)
             .flatMap(RemoteDesktopPasteMode.init) ?? .off
@@ -1662,7 +1668,6 @@ final class AppSettings {
         dictationAdaptsCapitalization =
             defaults.object(forKey: Key.dictationAdaptsCapitalization.rawValue) == nil
             || defaults.bool(forKey: Key.dictationAdaptsCapitalization.rawValue)
-        dictationLiveInsertion = defaults.bool(forKey: Key.dictationLiveInsertion.rawValue)
         dictationPlaysSounds =
             defaults.object(forKey: Key.dictationPlaysSounds.rawValue) == nil
             || defaults.bool(forKey: Key.dictationPlaysSounds.rawValue)
@@ -1670,7 +1675,7 @@ final class AppSettings {
         let defaultIdle: DictationIdleRelease = lowMemoryMac ? .fiveMinutes : .fifteenMinutes
         let storedASRIdle = Self.storedInt(forKey: Key.dictationIdleRelease.rawValue, in: defaults)
             .flatMap(DictationIdleRelease.init(rawValue:))
-        dictationIdleRelease = (storedASRIdle == nil || storedASRIdle == .never) ? defaultIdle : storedASRIdle!
+        dictationIdleRelease = storedASRIdle ?? defaultIdle
         dictationLanguage =
             defaults.string(forKey: Key.dictationLanguage.rawValue)
             .flatMap(DictationLanguage.init(rawValue:))?.rawValue
@@ -1689,9 +1694,13 @@ final class AppSettings {
         dictationAutoCopyToClipboard =
             defaults.object(forKey: Key.dictationAutoCopyToClipboard.rawValue) == nil
             || defaults.bool(forKey: Key.dictationAutoCopyToClipboard.rawValue)
-        dictationS1Enabled =
-            defaults.object(forKey: Key.dictationS1Enabled.rawValue) == nil
-            || defaults.bool(forKey: Key.dictationS1Enabled.rawValue)
+        if defaults.object(forKey: Key.dictationS1Enabled.rawValue) == nil {
+            // Default <=9 GB Macs to Fast (Rules Only) until S1-mini is explicitly downloaded (D-P2-03).
+            dictationS1Enabled = !(lowMemoryMac && DictationLlamaServerManager.resolveGGUFModel() == nil)
+        } else {
+            dictationS1Enabled = defaults.bool(forKey: Key.dictationS1Enabled.rawValue)
+        }
+        dictationAlwaysPolish = defaults.bool(forKey: Key.dictationAlwaysPolish.rawValue)
         dictationDeterministicBacktracks =
             defaults.object(forKey: Key.dictationDeterministicBacktracks.rawValue) == nil
             || defaults.bool(forKey: Key.dictationDeterministicBacktracks.rawValue)
@@ -1706,7 +1715,7 @@ final class AppSettings {
             .flatMap(S1Context.init(rawValue:)) ?? .general
         let storedS1Idle = Self.storedInt(forKey: Key.dictationS1IdleRelease.rawValue, in: defaults)
             .flatMap(DictationIdleRelease.init(rawValue:))
-        dictationS1IdleRelease = (storedS1Idle == nil || storedS1Idle == .never) ? defaultIdle : storedS1Idle!
+        dictationS1IdleRelease = storedS1Idle ?? defaultIdle
         dictationTranscriptionProvider = DictationTranscriptionProvider.fromStored(
             defaults.string(forKey: Key.dictationTranscriptionProvider.rawValue)
         )

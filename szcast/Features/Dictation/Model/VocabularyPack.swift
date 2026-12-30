@@ -1,6 +1,7 @@
 import Foundation
 
 enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
+    case common
     case tech
     case aiMl
     case finance
@@ -13,6 +14,7 @@ enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var displayName: String {
         switch self {
+        case .common: return "Everyday English"
         case .tech: return "Tech"
         case .aiMl: return "AI & ML"
         case .finance: return "MBA & Finance"
@@ -25,6 +27,7 @@ enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var blurb: String {
         switch self {
+        case .common: return "Common words, weekdays, typos, and safe contractions."
         case .tech: return "Programming, cloud, and developer tools."
         case .aiMl: return "AI models, CoreML, PyTorch, vectors, and tooling."
         case .finance: return "Accounting, valuation, strategy, and financial ratios."
@@ -37,6 +40,7 @@ enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var fixesCount: Int {
         switch self {
+        case .common: return 154
         case .tech: return 76
         case .aiMl: return 16
         case .finance: return 16
@@ -49,6 +53,7 @@ enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var examples: String {
         switch self {
+        case .common: return "Tuesday, Wednesday, definitely, schedule..."
         case .tech: return "AngularJS, Bazel, Blazor, async..."
         case .aiMl: return "PyTorch, CoreML, Claude, Parakeet..."
         case .finance: return "EBITDA, WACC, CAGR, DCF..."

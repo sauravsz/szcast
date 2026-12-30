@@ -93,6 +93,7 @@ final class DictationDictionaryStore {
 
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationDictionary")
     private static let enabledPacksDefaultsKey = "dictationEnabledVocabularyPacks"
+    private static let commonPackSeededDefaultsKey = "dictationCommonPackSeededV1"
     private let fileURL: URL
     private let snippetsFileURL: URL
     private let blockedWordsFileURL: URL
@@ -138,7 +139,7 @@ final class DictationDictionaryStore {
     private(set) var snippets: [DictationSnippet] = [] {
         didSet { cachedSnippetRules = nil }
     }
-    var enabledPacks: Set<VocabularyPackType> = [.tech, .brands] {
+    var enabledPacks: Set<VocabularyPackType> = [.common, .tech, .brands] {
         didSet {
             saveEnabledPacks()
             invalidatePackCaches()
@@ -206,10 +207,16 @@ final class DictationDictionaryStore {
             ?? fileURL.appendingPathExtension("repo-merged")
         self.defaults = defaults
         if let saved = defaults.stringArray(forKey: Self.enabledPacksDefaultsKey) {
-            let loaded = saved.compactMap { VocabularyPackType(rawValue: $0) }
-            self.enabledPacks = Set(loaded)
+            var loaded = Set(saved.compactMap { VocabularyPackType(rawValue: $0) })
+            if !defaults.bool(forKey: Self.commonPackSeededDefaultsKey) {
+                loaded.insert(.common)
+                defaults.set(true, forKey: Self.commonPackSeededDefaultsKey)
+                defaults.set(loaded.map(\.rawValue).sorted(), forKey: Self.enabledPacksDefaultsKey)
+            }
+            self.enabledPacks = loaded
         } else {
-            self.enabledPacks = [.tech, .brands]
+            self.enabledPacks = [.common, .tech, .brands]
+            defaults.set(true, forKey: Self.commonPackSeededDefaultsKey)
         }
         if let stats = defaults.dictionary(forKey: Self.correctionStatsDefaultsKey) as? [String: Int] {
             var cleanedStats: [String: Int] = [:]

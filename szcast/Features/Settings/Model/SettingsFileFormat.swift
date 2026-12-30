@@ -25,6 +25,9 @@ enum SettingsFileFormat {
         return Data((text(.object(sections), indent: 0) + "\n").utf8)
     }
 
+    /// Keys removed in newer versions that stay silently ignored in existing `settings.json` files.
+    static let retiredKeys: Set<String> = ["dictation.liveInsertion"]
+
     /// Throws only when nothing in the file can be trusted; a single bad key is an issue instead.
     static func parse(_ data: Data) throws(SettingsFileIssue) -> Parsed {
         let object: Any
@@ -49,7 +52,7 @@ enum SettingsFileFormat {
             }
             for member in members {
                 let path = section.key + "." + member.key
-                if legacyIgnoredPaths.contains(path) { continue }
+                if Self.retiredKeys.contains(path) { continue }
                 guard let key = SettingsFileKey(rawValue: path) else {
                     parsed.issues.append(.unknownSetting(path))
                     continue
@@ -59,9 +62,6 @@ enum SettingsFileFormat {
         }
         return parsed
     }
-
-    // Ignore retired keys silently for one release so older settings.json files stay quiet.
-    private static let legacyIgnoredPaths: Set<String> = ["general.usageCountEnabled"]
 
     // MARK: - Printing
 

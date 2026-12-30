@@ -102,15 +102,11 @@ enum SettingsBackupCoverage {
         AppSettingsKey.dictationMicrophone.rawValue: "Names a microphone attached to this Mac.",
         AppSettingsKey.dictationDestination.rawValue:
             "An import must not change where dictated text is sent.",
-        AppSettingsKey.dictationPasteMode.rawValue:
-            "Dictation pasting mode preferences stay local until backup supports them.",
         AppSettingsKey.remoteDesktopPasteMode.rawValue:
             "Remote desktop and VM paste preferences stay local to this Mac.",
         AppSettingsKey.dictationLivePreviewEnabled.rawValue:
             "Dictation live preview preferences stay local until backup supports them.",
         AppSettingsKey.dictationAdaptsCapitalization.rawValue:
-            "Dictation preferences stay local until backup supports them.",
-        AppSettingsKey.dictationLiveInsertion.rawValue:
             "Dictation preferences stay local until backup supports them.",
         AppSettingsKey.dictationPlaysSounds.rawValue:
             "Dictation preferences stay local until backup supports them.",
@@ -130,6 +126,8 @@ enum SettingsBackupCoverage {
             "Clipboard dictation behavior stays local to this Mac.",
         AppSettingsKey.dictationS1Enabled.rawValue:
             "S1 offline AI model polish preference stays local to this Mac.",
+        AppSettingsKey.dictationAlwaysPolish.rawValue:
+            "Cleanup mode preference stays local to this Mac.",
         AppSettingsKey.dictationS1Tone.rawValue:
             "S1 polish styling preferences stay local until backup supports them.",
         AppSettingsKey.dictationS1Structure.rawValue:
@@ -249,6 +247,8 @@ enum SettingsBackupCoverage {
             "Audio cues are a local preference on this Mac.",
         AppSettingsKey.confettiEnabled.rawValue:
             "Visual celebrations are a local preference on this Mac.",
+        AppSettingsKey.usageCountEnabled.rawValue:
+            "An import must not re-enable usage reporting.",
         AppSettingsKey.eyeBreaksEnabled.rawValue: "Eye break preferences are local to this Mac.",
         AppSettingsKey.eyeBreakInterval.rawValue: "Eye break preferences are local to this Mac.",
         AppSettingsKey.eyeBreakDuration.rawValue: "Eye break preferences are local to this Mac.",

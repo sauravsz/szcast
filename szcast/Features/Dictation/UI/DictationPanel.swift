@@ -10,6 +10,7 @@ final class DictationDisplayState {
     var levels = [Float](repeating: 0, count: DictationSpectrum.barCount)
     var previewText: String = ""
     var isLockedHandsFree: Bool = false
+    var isHovering: Bool = false
     var isWhisperMode: Bool = false
     var isMicSilent: Bool = false
     var isClamshellMuffled: Bool = false
@@ -28,6 +29,20 @@ final class DictationDisplayState {
     var onSelectLanguage: ((String?) -> Void)?
     var onCopyFallback: (() -> Void)?
     var onRetryPasteFallback: (() -> Void)?
+    var onHoverChanged: ((Bool) -> Void)?
+
+    var layoutInput: DictationPillLayout.Input {
+        DictationPillLayout.Input(
+            isCompact: isCompact,
+            isLockedHandsFree: isLockedHandsFree,
+            isHovering: isHovering,
+            isRawMode: isRawMode,
+            isMicSilent: isMicSilent,
+            isClamshellMuffled: isClamshellMuffled,
+            commandModeText: commandModeText,
+            previewText: previewText
+        )
+    }
 }
 
 private struct DictationProcessingWave: View {
@@ -59,7 +74,7 @@ private struct DictationPanelView: View {
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.themeTokens) private var tokens
     let state: DictationDisplayState
-    @State private var isHovering = false
+    private var isHovering: Bool { state.isHovering }
 
     private static let quickLanguages: [(title: String, settingValue: String?)] = [
         ("Automatic", nil),
@@ -117,7 +132,8 @@ private struct DictationPanelView: View {
             }
         }
         .onHover { hovering in
-            isHovering = hovering
+            state.isHovering = hovering
+            state.onHoverChanged?(hovering)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityStatusSummary)
@@ -249,7 +265,11 @@ private struct DictationPanelView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .frame(minWidth: 74, maxWidth: (state.isLockedHandsFree || isHovering) ? 120 : 88, minHeight: 34)
+        .frame(
+            minWidth: DictationPillLayout.widthBounds(for: state.layoutInput).min,
+            maxWidth: DictationPillLayout.widthBounds(for: state.layoutInput).max,
+            minHeight: DictationPillLayout.heightBounds(isCompact: true, isFallback: false).min
+        )
         .glassSurface(in: .capsule)
         .overlay(
             Capsule()
@@ -414,11 +434,9 @@ private struct DictationPanelView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(
-            minWidth: 160,
-            maxWidth: (state.commandModeText != nil && !state.commandModeText!.isEmpty)
-                ? 360
-                : (state.previewText.isEmpty ? (state.isLockedHandsFree ? 250 : 192) : 360),
-            minHeight: 36
+            minWidth: DictationPillLayout.widthBounds(for: state.layoutInput).min,
+            maxWidth: DictationPillLayout.widthBounds(for: state.layoutInput).max,
+            minHeight: DictationPillLayout.heightBounds(isCompact: false, isFallback: false).min
         )
         .glassSurface(in: .capsule)
         .overlay(
@@ -487,47 +505,19 @@ final class DictationPanelController {
         fullFrame: CGRect,
         caretRect: CGRect?
     ) -> NSRect {
-        let margin: CGFloat = 14
-        let origin: CGPoint
-        switch position {
-        case .bottomCenter:
-            origin = CGPoint(
-                x: visibleFrame.midX - size.width / 2,
-                y: visibleFrame.minY + visibleFrame.height * 0.08 - size.height / 2
-            )
-        case .topNotch:
-            let topSafeY = min(visibleFrame.maxY - size.height - 6, fullFrame.maxY - 38 - size.height)
-            origin = CGPoint(
-                x: visibleFrame.midX - size.width / 2,
-                y: max(visibleFrame.minY + margin, topSafeY)
-            )
-        case .topRight:
-            origin = CGPoint(
-                x: visibleFrame.maxX - size.width - 18,
-                y: visibleFrame.maxY - size.height - margin
-            )
-        case .nearCaret:
-            if let caret = caretRect, caret.height > 0 {
-                let clampedX = min(
-                    max(caret.minX, visibleFrame.minX + margin),
-                    visibleFrame.maxX - size.width - margin
-                )
-                let belowY = caret.minY - size.height - 8
-                let finalY = belowY >= visibleFrame.minY + margin
-                    ? belowY
-                    : min(visibleFrame.maxY - size.height - margin, caret.maxY + 8)
-                origin = CGPoint(x: clampedX, y: finalY)
-            } else {
-                origin = CGPoint(
-                    x: visibleFrame.midX - size.width / 2,
-                    y: visibleFrame.minY + visibleFrame.height * 0.08 - size.height / 2
-                )
-            }
-        }
-        return NSRect(origin: origin, size: size)
+        DictationPillLayout.frameForPill(
+            size: size,
+            position: position,
+            visibleFrame: visibleFrame,
+            fullFrame: fullFrame,
+            caretRect: caretRect
+        )
     }
 
     private func ensurePanel() -> DictationPanel {
+        state.onHoverChanged = { [weak self] _ in
+            self?.resizeForCurrentState(animated: true, immediate: true)
+        }
         let preset = Theme.activePreset
         let rootView = DictationPanelRootView(state: state, preset: preset)
         if let panel {
@@ -569,20 +559,11 @@ final class DictationPanelController {
         state.previewText = ""
         state.isMicSilent = false
         state.isClamshellMuffled = false
-        let isCommand = state.commandModeText != nil && !(state.commandModeText?.isEmpty ?? true)
-        let pillWidth: CGFloat
-        if compact {
-            pillWidth = state.isLockedHandsFree ? 116 : 84
-        } else if isCommand {
-            pillWidth = min(360, max(240, CGFloat((state.commandModeText?.count ?? 0) * 7 + 110)))
-        } else {
-            pillWidth = state.isLockedHandsFree ? 248 : 192
-        }
-        let minHeight: CGFloat = compact ? 34 : 36
-        let maxHeight: CGFloat = compact ? 48 : 56
+        let widthBounds = DictationPillLayout.widthBounds(for: state.layoutInput)
+        let heightBounds = DictationPillLayout.heightBounds(isCompact: compact, isFallback: false)
         let pillSize = CGSize(
-            width: pillWidth,
-            height: measuredHeight(in: panel, minHeight: minHeight, maxHeight: maxHeight)
+            width: widthBounds.target,
+            height: measuredHeight(in: panel, minHeight: heightBounds.min, maxHeight: heightBounds.max)
         )
         panel.setFrame(
             Self.frameForPill(
@@ -599,36 +580,39 @@ final class DictationPanelController {
         installEscapeMonitors()
     }
 
-    func updatePreviewText(_ text: String) {
-        state.previewText = text
-        guard !state.isCompact, let panel,
+    func resizeForCurrentState(animated: Bool = true, immediate: Bool = true) {
+        guard let panel,
+            state.phase != .idle,
+            state.phase != .fallback,
             let screen = panel.screen ?? NSScreen.underCursor ?? NSScreen.main ?? NSScreen.screens.first
         else { return }
-        let now = CFAbsoluteTimeGetCurrent()
-        let isCommand = state.commandModeText != nil && !(state.commandModeText?.isEmpty ?? true)
-        let targetWidth: CGFloat
-        if isCommand {
-            targetWidth = min(360, max(240, CGFloat((state.commandModeText?.count ?? 0) * 7 + 110)))
-        } else if text.isEmpty {
-            targetWidth = state.isLockedHandsFree ? 248 : 192
-        } else {
-            targetWidth = min(360, max(192, CGFloat(text.count * 7 + (state.isLockedHandsFree ? 120 : 85))))
-        }
-        let targetHeight = measuredHeight(in: panel, minHeight: 36, maxHeight: 56)
-        let diff = abs(panel.frame.width - targetWidth)
-        let heightDiff = abs(panel.frame.height - targetHeight)
-        guard diff > 8 || heightDiff > 1 else { return }
-        guard now - lastResizeInstant >= 0.14 || diff >= 28 || heightDiff > 1 || text.isEmpty else { return }
+        let widthBounds = DictationPillLayout.widthBounds(for: state.layoutInput)
+        let heightBounds = DictationPillLayout.heightBounds(isCompact: state.isCompact, isFallback: false)
+        let targetSize = CGSize(
+            width: widthBounds.target,
+            height: measuredHeight(in: panel, minHeight: heightBounds.min, maxHeight: heightBounds.max)
+        )
+        let now = ProcessInfo.processInfo.systemUptime
+        let elapsed = max(0, now - lastResizeInstant)
+        guard DictationPillLayout.shouldResize(
+            current: panel.frame.size,
+            target: targetSize,
+            elapsed: elapsed,
+            immediate: immediate,
+            previewCleared: state.previewText.isEmpty
+        ) else { return }
         lastResizeInstant = now
 
         let newFrame = Self.frameForPill(
-            size: CGSize(width: targetWidth, height: targetHeight),
+            size: targetSize,
             position: activePosition,
             visibleFrame: screen.visibleFrame,
             fullFrame: screen.frame,
             caretRect: activeCaretRect
         )
-        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : Motion.duration(0.12)
+        let duration = (!animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+            ? 0
+            : Motion.duration(0.12)
         if duration == 0 {
             panel.setFrame(newFrame, display: true)
         } else {
@@ -638,6 +622,11 @@ final class DictationPanelController {
                 panel.animator().setFrame(newFrame, display: true)
             }
         }
+    }
+
+    func updatePreviewText(_ text: String) {
+        state.previewText = text
+        resizeForCurrentState(animated: true, immediate: text.isEmpty)
     }
 
     @discardableResult
@@ -694,6 +683,7 @@ final class DictationPanelController {
         fallbackDismissTask?.cancel()
         clearFallback()
         state.phase = .completed
+        resizeForCurrentState(animated: true, immediate: true)
         fallbackDismissTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(350))
             guard let self, !Task.isCancelled, self.state.phase == .completed else { return }
