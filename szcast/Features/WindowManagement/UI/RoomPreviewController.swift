@@ -78,6 +78,7 @@ final class RoomPreviewController {
             // The controller owns the frame; without this the hosting view would size the window.
             host.sizingOptions = []
             let panel = RoomPreviewPanel()
+            panel.applyThemeAppearance(Theme.activePreset)
             panel.contentView = host
             panel.setFrame(screen.frame, display: false)
             return panel
@@ -94,7 +95,7 @@ final class RoomPreviewController {
 }
 
 /// Borderless, click-through, never key: the preview is a readout drawn under the palette.
-private final class RoomPreviewPanel: NSPanel {
+private final class RoomPreviewPanel: NSPanel, ThemeAppearancePanel {
     init() {
         super.init(
             contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -106,6 +107,7 @@ private final class RoomPreviewPanel: NSPanel {
         ignoresMouseEvents = true
         hidesOnDeactivate = false
         animationBehavior = .none
+        applyThemeAppearance(Theme.activePreset)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         isReleasedWhenClosed = false
     }

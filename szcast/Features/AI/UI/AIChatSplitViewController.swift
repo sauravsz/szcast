@@ -8,14 +8,27 @@ final class AIChatSplitViewController: NSSplitViewController {
     init(sidebar: some View, detail: some View) {
         super.init(nibName: nil, bundle: nil)
 
+        let preset = Theme.activePreset
+        let tokens = ThemeTokens.tokens(for: preset)
+        let colorScheme = ThemeAppearancePolicy.colorScheme(for: preset)
         let sidebarItem = NSSplitViewItem(
-            sidebarWithViewController: NSHostingController(rootView: sidebar.motionScope()))
+            sidebarWithViewController: NSHostingController(
+                rootView: sidebar
+                    .environment(\.paletteThemePreset, preset)
+                    .environment(\.themeTokens, tokens)
+                    .preferredColorScheme(colorScheme)
+                    .motionScope()))
         sidebarItem.minimumThickness = Theme.Size.aiChatSidebarMinimum
         sidebarItem.maximumThickness = Theme.Size.aiChatSidebarMaximum
         sidebarItem.canCollapse = true
 
         let detailItem = NSSplitViewItem(
-            viewController: NSHostingController(rootView: detail.motionScope()))
+            viewController: NSHostingController(
+                rootView: detail
+                    .environment(\.paletteThemePreset, preset)
+                    .environment(\.themeTokens, tokens)
+                    .preferredColorScheme(colorScheme)
+                    .motionScope()))
         detailItem.minimumThickness = Theme.Size.aiChatDetailMinimum
 
         addSplitViewItem(sidebarItem)

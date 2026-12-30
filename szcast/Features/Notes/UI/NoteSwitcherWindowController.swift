@@ -14,6 +14,7 @@ final class NoteSwitcherWindowController: NSObject, NSWindowDelegate {
 
     func show(under host: NSWindow) {
         let panel = ensurePanel()
+        panel.applyThemeAppearance(Theme.activePreset)
         anchor(panel, under: host)
         if panel.parent !== host {
             panel.parent?.removeChildWindow(panel)
@@ -41,8 +42,12 @@ final class NoteSwitcherWindowController: NSObject, NSWindowDelegate {
 
     private func ensurePanel() -> NotesPanel {
         if let panel { return panel }
+        let preset = Theme.activePreset
         let root = NoteSwitcherView { [weak self] in self?.resize(toContentHeight: $0) }
             .environment(coordinator)
+            .environment(\.paletteThemePreset, preset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
             .motionScope()
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
@@ -51,6 +56,7 @@ final class NoteSwitcherWindowController: NSObject, NSWindowDelegate {
             size: Theme.Size.noteSwitcher,
             styleMask: .borderless,
             acceptsMain: false)
+        panel.applyThemeAppearance(preset)
         panel.delegate = self
         let dismiss: () -> Void = { [weak coordinator] in coordinator?.closeSwitcher() }
         panel.onEscape = dismiss

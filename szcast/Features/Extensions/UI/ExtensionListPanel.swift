@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// A picker's own window, so its glass samples the desktop exactly as the ⌘K menu's does.
-final class ExtensionListPanel: NSPanel {
+final class ExtensionListPanel: NSPanel, ThemeAppearancePanel {
     weak var paletteState: PaletteState?
 
     /// Key stays with the palette: the control below keeps first responder and drives this list.
@@ -19,6 +19,7 @@ final class ExtensionListPanel: NSPanel {
         acceptsMouseMovedEvents = true
         ignoresMouseEvents = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        applyThemeAppearance(Theme.activePreset)
     }
 
     /// Mirrors `MenuPanel`: rows light on real pointer movement, never on a scroll under it.
@@ -38,8 +39,12 @@ final class ExtensionListPanelController {
     private var panel: ExtensionListPanel?
     private var hosting: NSHostingView<AnyView>?
 
-    func present(_ content: AnyView, frame: NSRect, parent: NSWindow, palette: PaletteState) {
+    func present(
+        _ content: AnyView, frame: NSRect, parent: NSWindow, palette: PaletteState,
+        preset: PaletteThemePreset = Theme.activePreset
+    ) {
         let panel = ensurePanel(state: palette)
+        panel.applyThemeAppearance(preset)
         if let hosting {
             hosting.rootView = content
         } else {
@@ -142,6 +147,8 @@ private struct ExtensionListPanelModifier<List: View, Revision: Equatable>: View
     @State private var anchor: CGRect = .zero
     @Environment(PaletteState.self) private var palette
     @Environment(\.metrics) private var metrics
+    @Environment(\.paletteThemePreset) private var paletteThemePreset
+    @Environment(\.themeTokens) private var themeTokens
     private var form: ExtensionFormMetrics { ExtensionFormMetrics(scale: metrics.scale) }
 
     private struct Key: Equatable {
@@ -149,6 +156,7 @@ private struct ExtensionListPanelModifier<List: View, Revision: Equatable>: View
         let height: CGFloat
         let anchor: CGRect
         let revision: Revision
+        let preset: PaletteThemePreset
     }
 
     func body(content: Content) -> some View {
@@ -160,7 +168,11 @@ private struct ExtensionListPanelModifier<List: View, Revision: Equatable>: View
             } action: {
                 anchor = $0
             }
-            .onChange(of: Key(open: open, height: height, anchor: anchor, revision: revision)) {
+            .onChange(
+                of: Key(
+                    open: open, height: height, anchor: anchor, revision: revision,
+                    preset: paletteThemePreset)
+            ) {
                 sync()
             }
             .onAppear { sync() }
@@ -178,8 +190,15 @@ private struct ExtensionListPanelModifier<List: View, Revision: Equatable>: View
         if flipped != placement.flipped { flipped = placement.flipped }
         // Forwarded, not re-derived: a child window must never disagree with its parent.
         let root = AnyView(
-            list().environment(palette).environment(\.metrics, metrics).motionScope())
-        controller.present(root, frame: placement.frame, parent: host, palette: palette)
+            list()
+                .environment(palette)
+                .environment(\.metrics, metrics)
+                .environment(\.paletteThemePreset, paletteThemePreset)
+                .environment(\.themeTokens, themeTokens)
+                .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: paletteThemePreset))
+                .motionScope())
+        controller.present(
+            root, frame: placement.frame, parent: host, palette: palette, preset: paletteThemePreset)
     }
 }
 

@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
-private final class StatsPopoverPanel: NSPanel, AnimatedPanel {
+private final class StatsPopoverPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     var onEscape: (() -> Void)?
 
     init(content: NSView) {
@@ -22,6 +22,7 @@ private final class StatsPopoverPanel: NSPanel, AnimatedPanel {
         backgroundColor = .clear
         hasShadow = true
         followMotion()
+        applyThemeAppearance(Theme.activePreset)
         isReleasedWhenClosed = false
         isRestorable = false
         contentView = content
@@ -70,6 +71,7 @@ final class StatsPopoverController: NSObject, NSWindowDelegate {
         screenVisibleFrame = visibleFrame
         currentModule = module
 
+        let preset = Theme.activePreset
         let initialHeight = min(480, maxHeight)
         let hosting = NSHostingView(
             rootView: StatsPopoverContainerView(
@@ -87,11 +89,15 @@ final class StatsPopoverController: NSObject, NSWindowDelegate {
                     onOpenSettings()
                 }
             )
+            .environment(\.paletteThemePreset, preset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
         )
         hosting.sizingOptions = []
         hosting.setFrameSize(NSSize(width: StatsPopoverStyle.width, height: initialHeight))
 
         let panel = StatsPopoverPanel(content: hosting)
+        panel.applyThemeAppearance(preset)
         panel.delegate = self
         panel.onEscape = { [weak self] in
             self?.dismiss()

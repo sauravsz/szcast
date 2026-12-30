@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 struct CommandOutcome: Sendable {
     let summary: String
@@ -65,7 +66,13 @@ final class CommandOutputPresenter {
             commandID: commandID, name: name, commandText: commandText, symbol: symbol,
             startedAt: Date())
         self.run = run
-        window.show { CommandOutputView(presenter: self) }
+        window.show {
+            let preset = Theme.activePreset
+            return CommandOutputView(presenter: self)
+                .environment(\.paletteThemePreset, preset)
+                .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+                .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+        }
         return run.id
     }
 

@@ -70,9 +70,13 @@ final class CameraCoordinator {
     }
 
     private func present() {
-        let hosting = NSHostingView(rootView: CameraView(coordinator: self).motionScope())
+        let hosting = NSHostingView(
+            rootView: CameraView(coordinator: self)
+                .modifier(CameraThemeScope(settings: core.settings))
+                .motionScope())
         hosting.setFrameSize(hosting.fittingSize)
         let panel = CameraPanel(content: hosting)
+        panel.applyThemeAppearance(core.settings.appThemePreset)
         panel.onAction = { [weak self] action in
             guard let self else { return }
             if action == .primary { takePhoto() } else { close() }
@@ -82,5 +86,17 @@ final class CameraCoordinator {
         // Non-activating like the palette: key focus without pulling the user out of their app.
         panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
+    }
+}
+
+private struct CameraThemeScope: ViewModifier {
+    let settings: AppSettings
+
+    func body(content: Content) -> some View {
+        let preset = settings.appThemePreset
+        content
+            .environment(\.paletteThemePreset, preset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
     }
 }

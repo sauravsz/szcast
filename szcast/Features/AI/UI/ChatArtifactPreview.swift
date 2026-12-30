@@ -59,6 +59,8 @@ struct ChatArtifactItem: Identifiable, Equatable, Sendable {
 }
 
 /// Lazily hosts a single sandboxed WKWebView popover or detachable panel; tears down completely on close.
+private final class ChatArtifactPanel: NSPanel, ThemeAppearancePanel {}
+
 @MainActor
 final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPopoverDelegate, NSWindowDelegate {
     static let shared = ChatArtifactPreviewController()
@@ -99,9 +101,13 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
             currentIndex = 0
         }
 
-        usesDarkCanvas = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        let preset = Theme.activePreset
+        usesDarkCanvas = ThemeAppearancePolicy.isDarkSurface(
+            preset: preset,
+            appEffectiveIsDark: NSApp.effectiveAppearance.isDark)
 
         if let panel, panel.isVisible {
+            panel.appearance = ThemeAppearancePolicy.windowAppearance(for: preset)
             let container = buildContentView()
             panel.contentView = container
             panel.makeKeyAndOrderFront(nil)
@@ -116,6 +122,7 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
             oldPopover?.performClose(nil)
             let container = buildContentView()
             let pop = NSPopover()
+            pop.appearance = ThemeAppearancePolicy.windowAppearance(for: preset)
             pop.behavior = .transient
             pop.contentSize = NSSize(width: 560, height: 420)
             pop.delegate = self
@@ -139,11 +146,12 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         popover = nil
         oldPopover?.performClose(nil)
 
-        let win = NSPanel(
+        let win = ChatArtifactPanel(
             contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),
             styleMask: [.titled, .closable, .resizable, .miniaturizable],
             backing: .buffered,
             defer: false)
+        win.applyThemeAppearance(Theme.activePreset)
         win.title = items.indices.contains(currentIndex) ? items[currentIndex].title : String(localized: "Preview")
         win.isReleasedWhenClosed = false
         win.delegate = self

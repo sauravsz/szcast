@@ -52,6 +52,7 @@ final class AppCore {
     /// The file's launcher items, kept to apply a waiting record once its app is installed.
     @ObservationIgnored private var launcherSettingsFile: LauncherSettingsFile?
     @ObservationIgnored private var appearanceObservation: NSKeyValueObservation?
+    @ObservationIgnored private var displayOptionsObserver: NotificationToken?
     /// Observes chat routing inputs so `mcpCoordinator` updates only when the verdict changes.
     @ObservationIgnored private var chatRouteObservation: ChatRouteObservation?
     @ObservationIgnored private let iconStyle = IconStyleMonitor()
@@ -592,6 +593,11 @@ final class AppCore {
         extensionWidgetManager = ExtensionWidgetManager(
             extensions: extensions,
             isExtensionsEnabled: { settings.extensionsEnabled },
+            isDarkAppearance: {
+                ThemeAppearancePolicy.isDarkSurface(
+                    preset: settings.appThemePreset,
+                    appEffectiveIsDark: NSApp?.effectiveAppearance.isDark ?? false)
+            },
             makeBridge: { ExtensionHostBridge() },
             snapshotDirectory: AppPaths.applicationSupport()
                 .appendingPathComponent("ExtensionWidgetSnapshots", isDirectory: true),
@@ -620,6 +626,7 @@ final class AppCore {
             applyMotion()
             applyIconStyle()
             observeEffectiveAppearance()
+            observeDisplayOptions()
             pinnedEmoji.onPersistenceFailure = { [weak self] in
                 self?.showMessage(String(localized: "Couldn't save Emoji & Symbols pins"), tone: .danger)
             }
@@ -1223,6 +1230,7 @@ final class AppCore {
         snippetsStore.stop()
         CleanKeyboardService.shared.stopCleaning()
         DisplayTweaksService.shared.restoreGamma()
+        displayOptionsObserver = nil
         chatRouteObservation?.stop()
         observationStops.forEach { $0() }
         observationStops.removeAll()
@@ -1387,7 +1395,7 @@ final class AppCore {
                 if $0.settings.appThemePreset == .funUs {
                     $0.aiSettings.chatFontFamily = BundledFontDefaults.family
                 }
-                $0.windowController.applyAppearance()
+                $0.applyAppearance()
             })
         track(
             { _ = $0.dictationIdleRelease },
@@ -1668,6 +1676,13 @@ final class AppCore {
     private func applyAppearance() {
         NSApp.appearance = settings.appearance.nsAppearance
         windowController.applyAppearance()
+        for case let panel as any ThemeAppearancePanel in NSApp.windows {
+            panel.applyThemeAppearance(settings.appThemePreset)
+        }
+        IconCache.setDarkSurface(
+            ThemeAppearancePolicy.isDarkSurface(
+                preset: settings.appThemePreset,
+                appEffectiveIsDark: NSApp.effectiveAppearance.isDark))
     }
 
     private func applyIconStyle() {
@@ -1702,9 +1717,23 @@ final class AppCore {
     /// IconCache is told here, not from `applyAppearance()`, which never fires under `.system`.
     private func observeEffectiveAppearance() {
         // Synchronous on main, so no row can cache a tile under the outgoing appearance's key.
-        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.initial]) { app, _ in
-            MainActor.assumeIsolated { IconCache.setDarkSurface(app.effectiveAppearance.isDark) }
+        appearanceObservation = NSApp.observe(\.effectiveAppearance, options: [.initial]) { [weak self] app, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                IconCache.setDarkSurface(
+                    ThemeAppearancePolicy.isDarkSurface(
+                        preset: self.settings.appThemePreset,
+                        appEffectiveIsDark: app.effectiveAppearance.isDark))
+            }
         }
+    }
+
+    /// Single shared display-options observer; additional accessibility reactions belong here.
+    private func observeDisplayOptions() {
+        let token = AccessibilitySurface.observeDisplayOptions { [weak self] in
+            self?.applyMotion()
+        }
+        displayOptionsObserver = NotificationToken(token, center: NSWorkspace.shared.notificationCenter)
     }
 
     private func track(

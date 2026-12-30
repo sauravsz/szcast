@@ -48,6 +48,7 @@ final class ExtensionWidgetManager: ExtensionRuntimeDelegate {
 
     private let extensions: any ExtensionWidgetHostProvider
     private let isExtensionsEnabled: @MainActor () -> Bool
+    private let isDarkAppearance: @MainActor () -> Bool
     private let makeBridge: @MainActor () -> ExtensionHostBridge
     private let snapshotDirectory: URL
     private let metadataURL: URL
@@ -97,6 +98,7 @@ final class ExtensionWidgetManager: ExtensionRuntimeDelegate {
     init(
         extensions: any ExtensionWidgetHostProvider,
         isExtensionsEnabled: @escaping @MainActor () -> Bool,
+        isDarkAppearance: @escaping @MainActor () -> Bool = { NSApp?.effectiveAppearance.isDark ?? false },
         makeBridge: @escaping @MainActor () -> ExtensionHostBridge,
         snapshotDirectory: URL,
         supportDirectory: URL,
@@ -108,6 +110,7 @@ final class ExtensionWidgetManager: ExtensionRuntimeDelegate {
     ) {
         self.extensions = extensions
         self.isExtensionsEnabled = isExtensionsEnabled
+        self.isDarkAppearance = isDarkAppearance
         self.makeBridge = makeBridge
         self.snapshotDirectory = snapshotDirectory
         self.metadataURL = snapshotDirectory.appendingPathComponent("schedule-metadata.json")
@@ -416,7 +419,7 @@ final class ExtensionWidgetManager: ExtensionRuntimeDelegate {
             arguments: [:],
             fallbackText: nil,
             launchType: launchType,
-            isDarkAppearance: NSApp?.effectiveAppearance.isDark ?? false,
+            isDarkAppearance: isDarkAppearance(),
             launchContext: [:])
 
         let loader = bundleLoader

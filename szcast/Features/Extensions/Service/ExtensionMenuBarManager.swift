@@ -267,7 +267,9 @@ final class ExtensionMenuBarManager: ExtensionRuntimeDelegate {
             caches: storage.caches(extension: owner.manifest.name),
             arguments: command.completeArguments(request.arguments),
             fallbackText: nil, launchType: request.type,
-            isDarkAppearance: NSApp?.effectiveAppearance.isDark ?? false, launchContext: request.context)
+            isDarkAppearance: ThemeAppearancePolicy.isDarkSurface(
+                preset: Theme.activePreset,
+                appEffectiveIsDark: NSApp?.effectiveAppearance.isDark ?? false), launchContext: request.context)
         launchTask = Task { [weak self] in
             do {
                 let code = try await Task.detached(priority: .utility) {

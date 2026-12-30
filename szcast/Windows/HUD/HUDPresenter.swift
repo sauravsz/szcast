@@ -24,8 +24,15 @@ final class HUDPresenter {
     /// A nil `size` lets SwiftUI measure; progress has no dwell, so it waits to be replaced.
     func show(_ view: some View, size: CGSize? = nil, dwells: Bool = true, interactive: Bool = false) {
         let panel = panel ?? make(acceptsMouseEvents: interactive)
+        let preset = Theme.activePreset
+        panel.applyThemeAppearance(preset)
         panel.ignoresMouseEvents = !interactive
-        let host = NSHostingView(rootView: view.motionScope())
+        let host = NSHostingView(
+            rootView: view
+                .environment(\.paletteThemePreset, preset)
+                .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+                .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+                .motionScope())
         // Never size from `host.frame` after attaching: AppKit resets it to the content rect.
         let content = size ?? host.fittingSize
         host.setFrameSize(content)
@@ -67,6 +74,7 @@ final class HUDPresenter {
 
     private func make(acceptsMouseEvents: Bool) -> HUDPanel {
         let panel = HUDPanel(acceptsMouseEvents: acceptsMouseEvents)
+        panel.applyThemeAppearance(Theme.activePreset)
         self.panel = panel
         return panel
     }

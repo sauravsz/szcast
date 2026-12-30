@@ -106,6 +106,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
         state.query = ""
         state.selection = 0
         let panel = ensurePanel()
+        panel.applyThemeAppearance(Theme.activePreset)
         if panel.parent !== host {
             panel.parent?.removeChildWindow(panel)
             host.addChildWindow(panel, ordered: .above)
@@ -129,6 +130,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
 
     private func ensurePanel() -> NoteActionsMenuPanel {
         if let panel { return panel }
+        let preset = Theme.activePreset
         let root = NoteActionsMenuView(
             state: state,
             onCommit: { [weak self] item in
@@ -136,8 +138,12 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
             },
             onCancel: { [weak self] in self?.close() }
         )
+        .environment(\.paletteThemePreset, preset)
+        .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+        .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
         let hosting = NSHostingView(rootView: root)
         let panel = NoteActionsMenuPanel(contentRect: NSRect(origin: .zero, size: CGSize(width: 316, height: 390)))
+        panel.applyThemeAppearance(preset)
         panel.delegate = self
         panel.contentView = hosting
         panel.onNavigate = { [weak self] delta in
@@ -172,7 +178,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-private final class NoteActionsMenuPanel: NSPanel {
+private final class NoteActionsMenuPanel: NSPanel, ThemeAppearancePanel {
     var onNavigate: ((Int) -> Void)?
     var onCommit: (() -> Void)?
     var onDismiss: (() -> Void)?
@@ -191,6 +197,7 @@ private final class NoteActionsMenuPanel: NSPanel {
         isOpaque = false
         hasShadow = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        applyThemeAppearance(Theme.activePreset)
     }
 
     override func sendEvent(_ event: NSEvent) {

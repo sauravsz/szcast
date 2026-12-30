@@ -1,7 +1,7 @@
 import AppKit
 
 /// Borderless, non-activating floating panel configured for transient overlay surfaces.
-class FloatingPanel: NSPanel, AnimatedPanel {
+class FloatingPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     init(content: NSView) {
         super.init(
             contentRect: NSRect(origin: .zero, size: content.frame.size),
@@ -20,6 +20,7 @@ class FloatingPanel: NSPanel, AnimatedPanel {
         backgroundColor = .clear
         hasShadow = true
         followMotion()
+        applyThemeAppearance(Theme.activePreset)
         isReleasedWhenClosed = false
         isRestorable = false
         contentView = content

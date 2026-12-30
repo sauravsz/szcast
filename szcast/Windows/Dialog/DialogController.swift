@@ -346,6 +346,7 @@ final class DialogController: NSObject, NSWindowDelegate {
                     }),
                 width: width, minHeight: 0)
             let panel = DialogPanel(content: content, cornerRadius: metrics.radius.panel)
+            panel.applyThemeAppearance(settings.appThemePreset)
             panel.handlesArrowKeys = request.accessory?.claimsArrowKeys ?? false
             panel.handlesTabKey = request.accessory?.claimsTabKey ?? false
             panel.acceptsLineBreaks = request.accessory?.acceptsLineBreaks ?? false
@@ -397,7 +398,11 @@ final class DialogController: NSObject, NSWindowDelegate {
 
     private func hostingView(_ view: some View, width: CGFloat, minHeight: CGFloat) -> NSView {
         let hosting = NSHostingView(
-            rootView: AnyView(view.environment(\.metrics, metrics).motionScope()))
+            rootView: AnyView(
+                view
+                    .environment(\.metrics, metrics)
+                    .modifier(DialogThemeScope(settings: settings))
+                    .motionScope()))
         // Measure at the fixed width first: the message wraps, so height follows width.
         hosting.setFrameSize(NSSize(width: width, height: minHeight))
         let fitted = hosting.fittingSize
@@ -435,5 +440,17 @@ final class DialogController: NSObject, NSWindowDelegate {
     func windowDidResignKey(_ notification: Notification) {
         guard let panel, notification.object as? NSWindow === panel, panel.isVisible else { return }
         panel.onKey?(.cancel)
+    }
+}
+
+private struct DialogThemeScope: ViewModifier {
+    let settings: AppSettings
+
+    func body(content: Content) -> some View {
+        let preset = settings.appThemePreset
+        content
+            .environment(\.paletteThemePreset, preset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
     }
 }

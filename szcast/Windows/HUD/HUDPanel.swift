@@ -1,7 +1,7 @@
 import AppKit
 
 /// Borderless panel for a transient readout: never key, always above the palette.
-final class HUDPanel: NSPanel {
+final class HUDPanel: NSPanel, ThemeAppearancePanel {
     init(acceptsMouseEvents: Bool = false) {
         super.init(
             contentRect: .zero,
@@ -16,6 +16,7 @@ final class HUDPanel: NSPanel {
         ignoresMouseEvents = !acceptsMouseEvents
         hidesOnDeactivate = false
         animationBehavior = .none
+        applyThemeAppearance(Theme.activePreset)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         isReleasedWhenClosed = false
     }

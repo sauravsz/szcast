@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The ⌘K menu's own window, so glass renders against the desktop and nothing clips it.
-final class MenuPanel: NSPanel, AnimatedPanel {
+final class MenuPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     weak var paletteState: PaletteState?
     var onKeyDown: ((NSEvent) -> Bool)?
     var onResignKey: ((_ stayedInPalette: Bool) -> Void)?
@@ -76,7 +76,7 @@ final class MenuPanelController {
         onKeyDown: @escaping (NSEvent) -> Bool, onDismiss: @escaping () -> Void
     ) {
         let panel = ensurePanel(state: core.palette)
-        panel.appearance = core.settings.appThemePreset.forcedAppearance
+        panel.applyThemeAppearance(core.settings.appThemePreset)
         configureCallbacks(
             for: panel, core: core, onKeyDown: onKeyDown, onDismiss: onDismiss)
         setContent(AnyView(content.paletteEnvironment(core)), in: panel)
@@ -95,7 +95,7 @@ final class MenuPanelController {
     /// Rebuilds the hosted tree in place: the panel keeps its window, so nothing flickers.
     func update(_ content: AnyView, corner: MenuPanelCorner, core: AppCore) {
         guard let panel, panel.isVisible, let parent else { return }
-        panel.appearance = core.settings.appThemePreset.forcedAppearance
+        panel.applyThemeAppearance(core.settings.appThemePreset)
         setContent(AnyView(content.paletteEnvironment(core)), in: panel)
         layout(
             corner: corner, parent: parent, metrics: core.settings.interfaceSize.metrics,

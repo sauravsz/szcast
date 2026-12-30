@@ -2,7 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 
 /// Editor and switcher differ only in style mask and chords, so one panel serves both.
-final class NotesPanel: NSPanel, AnimatedPanel {
+final class NotesPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     var onEscape: (() -> Void)?
     /// ⌘⌫ is keyed separately: only its key code survives every keyboard layout.
     var onDeleteChord: (() -> Bool)?
@@ -36,6 +36,7 @@ final class NotesPanel: NSPanel, AnimatedPanel {
         backgroundColor = .clear
         hasShadow = true
         followMotion()
+        applyThemeAppearance(Theme.activePreset)
         isReleasedWhenClosed = false
         isRestorable = false
         contentView = content

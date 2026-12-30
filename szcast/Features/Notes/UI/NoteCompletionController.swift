@@ -106,6 +106,7 @@ final class NoteCompletionController {
 
     private func show(underCaretOf textView: NoteTextView, in host: NSWindow) {
         let panel = ensurePanel()
+        panel.applyThemeAppearance(Theme.activePreset)
         if panel.parent !== host {
             panel.parent?.removeChildWindow(panel)
             host.addChildWindow(panel, ordered: .above)
@@ -134,14 +135,19 @@ final class NoteCompletionController {
 
     private func ensurePanel() -> NotesPanel {
         if let panel { return panel }
+        let preset = Theme.activePreset
         let root = NoteCompletionMenuView(state: state) { [weak self] index in
             self?.state.selectIndex(index)
             self?.commitSelection()
         }
+        .environment(\.paletteThemePreset, preset)
+        .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+        .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
         let hosting = NSHostingView(rootView: root)
         let panel = NotesPanel(
             content: hosting, size: CGSize(width: 248, height: 180),
             styleMask: .borderless, acceptsMain: false)
+        panel.applyThemeAppearance(preset)
         panel.acceptsKey = false
         panel.isFloatingPanel = true
         panel.hasShadow = true

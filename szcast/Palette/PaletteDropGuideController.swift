@@ -93,6 +93,7 @@ final class PaletteDropGuideController {
         // The controller owns the frame; without this the hosting view would size the window.
         host.sizingOptions = []
         let panel = PaletteDropGuidePanel()
+        panel.applyThemeAppearance(Theme.activePreset)
         panel.contentView = host
         self.host = host
         self.panel = panel
@@ -114,7 +115,7 @@ final class PaletteDropGuideController {
 }
 
 /// Borderless, click-through, never key: the guides are a readout, not a surface.
-private final class PaletteDropGuidePanel: NSPanel {
+private final class PaletteDropGuidePanel: NSPanel, ThemeAppearancePanel {
     init() {
         super.init(
             contentRect: .zero,
@@ -128,6 +129,7 @@ private final class PaletteDropGuidePanel: NSPanel {
         ignoresMouseEvents = true
         hidesOnDeactivate = false
         animationBehavior = .none
+        applyThemeAppearance(Theme.activePreset)
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         isReleasedWhenClosed = false
     }

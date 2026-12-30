@@ -23,6 +23,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
 
     func show(focusEditor: Bool) {
         let panel = ensurePanel()
+        panel.applyThemeAppearance(Theme.activePreset)
         if !panel.isVisible { captureFocusTarget() }
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.makeKeyAndOrderFront(nil)
@@ -201,7 +202,13 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
 
     private func ensurePanel() -> NotesPanel {
         if let panel { return panel }
-        let root = NotesView().environment(coordinator).motionScope()
+        let preset = Theme.activePreset
+        let root = NotesView()
+            .environment(coordinator)
+            .environment(\.paletteThemePreset, preset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+            .motionScope()
         let hosting = NSHostingView(rootView: root)
         hosting.sizingOptions = []
         let panel = NotesPanel(
@@ -209,6 +216,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
             size: Theme.Size.noteWindow,
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             acceptsMain: true)
+        panel.applyThemeAppearance(preset)
         // A title-bar accessory drops AppKit off its centred-title layout, so `NotesView` draws it.
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true

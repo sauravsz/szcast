@@ -22,6 +22,7 @@ final class WrappedWindowController {
             })
 
         if let window {
+            window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = NSHostingView(rootView: root)
             NSApp.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
@@ -36,6 +37,7 @@ final class WrappedWindowController {
         created.title = String(localized: "szcast Wrapped 2026")
         created.isReleasedWhenClosed = false
         created.titlebarAppearsTransparent = true
+        created.appearance = NSAppearance(named: .darkAqua)
         created.backgroundColor = NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0)
         created.contentView = NSHostingView(rootView: root)
         created.center()

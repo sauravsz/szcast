@@ -13,6 +13,7 @@ final class NoteHeadingMenuWindowController {
 
     func show(above host: NSWindow) {
         let panel = ensurePanel()
+        panel.applyThemeAppearance(Theme.activePreset)
         anchor(panel, above: host)
         if panel.parent !== host {
             panel.parent?.removeChildWindow(panel)
@@ -30,14 +31,21 @@ final class NoteHeadingMenuWindowController {
 
     private func ensurePanel() -> NotesPanel {
         if let panel { return panel }
+        let preset = Theme.activePreset
         let hosting = NSHostingView(
-            rootView: NoteHeadingMenuView().environment(coordinator).motionScope())
+            rootView: NoteHeadingMenuView()
+                .environment(coordinator)
+                .environment(\.paletteThemePreset, preset)
+                .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+                .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+                .motionScope())
         hosting.sizingOptions = []
         let panel = NotesPanel(
             content: hosting,
             size: Theme.Size.noteHeadingMenu,
             styleMask: .borderless,
             acceptsMain: false)
+        panel.applyThemeAppearance(preset)
         panel.acceptsKey = false
         self.panel = panel
         return panel

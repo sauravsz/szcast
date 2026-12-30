@@ -21,6 +21,7 @@ final class OnboardingCoordinator {
     func showOnboarding() {
         window.show {
             OnboardingView()
+                .modifier(OnboardingThemeScope(settings: self.core.settings))
                 .environment(self.core)
                 .environment(self.core.settings)
                 .environment(self.core.hotKeys)
@@ -34,5 +35,17 @@ final class OnboardingCoordinator {
 
     func focusExisting() -> Bool {
         window.focus()
+    }
+}
+
+private struct OnboardingThemeScope: ViewModifier {
+    let settings: AppSettings
+
+    func body(content: Content) -> some View {
+        let preset = settings.appThemePreset
+        content
+            .environment(\.paletteThemePreset, preset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
     }
 }

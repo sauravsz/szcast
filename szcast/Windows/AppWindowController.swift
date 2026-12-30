@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-private final class AppWindow: NSWindow {
+private final class AppWindow: NSWindow, ThemeAppearancePanel {
     var closesOnEscape = false
     var minimumContentSize: CGSize = .zero
 
@@ -138,6 +138,7 @@ final class AppWindowController: NSObject, NSWindowDelegate {
         )
         window.title = title
         window.closesOnEscape = closesOnEscape
+        window.applyThemeAppearance(Theme.activePreset)
         // Edge-to-edge under a transparent titlebar, so it reads as one surface.
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -181,6 +182,7 @@ final class AppWindowController: NSObject, NSWindowDelegate {
     }
 
     private func raise(_ window: NSWindow) {
+        (window as? any ThemeAppearancePanel)?.applyThemeAppearance(Theme.activePreset)
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)

@@ -806,7 +806,9 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             arguments: command.completeArguments(arguments),
             fallbackText: fallbackText,
             launchType: launchType,
-            isDarkAppearance: NSApp?.effectiveAppearance.isDark ?? false,
+            isDarkAppearance: ThemeAppearancePolicy.isDarkSurface(
+                preset: Theme.activePreset,
+                appEffectiveIsDark: NSApp?.effectiveAppearance.isDark ?? false),
             launchContext: launchContext)
     }
 

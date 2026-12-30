@@ -27,9 +27,16 @@ final class CameraPreviewController {
             meeting: meeting, now: now, feed: feed,
             onJoin: { [weak self] in self?.finish(true) },
             onCancel: { [weak self] in self?.finish(false) })
-        let hosting = NSHostingView(rootView: view.motionScope())
+        let preset = Theme.activePreset
+        let hosting = NSHostingView(
+            rootView: view
+                .environment(\.paletteThemePreset, preset)
+                .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+                .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+                .motionScope())
         hosting.setFrameSize(hosting.fittingSize)
         let panel = CameraPanel(content: hosting)
+        panel.applyThemeAppearance(preset)
         panel.onAction = { [weak self] action in self?.finish(action == .primary) }
         self.panel = panel
         panel.centerOnCursorScreen()
