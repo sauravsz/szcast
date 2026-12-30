@@ -25,14 +25,14 @@ struct VoiceProfileShareStampButton: View {
                 ForEach(Array(ringChars.enumerated()), id: \.offset) { idx, ch in
                     let angle = (Double(idx) / Double(ringChars.count)) * 360.0 - 90.0
                     Text(String(ch))
-                        .dashboardJakartaFont(size: 5.5, weight: .bold)
+                        .dashboardFont(size: 5.5, weight: .bold)
                         .foregroundStyle(DashboardPalette.muted)
                         .offset(y: -20.5)
                         .rotationEffect(.degrees(angle))
                 }
 
                 Image(systemName: "square.and.arrow.up")
-                    .dashboardJakartaFont(size: 13, weight: .semibold)
+                    .dashboardFont(size: 13, weight: .semibold)
                     .foregroundStyle(isHovered ? DashboardPalette.rausch : DashboardPalette.ink)
             }
             .frame(width: 54, height: 54)
@@ -50,6 +50,7 @@ struct VoiceProfileShareStampButton: View {
 
 struct DictationVoiceShareSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.settingsFontFamily) private var settingsFontFamily
 
     let profile: DictationVoiceProfile
 
@@ -80,7 +81,6 @@ struct DictationVoiceShareSheet: View {
         .padding(18)
         .background(DashboardPalette.canvas)
         .frame(width: 656)
-        .environment(\.settingsFontFamily, BundledFontCatalog.plusJakartaSans)
         .onAppear { BundledFontCatalog.registerIfNeeded() }
         .onDisappear { copyFeedbackTask?.cancel() }
     }
@@ -89,10 +89,10 @@ struct DictationVoiceShareSheet: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(String(localized: "Share Your Voice Profile"))
-                    .dashboardJakartaFont(size: 16, weight: .semibold)
+                    .dashboardFont(size: 16, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
                 Text(String(localized: "Export a snapshot from your local dictation report."))
-                    .dashboardJakartaFont(size: 11.5)
+                    .dashboardFont(size: 11.5)
                     .foregroundStyle(DashboardPalette.muted)
             }
 
@@ -102,7 +102,7 @@ struct DictationVoiceShareSheet: View {
                 dismiss()
             } label: {
                 Image(systemName: "xmark")
-                    .dashboardJakartaFont(size: 12, weight: .semibold)
+                    .dashboardFont(size: 12, weight: .semibold)
                     .foregroundStyle(DashboardPalette.muted)
                     .frame(width: 28, height: 28)
                     .background(DashboardPalette.surfaceCard)
@@ -121,18 +121,18 @@ struct DictationVoiceShareSheet: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .tint(DashboardPalette.switchTint)
-                .dashboardJakartaFont(size: 12, weight: .medium)
+                .dashboardFont(size: 12, weight: .medium)
                 .foregroundStyle(DashboardPalette.body)
 
             Spacer()
 
             if let savedURL {
                 Text(String(localized: "Saved \(savedURL.lastPathComponent)"))
-                    .dashboardJakartaFont(size: 11)
+                    .dashboardFont(size: 11)
                     .foregroundStyle(DashboardPalette.liveGreen)
             } else if let saveErrorMessage {
                 Text(saveErrorMessage)
-                    .dashboardJakartaFont(size: 11)
+                    .dashboardFont(size: 11)
                     .foregroundStyle(DashboardPalette.errorText)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -166,7 +166,7 @@ struct DictationVoiceShareSheet: View {
             maskPersonalWords: maskPersonalWords
         )
         .frame(width: 620, height: 430)
-        .environment(\.settingsFontFamily, BundledFontCatalog.plusJakartaSans)
+        .environment(\.settingsFontFamily, settingsFontFamily ?? Theme.settingsFontFamily)
 
         BundledFontCatalog.registerIfNeeded()
         let renderer = ImageRenderer(content: view)
@@ -247,10 +247,10 @@ private struct VoiceProfileShareCanvas: View {
                         .fill(DashboardPalette.rausch)
                         .frame(width: 8, height: 8)
                     Text("szcast")
-                        .dashboardJakartaFont(size: 13, weight: .bold)
+                        .dashboardFont(size: 13, weight: .bold)
                         .foregroundStyle(DashboardPalette.ink)
                     Text(String(localized: "Your Voice"))
-                        .dashboardJakartaFont(size: 12, weight: .medium)
+                        .dashboardFont(size: 12, weight: .medium)
                         .foregroundStyle(DashboardPalette.muted)
                 }
 
@@ -259,7 +259,7 @@ private struct VoiceProfileShareCanvas: View {
                 let wordsStr = Self.wordsFormatter.string(from: NSNumber(value: profile.wordsAtGeneration))
                     ?? "\(profile.wordsAtGeneration)"
                 Text(String(localized: "\(wordsStr) dictated words"))
-                    .dashboardJakartaFont(size: 10.5, weight: .semibold)
+                    .dashboardFont(size: 10.5, weight: .semibold)
                     .foregroundStyle(DashboardPalette.muted)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 3)

@@ -77,7 +77,6 @@ struct DictationVoiceProfileSheet: View {
             idealHeight: 670,
             maxHeight: 740
         )
-        .environment(\.settingsFontFamily, BundledFontCatalog.plusJakartaSans)
         .onAppear {
             BundledFontCatalog.registerIfNeeded()
         }
@@ -92,11 +91,11 @@ struct DictationVoiceProfileSheet: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(String(localized: "Voice Profile"))
-                    .dashboardJakartaFont(size: 17, weight: .semibold)
+                    .dashboardFont(size: 17, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
 
                 Text(subtitleText)
-                    .dashboardJakartaFont(size: 11.5)
+                    .dashboardFont(size: 11.5)
                     .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
             }
@@ -136,7 +135,7 @@ private struct VoiceSpeakingRhythmCard: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 8) {
                     Text(String(localized: "SPEAKING RHYTHM & WORKFLOW"))
-                        .dashboardJakartaFont(size: 9.5, weight: .bold)
+                        .dashboardFont(size: 9.5, weight: .bold)
                         .tracking(0.8)
                         .foregroundStyle(DashboardPalette.muted)
 
@@ -146,7 +145,7 @@ private struct VoiceSpeakingRhythmCard: View {
                         ? String(localized: "\(metrics.totalItems) takes")
                         : String(localized: "Ready")
                     Text(takesText)
-                        .dashboardJakartaFont(size: 10, weight: .semibold)
+                        .dashboardFont(size: 10, weight: .semibold)
                         .foregroundStyle(DashboardPalette.body)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
@@ -188,7 +187,7 @@ private struct VoiceSpeakingRhythmCard: View {
                 if !metrics.appUsage.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(String(localized: "TOP APPS"))
-                            .dashboardJakartaFont(size: 9.5, weight: .bold)
+                            .dashboardFont(size: 9.5, weight: .bold)
                             .tracking(0.8)
                             .foregroundStyle(DashboardPalette.muted)
 
@@ -203,14 +202,14 @@ private struct VoiceSpeakingRhythmCard: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
 
                                     Text(entry.name)
-                                        .dashboardJakartaFont(size: 11.5, weight: .medium)
+                                        .dashboardFont(size: 11.5, weight: .medium)
                                         .foregroundStyle(DashboardPalette.ink)
                                         .lineLimit(1)
 
                                     Spacer(minLength: 4)
 
                                     Text("\(entry.percent)%")
-                                        .dashboardJakartaFont(size: 11, weight: .semibold)
+                                        .dashboardFont(size: 11, weight: .semibold)
                                         .foregroundStyle(DashboardPalette.rausch)
                                 }
                                 .padding(.horizontal, 10)
@@ -240,18 +239,18 @@ private struct RhythmStatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .dashboardJakartaFont(size: 9, weight: .bold)
+                .dashboardFont(size: 9, weight: .bold)
                 .tracking(0.6)
                 .foregroundStyle(DashboardPalette.muted)
                 .lineLimit(1)
 
             Text(value)
-                .dashboardJakartaFont(size: 16, weight: .semibold)
+                .dashboardFont(size: 16, weight: .semibold)
                 .foregroundStyle(DashboardPalette.ink)
                 .lineLimit(1)
 
             Text(detail)
-                .dashboardJakartaFont(size: 10.5)
+                .dashboardFont(size: 10.5)
                 .foregroundStyle(DashboardPalette.muted)
                 .lineLimit(1)
         }
@@ -268,13 +267,15 @@ private struct RhythmStatTile: View {
 }
 
 private struct VoiceProfilePrivacyFooter: View {
+    @Environment(\.settingsFontFamily) private var settingsFontFamily
+
     var body: some View {
         Text(
             String(
                 localized: "Your dictations are private and only stored locally. Never shared outside this Mac."
             )
         )
-        .font(DashboardFonts.plusJakartaSans(size: 11, weight: .regular).italic())
+        .font(DashboardFonts.font(size: 11, weight: .regular, family: settingsFontFamily ?? Theme.settingsFontFamily).italic())
         .foregroundStyle(DashboardPalette.mutedSoft)
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.top, 2)
@@ -321,7 +322,7 @@ struct DictationVoiceProfileSection: View {
                                     Text(String(localized: "\(target) words"))
                                         .monospacedDigit()
                                 }
-                                .dashboardJakartaFont(size: 12, weight: .medium)
+                                .dashboardFont(size: 12, weight: .medium)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .accessibilityElement(children: .combine)
                             }
@@ -360,7 +361,7 @@ struct DictationVoiceProfileSection: View {
                 let wordsDone = VoiceProfileFormatters.words(totalWords)
                 let target = VoiceProfileFormatters.words(nextMilestoneTarget)
                 Text(String(localized: "\(wordsDone) / \(target) dictated words"))
-                    .dashboardJakartaFont(size: 11, weight: .medium)
+                    .dashboardFont(size: 11, weight: .medium)
                     .foregroundStyle(DashboardPalette.muted)
 
                 Spacer(minLength: 8)
@@ -369,11 +370,11 @@ struct DictationVoiceProfileSection: View {
                     let remStr = VoiceProfileFormatters.words(wordsRemaining)
                     if let next = DictationVoiceTrait.next(after: totalWords) {
                         Text(String(localized: "\(next.title) in \(remStr) words"))
-                            .dashboardJakartaFont(size: 11, weight: .medium)
+                            .dashboardFont(size: 11, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                     } else {
                         Text(String(localized: "Next update in \(remStr) more words"))
-                            .dashboardJakartaFont(size: 11, weight: .medium)
+                            .dashboardFont(size: 11, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                     }
 
@@ -381,7 +382,7 @@ struct DictationVoiceProfileSection: View {
                         showMilestonePopover.toggle()
                     } label: {
                         Image(systemName: "info.circle")
-                            .dashboardJakartaFont(size: 12, weight: .medium)
+                            .dashboardFont(size: 12, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                     }
                     .buttonStyle(.plain)
@@ -398,7 +399,7 @@ struct DictationVoiceProfileSection: View {
     private var milestoneInfoPopover: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "Local Voice Milestones"))
-                .dashboardJakartaFont(size: 12.5, weight: .semibold)
+                .dashboardFont(size: 12.5, weight: .semibold)
                 .foregroundStyle(DashboardPalette.ink)
 
             Text(
@@ -409,7 +410,7 @@ struct DictationVoiceProfileSection: View {
                     """
                 )
             )
-            .dashboardJakartaFont(size: 11)
+            .dashboardFont(size: 11)
             .foregroundStyle(DashboardPalette.body)
             .fixedSize(horizontal: false, vertical: true)
 
@@ -418,7 +419,7 @@ struct DictationVoiceProfileSection: View {
             HStack {
                 let targetStr = VoiceProfileFormatters.words(nextMilestoneTarget)
                 Text(String(localized: "Current target: \(targetStr) words"))
-                    .dashboardJakartaFont(size: 10.5, weight: .medium)
+                    .dashboardFont(size: 10.5, weight: .medium)
                     .foregroundStyle(DashboardPalette.muted)
 
                 Spacer()
@@ -432,7 +433,7 @@ struct DictationVoiceProfileSection: View {
                             ? String(localized: "Updating...")
                             : String(localized: "Refresh Now")
                         Text(btnTitle)
-                            .dashboardJakartaFont(size: 11, weight: .semibold)
+                            .dashboardFont(size: 11, weight: .semibold)
                     }
                     .disabled(isGenerating)
                 }
@@ -510,7 +511,7 @@ struct DictationVoiceProfileSection: View {
                     .controlSize(.small)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(String(localized: "Building your Voice Profile locally..."))
-                        .dashboardJakartaFont(size: 14, weight: .medium)
+                        .dashboardFont(size: 14, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
                     Text(
                         String(
@@ -519,7 +520,7 @@ struct DictationVoiceProfileSection: View {
                             """
                         )
                     )
-                    .dashboardJakartaFont(size: 11.5)
+                    .dashboardFont(size: 11.5)
                     .foregroundStyle(DashboardPalette.muted)
                 }
                 Spacer()
@@ -533,17 +534,17 @@ struct DictationVoiceProfileSection: View {
             HStack(alignment: .center, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(String(localized: "Unlock Your Voice Profile"))
-                        .dashboardJakartaFont(size: 26, weight: .semibold)
+                        .dashboardFont(size: 26, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
 
                     Text(String(localized: "MILESTONE PROGRESS"))
-                        .dashboardJakartaFont(size: 9.5, weight: .bold)
+                        .dashboardFont(size: 9.5, weight: .bold)
                         .tracking(0.8)
                         .foregroundStyle(DashboardPalette.muted)
 
                     let remStr = VoiceProfileFormatters.words(wordsRemaining)
                     Text(String(localized: "Dictate \(remStr) more words to reveal your speaking style."))
-                    .dashboardJakartaFont(size: 13)
+                    .dashboardFont(size: 13)
                     .foregroundStyle(DashboardPalette.body)
                     .lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -584,7 +585,7 @@ struct VoiceProfileHeroCard: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center, spacing: 8) {
                         Text(profile.archetype.title)
-                            .dashboardJakartaFont(size: 28, weight: .semibold)
+                            .dashboardFont(size: 28, weight: .semibold)
                             .foregroundStyle(DashboardPalette.ink)
                             .lineLimit(1)
 
@@ -596,7 +597,7 @@ struct VoiceProfileHeroCard: View {
 
                     HStack(spacing: 8) {
                         Text(String(localized: "VOICE PROFILE"))
-                            .dashboardJakartaFont(size: 9.5, weight: .bold)
+                            .dashboardFont(size: 9.5, weight: .bold)
                             .tracking(0.8)
                             .foregroundStyle(DashboardPalette.muted)
 
@@ -604,7 +605,7 @@ struct VoiceProfileHeroCard: View {
                     }
 
                     Text(profile.profileBlurb)
-                        .dashboardJakartaFont(size: 13.5)
+                        .dashboardFont(size: 13.5)
                         .foregroundStyle(DashboardPalette.body)
                         .lineSpacing(3.5)
                         .fixedSize(horizontal: false, vertical: true)
@@ -634,7 +635,7 @@ struct VoiceSignalMicroCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(value)
-                        .dashboardJakartaFont(size: 22, weight: .semibold)
+                        .dashboardFont(size: 22, weight: .semibold)
                         .foregroundStyle(isPlaceholder ? DashboardPalette.muted : DashboardPalette.ink)
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)
@@ -645,7 +646,7 @@ struct VoiceSignalMicroCard: View {
 
                     if let secondary, !secondary.isEmpty {
                         Text(secondary)
-                            .dashboardJakartaFont(size: 10.5, weight: .medium)
+                            .dashboardFont(size: 10.5, weight: .medium)
                             .foregroundStyle(DashboardPalette.muted)
                             .lineLimit(1)
                             .blur(radius: isMasked && !isPlaceholder ? 5 : 0)
@@ -653,7 +654,7 @@ struct VoiceSignalMicroCard: View {
                 }
 
                 Text(label)
-                    .dashboardJakartaFont(size: 9.5, weight: .bold)
+                    .dashboardFont(size: 9.5, weight: .bold)
                     .tracking(0.8)
                     .foregroundStyle(DashboardPalette.muted)
             }
@@ -677,19 +678,19 @@ struct VoicePeakTimePlaceCard: View {
                 }
 
                 Text(profile.peakTimeTitle)
-                    .dashboardJakartaFont(size: 26, weight: .semibold)
+                    .dashboardFont(size: 26, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
 
                 Text(String(localized: "YOUR PEAK TIME & PLACE"))
-                    .dashboardJakartaFont(size: 9.5, weight: .bold)
+                    .dashboardFont(size: 9.5, weight: .bold)
                     .tracking(0.8)
                     .foregroundStyle(DashboardPalette.muted)
 
                 if !profile.peakPlaceBlurb.isEmpty {
                     Text(profile.peakPlaceBlurb)
-                        .dashboardJakartaFont(size: 13.5)
+                        .dashboardFont(size: 13.5)
                         .foregroundStyle(DashboardPalette.body)
                         .lineSpacing(3.5)
                         .fixedSize(horizontal: false, vertical: true)
@@ -701,7 +702,7 @@ struct VoicePeakTimePlaceCard: View {
                     HStack(spacing: 6) {
                         ForEach(profile.topicPhrases.prefix(3), id: \.self) { phrase in
                             Text(phrase)
-                                .dashboardJakartaFont(size: 10, weight: .medium)
+                                .dashboardFont(size: 10, weight: .medium)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
@@ -744,7 +745,7 @@ struct VoicePeakTimePlaceCard: View {
                     .frame(width: 24, height: 24)
             } else {
                 Image(systemName: "globe")
-                    .dashboardJakartaFont(size: 15, weight: .medium)
+                    .dashboardFont(size: 15, weight: .medium)
                     .foregroundStyle(DashboardPalette.muted)
             }
         }
@@ -809,13 +810,13 @@ struct VoiceArchetypeArtwork: View {
                 .frame(width: 26, height: 26)
                 .overlay(
                     Image(systemName: "checkmark")
-                        .dashboardJakartaFont(size: 12, weight: .bold)
+                        .dashboardFont(size: 12, weight: .bold)
                         .foregroundStyle(.white)
                 )
                 .offset(x: 24, y: 22)
 
             Image(systemName: "pencil")
-                .dashboardJakartaFont(size: 20, weight: .semibold)
+                .dashboardFont(size: 20, weight: .semibold)
                 .foregroundStyle(DashboardPalette.rawAmber)
                 .rotationEffect(.degrees(18))
                 .offset(x: 22, y: -26)
@@ -849,7 +850,7 @@ struct VoiceArchetypeArtwork: View {
             }
 
             Image(systemName: "chevron.left.forwardslash.chevron.right")
-                .dashboardJakartaFont(size: 16, weight: .bold)
+                .dashboardFont(size: 16, weight: .bold)
                 .foregroundStyle(DashboardPalette.ink)
                 .offset(y: -2)
         }
@@ -870,12 +871,12 @@ struct VoiceArchetypeArtwork: View {
                 .rotationEffect(.degrees(-8))
 
             Text("Aa")
-                .dashboardJakartaFont(size: 22, weight: .semibold)
+                .dashboardFont(size: 22, weight: .semibold)
                 .foregroundStyle(Color.black.opacity(0.8))
                 .offset(x: -4, y: -2)
 
             Image(systemName: "wand.and.stars")
-                .dashboardJakartaFont(size: 22, weight: .semibold)
+                .dashboardFont(size: 22, weight: .semibold)
                 .foregroundStyle(DashboardPalette.rausch)
                 .offset(x: 24, y: 20)
         }
@@ -888,11 +889,11 @@ struct VoiceArchetypeArtwork: View {
                 .frame(width: 72, height: 72)
 
             Image(systemName: "lightbulb.max.fill")
-                .dashboardJakartaFont(size: 36, weight: .regular)
+                .dashboardFont(size: 36, weight: .regular)
                 .foregroundStyle(DashboardPalette.rawAmber)
 
             Image(systemName: "sparkles")
-                .dashboardJakartaFont(size: 16, weight: .bold)
+                .dashboardFont(size: 16, weight: .bold)
                 .foregroundStyle(DashboardPalette.rausch)
                 .offset(x: 24, y: -22)
         }
@@ -906,7 +907,7 @@ struct VoiceArchetypeArtwork: View {
                 .rotationEffect(.degrees(-5))
 
             Image(systemName: "book.pages.fill")
-                .dashboardJakartaFont(size: 32, weight: .medium)
+                .dashboardFont(size: 32, weight: .medium)
                 .foregroundStyle(DashboardPalette.rausch)
         }
     }
@@ -921,7 +922,7 @@ struct VoiceArchetypeArtwork: View {
             .offset(x: -8)
 
             Image(systemName: "bolt.fill")
-                .dashboardJakartaFont(size: 36, weight: .bold)
+                .dashboardFont(size: 36, weight: .bold)
                 .foregroundStyle(DashboardPalette.rausch)
                 .offset(x: 10)
         }
@@ -934,7 +935,7 @@ struct VoiceArchetypeArtwork: View {
                 .frame(width: 76, height: 76)
 
             Image(systemName: "moon.stars.fill")
-                .dashboardJakartaFont(size: 34, weight: .regular)
+                .dashboardFont(size: 34, weight: .regular)
                 .foregroundStyle(DashboardPalette.rawAmber)
         }
     }
@@ -942,7 +943,7 @@ struct VoiceArchetypeArtwork: View {
     private var earlyBirdIllustration: some View {
         ZStack {
             Image(systemName: "sunrise.fill")
-                .dashboardJakartaFont(size: 38, weight: .regular)
+                .dashboardFont(size: 38, weight: .regular)
                 .foregroundStyle(DashboardPalette.activeFlame)
         }
     }

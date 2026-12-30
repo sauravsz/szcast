@@ -473,10 +473,6 @@ extension View {
     func dashboardFont(size: CGFloat, weight: Font.Weight = .regular) -> some View {
         modifier(DashboardFontModifier(size: size, weight: weight))
     }
-
-    func dashboardJakartaFont(size: CGFloat, weight: Font.Weight = .regular) -> some View {
-        font(DashboardFonts.plusJakartaSans(size: size, weight: weight))
-    }
 }
 
 @MainActor
@@ -490,10 +486,6 @@ enum DashboardFonts {
             return .custom(family, size: size).weight(weight)
         }
         return .system(size: size, weight: weight)
-    }
-
-    static func plusJakartaSans(size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        .custom(BundledFontCatalog.plusJakartaSans, size: size).weight(weight)
     }
 }
 
