@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Create and Edit form for Bitwarden Logins, Secure Notes, Cards, and Identities.
 struct BitwardenItemEditorView: View {
+    @Environment(\.metrics) private var metrics
     @Bindable var service: BitwardenService
     @Environment(PaletteState.self) private var palette
     @FocusState private var nameFocused: Bool
@@ -14,18 +15,18 @@ struct BitwardenItemEditorView: View {
             editorHeader
             Divider().overlay(BitwardenPalette.borderSubtle)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: metrics.spacing.md) {
                     commonFields
                     typeSpecificFields
                     customFieldsEditor
                     notesEditor
                     if let errorMessage = service.errorMessage {
                         Text(errorMessage)
-                            .font(.system(size: 11.5))
+                            .font(editorFont(size: 11.5))
                             .foregroundStyle(BitwardenPalette.danger)
                     }
                 }
-                .padding(16)
+                .padding(metrics.spacing.lg)
             }
             Divider().overlay(BitwardenPalette.borderSubtle)
             editorFooter
@@ -51,9 +52,9 @@ struct BitwardenItemEditorView: View {
     }
 
     private var editorHeader: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: metrics.scaled(10)) {
             Text(isCreating ? String(localized: "New Bitwarden Item") : String(localized: "Edit Bitwarden Item"))
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(editorFont(size: 13.5, weight: .semibold))
 
             if isCreating {
                 Picker("", selection: draftBinding.type) {
@@ -63,33 +64,34 @@ struct BitwardenItemEditorView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .accessibilityLabel(String(localized: "Item type"))
             }
 
             Spacer(minLength: 0)
 
             Toggle(String(localized: "Favorite"), isOn: draftBinding.favorite)
                 .toggleStyle(.checkbox)
-                .font(.system(size: 11.5))
+                .font(editorFont(size: 11.5))
 
             Toggle(String(localized: "Reprompt"), isOn: draftBinding.reprompt)
                 .toggleStyle(.checkbox)
-                .font(.system(size: 11.5))
+                .font(editorFont(size: 11.5))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, metrics.scaled(14))
+        .padding(.vertical, metrics.scaled(9))
         .background(BitwardenPalette.surfaceElevated.opacity(0.6))
     }
 
     private var commonFields: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: metrics.scaled(10)) {
             labeledField(String(localized: "Name")) {
                 TextField(String(localized: "Item name"), text: draftBinding.name)
                     .textFieldStyle(.plain)
                     .focused($nameFocused)
             }
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: metrics.spacing.xs) {
                 Text(String(localized: "Folder"))
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(editorFont(size: 10.5, weight: .medium))
                     .foregroundStyle(BitwardenPalette.textSecondary)
                 Picker("", selection: draftBinding.folderId) {
                     Text(String(localized: "No Folder")).tag(String?.none)
@@ -99,7 +101,8 @@ struct BitwardenItemEditorView: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .frame(minWidth: 150)
+                .frame(minWidth: metrics.scaled(150))
+                .accessibilityLabel(String(localized: "Folder"))
             }
         }
     }
@@ -114,10 +117,10 @@ struct BitwardenItemEditorView: View {
                     TextField("username or email", text: draftBinding.username)
                         .textFieldStyle(.plain)
                 }
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: metrics.spacing.xs) {
                     HStack {
                         Text(String(localized: "Password"))
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(editorFont(size: 10.5, weight: .medium))
                             .foregroundStyle(BitwardenPalette.textSecondary)
                         Spacer(minLength: 0)
                         strengthBadge(for: draftBinding.wrappedValue.password)
@@ -133,20 +136,20 @@ struct BitwardenItemEditorView: View {
                         title: String(localized: "Password"),
                         text: draftBinding.password,
                         prompt: Text(String(localized: "Password")))
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                    .padding(metrics.spacing.sm)
+                    .background(RoundedRectangle(cornerRadius: metrics.scaled(7)).fill(BitwardenPalette.surfaceInput))
+                    .overlay(RoundedRectangle(cornerRadius: metrics.scaled(7)).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
                 }
                 labeledField(String(localized: "Website URIs (one per line)")) {
                     TextEditor(text: draftBinding.urisText)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(editorFont(size: 12, design: .monospaced))
                         .scrollContentBackground(.hidden)
-                        .frame(height: 52)
+                        .frame(height: metrics.scaled(52))
                 }
                 ForEach(websites, id: \.self) { site in
                     HStack {
                         Text(site).lineLimit(1).truncationMode(.middle)
-                        Spacer(minLength: 4)
+                        Spacer(minLength: metrics.spacing.xs)
                         Picker("Match", selection: matchMode(for: site)) {
                             Text("Default").tag(-1)
                             Text("Base domain").tag(0)
@@ -156,14 +159,15 @@ struct BitwardenItemEditorView: View {
                             Text("Regular expression").tag(4)
                             Text("Never").tag(5)
                         }
-                        .labelsHidden().frame(width: 145)
+                        .labelsHidden()
+                        .frame(minWidth: metrics.scaled(145), maxWidth: metrics.scaled(210))
                         .accessibilityLabel("Match for \(site)")
                     }
                 }
                 labeledField(String(localized: "Authenticator Secret (TOTP or otpauth://)")) {
                     TextField("JBSWY3DPEHPK3PXP", text: draftBinding.totpInput)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(editorFont(size: 12, design: .monospaced))
                 }
             }
 
@@ -183,7 +187,7 @@ struct BitwardenItemEditorView: View {
                 labeledField(String(localized: "Number")) {
                     TextField("4111...", text: draftBinding.card.number)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(editorFont(size: 12, design: .monospaced))
                 }
                 HStack(spacing: 10) {
                     labeledField(String(localized: "Exp. Month")) {
@@ -273,10 +277,10 @@ struct BitwardenItemEditorView: View {
     }
 
     private var customFieldsEditor: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: metrics.scaled(6)) {
             HStack {
                 Text(String(localized: "Custom Fields"))
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(editorFont(size: 10.5, weight: .medium))
                     .foregroundStyle(BitwardenPalette.textSecondary)
                 Spacer(minLength: 0)
                 Button(String(localized: "Add Field")) {
@@ -287,22 +291,34 @@ struct BitwardenItemEditorView: View {
             }
 
             ForEach(draftBinding.fields) { $field in
-                HStack(spacing: 6) {
+                let fieldPad = metrics.scaled(6)
+                let fieldRadius = metrics.scaled(6)
+                HStack(spacing: fieldPad) {
                     TextField(String(localized: "Name"), text: $field.name)
                         .textFieldStyle(.plain)
-                        .padding(6)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(BitwardenPalette.surfaceInput))
-                    TextField(String(localized: "Value"), text: $field.value)
-                        .textFieldStyle(.plain)
-                        .padding(6)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(BitwardenPalette.surfaceInput))
+                        .padding(fieldPad)
+                        .background(RoundedRectangle(cornerRadius: fieldRadius).fill(BitwardenPalette.surfaceInput))
+                    Group {
+                        if field.type == .hidden {
+                            RevealableSecureField(
+                                title: field.name.isEmpty ? String(localized: "Value") : field.name,
+                                text: $field.value,
+                                prompt: Text(String(localized: "Value")))
+                        } else {
+                            TextField(String(localized: "Value"), text: $field.value)
+                                .textFieldStyle(.plain)
+                        }
+                    }
+                    .padding(fieldPad)
+                    .background(RoundedRectangle(cornerRadius: fieldRadius).fill(BitwardenPalette.surfaceInput))
                     Picker("", selection: $field.type) {
                         Text(String(localized: "Text")).tag(BitwardenItem.FieldType.text)
                         Text(String(localized: "Hidden")).tag(BitwardenItem.FieldType.hidden)
                     }
                     .labelsHidden()
                     .pickerStyle(.menu)
-                    .frame(width: 82)
+                    .frame(minWidth: metrics.scaled(82))
+                    .accessibilityLabel(String(localized: "Custom field type"))
                     Button {
                         service.editorDraft?.fields.removeAll { $0.id == field.id }
                     } label: {
@@ -310,6 +326,7 @@ struct BitwardenItemEditorView: View {
                             .foregroundStyle(BitwardenPalette.danger)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "Remove field"))
                 }
             }
         }
@@ -318,9 +335,9 @@ struct BitwardenItemEditorView: View {
     private var notesEditor: some View {
         labeledField(String(localized: "Notes")) {
             TextEditor(text: draftBinding.notes)
-                .font(.system(size: 12))
+                .font(editorFont(size: 12))
                 .scrollContentBackground(.hidden)
-                .frame(height: 76)
+                .frame(height: metrics.scaled(76))
         }
     }
 
@@ -333,7 +350,7 @@ struct BitwardenItemEditorView: View {
                 Task { _ = await service.saveDraft() }
             } label: {
                 if service.isSaving {
-                    HStack(spacing: 6) {
+                    HStack(spacing: metrics.scaled(6)) {
                         ProgressView().controlSize(.small)
                         Text(String(localized: "Saving…"))
                     }
@@ -344,19 +361,19 @@ struct BitwardenItemEditorView: View {
             .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
             .disabled(!service.canWrite)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
+        .padding(.horizontal, metrics.scaled(14))
+        .padding(.vertical, metrics.scaled(9))
         .background(BitwardenPalette.surfaceElevated.opacity(0.6))
     }
 
     private var generatorPopover: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: metrics.scaled(10)) {
             HStack {
                 Text(String(localized: "Password Generator"))
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(editorFont(size: 12.5, weight: .semibold))
                 Spacer(minLength: 0)
-                Text("\(generatorConfig.length) chars")
-                    .font(.system(size: 11, design: .monospaced))
+                Text("\(generatorConfig.length) characters")
+                    .font(editorFont(size: 11, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
             Slider(
@@ -365,6 +382,7 @@ struct BitwardenItemEditorView: View {
                     set: { generatorConfig.length = Int($0) }),
                 in: 12...40,
                 step: 1)
+            .accessibilityLabel(String(localized: "Password length"))
             Toggle(String(localized: "Uppercase (A-Z)"), isOn: $generatorConfig.includeUppercase)
             Toggle(String(localized: "Lowercase (a-z)"), isOn: $generatorConfig.includeLowercase)
             Toggle(String(localized: "Digits (0-9)"), isOn: $generatorConfig.includeDigits)
@@ -375,8 +393,8 @@ struct BitwardenItemEditorView: View {
             }
             .buttonStyle(.borderedProminent)
         }
-        .padding(14)
-        .frame(width: 240)
+        .padding(metrics.scaled(14))
+        .frame(minWidth: metrics.scaled(240), maxWidth: metrics.scaled(320))
     }
 
     private func strengthBadge(for password: String) -> some View {
@@ -394,7 +412,7 @@ struct BitwardenItemEditorView: View {
         case .veryStrong: String(localized: "Very Strong")
         }
         return Text(label)
-            .font(.system(size: 10, weight: .semibold))
+            .font(editorFont(size: 10, weight: .semibold))
             .foregroundStyle(color)
     }
 
@@ -402,15 +420,26 @@ struct BitwardenItemEditorView: View {
         _ title: String,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        let radius = metrics.scaled(7)
+        return VStack(alignment: .leading, spacing: metrics.spacing.xs) {
             Text(title)
-                .font(.system(size: 10.5, weight: .medium))
+                .font(editorFont(size: 10.5, weight: .medium))
                 .foregroundStyle(BitwardenPalette.textSecondary)
             content()
-                .font(.system(size: 12))
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                .font(editorFont(size: 12))
+                .padding(metrics.spacing.sm)
+                .background(RoundedRectangle(cornerRadius: radius).fill(BitwardenPalette.surfaceInput))
+                .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
         }
+    }
+
+    private func editorFont(
+        size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default
+    ) -> Font {
+        let scaled = metrics.scaled(size)
+        if design == .default, let family = metrics.typography.fontFamily, !family.isEmpty {
+            return .custom(family, size: scaled).weight(weight)
+        }
+        return .system(size: scaled, weight: weight, design: design)
     }
 }

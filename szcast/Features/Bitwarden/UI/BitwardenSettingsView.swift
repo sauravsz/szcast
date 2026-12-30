@@ -19,6 +19,7 @@ struct BitwardenSettingsView: View {
                             .toggleStyle(.switch)
                             .tint(DashboardPalette.switchTint)
                             .controlSize(.small)
+                            .accessibilityLabel(String(localized: "Bitwarden Vault"))
                     }
                 }
                 Text(
@@ -82,7 +83,7 @@ struct BitwardenSettingsView: View {
                         Text(String(localized: "Never")).tag(0)
                     }
                     .labelsHidden()
-                    .frame(width: 170)
+                    .frame(minWidth: 170, maxWidth: 240)
                 }
 
                 DashboardDivider()
@@ -95,7 +96,7 @@ struct BitwardenSettingsView: View {
                         Text(String(localized: "Never")).tag(0)
                     }
                     .labelsHidden()
-                    .frame(width: 150)
+                    .frame(minWidth: 150, maxWidth: 220)
                 }
             }
 

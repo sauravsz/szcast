@@ -20,6 +20,28 @@ enum BitwardenPalette {
     static let textMuted = Color.white.opacity(0.42)
 }
 
+private extension View {
+    @ViewBuilder
+    func optionalTextSelection(_ enabled: Bool) -> some View {
+        if enabled {
+            textSelection(.enabled)
+        } else {
+            textSelection(.disabled)
+        }
+    }
+}
+
+private func bitwardenFont(
+    _ metrics: InterfaceMetrics, size: CGFloat, weight: Font.Weight = .regular,
+    design: Font.Design = .default
+) -> Font {
+    let scaled = metrics.scaled(size)
+    if design == .default, let family = metrics.typography.fontFamily, !family.isEmpty {
+        return .custom(family, size: scaled).weight(weight)
+    }
+    return .system(size: scaled, weight: weight, design: design)
+}
+
 struct BitwardenPillButtonStyle: ButtonStyle {
     enum Kind {
         case primary
@@ -31,46 +53,57 @@ struct BitwardenPillButtonStyle: ButtonStyle {
     let kind: Kind
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 11.5, weight: .semibold))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .foregroundStyle(foreground)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(background.opacity(configuration.isPressed ? 0.78 : 1.0))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(borderColor, lineWidth: 1)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        PillBody(configuration: configuration, kind: kind)
     }
 
-    private var foreground: Color {
-        switch kind {
-        case .primary: .white
-        case .secondary: BitwardenPalette.textPrimary
-        case .danger: BitwardenPalette.danger
-        case .subtle: BitwardenPalette.textSecondary
+    private struct PillBody: View {
+        @Environment(\.metrics) private var metrics
+        let configuration: Configuration
+        let kind: Kind
+
+        var body: some View {
+            let radius = metrics.scaled(7)
+            configuration.label
+                .font(bitwardenFont(metrics, size: 11.5, weight: .semibold))
+                .padding(.horizontal, metrics.spacing.md)
+                .padding(.vertical, metrics.scaled(6))
+                .foregroundStyle(foreground)
+                .background(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(background.opacity(configuration.isPressed ? 0.78 : 1.0))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(borderColor, lineWidth: 1)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         }
-    }
 
-    private var background: Color {
-        switch kind {
-        case .primary: BitwardenPalette.accent
-        case .secondary: BitwardenPalette.surfaceInput
-        case .danger: BitwardenPalette.danger.opacity(0.14)
-        case .subtle: Color.white.opacity(0.04)
+        private var foreground: Color {
+            switch kind {
+            case .primary: .white
+            case .secondary: BitwardenPalette.textPrimary
+            case .danger: BitwardenPalette.danger
+            case .subtle: BitwardenPalette.textSecondary
+            }
         }
-    }
 
-    private var borderColor: Color {
-        switch kind {
-        case .primary: Color.white.opacity(0.16)
-        case .secondary: BitwardenPalette.borderStrong
-        case .danger: BitwardenPalette.danger.opacity(0.35)
-        case .subtle: BitwardenPalette.borderSubtle
+        private var background: Color {
+            switch kind {
+            case .primary: BitwardenPalette.accent
+            case .secondary: BitwardenPalette.surfaceInput
+            case .danger: BitwardenPalette.danger.opacity(0.14)
+            case .subtle: Color.white.opacity(0.04)
+            }
+        }
+
+        private var borderColor: Color {
+            switch kind {
+            case .primary: Color.white.opacity(0.16)
+            case .secondary: BitwardenPalette.borderStrong
+            case .danger: BitwardenPalette.danger.opacity(0.35)
+            case .subtle: BitwardenPalette.borderSubtle
+            }
         }
     }
 }
@@ -379,50 +412,53 @@ private struct BitwardenPaletteContainerView: View {
 // MARK: - Unlock & Sign-In View
 
 private struct BitwardenUnlockView: View {
+    @Environment(\.metrics) private var metrics
     @Bindable var service: BitwardenService
     let core: AppCore
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
+            VStack(spacing: metrics.scaled(14)) {
                 headerBanner
                 BitwardenSignInView(service: service, core: core, presentation: .palette)
             }
-            .padding(20)
-            .frame(maxWidth: 460)
+            .padding(metrics.scaled(20))
+            .frame(maxWidth: metrics.scaled(460))
             .frame(maxWidth: .infinity)
         }
     }
 
     private var headerBanner: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: metrics.spacing.md) {
             ZStack {
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                let iconSize = metrics.scaled(42)
+                let radius = metrics.scaled(11)
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .fill(BitwardenPalette.accentSoft)
-                    .frame(width: 42, height: 42)
+                    .frame(width: iconSize, height: iconSize)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        RoundedRectangle(cornerRadius: radius, style: .continuous)
                             .strokeBorder(BitwardenPalette.accent.opacity(0.4), lineWidth: 1)
                     )
                 Image(systemName: "shield.lefthalf.filled")
-                    .font(.system(size: 19, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 19, weight: .semibold))
                     .foregroundStyle(BitwardenPalette.accentMutedText)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
                 Text(String(localized: "Bitwarden Vault"))
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 16, weight: .semibold))
                 Text(subtitleText)
-                    .font(.system(size: 11.5))
+                    .font(bitwardenFont(metrics, size: 11.5))
                     .foregroundStyle(BitwardenPalette.textSecondary)
                     .lineLimit(2)
             }
             Spacer(minLength: 0)
             if service.hasCachedOfflineVault {
                 Text(String(localized: "Offline Ready"))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 10, weight: .semibold))
                     .foregroundStyle(BitwardenPalette.success)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
+                    .padding(.horizontal, metrics.spacing.sm)
+                    .padding(.vertical, metrics.scaled(3))
                     .background(Capsule().fill(BitwardenPalette.success.opacity(0.14)))
             }
         }
@@ -440,6 +476,7 @@ private struct BitwardenUnlockView: View {
 // MARK: - Split Vault View
 
 private struct BitwardenSplitVaultView: View {
+    @Environment(\.metrics) private var metrics
     @Bindable var service: BitwardenService
     @Bindable var vm: PaletteState
 
@@ -461,10 +498,10 @@ private struct BitwardenSplitVaultView: View {
     }
 
     private var topActionBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: metrics.spacing.sm) {
             Label {
                 Text(service.activeFilter.title)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 12, weight: .semibold))
             } icon: {
                 Image(systemName: "shield.lefthalf.filled")
                     .foregroundStyle(BitwardenPalette.accentMutedText)
@@ -472,10 +509,10 @@ private struct BitwardenSplitVaultView: View {
 
             if service.isOfflineSession || service.needsRefresh {
                 Text(service.isOfflineSession ? String(localized: "Offline · Read only") : String(localized: "Sync required"))
-                    .font(.system(size: 9.5, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 9.5, weight: .semibold))
                     .foregroundStyle(BitwardenPalette.warning)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
+                    .padding(.horizontal, metrics.scaled(6))
+                    .padding(.vertical, metrics.spacing.xxs)
                     .background(Capsule().fill(BitwardenPalette.warning.opacity(0.16)))
             }
 
@@ -489,14 +526,15 @@ private struct BitwardenSplitVaultView: View {
             } label: {
                 Image(systemName: "arrow.up.arrow.down")
             }
-            .fixedSize().accessibilityLabel("Sort items")
-            .help("Search with name:, user:, site:, folder:, is:favorite or has:passkey")
+            .fixedSize()
+            .accessibilityLabel(String(localized: "Sort items"))
+            .tooltip(String(localized: "Sort items"), edge: .bottom)
 
             Button {
                 Task { _ = await service.syncNow() }
             } label: {
                 if service.isSyncing {
-                    HStack(spacing: 4) {
+                    HStack(spacing: metrics.spacing.xs) {
                         ProgressView().controlSize(.mini)
                         Text(String(localized: "Syncing…"))
                     }
@@ -506,7 +544,7 @@ private struct BitwardenSplitVaultView: View {
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
             .disabled(service.isSyncing || service.isSaving)
-            .help(String(localized: "Sync Vault (⌘R)"))
+            .tooltip(String(localized: "Sync Vault (⌘R)"), edge: .bottom)
 
             Button {
                 service.beginCreateItem()
@@ -515,7 +553,7 @@ private struct BitwardenSplitVaultView: View {
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
             .disabled(!service.canWrite)
-            .help(String(localized: "New Item (⌘N)"))
+            .tooltip(String(localized: "New Item (⌘N)"), edge: .bottom)
 
             Button {
                 service.lockVault()
@@ -524,18 +562,18 @@ private struct BitwardenSplitVaultView: View {
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
+        .padding(.horizontal, metrics.spacing.md)
+        .padding(.vertical, metrics.scaled(7))
         .background(BitwardenPalette.surfaceElevated.opacity(0.6))
     }
 
     private var syncWarningBanner: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: metrics.spacing.sm) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 11))
+                .font(bitwardenFont(metrics, size: 11))
                 .foregroundStyle(BitwardenPalette.warning)
             Text(service.errorMessage ?? String(localized: "Sync failed. Editing is paused until the vault syncs."))
-                .font(.system(size: 11))
+                .font(bitwardenFont(metrics, size: 11))
                 .foregroundStyle(BitwardenPalette.textSecondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -545,14 +583,14 @@ private struct BitwardenSplitVaultView: View {
             .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
             .disabled(service.isSyncing || service.isSaving)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, metrics.spacing.md)
+        .padding(.vertical, metrics.scaled(6))
         .background(BitwardenPalette.warning.opacity(0.1))
     }
 
     private var sidebarColumn: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
                 filterRow(.all, icon: "tray.full.fill", count: service.activeItemsCount)
                 filterRow(.favorites, icon: "star.fill", count: service.favoritesCount)
                 filterRow(.totp, icon: "clock.badge.checkmark", count: service.totpItemsCount)
@@ -570,12 +608,13 @@ private struct BitwardenSplitVaultView: View {
                         service.beginCreateFolder()
                     } label: {
                         Image(systemName: "folder.badge.plus")
-                            .font(.system(size: 11))
+                            .font(bitwardenFont(metrics, size: 11))
                             .foregroundStyle(BitwardenPalette.textSecondary)
                     }
                     .buttonStyle(.plain)
                     .disabled(!service.canWrite)
-                    .help(String(localized: "Create Folder"))
+                    .accessibilityLabel(String(localized: "Create Folder"))
+                    .tooltip(String(localized: "Create Folder"))
                 }
 
                 ForEach(service.folders) { folder in
@@ -610,11 +649,11 @@ private struct BitwardenSplitVaultView: View {
 
                 Divider()
                     .overlay(BitwardenPalette.borderSubtle)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, metrics.scaled(6))
 
                 filterRow(.trash, icon: "trash.fill", count: service.trashedItemsCount)
             }
-            .padding(8)
+            .padding(metrics.spacing.sm)
         }
     }
 
@@ -624,11 +663,29 @@ private struct BitwardenSplitVaultView: View {
 
     private func sectionLabel(_ title: String) -> some View {
         Text(title.uppercased())
-            .font(.system(size: 9.5, weight: .semibold))
+            .font(bitwardenFont(metrics, size: 9.5, weight: .semibold))
             .foregroundStyle(BitwardenPalette.textMuted)
-            .padding(.horizontal, 8)
-            .padding(.top, 10)
-            .padding(.bottom, 3)
+            .padding(.horizontal, metrics.spacing.sm)
+            .padding(.top, metrics.scaled(10))
+            .padding(.bottom, metrics.scaled(3))
+    }
+
+    @ViewBuilder
+    private func itemRow(_ item: BitwardenItem) -> some View {
+        let isSelected = service.selectedItem?.id == item.id
+        let selectAction = {
+            service.selectItem(item)
+            if let idx = service.filteredItems.firstIndex(where: { $0.id == item.id }) {
+                vm.selection = idx
+            }
+        }
+        BitwardenListRow(item: item, isSelected: isSelected)
+            .id(item.id)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: selectAction)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default, selectAction)
     }
 
     private func filterRow(_ filter: BitwardenFilter, icon: String, count: Int) -> some View {
@@ -645,21 +702,12 @@ private struct BitwardenSplitVaultView: View {
             } else {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 2) {
+                        LazyVStack(spacing: metrics.spacing.xxs) {
                             ForEach(service.filteredItems) { item in
-                                BitwardenListRow(
-                                    item: item,
-                                    isSelected: service.selectedItem?.id == item.id)
-                                .id(item.id)
-                                .onTapGesture {
-                                    service.selectItem(item)
-                                    if let idx = service.filteredItems.firstIndex(where: { $0.id == item.id }) {
-                                        vm.selection = idx
-                                    }
-                                }
+                                itemRow(item)
                             }
                         }
-                        .padding(6)
+                        .padding(metrics.scaled(6))
                     }
                     .onChange(of: service.selectedItem?.id, initial: true) { _, id in
                         if let id {
@@ -726,23 +774,33 @@ private struct BitwardenSuggestionList: View {
                     Text(verbatim: destination.label)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .help(destination.label)
+                        .layoutPriority(0)
+                        .tooltip(destination.label, edge: .bottom)
                 } else {
                     Text("Autofill Login")
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 Spacer(minLength: metrics.spacing.sm)
                 if searching {
-                    Text("All Logins").foregroundStyle(Theme.Colors.textSecondary)
+                    Text("All Logins")
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                 } else {
                     Button("Show All Logins", action: showAll)
                         .buttonStyle(.plain)
                         .foregroundStyle(Theme.Colors.accent)
                         .focusable(false)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
                 }
             }
             .font(metrics.typography.bar)
             .padding(.horizontal, metrics.spacing.md)
-            .frame(height: metrics.scaled(36))
+            .frame(minHeight: metrics.scaled(36))
 
             Group {
                 if !searching && picker == .resolving {
@@ -781,7 +839,9 @@ private struct BitwardenSuggestionList: View {
 
     private func notice(_ icon: String, title: Text, detail: Text) -> some View {
         VStack(spacing: metrics.spacing.sm) {
-            Image(systemName: icon).font(.title2).accessibilityHidden(true)
+            Image(systemName: icon)
+                .font(.system(size: metrics.scaled(17)))
+                .accessibilityHidden(true)
             title.font(metrics.typography.rowTitle.weight(.medium))
             detail.font(metrics.typography.rowTrailing).foregroundStyle(Theme.Colors.textSecondary)
         }
@@ -851,11 +911,18 @@ private struct BitwardenSuggestionRow: View {
                 HStack(spacing: metrics.spacing.xs) {
                     Text(verbatim: item.name).font(metrics.typography.rowTitle.weight(.medium))
                     if item.hasPasskey {
-                        Image(systemName: "person.badge.key").accessibilityLabel("Has a passkey")
-                            .help("Passkey stored in Bitwarden. Use Bitwarden to sign in.")
+                        Image(systemName: "person.badge.key").accessibilityLabel(String(localized: "Has a passkey"))
+                            .tooltip(String(localized: "Passkey stored in Bitwarden. Use Bitwarden to sign in."))
                     }
-                    if item.favorite { Image(systemName: "star.fill").foregroundStyle(Theme.Colors.warning) }
-                    if item.reprompt { Image(systemName: "lock.shield") }
+                    if item.favorite {
+                        Image(systemName: "star.fill")
+                            .foregroundStyle(Theme.Colors.warning)
+                            .accessibilityLabel(String(localized: "Favorite"))
+                    }
+                    if item.reprompt {
+                        Image(systemName: "lock.shield")
+                            .accessibilityLabel(String(localized: "Master password reprompt"))
+                    }
                 }
                 Text(verbatim: item.subtitle)
                     .font(metrics.typography.rowTrailing)
@@ -866,9 +933,13 @@ private struct BitwardenSuggestionRow: View {
             Spacer(minLength: 0)
             if siteMatch {
                 Image(systemName: "checkmark.shield").foregroundStyle(Theme.Colors.accent)
-                    .accessibilityLabel("Autofill Login").help("Autofill Login")
+                    .accessibilityLabel(String(localized: "Autofill Login"))
+                    .tooltip(String(localized: "Autofill Login"))
             }
-            if item.totpConfig != nil { Image(systemName: "clock.badge.checkmark") }
+            if item.totpConfig != nil {
+                Image(systemName: "clock.badge.checkmark")
+                    .accessibilityLabel(String(localized: "Has authenticator code"))
+            }
             if let slot {
                 HStack(spacing: metrics.spacing.xxs) {
                     KeyCapChip(text: "⌘", style: .outline)
@@ -892,55 +963,60 @@ private struct BitwardenSuggestionRow: View {
 }
 
 private struct BitwardenListRow: View {
+    @Environment(\.metrics) private var metrics
     let item: BitwardenItem
     let isSelected: Bool
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: metrics.scaled(9)) {
             ZStack {
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                let iconBox = metrics.scaled(28)
+                RoundedRectangle(cornerRadius: metrics.scaled(7), style: .continuous)
                     .fill(isSelected ? BitwardenPalette.accentSoft : BitwardenPalette.surfaceElevated)
-                    .frame(width: 28, height: 28)
+                    .frame(width: iconBox, height: iconBox)
                 Image(systemName: item.type.symbolName)
-                    .font(.system(size: 12.5))
+                    .font(bitwardenFont(metrics, size: 12.5))
                     .foregroundStyle(isSelected ? BitwardenPalette.accentMutedText : BitwardenPalette.textSecondary)
             }
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
+                HStack(spacing: metrics.spacing.xs) {
                     Text(item.name)
-                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                        .font(bitwardenFont(metrics, size: 12, weight: isSelected ? .semibold : .medium))
                         .lineLimit(1)
                     if item.hasPasskey {
-                        Image(systemName: "person.badge.key").accessibilityLabel("Has a passkey")
-                            .help("Passkey stored in Bitwarden. Use Bitwarden to sign in.")
+                        Image(systemName: "person.badge.key").accessibilityLabel(String(localized: "Has a passkey"))
+                            .tooltip(String(localized: "Passkey stored in Bitwarden. Use Bitwarden to sign in."))
                     }
                     if item.favorite {
                         Image(systemName: "star.fill")
-                            .font(.system(size: 9))
+                            .font(bitwardenFont(metrics, size: 9))
                             .foregroundStyle(BitwardenPalette.warning)
+                            .accessibilityLabel(String(localized: "Favorite"))
                     }
                     if item.reprompt {
                         Image(systemName: "lock.shield")
-                            .font(.system(size: 9))
+                            .font(bitwardenFont(metrics, size: 9))
                             .foregroundStyle(BitwardenPalette.accentMutedText)
+                            .accessibilityLabel(String(localized: "Master password reprompt"))
                     }
                 }
                 Text(item.subtitle)
-                    .font(.system(size: 10.5))
+                    .font(bitwardenFont(metrics, size: 10.5))
                     .foregroundStyle(BitwardenPalette.textSecondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
             if item.totpConfig != nil {
                 Image(systemName: "clock.badge.checkmark")
-                    .font(.system(size: 10.5))
+                    .font(bitwardenFont(metrics, size: 10.5))
                     .foregroundStyle(BitwardenPalette.accentMutedText)
+                    .accessibilityLabel(String(localized: "Has authenticator code"))
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.horizontal, metrics.spacing.sm)
+        .padding(.vertical, metrics.scaled(6))
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(isSelected ? BitwardenPalette.rowSelected : Color.clear)
         )
         .contentShape(Rectangle())
@@ -950,13 +1026,14 @@ private struct BitwardenListRow: View {
 // MARK: - Inspector View
 
 private struct BitwardenInspectorView: View {
+    @Environment(\.metrics) private var metrics
     let item: BitwardenItem
     @Bindable var service: BitwardenService
 
     var body: some View {
         let revealed = service.isRevealed(item)
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: metrics.scaled(14)) {
                 inspectorHeader(revealed: revealed)
 
                 if item.reprompt && !revealed {
@@ -964,17 +1041,17 @@ private struct BitwardenInspectorView: View {
                 }
 
                 if item.hasPasskey {
-                    HStack(spacing: 8) {
+                    HStack(spacing: metrics.spacing.sm) {
                         Image(systemName: "person.badge.key")
                             .foregroundStyle(BitwardenPalette.accentMutedText)
                         Text(String(localized: "Passkey stored in Bitwarden. Use Bitwarden to sign in."))
-                            .font(.system(size: 11))
+                            .font(bitwardenFont(metrics, size: 11))
                             .foregroundStyle(BitwardenPalette.textSecondary)
                     }
-                    .padding(10)
+                    .padding(metrics.scaled(10))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                             .fill(BitwardenPalette.accentSoft)
                     )
                 }
@@ -1001,40 +1078,41 @@ private struct BitwardenInspectorView: View {
                 }
 
                 if !item.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    notesSection
+                    notesSection(revealed: revealed)
                 }
 
                 inspectorFooterActions
             }
-            .padding(16)
+            .padding(metrics.spacing.lg)
         }
     }
 
     private func inspectorHeader(revealed: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: metrics.scaled(10)) {
             ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                let iconBox = metrics.scaled(36)
+                RoundedRectangle(cornerRadius: metrics.scaled(10), style: .continuous)
                     .fill(BitwardenPalette.accentSoft)
-                    .frame(width: 36, height: 36)
+                    .frame(width: iconBox, height: iconBox)
                 Image(systemName: item.type.symbolName)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 16, weight: .semibold))
                     .foregroundStyle(BitwardenPalette.accentMutedText)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
+                HStack(spacing: metrics.scaled(6)) {
                     Text(item.name)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(bitwardenFont(metrics, size: 15, weight: .semibold))
                     if item.organizationId != nil {
                         Text(String(localized: "Org"))
-                            .font(.system(size: 9.5, weight: .semibold))
+                            .font(bitwardenFont(metrics, size: 9.5, weight: .semibold))
                             .foregroundStyle(BitwardenPalette.accentMutedText)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
+                            .padding(.horizontal, metrics.scaled(6))
+                            .padding(.vertical, metrics.spacing.xxs)
                             .background(Capsule().fill(BitwardenPalette.accentSoft))
                     }
                 }
                 Text(item.folderName ?? item.type.displayName)
-                    .font(.system(size: 11))
+                    .font(bitwardenFont(metrics, size: 11))
                     .foregroundStyle(BitwardenPalette.textSecondary)
             }
             Spacer(minLength: 0)
@@ -1045,7 +1123,8 @@ private struct BitwardenInspectorView: View {
                 Image(systemName: revealed ? "eye.slash" : "eye")
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
-            .help(String(localized: "Reveal or Hide Secrets (⌘⇧R)"))
+            .accessibilityLabel(revealed ? String(localized: "Hide secrets") : String(localized: "Reveal secrets"))
+            .tooltip(String(localized: "Reveal or Hide Secrets (⌘⇧R)"), edge: .bottom)
 
             Button {
                 Task { _ = await service.toggleFavorite(for: item) }
@@ -1055,16 +1134,18 @@ private struct BitwardenInspectorView: View {
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
             .disabled(!service.canWrite || item.isInTrash)
-            .help(String(localized: "Toggle Favorite"))
+            .accessibilityLabel(String(localized: "Toggle Favorite"))
+            .accessibilityValue(item.favorite ? String(localized: "Favorite") : "")
+            .tooltip(String(localized: "Toggle Favorite"), alignment: .trailing, edge: .bottom)
         }
     }
 
     private var repromptBanner: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: metrics.spacing.sm) {
             Image(systemName: "lock.shield.fill")
                 .foregroundStyle(BitwardenPalette.accentMutedText)
             Text(String(localized: "Master password reprompt enabled for this item."))
-                .font(.system(size: 11))
+                .font(bitwardenFont(metrics, size: 11))
                 .foregroundStyle(BitwardenPalette.textSecondary)
             Spacer(minLength: 0)
             Button(String(localized: "Verify")) {
@@ -1072,16 +1153,16 @@ private struct BitwardenInspectorView: View {
             }
             .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
         }
-        .padding(10)
+        .padding(metrics.scaled(10))
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(BitwardenPalette.accentSoft)
         )
     }
 
     @ViewBuilder
     private func loginFields(revealed: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             if !item.isInTrash, !item.password.isEmpty {
                 Button {
                     service.requestAutofill(for: item)
@@ -1091,7 +1172,7 @@ private struct BitwardenInspectorView: View {
                 .buttonStyle(.bordered)
             }
             if !item.username.isEmpty {
-                    fieldCard(
+                fieldCard(
                     label: String(localized: "Username"),
                     value: item.username,
                     shortcutHint: "⌘B",
@@ -1100,23 +1181,25 @@ private struct BitwardenInspectorView: View {
             if !item.password.isEmpty {
                 fieldCard(
                     label: String(localized: "Password"),
-                    value: revealed ? item.password : String(repeating: "•", count: min(16, max(8, item.password.count))),
+                    value: revealed ? item.password : "••••••••••••",
                     isMonospaced: true,
+                    isSensitive: true,
+                    isMasked: !revealed,
                     shortcutHint: "⌘C",
                     onCopy: { service.copyPassword(for: item) })
             }
             ForEach(Array(item.uris.enumerated()), id: \.offset) { idx, uriItem in
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
                         Text(idx == 0 ? String(localized: "Website") : String(localized: "URI \(idx + 1)"))
-                            .font(.system(size: 10, weight: .medium))
+                            .font(bitwardenFont(metrics, size: 10, weight: .medium))
                             .foregroundStyle(BitwardenPalette.textMuted)
                         Text(uriItem.uri)
-                            .font(.system(size: 12))
+                            .font(bitwardenFont(metrics, size: 12))
                             .foregroundStyle(BitwardenPalette.accentMutedText)
                             .lineLimit(1)
                     }
-                    Spacer(minLength: 8)
+                    Spacer(minLength: metrics.spacing.sm)
                     Button(String(localized: "Open")) {
                         let raw = uriItem.uri.trimmingCharacters(in: .whitespacesAndNewlines)
                         let normalized = raw.contains("://") ? raw : "https://\(raw)"
@@ -1133,9 +1216,9 @@ private struct BitwardenInspectorView: View {
                     }
                     .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
                 }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(BitwardenPalette.surfaceElevated))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                .padding(metrics.scaled(10))
+                .background(RoundedRectangle(cornerRadius: metrics.radius.row).fill(BitwardenPalette.surfaceElevated))
+                .overlay(RoundedRectangle(cornerRadius: metrics.radius.row).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
             }
         }
     }
@@ -1143,7 +1226,7 @@ private struct BitwardenInspectorView: View {
     @ViewBuilder
     private func cardFields(revealed: Bool) -> some View {
         if let card = item.card {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: metrics.spacing.sm) {
                 if !card.cardholderName.isEmpty {
                     fieldCard(label: String(localized: "Cardholder"), value: card.cardholderName) {
                         service.copyPlainValue(card.cardholderName, label: String(localized: "Cardholder"))
@@ -1156,7 +1239,9 @@ private struct BitwardenInspectorView: View {
                     fieldCard(
                         label: card.brand.isEmpty ? String(localized: "Card Number") : "\(card.brand) Number",
                         value: revealed ? card.number : masked,
-                        isMonospaced: true) {
+                        isMonospaced: true,
+                        isSensitive: true,
+                        isMasked: !revealed) {
                         service.copyCardNumber(for: item)
                     }
                 }
@@ -1170,7 +1255,9 @@ private struct BitwardenInspectorView: View {
                     fieldCard(
                         label: String(localized: "Security Code (CVV)"),
                         value: revealed ? card.code : "•••",
-                        isMonospaced: true) {
+                        isMonospaced: true,
+                        isSensitive: true,
+                        isMasked: !revealed) {
                         service.copyCardCode(for: item)
                     }
                 }
@@ -1197,7 +1284,7 @@ private struct BitwardenInspectorView: View {
                 (String(localized: "Passport Number"), identity.passportNumber),
                 (String(localized: "License Number"), identity.licenseNumber)
             ].filter { !$0.1.isEmpty }
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: metrics.spacing.sm) {
                 ForEach(Array(publicPairs.enumerated()), id: \.offset) { _, pair in
                     fieldCard(label: pair.0, value: pair.1) {
                         service.copyPlainValue(pair.1, label: pair.0)
@@ -1207,7 +1294,9 @@ private struct BitwardenInspectorView: View {
                     fieldCard(
                         label: pair.0,
                         value: revealed ? pair.1 : "••••••••",
-                        isMonospaced: true) {
+                        isMonospaced: true,
+                        isSensitive: true,
+                        isMasked: !revealed) {
                         service.copySensitiveIdentityValue(pair.1, label: pair.0, item: item)
                     }
                 }
@@ -1216,49 +1305,57 @@ private struct BitwardenInspectorView: View {
     }
 
     private func customFieldsSection(revealed: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: metrics.scaled(6)) {
             Text(String(localized: "Custom Fields"))
-                .font(.system(size: 10.5, weight: .semibold))
+                .font(bitwardenFont(metrics, size: 10.5, weight: .semibold))
                 .foregroundStyle(BitwardenPalette.textSecondary)
             ForEach(Array(item.fields.enumerated()), id: \.offset) { index, field in
-                let display = (field.isProtected && !revealed)
-                    ? "••••••••"
-                    : field.value
+                let isMasked = field.isProtected && !revealed
+                let display = isMasked ? "••••••••" : field.value
                 fieldCard(
                     label: field.name.isEmpty ? String(localized: "Field") : field.name,
                     value: display,
-                    isMonospaced: field.isProtected) {
+                    isMonospaced: field.isProtected,
+                    isSensitive: field.isProtected,
+                    isMasked: isMasked) {
                     service.copyCustomField(item: item, index: index)
                 }
             }
         }
     }
 
-    private var notesSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func notesSection(revealed: Bool) -> some View {
+        let isMasked = item.reprompt && !revealed
+        return VStack(alignment: .leading, spacing: metrics.scaled(6)) {
             HStack {
                 Text(String(localized: "Notes"))
-                    .font(.system(size: 10.5, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 10.5, weight: .semibold))
                     .foregroundStyle(BitwardenPalette.textSecondary)
                 Spacer(minLength: 0)
                 Button(String(localized: "Copy")) {
-                    service.copyPlainValue(item.notes, label: String(localized: "Notes"))
+                    if item.reprompt {
+                        service.copySensitiveIdentityValue(
+                            item.notes, label: String(localized: "Notes"), item: item)
+                    } else {
+                        service.copyPlainValue(item.notes, label: String(localized: "Notes"))
+                    }
                 }
                 .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
             }
-            Text(item.notes)
-                .font(.system(size: 12))
+            Text(isMasked ? "••••••••••••" : item.notes)
+                .font(bitwardenFont(metrics, size: 12))
                 .foregroundStyle(BitwardenPalette.textPrimary)
-                .textSelection(.enabled)
+                .optionalTextSelection(!isMasked)
+                .privacySensitive()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(BitwardenPalette.surfaceElevated))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+                .padding(metrics.scaled(10))
+                .background(RoundedRectangle(cornerRadius: metrics.radius.row).fill(BitwardenPalette.surfaceElevated))
+                .overlay(RoundedRectangle(cornerRadius: metrics.radius.row).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
         }
     }
 
     private var inspectorFooterActions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: metrics.spacing.sm) {
             if item.isInTrash {
                 Button(String(localized: "Restore")) {
                     Task { _ = await service.restoreItem(item) }
@@ -1289,38 +1386,42 @@ private struct BitwardenInspectorView: View {
             }
         }
         .disabled(!service.canWrite)
-        .padding(.top, 4)
+        .padding(.top, metrics.spacing.xs)
     }
 
     private func fieldCard(
         label: String,
         value: String,
         isMonospaced: Bool = false,
+        isSensitive: Bool = false,
+        isMasked: Bool = false,
         shortcutHint: String? = nil,
         onCopy: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: metrics.spacing.sm) {
+            VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
                 Text(label)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(bitwardenFont(metrics, size: 10, weight: .medium))
                     .foregroundStyle(BitwardenPalette.textMuted)
                 Text(value)
-                    .font(.system(size: 12.5, design: isMonospaced ? .monospaced : .default))
-                    .textSelection(.enabled)
-                    .lineLimit(2)
+                    .font(bitwardenFont(metrics, size: 12.5, design: isMonospaced ? .monospaced : .default))
+                    .optionalTextSelection(!isSensitive)
+                    .privacySensitive(isSensitive)
+                    .lineLimit(isSensitive && !isMasked ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: isSensitive && !isMasked)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: metrics.spacing.sm)
             if let shortcutHint {
                 Text(shortcutHint)
-                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .font(bitwardenFont(metrics, size: 10, weight: .medium, design: .monospaced))
                     .foregroundStyle(BitwardenPalette.textMuted)
             }
             Button(String(localized: "Copy"), action: onCopy)
                 .buttonStyle(BitwardenPillButtonStyle(kind: .subtle))
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8).fill(BitwardenPalette.surfaceElevated))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+        .padding(metrics.scaled(10))
+        .background(RoundedRectangle(cornerRadius: metrics.radius.row).fill(BitwardenPalette.surfaceElevated))
+        .overlay(RoundedRectangle(cornerRadius: metrics.radius.row).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
     }
 }
 
@@ -1366,21 +1467,22 @@ private struct BitwardenTotpCard: View {
 // MARK: - Resumed Quick View & Helpers
 
 private struct BitwardenResumedCard: View {
+    @Environment(\.metrics) private var metrics
     let item: BitwardenItem
     @Bindable var service: BitwardenService
     let onShowAll: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: metrics.scaled(14)) {
+            HStack(spacing: metrics.scaled(10)) {
                 Image(systemName: item.type.symbolName)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(bitwardenFont(metrics, size: 18, weight: .semibold))
                     .foregroundStyle(BitwardenPalette.accentMutedText)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
                     Text(item.name)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(bitwardenFont(metrics, size: 15, weight: .semibold))
                     Text(item.subtitle)
-                        .font(.system(size: 12))
+                        .font(bitwardenFont(metrics, size: 12))
                         .foregroundStyle(BitwardenPalette.textSecondary)
                 }
                 Spacer(minLength: 0)
@@ -1388,7 +1490,7 @@ private struct BitwardenResumedCard: View {
                     .buttonStyle(BitwardenPillButtonStyle(kind: .secondary))
             }
 
-            HStack(spacing: 8) {
+            HStack(spacing: metrics.spacing.sm) {
                 if !item.username.isEmpty || !(item.identity?.email.isEmpty ?? true) {
                     Button(String(localized: "Copy Username (⌘B)")) {
                         service.copyUsername(for: item)
@@ -1433,30 +1535,32 @@ private struct BitwardenResumedCard: View {
                 }
             }
         }
-        .padding(18)
-        .frame(maxWidth: 520)
-        .background(RoundedRectangle(cornerRadius: 12).fill(BitwardenPalette.surfaceElevated))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
-        .padding(24)
+        .padding(metrics.scaled(18))
+        .frame(maxWidth: metrics.scaled(520))
+        .background(RoundedRectangle(cornerRadius: metrics.radius.card).fill(BitwardenPalette.surfaceElevated))
+        .overlay(RoundedRectangle(cornerRadius: metrics.radius.card).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+        .padding(metrics.spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 private struct BitwardenNewFolderView: View {
+    @Environment(\.metrics) private var metrics
     @Bindable var service: BitwardenService
     @Environment(PaletteState.self) private var palette
     @State private var folderName: String = ""
     @FocusState private var nameFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let inputRadius = metrics.scaled(7)
+        VStack(alignment: .leading, spacing: metrics.spacing.md) {
             Text(service.renamingFolder == nil ? String(localized: "New Bitwarden Folder") : String(localized: "Rename Folder"))
-                .font(.system(size: 15, weight: .semibold))
+                .font(bitwardenFont(metrics, size: 15, weight: .semibold))
             TextField(String(localized: "Folder name"), text: $folderName)
                 .textFieldStyle(.plain)
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
+                .padding(metrics.spacing.sm)
+                .background(RoundedRectangle(cornerRadius: inputRadius).fill(BitwardenPalette.surfaceInput))
+                .overlay(RoundedRectangle(cornerRadius: inputRadius).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
                 .focused($nameFocused)
                 .onSubmit { save() }
 
@@ -1471,11 +1575,11 @@ private struct BitwardenNewFolderView: View {
                 .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !service.canWrite)
             }
         }
-        .padding(18)
-        .frame(maxWidth: 400)
-        .background(RoundedRectangle(cornerRadius: 12).fill(BitwardenPalette.surfaceElevated))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
-        .padding(24)
+        .padding(metrics.scaled(18))
+        .frame(maxWidth: metrics.scaled(400))
+        .background(RoundedRectangle(cornerRadius: metrics.radius.card).fill(BitwardenPalette.surfaceElevated))
+        .overlay(RoundedRectangle(cornerRadius: metrics.radius.card).strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1))
+        .padding(metrics.spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear {
             folderName = service.renamingFolder?.name ?? ""
@@ -1495,40 +1599,43 @@ private struct BitwardenNewFolderView: View {
 }
 
 private struct BitwardenRepromptOverlay: View {
+    @Environment(\.metrics) private var metrics
     @Bindable var service: BitwardenService
     @Environment(PaletteState.self) private var palette
     @State private var masterPasswordInput: String = ""
     @State private var failedAttempt: Bool = false
-    @FocusState private var focused: Bool
+    @State private var passwordFocusTrigger: Int = 0
 
     var body: some View {
+        let inputRadius = metrics.scaled(7)
         ZStack {
             Color.black.opacity(0.60).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: metrics.spacing.md) {
+                HStack(spacing: metrics.spacing.sm) {
                     Image(systemName: "lock.shield.fill")
                         .foregroundStyle(BitwardenPalette.accentMutedText)
                     Text(String(localized: "Master Password Reprompt"))
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(bitwardenFont(metrics, size: 14, weight: .semibold))
                 }
                 if let pending = service.pendingReprompt {
                     Text(String(localized: "Re-enter your master password to access \"\(pending.itemName)\"."))
-                        .font(.system(size: 12))
+                        .font(bitwardenFont(metrics, size: 12))
                         .foregroundStyle(BitwardenPalette.textSecondary)
                 }
                 RevealableSecureField(
                     title: String(localized: "Master Password"),
                     text: $masterPasswordInput,
-                    prompt: Text(String(localized: "Master Password")))
-                .focused($focused)
+                    prompt: Text(String(localized: "Master Password")),
+                    focusTrigger: passwordFocusTrigger,
+                    onFocusChange: { palette.noteEditingField($0) })
                 .onSubmit { verify() }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 7).fill(BitwardenPalette.surfaceInput))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
+                .padding(metrics.spacing.sm)
+                .background(RoundedRectangle(cornerRadius: inputRadius).fill(BitwardenPalette.surfaceInput))
+                .overlay(RoundedRectangle(cornerRadius: inputRadius).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
 
                 if failedAttempt {
                     Text(String(localized: "Incorrect master password."))
-                        .font(.system(size: 11.5))
+                        .font(bitwardenFont(metrics, size: 11.5))
                         .foregroundStyle(BitwardenPalette.danger)
                 }
 
@@ -1541,18 +1648,13 @@ private struct BitwardenRepromptOverlay: View {
                         .disabled(masterPasswordInput.isEmpty)
                 }
             }
-            .padding(18)
-            .frame(maxWidth: 380)
-            .background(RoundedRectangle(cornerRadius: 12).fill(BitwardenPalette.surfaceElevated))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
+            .padding(metrics.scaled(18))
+            .frame(maxWidth: metrics.scaled(380))
+            .background(RoundedRectangle(cornerRadius: metrics.radius.card).fill(BitwardenPalette.surfaceElevated))
+            .overlay(RoundedRectangle(cornerRadius: metrics.radius.card).strokeBorder(BitwardenPalette.borderStrong, lineWidth: 1))
         }
-        .onAppear { focused = true }
-        .onChange(of: focused) { _, isFocused in
-            palette.noteEditingField(isFocused)
-        }
-        .onDisappear {
-            palette.noteEditingField(false)
-        }
+        .onAppear { passwordFocusTrigger += 1 }
+        .onDisappear { palette.noteEditingField(false) }
     }
 
     private func verify() {

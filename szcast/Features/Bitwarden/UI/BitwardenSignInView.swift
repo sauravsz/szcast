@@ -125,23 +125,23 @@ struct BitwardenSignInView: View {
         cardContainer {
             VStack(spacing: 12) {
                 Image(systemName: "touchid")
-                    .font(.system(size: isPalette ? 32 : 28, weight: .regular))
+                    .signInFont(isPalette: isPalette, size: isPalette ? 32 : 28)
                     .foregroundStyle(accentTextColor)
                     .padding(.top, isPalette ? 4 : 2)
 
                 Text(String(localized: "Unlock Bitwarden"))
-                    .font(.system(size: 14, weight: .semibold))
+                    .signInFont(isPalette: isPalette, size: 14, weight: .semibold)
                     .foregroundStyle(primaryTextColor)
 
                 Text("\(trimmedEmail) · \(service.activeServerLabel)")
-                    .font(.system(size: 11.5))
+                    .signInFont(isPalette: isPalette, size: 11.5)
                     .foregroundStyle(secondaryTextColor)
                     .lineLimit(1)
                     .truncationMode(.middle)
 
                 if let touchIDError = service.touchIDErrorMessage {
                     Text(touchIDError)
-                        .font(.system(size: 11.5))
+                        .signInFont(isPalette: isPalette, size: 11.5)
                         .foregroundStyle(dangerColor)
                         .multilineTextAlignment(.center)
                 }
@@ -180,16 +180,16 @@ struct BitwardenSignInView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: challenge.isNewDeviceVerification ? "envelope.badge.fill" : "lock.shield.fill")
-                        .font(.system(size: 19, weight: .semibold))
+                        .signInFont(isPalette: isPalette, size: 19, weight: .semibold)
                         .foregroundStyle(warningColor)
                         .padding(.top, 2)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text(service.selectedTwoFactorProvider.challengeTitle)
-                            .font(.system(size: 14, weight: .semibold))
+                            .signInFont(isPalette: isPalette, size: 14, weight: .semibold)
                             .foregroundStyle(primaryTextColor)
                         Text("\(trimmedEmail) · \(service.activeServerLabel)")
-                            .font(.system(size: 11.5))
+                            .signInFont(isPalette: isPalette, size: 11.5)
                             .foregroundStyle(secondaryTextColor)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -197,14 +197,14 @@ struct BitwardenSignInView: View {
                 }
 
                 Text(service.selectedTwoFactorProvider.challengeHint)
-                    .font(.system(size: 12))
+                    .signInFont(isPalette: isPalette, size: 12)
                     .foregroundStyle(secondaryTextColor)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if challenge.providers.count > 1 {
                     HStack(spacing: 8) {
                         Text(String(localized: "Method"))
-                            .font(.system(size: 11.5, weight: .medium))
+                            .signInFont(isPalette: isPalette, size: 11.5, weight: .medium)
                             .foregroundStyle(secondaryTextColor)
                         Picker("", selection: $service.selectedTwoFactorProvider) {
                             ForEach(challenge.providers) { method in
@@ -214,6 +214,7 @@ struct BitwardenSignInView: View {
                         .labelsHidden()
                         .pickerStyle(.menu)
                         .frame(maxWidth: 220, alignment: .leading)
+                        .accessibilityLabel(String(localized: "Method"))
                     }
                 }
 
@@ -228,14 +229,14 @@ struct BitwardenSignInView: View {
                     if !challenge.isNewDeviceVerification {
                         Toggle(String(localized: "Trust this Mac for 30 days"), isOn: $rememberTwoFactor)
                             .toggleStyle(.checkbox)
-                            .font(.system(size: 11.5))
+                            .signInFont(isPalette: isPalette, size: 11.5)
                             .foregroundStyle(secondaryTextColor)
                     }
                 }
 
                 if let errorMessage = service.errorMessage {
                     Text(errorMessage)
-                        .font(.system(size: 11.5))
+                        .signInFont(isPalette: isPalette, size: 11.5)
                         .foregroundStyle(dangerColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -282,7 +283,7 @@ struct BitwardenSignInView: View {
         .textFieldStyle(.plain)
         .textContentType(.oneTimeCode)
         .autocorrectionDisabled()
-        .font(.system(size: 15, weight: .semibold, design: .monospaced))
+        .signInFont(isPalette: isPalette, size: 15, weight: .semibold, design: .monospaced)
         .focused($focusedField, equals: .twoFactorCode)
         .onSubmit {
             if canSubmitTwoFactor { submitTwoFactor() }
@@ -298,12 +299,12 @@ struct BitwardenSignInView: View {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(trimmedEmail)
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .signInFont(isPalette: isPalette, size: 12.5, weight: .semibold)
                             .foregroundStyle(primaryTextColor)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Text(service.activeServerLabel)
-                            .font(.system(size: 11))
+                            .signInFont(isPalette: isPalette, size: 11)
                             .foregroundStyle(secondaryTextColor)
                     }
                     Spacer(minLength: 0)
@@ -330,7 +331,7 @@ struct BitwardenSignInView: View {
 
                 if let errorMessage = service.errorMessage {
                     Text(errorMessage)
-                        .font(.system(size: 11.5))
+                        .signInFont(isPalette: isPalette, size: 11.5)
                         .foregroundStyle(dangerColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -365,7 +366,8 @@ struct BitwardenSignInView: View {
                             Image(systemName: "touchid")
                         }
                         .buttonStyle(BitwardenSignInSubtleStyle(isPalette: isPalette))
-                        .help(String(localized: "Unlock with Touch ID"))
+                        .accessibilityLabel(String(localized: "Unlock with Touch ID"))
+                        .adaptiveHelp(String(localized: "Unlock with Touch ID"))
                     }
 
                     if isPalette {
@@ -391,6 +393,8 @@ struct BitwardenSignInView: View {
                     }
                     .labelsHidden()
                     .pickerStyle(.segmented)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel(String(localized: "Server"))
                     .onChange(of: service.serverPreset) { _, preset in
                         service.errorMessage = nil
                         if preset == .custom && service.customServerURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -408,7 +412,7 @@ struct BitwardenSignInView: View {
                         TextField("you@example.com", text: $service.email)
                             .textFieldStyle(.plain)
                             .autocorrectionDisabled()
-                            .font(.system(size: 12.5))
+                            .signInFont(isPalette: isPalette, size: 12.5)
                             .focused($focusedField, equals: .email)
                             .onSubmit {
                                 if service.authMethod == .apiKey {
@@ -439,7 +443,7 @@ struct BitwardenSignInView: View {
 
                 if let errorMessage = service.errorMessage {
                     Text(errorMessage)
-                        .font(.system(size: 11.5))
+                        .signInFont(isPalette: isPalette, size: 11.5)
                         .foregroundStyle(dangerColor)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -508,7 +512,7 @@ struct BitwardenSignInView: View {
         return VStack(alignment: .leading, spacing: 5) {
             HStack {
                 Text(String(localized: "Server Address"))
-                    .font(.system(size: 11, weight: .medium))
+                    .signInFont(isPalette: isPalette, size: 11, weight: .medium)
                     .foregroundStyle(secondaryTextColor)
                 Spacer(minLength: 0)
                 if parsed != nil && !trimmedEmail.isEmpty {
@@ -526,14 +530,14 @@ struct BitwardenSignInView: View {
                 TextField("vault.example.com", text: $service.customServerURL)
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
-                    .font(.system(size: 12.5))
+                    .signInFont(isPalette: isPalette, size: 12.5)
                     .focused($focusedField, equals: .serverURL)
                     .onSubmit { focusedField = .email }
             }
 
             if let connectionMessage {
                 Text(connectionMessage)
-                    .font(.system(size: 11))
+                    .signInFont(isPalette: isPalette, size: 11)
                     .foregroundStyle(connectionSucceeded ? successColor : dangerColor)
                     .fixedSize(horizontal: false, vertical: true)
             } else if rawURL.isEmpty {
@@ -542,16 +546,16 @@ struct BitwardenSignInView: View {
                         localized: "Paste your Vaultwarden or Bitwarden web link. Extra parts like /login or #/vault are ignored."
                     )
                 )
-                    .font(.system(size: 11))
+                    .signInFont(isPalette: isPalette, size: 11)
                     .foregroundStyle(secondaryTextColor)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let parsed {
                 Text(String(localized: "Will connect to \(parsed.hostLabel)"))
-                    .font(.system(size: 11))
+                    .signInFont(isPalette: isPalette, size: 11)
                     .foregroundStyle(accentTextColor)
             } else {
                 Text(String(localized: "Enter a valid web address, like vault.example.com."))
-                    .font(.system(size: 11))
+                    .signInFont(isPalette: isPalette, size: 11)
                     .foregroundStyle(dangerColor)
             }
         }
@@ -560,7 +564,7 @@ struct BitwardenSignInView: View {
     private var apiKeyFieldsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(String(localized: "Find your API key in the Bitwarden web vault under Account Settings, Security, Keys."))
-                .font(.system(size: 11))
+                .signInFont(isPalette: isPalette, size: 11)
                 .foregroundStyle(secondaryTextColor)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -569,7 +573,7 @@ struct BitwardenSignInView: View {
                     TextField("user.xxxxxxxx-...", text: $apiClientIDInput)
                         .textFieldStyle(.plain)
                         .autocorrectionDisabled()
-                        .font(.system(size: 12, design: .monospaced))
+                        .signInFont(isPalette: isPalette, size: 12, design: .monospaced)
                         .focused($focusedField, equals: .clientID)
                         .onSubmit { secretFocusTrigger += 1 }
                 }
@@ -735,7 +739,7 @@ struct BitwardenSignInView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 11, weight: .medium))
+                .signInFont(isPalette: isPalette, size: 11, weight: .medium)
                 .foregroundStyle(secondaryTextColor)
             content()
         }
@@ -802,7 +806,7 @@ struct BitwardenSignInView: View {
     ) -> some View {
         Button(title, action: action)
             .buttonStyle(.plain)
-            .font(.system(size: 11.5, weight: .medium))
+            .signInFont(isPalette: isPalette, size: 11.5, weight: .medium)
             .foregroundStyle(accentTextColor)
     }
 
@@ -843,34 +847,75 @@ struct BitwardenSignInView: View {
     }
 }
 
+private struct BitwardenSignInFont: ViewModifier {
+    @Environment(\.metrics) private var metrics
+    let isPalette: Bool
+    let size: CGFloat
+    let weight: Font.Weight
+    let design: Font.Design
+
+    func body(content: Content) -> some View {
+        if isPalette {
+            let scaled = metrics.scaled(size)
+            if design == .default, let family = metrics.typography.fontFamily, !family.isEmpty {
+                content.font(.custom(family, size: scaled).weight(weight))
+            } else {
+                content.font(.system(size: scaled, weight: weight, design: design))
+            }
+        } else if design == .monospaced {
+            content.font(.system(size: size, weight: weight, design: .monospaced))
+        } else {
+            content.dashboardFont(size: size, weight: weight)
+        }
+    }
+}
+
+private extension View {
+    func signInFont(
+        isPalette: Bool, size: CGFloat, weight: Font.Weight = .regular,
+        design: Font.Design = .default
+    ) -> some View {
+        modifier(BitwardenSignInFont(isPalette: isPalette, size: size, weight: weight, design: design))
+    }
+}
+
 private struct BitwardenSignInSubtleStyle: ButtonStyle {
     let isPalette: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        if isPalette {
-            configuration.label
-                .font(.system(size: 11.5, weight: .semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .foregroundStyle(BitwardenPalette.textSecondary)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.white.opacity(configuration.isPressed ? 0.08 : 0.04))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1)
-                )
-        } else {
-            configuration.label
-                .font(.system(size: 12, weight: .medium))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .foregroundStyle(DashboardPalette.muted)
-                .background(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(DashboardPalette.hairlineSoft.opacity(configuration.isPressed ? 0.9 : 0.5))
-                )
+        SubtleBody(configuration: configuration, isPalette: isPalette)
+    }
+
+    private struct SubtleBody: View {
+        let configuration: Configuration
+        let isPalette: Bool
+
+        var body: some View {
+            if isPalette {
+                configuration.label
+                    .signInFont(isPalette: true, size: 11.5, weight: .semibold)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .foregroundStyle(BitwardenPalette.textSecondary)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.white.opacity(configuration.isPressed ? 0.08 : 0.04))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .strokeBorder(BitwardenPalette.borderSubtle, lineWidth: 1)
+                    )
+            } else {
+                configuration.label
+                    .signInFont(isPalette: false, size: 12, weight: .medium)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .foregroundStyle(DashboardPalette.muted)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(DashboardPalette.hairlineSoft.opacity(configuration.isPressed ? 0.9 : 0.5))
+                    )
+            }
         }
     }
 }
