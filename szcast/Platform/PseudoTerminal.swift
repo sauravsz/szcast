@@ -6,6 +6,8 @@ final class PseudoTerminal: @unchecked Sendable {
     /// Everything the command writes to any of its three descriptors arrives here.
     let parentEnd: Int32
     let processID: pid_t
+    private let lock = NSLock()
+    private var reaped = false
 
     private init(parentEnd: Int32, processID: pid_t) {
         self.parentEnd = parentEnd
@@ -58,14 +60,22 @@ final class PseudoTerminal: @unchecked Sendable {
 
     /// Signals the session rather than the process — the negative pid is what reaches the children.
     func signalSession(_ signal: Int32) {
-        guard processID > 0 else { return }
-        kill(-processID, signal)
+        lock.withLock {
+            guard !reaped, processID > 0 else { return }
+            kill(-processID, signal)
+        }
     }
 
-    /// Blocks until the command exits. A signalled death reports the signal, the way a shell does.
+    /// Blocks until the command exits without releasing the leader early, preventing PGID reuse during `signalSession`.
     func wait() -> Int32 {
+        var info = siginfo_t()
+        while waitid(P_PID, id_t(processID), &info, WEXITED | WNOWAIT) < 0 && errno == EINTR {}
         var status: Int32 = 0
-        while waitpid(processID, &status, 0) < 0 && errno == EINTR {}
+        lock.withLock {
+            guard !reaped else { return }
+            reaped = true
+            while waitpid(processID, &status, 0) < 0 && errno == EINTR {}
+        }
         if status & 0x7F != 0 { return 128 + (status & 0x7F) }
         return (status >> 8) & 0xFF
     }

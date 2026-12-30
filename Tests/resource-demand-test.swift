@@ -227,8 +227,12 @@ struct ResourceDemandTest {
         await index.requestRefresh(reason: .explicit)
 
         let queryCounter = ResourceDemandCounter(sourceKind: .fileSearchQuery)
-        let holdGate = Mutex<(holding: Bool, continuation: CheckedContinuation<Void, Never>?)>(
-            (false, nil))
+        let holdGate = Mutex<(
+            holding: Bool,
+            continuation: CheckedContinuation<Void, Never>?,
+            exited: Int,
+            exitContinuation: CheckedContinuation<Void, Never>?
+        )>((false, nil, 0, nil))
 
         let session = FileSearchSession { query, _ in
             queryCounter.recordStart()
@@ -246,6 +250,13 @@ struct ResourceDemandTest {
                     if resumeNow { continuation.resume() }
                 }
                 queryCounter.recordTerminalCancel()
+                let exitWaiter = holdGate.withLock { state -> CheckedContinuation<Void, Never>? in
+                    state.exited += 1
+                    let waiter = state.exitContinuation
+                    state.exitContinuation = nil
+                    return waiter
+                }
+                exitWaiter?.resume()
                 return []
             }
             let home = URL(fileURLWithPath: "/Users/synthetic")
@@ -276,7 +287,11 @@ struct ResourceDemandTest {
                     }
                     session.cancel()
                 } else {
-                    holdGate.withLock { $0 = (false, nil) }
+                    let expectedExits = holdGate.withLock { state -> Int in
+                        state.holding = false
+                        state.continuation = nil
+                        return state.exited + 1
+                    }
                     session.search("hold-\(step % 5)")
                     for _ in 0..<100 where !holdGate.withLock({ $0.holding }) {
                         try? await Task.sleep(for: .milliseconds(1))
@@ -290,8 +305,17 @@ struct ResourceDemandTest {
                         return c
                     }
                     cont?.resume()
-                    for _ in 0..<100 where session.state != .idle {
-                        try? await Task.sleep(for: .milliseconds(1))
+                    // Wait until the worker actually records its terminal cancellation (session.state turns .idle synchronously).
+                    await withCheckedContinuation { waiter in
+                        var alreadyDone = false
+                        holdGate.withLock { state in
+                            if state.exited >= expectedExits {
+                                alreadyDone = true
+                            } else {
+                                state.exitContinuation = waiter
+                            }
+                        }
+                        if alreadyDone { waiter.resume() }
                     }
                 }
                 if step % 10 == 0 {

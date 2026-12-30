@@ -264,7 +264,10 @@ private final class InstalledCLITurnRunner {
         }
         stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             Task { @MainActor in self?.consumeError(data, token: token) }
         }
         // Strong on purpose: the runner must outlive its provider to tear the turn down on exit.

@@ -124,10 +124,10 @@ enum AlfredSnippetImport {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
         process.arguments = ["-x", "-k", archiveURL.path, extractDir.path]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        try process.run()
-        process.waitUntilExit()
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let exit = try process.runObservingExit()
+        exit.wait()
         guard process.terminationStatus == 0 else {
             throw CocoaError(.fileReadCorruptFile)
         }

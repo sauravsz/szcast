@@ -1,5 +1,6 @@
 import AVFoundation
 import AppKit
+import Synchronization
 import EventKit
 import IOKit.hidsystem
 // `@preconcurrency` downgrades AX diagnostics: the option key is a constant C global.
@@ -107,23 +108,39 @@ enum Permissions {
     @MainActor
     static func repairStuckAccessibility(force: Bool = false) {
         let bundleID = Bundle.main.bundleIdentifier
-        Task.detached(priority: .utility) {
+        DispatchQueue(label: "com.sauravsz.szcast.tcc-repair", qos: .utility).async {
             if force || !AXIsProcessTrusted(), let bundleID,
                 bundleID == "com.sauravsz.szcast" || bundleID == "com.sauravsz.szcast.beta"
                     || bundleID == "com.sauravsz.szcast.dev"
             {
                 let task = Process()
+                let state = Mutex<(launched: Bool, exited: Bool)>((false, false))
                 task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
                 task.arguments = ["reset", "Accessibility", bundleID]
                 task.standardOutput = FileHandle.nullDevice
                 task.standardError = FileHandle.nullDevice
-                try? task.run()
-                task.waitUntilExit()
-                await MainActor.run {
+                let timeoutWork = DispatchWorkItem {
+                    let shouldTerminate = state.withLock { $0.launched && !$0.exited && task.isRunning }
+                    guard shouldTerminate else { return }
+                    task.terminate()
+                    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
+                        let needsKill = state.withLock { !$0.exited && task.isRunning }
+                        guard needsKill else { return }
+                        Darwin.kill(task.processIdentifier, SIGKILL)
+                    }
+                }
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 10, execute: timeoutWork)
+                if let exit = try? task.runObservingExit() {
+                    state.withLock { $0.launched = true }
+                    exit.wait()
+                }
+                state.withLock { $0.exited = true }
+                timeoutWork.cancel()
+                Task { @MainActor in
                     _ = Permissions.ensureAccessibility()
                 }
             }
-            await MainActor.run {
+            Task { @MainActor in
                 Permissions.openAccessibilitySettings()
             }
         }

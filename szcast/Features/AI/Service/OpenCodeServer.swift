@@ -21,6 +21,7 @@ nonisolated final class OpenCodeServer: @unchecked Sendable {
     private let authorization: String
     private let stopLock = NSLock()
     private var stopped = false
+    private var exited = false
     private var eofReached = false
     private var readyURL: URL?
     private var lineBuffer = Data()
@@ -47,10 +48,16 @@ nonisolated final class OpenCodeServer: @unchecked Sendable {
             let data = handle.availableData
             self?.consumeOutput(data, handle: handle)
         }
+        process.terminationHandler = { [weak self] _ in
+            self?.stopLock.lock()
+            self?.exited = true
+            self?.stopLock.unlock()
+        }
         do {
             try process.run()
         } catch {
             output.readabilityHandler = nil
+            process.terminationHandler = nil
             try? input.close()
             try? output.close()
             throw error
@@ -174,15 +181,33 @@ nonisolated final class OpenCodeServer: @unchecked Sendable {
         stopLock.lock()
         let shouldStop = !stopped
         stopped = true
+        let alreadyExited = exited
         let waiters = Array(readyContinuations.values)
         readyContinuations.removeAll()
         lineBuffer.removeAll(keepingCapacity: false)
+        if shouldStop {
+            output.readabilityHandler = nil
+        }
         stopLock.unlock()
         guard shouldStop else { return }
-        output.readabilityHandler = nil
         try? input.close()
         try? output.close()
-        if process.isRunning { process.terminate() }
+        let p = process
+        if !alreadyExited && p.isRunning {
+            p.terminate()
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self else {
+                    if p.isRunning { Darwin.kill(p.processIdentifier, SIGKILL) }
+                    return
+                }
+                self.stopLock.lock()
+                let needsKill = !self.exited && p.isRunning
+                self.stopLock.unlock()
+                if needsKill {
+                    Darwin.kill(p.processIdentifier, SIGKILL)
+                }
+            }
+        }
         for cont in waiters {
             cont.resume(throwing: CancellationError())
         }

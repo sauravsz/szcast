@@ -543,7 +543,7 @@ run stats-feature-test     Szcast/Features/Stats/Model/*.swift Szcast/Features/S
                            Szcast/Features/Dictation/Model/DictationHistoryItem.swift \
                            $L/LauncherRankingStore.swift $L/LauncherMatch.swift $L/SearchRelevance.swift \
                            $L/ScriptRomanization.swift
-run screen-capture-test    Szcast/Features/ScreenCapture/Model/*.swift Szcast/Features/ScreenCapture/Service/*.swift Szcast/Features/Launcher/Model/CommandID.swift Szcast/Features/HotKeys/Model/HotKeyAction.swift Szcast/Features/SystemActions/Model/SystemAction.swift Szcast/Features/WindowManagement/Model/WindowCommand.swift Szcast/Features/Snippets/Model/Snippet.swift Szcast/Features/QuickActions/Model/BuiltInQuickAction.swift Szcast/Features/Quicklinks/Model/Quicklink.swift Szcast/Features/Quicklinks/Model/QuicklinkDestination.swift Szcast/Platform/LocalizedResource.swift
+run screen-capture-test    Szcast/Features/ScreenCapture/Model/*.swift Szcast/Features/ScreenCapture/Service/*.swift Szcast/Platform/ProcessExit.swift Szcast/Features/Launcher/Model/CommandID.swift Szcast/Features/HotKeys/Model/HotKeyAction.swift Szcast/Features/SystemActions/Model/SystemAction.swift Szcast/Features/WindowManagement/Model/WindowCommand.swift Szcast/Features/Snippets/Model/Snippet.swift Szcast/Features/QuickActions/Model/BuiltInQuickAction.swift Szcast/Features/Quicklinks/Model/Quicklink.swift Szcast/Features/Quicklinks/Model/QuicklinkDestination.swift Szcast/Platform/LocalizedResource.swift
 run index calc-performance Szcast/Features/Calculator/Model/*.swift Szcast/Platform/URLSanitizer.swift
 run calendar-test          Szcast/Features/Calendar/Model/*.swift \
                            Szcast/Features/Calendar/UI/EventEditorSession.swift
@@ -880,6 +880,7 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Platform/PasteboardFiles.swift \
                            Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Compression/Zlib.swift \
+                           Szcast/Platform/ProcessExit.swift \
                            Szcast/Platform/Appearance.swift Szcast/DesignSystem/PaletteThemePreset.swift Szcast/DesignSystem/Theme.swift
 run dictation-volume-test  Szcast/Features/Dictation/Model/DictationVolumeSnapshot.swift \
                            Szcast/Features/Dictation/Model/DictationOtherAudioMode.swift \
@@ -1179,6 +1180,7 @@ run slow snippets-test     $L/SearchRelevance.swift \
                            Szcast/Platform/AccessibilityText.swift \
                            Szcast/Platform/PasteboardFiles.swift \
                            Szcast/Platform/AppPaths.swift \
+                           Szcast/Platform/ProcessExit.swift \
                            Szcast/Platform/Appearance.swift \
                            Szcast/Platform/Images/SystemIconTheme.swift \
                            Szcast/Platform/Images/RaycastIconTheme.swift \
@@ -1190,6 +1192,8 @@ run slow snippets-test     $L/SearchRelevance.swift \
                            Szcast/Features/Snippets/UI/SnippetArgumentsState.swift \
                            Szcast/Features/Dictation/Model/DictationPasteMode.swift \
                            Szcast/Features/TextInjection/Model/*.swift \
+                           Szcast/Platform/FaviconDownloader.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/TextInjection/Service/*.swift
 run notes-test             Szcast/Platform/Signposts.swift \
                            $L/SearchRelevance.swift \
@@ -1527,12 +1531,14 @@ run ai-provider-test       Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Features/AI/Settings/AISettingsStore.swift \
                            Szcast/Features/AI/Service/CodexAppServerClient.swift \
                            Szcast/Features/AI/Service/InstalledAIProbe.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Platform/ExecutableLocator.swift Szcast/Platform/ProcessExit.swift
 run opencode-mcp-test      Szcast/Features/AI/Model/*.swift \
                            Szcast/Platform/ExecutableLocator.swift Szcast/Platform/ProcessExit.swift \
                            Szcast/Features/AI/Service/AIProvider.swift \
                            Szcast/Features/AI/Service/AIToolLoopProvider.swift \
                            Szcast/Features/AI/Service/InstalledCLIProvider.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/AI/Service/OpenCodeMCPBridge.swift
 run ai-chat-test           Szcast/Features/AI/Model/AIRequest.swift \
                            Szcast/Features/AI/Model/AIConnection.swift \
@@ -1677,6 +1683,7 @@ run quick-action-test      Szcast/Features/Settings/AppSettingsKey.swift \
 run apple-intelligence-test Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Features/AI/Model/*.swift \
                            Szcast/Features/AI/Service/AIProvider.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/AI/Service/AppleIntelligenceProvider.swift
 run mcp-oauth-test         Szcast/Platform/ExecutableLocator.swift \
                            Szcast/Platform/ProcessExit.swift \

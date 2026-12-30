@@ -223,12 +223,18 @@ final class CodexAppServerClient {
         process.standardError = stderr
         stdout.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             Task { @MainActor in self?.consumeOutput(data) }
         }
         stderr.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
-            guard !data.isEmpty else { return }
+            guard !data.isEmpty else {
+                handle.readabilityHandler = nil
+                return
+            }
             Task { @MainActor in self?.consumeStderr(data) }
         }
         let launchID = UUID()
@@ -241,6 +247,9 @@ final class CodexAppServerClient {
         } catch {
             stdout.fileHandleForReading.readabilityHandler = nil
             stderr.fileHandleForReading.readabilityHandler = nil
+            try? stdout.fileHandleForReading.close()
+            try? stderr.fileHandleForReading.close()
+            try? stdin.fileHandleForWriting.close()
             throw ClientError.launchFailed(error.localizedDescription)
         }
         self.process = process
@@ -325,14 +334,44 @@ final class CodexAppServerClient {
         }
     }
 
-    /// Closing stdin is the clean exit — the server leaves on EOF — and SIGTERM is the backstop.
+    /// Closing stdin is the clean exit — the server leaves on EOF — then `SIGTERM` and `SIGKILL`.
     private func stop(error: ClientError) {
         guard let process else { return }
-        process.terminationHandler = nil
-        cleanup(error: error)
-        Task.detached {
-            try? await Task.sleep(for: .seconds(1))
-            if process.isRunning { process.terminate() }
+        let outHandle = (process.standardOutput as? Pipe)?.fileHandleForReading
+        let errHandle = (process.standardError as? Pipe)?.fileHandleForReading
+        let closed = Mutex(false)
+        let closeOnce: @Sendable () -> Void = {
+            if closed.withLock({ let was = $0; $0 = true; return !was }) {
+                outHandle?.readabilityHandler = nil
+                errHandle?.readabilityHandler = nil
+                try? outHandle?.close()
+                try? errHandle?.close()
+            }
+        }
+        let exited = Mutex(!process.isRunning)
+        process.terminationHandler = { _ in
+            exited.withLock { $0 = true }
+            closeOnce()
+        }
+        cleanup(error: error, keepTerminationHandler: true)
+        if exited.withLock({ $0 }) {
+            closeOnce()
+            return
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) {
+            let stillRunning = exited.withLock { !$0 && process.isRunning }
+            guard stillRunning else {
+                closeOnce()
+                return
+            }
+            process.terminate()
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
+                let needsKill = exited.withLock { !$0 && process.isRunning }
+                if needsKill {
+                    Darwin.kill(process.processIdentifier, SIGKILL)
+                }
+                closeOnce()
+            }
         }
     }
 
@@ -447,7 +486,7 @@ final class CodexAppServerClient {
         cleanup(error: ClientError.processExited(message))
     }
 
-    private func cleanup(error: Error) {
+    private func cleanup(error: Error, keepTerminationHandler: Bool = false) {
         let requests = pending
         pending.removeAll()
         for request in requests.values {
@@ -458,9 +497,17 @@ final class CodexAppServerClient {
         for elicitation in elicitations { elicitation.task.cancel() }
         elicitations = []
         toolServers = []
-        process?.terminationHandler = nil
-        (process?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
-        (process?.standardError as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        if !keepTerminationHandler {
+            process?.terminationHandler = nil
+        }
+        if let outHandle = (process?.standardOutput as? Pipe)?.fileHandleForReading {
+            outHandle.readabilityHandler = nil
+            if !keepTerminationHandler { try? outHandle.close() }
+        }
+        if let errHandle = (process?.standardError as? Pipe)?.fileHandleForReading {
+            errHandle.readabilityHandler = nil
+            if !keepTerminationHandler { try? errHandle.close() }
+        }
         input?.close()
         process = nil
         processID = nil

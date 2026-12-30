@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 /// A local server over its own stdin/stdout, one newline-delimited JSON-RPC message per line.
 @MainActor
@@ -172,6 +173,8 @@ final class MCPStdioTransport: MCPTransport {
         } catch {
             stdoutHandle.readabilityHandler = nil
             stderrHandle.readabilityHandler = nil
+            try? stdoutHandle.close()
+            try? stderrHandle.close()
             channel.clearStderr()
             channel.closeInput()
             throw MCPTransportError.launchFailed(error.localizedDescription)
@@ -225,19 +228,40 @@ final class MCPStdioTransport: MCPTransport {
     /// Closing stdin is the clean exit; `SIGTERM` then `SIGKILL` backstop any wedged server.
     private func stop(error: Error) {
         guard let process else { return }
-        let pid = process.processIdentifier
-        process.terminationHandler = nil
-        cleanup(error: error)
-        Task.detached(priority: .utility) {
-            try? await Task.sleep(for: .seconds(1))
-            guard pid > 0, process.isRunning, process.processIdentifier == pid else { return }
-            if Darwin.kill(-pid, SIGTERM) != 0, errno == ESRCH {
-                _ = Darwin.kill(pid, SIGTERM)
+        let outHandle = (process.standardOutput as? Pipe)?.fileHandleForReading
+        let errHandle = (process.standardError as? Pipe)?.fileHandleForReading
+        let closed = Mutex(false)
+        let closeOnce: @Sendable () -> Void = {
+            if closed.withLock({ let was = $0; $0 = true; return !was }) {
+                outHandle?.readabilityHandler = nil
+                errHandle?.readabilityHandler = nil
+                try? outHandle?.close()
+                try? errHandle?.close()
             }
-            try? await Task.sleep(for: .milliseconds(500))
-            guard process.isRunning, process.processIdentifier == pid else { return }
-            if Darwin.kill(-pid, SIGKILL) != 0, errno == ESRCH {
-                _ = Darwin.kill(pid, SIGKILL)
+        }
+        let exited = Mutex(!process.isRunning)
+        process.terminationHandler = { _ in
+            exited.withLock { $0 = true }
+            closeOnce()
+        }
+        cleanup(error: error, keepTerminationHandler: true)
+        if exited.withLock({ $0 }) {
+            closeOnce()
+            return
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1.0) {
+            let stillRunning = exited.withLock { !$0 && process.isRunning }
+            guard stillRunning else {
+                closeOnce()
+                return
+            }
+            _ = Darwin.kill(process.processIdentifier, SIGTERM)
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
+                let needsKill = exited.withLock { !$0 && process.isRunning }
+                if needsKill {
+                    _ = Darwin.kill(process.processIdentifier, SIGKILL)
+                }
+                closeOnce()
             }
         }
     }
@@ -299,11 +323,19 @@ final class MCPStdioTransport: MCPTransport {
         onExit?(message)
     }
 
-    private func cleanup(error: Error) {
+    private func cleanup(error: Error, keepTerminationHandler: Bool = false) {
         generation = UUID()
-        process?.terminationHandler = nil
-        (process?.standardOutput as? Pipe)?.fileHandleForReading.readabilityHandler = nil
-        (process?.standardError as? Pipe)?.fileHandleForReading.readabilityHandler = nil
+        if !keepTerminationHandler {
+            process?.terminationHandler = nil
+        }
+        if let outHandle = (process?.standardOutput as? Pipe)?.fileHandleForReading {
+            outHandle.readabilityHandler = nil
+            if !keepTerminationHandler { try? outHandle.close() }
+        }
+        if let errHandle = (process?.standardError as? Pipe)?.fileHandleForReading {
+            errHandle.readabilityHandler = nil
+            if !keepTerminationHandler { try? errHandle.close() }
+        }
         io?.clearStderr()
         io?.closeInput()
         io = nil

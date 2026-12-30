@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Synchronization
 import Vision
 
 @MainActor
@@ -24,26 +25,34 @@ final class ScreenCaptureService {
         isCapturing = true
         let initialChangeCount = NSPasteboard.general.changeCount
 
-        Task.detached { [weak self] in
-            let process = Process()
+        let process = Process()
+        let state = Mutex<(launched: Bool, exited: Bool)>((false, false))
+        let queue = DispatchQueue(label: "com.sauravsz.szcast.screen-capture", qos: .userInitiated)
+        queue.async { [weak self] in
             process.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
             process.arguments = ["-i", "-c"] // interactive selection straight to clipboard
 
-            let timeoutTask = Task.detached {
-                try? await Task.sleep(for: .seconds(120))
-                if process.isRunning {
-                    process.terminate()
+            let timeoutWork = DispatchWorkItem {
+                let shouldTerminate = state.withLock { $0.launched && !$0.exited && process.isRunning }
+                guard shouldTerminate else { return }
+                process.terminate()
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) {
+                    let needsKill = state.withLock { !$0.exited && process.isRunning }
+                    guard needsKill else { return }
+                    Darwin.kill(process.processIdentifier, SIGKILL)
                 }
             }
-            defer { timeoutTask.cancel() }
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120, execute: timeoutWork)
 
             do {
-                try process.run()
-                process.waitUntilExit()
-                timeoutTask.cancel()
+                let exit = try process.runObservingExit()
+                state.withLock { $0.launched = true }
+                exit.wait()
+                state.withLock { $0.exited = true }
+                timeoutWork.cancel()
 
                 guard process.terminationStatus == 0 else {
-                    await MainActor.run {
+                    Task { @MainActor in
                         self?.isCapturing = false
                         completion?(nil)
                     }
@@ -51,44 +60,40 @@ final class ScreenCaptureService {
                 }
 
                 // Require an actual clipboard write from screencapture; cancel keeps the old board.
-                let imageResult = await MainActor.run { () -> CGImage? in
+                Task { @MainActor [weak self] in
                     guard NSPasteboard.general.changeCount != initialChangeCount,
-                          let image = NSImage(pasteboard: .general) else { return nil }
-                    return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                }
-
-                guard let cgImage = imageResult else {
-                    await MainActor.run {
+                          let image = NSImage(pasteboard: .general),
+                          let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                    else {
                         self?.isCapturing = false
                         completion?(nil)
+                        return
                     }
-                    return
-                }
-
-                let result = try await Self.processImage(cgImage, mode: mode)
-
-                await MainActor.run {
-                    self?.isCapturing = false
-                    if let result {
-                        // Put recognized text into pasteboard
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(result.rawText, forType: .string)
-
-                        // Show HUD
-                        let charCount = result.rawText.count
-                        let message = result.isURL
-                            ? String(localized: "Scanned URL (\(result.rawText))")
-                            : String(localized: "Copied \(charCount) character\(charCount == 1 ? "" : "s") to clipboard")
-                        showMessage?(message)
-
-                        completion?(result)
-                    } else {
-                        showMessage?(String(localized: "No text or QR code detected"))
+                    do {
+                        let result = try await Self.processImage(cgImage, mode: mode)
+                        self?.isCapturing = false
+                        if let result {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(result.rawText, forType: .string)
+                            let charCount = result.rawText.count
+                            let message = result.isURL
+                                ? String(localized: "Scanned URL (\(result.rawText))")
+                                : String(localized: "Copied \(charCount) character\(charCount == 1 ? "" : "s") to clipboard")
+                            showMessage?(message)
+                            completion?(result)
+                        } else {
+                            showMessage?(String(localized: "No text or QR code detected"))
+                            completion?(nil)
+                        }
+                    } catch {
+                        self?.isCapturing = false
                         completion?(nil)
                     }
                 }
             } catch {
-                await MainActor.run {
+                state.withLock { $0.exited = true }
+                timeoutWork.cancel()
+                Task { @MainActor in
                     self?.isCapturing = false
                     completion?(nil)
                 }

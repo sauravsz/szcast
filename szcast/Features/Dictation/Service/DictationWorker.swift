@@ -1,12 +1,23 @@
+import Darwin
 import Foundation
 import Synchronization
 
 final class DictationWorker: Sendable {
+    private struct LifecycleState: Sendable {
+        var terminated = false
+        var exited = false
+        var ioActive = false
+        var closeRequested = false
+        var handlesClosed = false
+    }
+
     let id = UUID()
     private let process: Process
     private let input: FileHandle
     private let output: FileHandle
     private let exit: ProcessExit
+    private let startTimestamp: (UInt64, UInt64)?
+    private let state = Mutex(LifecycleState())
     private let queue = DispatchQueue(label: "com.sauravsz.szcast.dictation-worker", qos: .userInitiated)
 
     init(executable: URL = DictationWorker.executable, arguments: [String] = []) throws {
@@ -26,8 +37,19 @@ final class DictationWorker: Sendable {
         self.process = process
         self.input = input.fileHandleForWriting
         self.output = output.fileHandleForReading
+        self.startTimestamp = Self.processStartTimestamp(pid: process.processIdentifier)
         try? input.fileHandleForReading.close()
         try? output.fileHandleForWriting.close()
+    }
+
+    private static func processStartTimestamp(pid: pid_t) -> (UInt64, UInt64)? {
+        guard pid > 1 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+              info.pbi_pid == UInt32(pid)
+        else { return nil }
+        return (info.pbi_start_tvsec, info.pbi_start_tvusec)
     }
 
     static var executable: URL {
@@ -73,6 +95,21 @@ final class DictationWorker: Sendable {
                 bufferingPolicy: .bufferingOldest(2)
             ) { continuation in
                 queue.async {
+                    self.state.withLock { $0.ioActive = true }
+                    defer {
+                        let shouldClose = self.state.withLock { s -> Bool in
+                            s.ioActive = false
+                            if s.closeRequested && !s.handlesClosed {
+                                s.handlesClosed = true
+                                return true
+                            }
+                            return false
+                        }
+                        if shouldClose {
+                            try? self.input.close()
+                            try? self.output.close()
+                        }
+                    }
                     do {
                         try DictationWire.write(request, to: self.input)
                         guard
@@ -131,16 +168,40 @@ final class DictationWorker: Sendable {
     }
 
     func terminate() {
-        let p = process
-        if p.isRunning {
-            p.terminate()
+        let (shouldSignal, shouldCloseNow) = state.withLock { s -> (Bool, Bool) in
+            let signal = !s.terminated && !s.exited
+            s.terminated = true
+            s.closeRequested = true
+            var closeNow = false
+            if !s.ioActive && !s.handlesClosed {
+                s.handlesClosed = true
+                closeNow = true
+            }
+            return (signal, closeNow)
+        }
+        if shouldSignal {
+            let p = process
             let pid = p.processIdentifier
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.3) {
-                if p.isRunning { kill(pid, SIGKILL) }
+            let expectedStart = startTimestamp
+            if p.isRunning {
+                p.terminate()
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.3) {
+                    let alreadyExited = self.state.withLock { $0.exited }
+                    guard !alreadyExited, p.isRunning, pid > 1 else { return }
+                    if let expectedStart,
+                       let currentStart = Self.processStartTimestamp(pid: pid),
+                       currentStart != expectedStart
+                    {
+                        return
+                    }
+                    kill(pid, SIGKILL)
+                }
             }
         }
-        try? input.close()
-        try? output.close()
+        if shouldCloseNow {
+            try? input.close()
+            try? output.close()
+        }
     }
 
     func stop() async {
@@ -148,6 +209,7 @@ final class DictationWorker: Sendable {
         await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 self.exit.wait()
+                self.state.withLock { $0.exited = true }
                 continuation.resume()
             }
         }

@@ -2375,6 +2375,9 @@ struct DictationFieldTest {
 @MainActor
 final class DictationS1Downloader {
     func cancelDownload() {}
+    nonisolated static func installAtomically(
+        from _: URL, to _: URL, expectedSHA256 _: String? = nil
+    ) throws {}
 }
 
 @MainActor
