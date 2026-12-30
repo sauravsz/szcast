@@ -46,7 +46,9 @@ jobs:
 
   macos:
     name: Lint & Core Swift Harnesses
-    runs-on: xcode-27
+    # Use macos-26 (Xcode 26.6) while xcode-27 hits actions/runner-images#15616
+    # (jobs unacquired for 15m). macOS 27.3 SDK APIs are guarded by #if compiler(>=6.4.4).
+    runs-on: macos-26
     env:
       SZCAST_TEST_JOBS: "4"
       SZCAST_TEST_TIMEOUT: "300"
@@ -55,22 +57,17 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
-      - name: Select Xcode 27
+      - name: Select latest released Xcode
         run: |
-          XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_27(\.[0-9]+)*\.app' | sort -V | tail -n1)"
-          if [ -z "$XCODE_PATH" ]; then
-            if xcodebuild -version | grep -qE '^Xcode 27\.'; then
-              echo "Using default Xcode: $(xcode-select -p)"
-              xcodebuild -version
-              exit 0
-            fi
-            echo "Xcode 27 not found on runner. Installed Xcodes:" >&2
-            ls /Applications | grep -i xcode >&2 || true
-            exit 1
+          XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_(27|26)(\.[0-9]+)*\.app' | sort -V | tail -n1)"
+          if [ -n "$XCODE_PATH" ]; then
+            echo "Using $XCODE_PATH"
+            echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+            "$XCODE_PATH/Contents/Developer/usr/bin/xcodebuild" -version
+          else
+            echo "Using default Xcode: $(xcode-select -p)"
+            xcodebuild -version
           fi
-          echo "Using $XCODE_PATH"
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
-          "$XCODE_PATH/Contents/Developer/usr/bin/xcodebuild" -version
       - name: Install SwiftLint if missing
         run: command -v swiftlint >/dev/null || brew install swiftlint
       - name: Run lint script
