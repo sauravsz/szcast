@@ -128,6 +128,7 @@ struct WordAtlasSection: View {
                         }
                         Toggle("", isOn: bSettings.dictationScreenOCREnabled)
                             .labelsHidden()
+                            .accessibilityLabel(String(localized: "Screen OCR fallback"))
                             .toggleStyle(.switch)
                             .tint(DashboardPalette.switchTint)
                     }
@@ -397,7 +398,7 @@ private struct AutoLearnedWordRowView: View {
                     DashboardStatusBadge(text: word.category, style: .neutral)
                 }
                 if !word.aliases.isEmpty {
-                    Text("Aliases: " + word.aliases.joined(separator: ", "))
+                    Text("Aliases: \(word.aliases.joined(separator: ", "))")
                         .font(.caption)
                         .foregroundStyle(DashboardPalette.muted)
                 }
@@ -455,7 +456,7 @@ private struct WordRepositoryRowView: View {
                     }
                 }
                 if !entry.aliases.isEmpty {
-                    Text("Fixes: " + entry.aliases.joined(separator: ", "))
+                    Text("Fixes: \(entry.aliases.joined(separator: ", "))")
                         .font(.caption)
                         .foregroundStyle(DashboardPalette.muted)
                         .lineLimit(1)
@@ -783,7 +784,7 @@ private struct WordRepositoryFolderRowView: View {
             }
             .labelsHidden()
             .pickerStyle(.segmented)
-            .frame(width: 176)
+            .frame(minWidth: 176)
 
             Button(action: onRemove) {
                 Image(systemName: "xmark.circle.fill")

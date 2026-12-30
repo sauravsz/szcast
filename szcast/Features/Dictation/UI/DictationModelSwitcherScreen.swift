@@ -156,25 +156,7 @@ struct DictationModelSwitcherScreen: PaletteScreen {
         return AnyView(
             VStack(spacing: 0) {
                 if items.isEmpty {
-                    VStack(spacing: Theme.Spacing.md) {
-                        Image(systemName: "waveform.badge.exclamationmark")
-                            .font(.system(size: 32))
-                            .foregroundStyle(.secondary)
-                        Text(String(localized: "No ready transcription models"))
-                            .font(.headline)
-                            .foregroundStyle(.secondary)
-                        Text(String(localized: "Download a Local model or add a Cloud API key in Settings › Model Library."))
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
-                        Button(String(localized: "Open Model Library")) {
-                            openModelLibrary()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(Theme.Spacing.xxl)
+                    DictationModelEmptyState(onOpenModelLibrary: openModelLibrary)
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -205,7 +187,35 @@ struct DictationModelSwitcherScreen: PaletteScreen {
     }
 }
 
+private struct DictationModelEmptyState: View {
+    @Environment(\.metrics) private var metrics
+    let onOpenModelLibrary: () -> Void
+
+    var body: some View {
+        VStack(spacing: Theme.Spacing.md) {
+            Image(systemName: "waveform.badge.exclamationmark")
+                .font(.system(size: metrics.scaled(32)))
+                .foregroundStyle(.secondary)
+            Text(String(localized: "No ready transcription models"))
+                .font(metrics.typography.panelTitle)
+                .foregroundStyle(.secondary)
+            Text(String(localized: "Download a Local model or add a Cloud API key in Settings › Model Library."))
+                .font(metrics.typography.rowTrailing)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+            Button(String(localized: "Open Model Library")) {
+                onOpenModelLibrary()
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(Theme.Spacing.xxl)
+    }
+}
+
 private struct DictationModelOptionRow: View {
+    @Environment(\.metrics) private var metrics
     let option: DictationModelSwitcherScreen.Option
     let slot: Character?
     let isSelected: Bool
@@ -214,7 +224,7 @@ private struct DictationModelOptionRow: View {
     var body: some View {
         HStack(spacing: Theme.Spacing.md) {
             Image(systemName: option.systemImage)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: metrics.scaled(14), weight: .medium))
                 .foregroundStyle(option.isActive ? Color.accentColor : .secondary)
                 .frame(width: 26, height: 26)
                 .background((option.isActive ? Color.accentColor : Color.secondary).opacity(0.12))
@@ -223,11 +233,11 @@ private struct DictationModelOptionRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: Theme.Spacing.xs) {
                     Text(option.title)
-                        .font(.body.weight(option.isActive ? .semibold : .medium))
+                        .font(metrics.typography.rowTitle.weight(option.isActive ? .semibold : .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Text(option.badge)
-                        .font(.caption2.weight(.medium))
+                        .font(metrics.typography.compactKeyCap.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -235,7 +245,7 @@ private struct DictationModelOptionRow: View {
                 }
 
                 Text(option.subtitle)
-                    .font(.caption)
+                    .font(metrics.typography.rowTrailing)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -245,7 +255,7 @@ private struct DictationModelOptionRow: View {
             SlotChordReveal(slot: slot) {
                 if option.isActive {
                     Label(String(localized: "Active"), systemImage: "checkmark.circle.fill")
-                        .font(.caption.weight(.medium))
+                        .font(metrics.typography.rowTrailing.weight(.medium))
                         .foregroundStyle(Color.accentColor)
                 }
             }
@@ -255,6 +265,11 @@ private struct DictationModelOptionRow: View {
         .background(isSelected ? Theme.Colors.selection : Color.clear)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row))
         .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(option.isActive ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction {
+            onSelect()
+        }
         .onTapGesture {
             onSelect()
         }

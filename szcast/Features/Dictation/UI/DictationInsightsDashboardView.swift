@@ -472,6 +472,7 @@ private struct CircleOverflowMenuButton: View {
         .animation(DashboardMetricsMotion.pop, value: isHovered)
         .onHover { isHovered = $0 }
         .help("Dashboard actions")
+        .accessibilityLabel(String(localized: "Dashboard actions"))
     }
 }
 
@@ -1067,10 +1068,7 @@ private struct SpeechCadenceSectionCard: View {
                                     .fill(DashboardPalette.rausch)
                                     .frame(width: 6, height: 6)
                                 Text(
-                                    """
-                                    \(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) words across \
-                                    \(day.sessionCount) session\(day.sessionCount == 1 ? "" : "s")
-                                    """
+                                    "\(day.dateLabel) · \(DashboardFormatters.number(day.wordCount)) words across \(day.sessionCount) sessions"
                                 )
                                     .dashboardJakartaFont(size: 11.5, weight: .semibold)
                                     .foregroundStyle(DashboardPalette.ink)
@@ -1321,7 +1319,7 @@ private struct WorkflowAppRow: View {
 
                     HStack(spacing: 6) {
                         if isHovered {
-                            Text("\(entry.sessionCount) session\(entry.sessionCount == 1 ? "" : "s")")
+                            Text("\(entry.sessionCount) sessions")
                                 .dashboardJakartaFont(size: 10.5, weight: .medium)
                                 .foregroundStyle(DashboardPalette.muted)
                                 .transition(.opacity)
@@ -1565,6 +1563,14 @@ private struct TransformationFeedRow: View {
             y: isHovered ? 3 : 0
         )
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityValue(isExpanded ? String(localized: "Expanded") : String(localized: "Collapsed"))
+        .accessibilityAction {
+            withAnimation(DashboardMetricsMotion.pop) {
+                isExpanded.toggle()
+            }
+        }
         .onTapGesture {
             withAnimation(DashboardMetricsMotion.pop) {
                 isExpanded.toggle()
@@ -1583,7 +1589,7 @@ private struct CircleMiniActionButton: View {
     let action: () -> Void
     @State private var isHovered = false
 
-    var body: some View {
+    private var actionButton: some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .dashboardJakartaFont(size: 9.5, weight: .semibold)
@@ -1598,7 +1604,16 @@ private struct CircleMiniActionButton: View {
         .buttonStyle(.plain)
         .animation(DashboardMetricsMotion.pop, value: isHovered)
         .onHover { isHovered = $0 }
-        .help(help)
+    }
+
+    var body: some View {
+        if help.isEmpty {
+            actionButton
+        } else {
+            actionButton
+                .help(help)
+                .accessibilityLabel(help)
+        }
     }
 }
 

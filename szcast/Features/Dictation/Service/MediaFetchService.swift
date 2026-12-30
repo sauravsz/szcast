@@ -24,15 +24,15 @@ enum MediaFetchService {
         var errorDescription: String? {
             switch self {
             case .missingHomebrewForInstall(let tool):
-                "Could not find \(tool) or Homebrew to install it automatically."
+                String(localized: "Could not find \(tool) or Homebrew to install it automatically.")
             case .toolInstallFailed(let reason):
-                "Automatic media tool installation failed: \(reason)"
+                String(localized: "Automatic media tool installation failed: \(reason)")
             case .unsupportedURL:
-                "Enter a valid http/https media or Apple Podcasts URL."
+                String(localized: "Enter a valid http/https media or Apple Podcasts URL.")
             case .toolExecutionFailed(let reason):
-                "Media download failed: \(reason)"
+                String(localized: "Media download failed: \(reason)")
             case .podcastResolutionFailed:
-                "Could not resolve playable audio for this Apple Podcasts link."
+                String(localized: "Could not resolve playable audio for this Apple Podcasts link.")
             }
         }
     }

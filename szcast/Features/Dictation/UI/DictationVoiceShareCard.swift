@@ -111,6 +111,7 @@ struct DictationVoiceShareSheet: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(String(localized: "Close"))
         }
     }
 

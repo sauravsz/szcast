@@ -30,9 +30,9 @@ struct NotetakerBrowserListView: View {
             }
         }
         var result = [(String, [TranscriptRecord])]()
-        if !today.isEmpty { result.append(("Today", today)) }
-        if !yesterday.isEmpty { result.append(("Yesterday", yesterday)) }
-        if !earlier.isEmpty { result.append(("Earlier", earlier)) }
+        if !today.isEmpty { result.append((String(localized: "Today"), today)) }
+        if !yesterday.isEmpty { result.append((String(localized: "Yesterday"), yesterday)) }
+        if !earlier.isEmpty { result.append((String(localized: "Earlier"), earlier)) }
         return result
     }
 
@@ -224,7 +224,7 @@ struct NotetakerBrowserListView: View {
     }
 
     private func importMenuButton(
-        title: String, icon: String, action: @escaping () -> Void
+        title: LocalizedStringKey, icon: String, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
@@ -240,7 +240,7 @@ struct NotetakerBrowserListView: View {
     private var batchQueueBar: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
             HStack {
-                Text(coordinator.ingest.isProcessingBatch ? coordinator.ingest.activeStatusText : "Queue finished")
+                Text(coordinator.ingest.isProcessingBatch ? coordinator.ingest.activeStatusText : String(localized: "Queue finished"))
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
                 Spacer()
@@ -391,7 +391,7 @@ private struct FlowMeetingNoteRow: View {
                             .foregroundStyle(DashboardPalette.ink)
                             .lineLimit(1)
                         if !item.actionItems.isEmpty {
-                            Text("\(item.actionItems.count) action\(item.actionItems.count == 1 ? "" : "s")")
+                            Text("\(item.actionItems.count) actions")
                                 .font(.caption2.weight(.medium))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
@@ -626,7 +626,7 @@ struct NotetakerDetailWorkspaceView: View {
                     Button("Auto Speakers") { coordinator.rediarize(record, speakerCount: 0) }
                     Divider()
                     ForEach(1...12, id: \.self) { count in
-                        Button("\(count) Speaker\(count == 1 ? "" : "s")") {
+                        Button("\(count) Speakers") {
                             coordinator.rediarize(record, speakerCount: count)
                         }
                     }
@@ -692,7 +692,7 @@ struct NotetakerDetailWorkspaceView: View {
                         coordinator.activeTab = tab
                     } label: {
                         VStack(spacing: 6) {
-                            Text(tab.rawValue)
+                            Text(tab.title)
                                 .font(.system(size: 13, weight: active ? .semibold : .medium))
                                 .foregroundStyle(active ? DashboardPalette.ink : DashboardPalette.muted)
                             Rectangle()
@@ -721,11 +721,13 @@ struct NotetakerDetailWorkspaceView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
+            .accessibilityLabel(coordinator.playback.isPlaying ? String(localized: "Pause") : String(localized: "Play"))
 
             Button { coordinator.playback.skip(by: -10) } label: {
                 Image(systemName: "gobackward.10")
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "Skip back 10 seconds"))
 
             Text(TranscriptTimeFormat.formatClock(coordinator.playback.currentTime))
                 .font(.caption.monospacedDigit())
@@ -737,6 +739,7 @@ struct NotetakerDetailWorkspaceView: View {
                 ),
                 in: 0...max(0.1, coordinator.playback.duration)
             )
+            .accessibilityLabel(String(localized: "Playback position"))
 
             Text(TranscriptTimeFormat.formatClock(coordinator.playback.duration))
                 .font(.caption.monospacedDigit())
@@ -745,6 +748,7 @@ struct NotetakerDetailWorkspaceView: View {
                 Image(systemName: "goforward.10")
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "Skip forward 10 seconds"))
 
             Button(String(format: "%.2gx", coordinator.playback.rate)) {
                 coordinator.playback.cycleRate()
@@ -783,6 +787,7 @@ struct NotetakerDetailWorkspaceView: View {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel(String(localized: "Close find bar"))
         }
         .padding(.horizontal, Theme.Spacing.xxl)
         .padding(.vertical, Theme.Spacing.sm)
@@ -999,6 +1004,7 @@ struct NotetakerDetailWorkspaceView: View {
                 }
             }
             .labelsHidden()
+            .accessibilityLabel(String(localized: "Summary synthesis style"))
             .controlSize(.small)
             .frame(maxWidth: 170)
 
@@ -1006,7 +1012,7 @@ struct NotetakerDetailWorkspaceView: View {
 
             Menu {
                 ForEach(NotetakerAIService.FollowUpFormat.allCases) { format in
-                    Button(format.rawValue) {
+                    Button(format.title) {
                         coordinator.draftFollowUp(for: record, format: format)
                     }
                 }
@@ -1066,6 +1072,7 @@ struct NotetakerDetailWorkspaceView: View {
                                     .font(.caption)
                             }
                             .buttonStyle(.borderless)
+                            .accessibilityLabel(String(localized: "Copy segment text"))
                         }
 
                         if !segment.words.isEmpty && coordinator.playback.canPlay {

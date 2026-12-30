@@ -186,7 +186,7 @@ private struct DictationPanelView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(width: 360)
+        .frame(minWidth: 360, maxWidth: 440)
         .frame(minHeight: 52)
         .glassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(

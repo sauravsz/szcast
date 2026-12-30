@@ -636,7 +636,7 @@ struct DictationSettingsView: View {
                             .dashboardFont(size: 11)
                             .foregroundStyle(DashboardPalette.muted)
                     }
-                    Text(pack.blurb + " e.g. " + pack.examples)
+                    Text("\(pack.blurb) e.g. \(pack.examples)")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
@@ -678,7 +678,7 @@ struct DictationSettingsView: View {
                                 DashboardStatusBadge(text: word.category, style: .neutral)
                             }
                             if !word.aliases.isEmpty {
-                                Text("Aliases: " + word.aliases.joined(separator: ", "))
+                                Text("Aliases: \(word.aliases.joined(separator: ", "))")
                                     .font(.caption)
                                     .foregroundStyle(DashboardPalette.muted)
                             }
@@ -691,6 +691,7 @@ struct DictationSettingsView: View {
                                 .foregroundStyle(DashboardPalette.errorText)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Delete \(word.canonical)"))
                     }
                 }
             }
@@ -742,6 +743,7 @@ struct DictationSettingsView: View {
                                 .foregroundStyle(DashboardPalette.errorText)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Delete \(snippet.keyword)"))
                     }
                 }
             }
@@ -826,6 +828,7 @@ struct DictationSettingsView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .help(isPlaying ? "Stop audio" : "Play recording")
+                                    .accessibilityLabel(isPlaying ? String(localized: "Stop audio") : String(localized: "Play recording"))
 
                                     if isRecovery {
                                         Button("Retry") {
@@ -846,6 +849,7 @@ struct DictationSettingsView: View {
                                         .menuStyle(.borderlessButton)
                                         .fixedSize()
                                         .help("Re-transcribe with another model")
+                                        .accessibilityLabel(String(localized: "Re-transcribe with another model"))
                                     }
                                 }
 
@@ -857,6 +861,7 @@ struct DictationSettingsView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help("Copy to clipboard")
+                                .accessibilityLabel(String(localized: "Copy to clipboard"))
 
                                 Button {
                                     coordinator.pasteHistoryItem(item.text)
@@ -866,6 +871,7 @@ struct DictationSettingsView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .help("Paste into frontmost app")
+                                .accessibilityLabel(String(localized: "Paste into frontmost app"))
 
                                 Button(role: .destructive) {
                                     coordinator.historyStore.delete(id: item.id)
@@ -874,6 +880,7 @@ struct DictationSettingsView: View {
                                         .foregroundStyle(DashboardPalette.errorText)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityLabel(String(localized: "Delete dictation"))
                             }
                             Text(item.text)
                                 .dashboardFont(size: 13)

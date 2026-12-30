@@ -164,6 +164,7 @@ struct NotetakerSettingsView: View {
             .background(DashboardPalette.surfaceSoft, in: Circle())
             .overlay(Circle().strokeBorder(DashboardPalette.hairline, lineWidth: Theme.Size.hairline))
             .help("Notetaker Settings")
+            .accessibilityLabel(String(localized: "Notetaker Settings"))
 
             Button {
                 showingTutorialSheet = true
@@ -256,6 +257,7 @@ struct NotetakerSettingsView: View {
                 }
                 .buttonStyle(.brandSecondary(compact: true))
                 .help("Notetaker Settings")
+                .accessibilityLabel(String(localized: "Notetaker Settings"))
             }
 
             Button {
@@ -611,7 +613,7 @@ private struct FlowUnderlineTabBar: View {
                 } label: {
                     VStack(spacing: 8) {
                         HStack(spacing: 5) {
-                            Text(tab.rawValue)
+                            Text(tab.title)
                                 .dashboardFont(size: 13, weight: isSelected ? .semibold : .medium)
                                 .foregroundStyle(isSelected ? DashboardPalette.ink : DashboardPalette.muted)
                             if tab == .imports && coordinator.mediaImportCount > 0 {
@@ -651,6 +653,7 @@ private struct FlowUnderlineTabBar: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(String(localized: "Clear search"))
                 }
                 .padding(.horizontal, Theme.Spacing.md)
                 .padding(.vertical, 4)
@@ -669,6 +672,7 @@ private struct FlowUnderlineTabBar: View {
                 }
                 .buttonStyle(.plain)
                 .help("Search meeting notes")
+                .accessibilityLabel(String(localized: "Search meeting notes"))
             }
         }
     }
@@ -742,6 +746,7 @@ private struct LiveMeetingStatusBar: View {
                                 .font(.caption2)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(String(localized: "Dismiss catch-up briefing"))
                     }
                     if meetingNotetaker.isCatchingUp {
                         ProgressView().controlSize(.small)

@@ -17,14 +17,14 @@ enum CustomWordsCSV {
         var errorDescription: String? {
             switch self {
             case .malformedQuote(let line):
-                return "Malformed CSV quote on line \(line)."
+                return String(localized: "Malformed CSV quote on line \(line).")
             case .hiddenSemicolonColumns(let line):
-                return "Line \(line) contains ';' without a 'word;replacement' header."
+                return String(localized: "Line \(line) contains ';' without a 'word;replacement' header.")
             case .unknownColumn(let column):
                 let clipped = String(column.prefix(40))
-                return "Unrecognized CSV column header '\(clipped)'."
+                return String(localized: "Unrecognized CSV column header '\(clipped)'.")
             case .repeatedHeader(let line):
-                return "Repeated CSV header on line \(line)."
+                return String(localized: "Repeated CSV header on line \(line).")
             }
         }
     }

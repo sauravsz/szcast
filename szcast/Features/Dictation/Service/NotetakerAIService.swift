@@ -41,6 +41,12 @@ enum NotetakerAIService {
         case slack = "Slack Recap"
 
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .email: String(localized: "Follow-Up Email")
+            case .slack: String(localized: "Slack Recap")
+            }
+        }
     }
 
     struct RouteCandidate {

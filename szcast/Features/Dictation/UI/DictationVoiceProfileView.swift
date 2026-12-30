@@ -386,6 +386,7 @@ struct DictationVoiceProfileSection: View {
                     }
                     .buttonStyle(.plain)
                     .help(String(localized: "How Your Voice refreshes"))
+                    .accessibilityLabel(String(localized: "How Your Voice refreshes"))
                     .popover(isPresented: $showMilestonePopover, arrowEdge: .bottom) {
                         milestoneInfoPopover
                     }

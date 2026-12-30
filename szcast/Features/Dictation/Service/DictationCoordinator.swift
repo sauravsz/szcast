@@ -1716,7 +1716,7 @@ final class DictationCoordinator {
                         modelID: model.rawValue
                     )
                     reset(cancelTranscription: false)
-                    showMessage("\(error.localizedDescription) Audio saved in Dictation History.", .danger)
+                    showMessage(String(localized: "\(error.localizedDescription) Audio saved in Dictation History."), .danger)
                 } else {
                     reset(cancelTranscription: false)
                     showMessage(error.localizedDescription, .danger)

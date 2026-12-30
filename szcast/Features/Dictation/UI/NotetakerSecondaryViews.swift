@@ -14,7 +14,7 @@ struct NoAIProvidersBanner: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(DashboardPalette.rawAmber)
                 Text("No AI providers available")
-                    .font(.headline)
+                    .dashboardFont(size: 13.5, weight: .semibold)
                 Spacer()
                 Button("Configure Providers…") {
                     onManageProviders()
@@ -32,12 +32,12 @@ struct NoAIProvidersBanner: View {
                 (S1-mini is not used). Enter a Groq API key below or configure providers directly.
                 """
             )
-            .font(.caption)
+            .dashboardFont(size: 11.5)
             .foregroundStyle(DashboardPalette.muted)
 
             HStack(spacing: Theme.Spacing.md) {
                 Text("Groq API Key")
-                    .font(.caption.weight(.semibold))
+                    .dashboardFont(size: 11.5, weight: .semibold)
                     .foregroundStyle(DashboardPalette.ink)
                 SecureField("gsk_...", text: $groqKeyDraft)
                     .dashboardTextInput(isFocused: groqKeyFocused, compact: true)
@@ -127,9 +127,9 @@ struct NotetakerAskAllView: View {
                     if coordinator.crossMeetingHistory.isEmpty {
                         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
                             Text("Ask Across All Meetings & Transcripts")
-                                .font(.headline)
+                                .dashboardFont(size: 13.5, weight: .semibold)
                             Text("Search decisions, commitments, blockers, and quotes across your entire Notetaker history.")
-                                .font(.caption)
+                                .dashboardFont(size: 11.5)
                                 .foregroundStyle(.secondary)
                             FlowPromptChips(
                                 prompts: [
@@ -173,14 +173,14 @@ struct NotetakerAskAllView: View {
                                                     coordinator.activeSection = .pastNotes
                                                 } label: {
                                                     Label(rec.title, systemImage: rec.kind.symbol)
-                                                        .font(.caption2)
+                                                        .dashboardFont(size: 10.5)
                                                 }
                                                 .buttonStyle(.brandSecondary(compact: true))
                                             }
                                         }
                                         if let provider = msg.providerLabel {
                                             Text("via \(provider)")
-                                                .font(.caption2)
+                                                .dashboardFont(size: 10.5)
                                                 .foregroundStyle(.secondary)
                                         }
                                     }
@@ -239,9 +239,9 @@ struct NotetakerTemplatesView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: Theme.Spacing.xxs) {
                         Text("Note Templates & AI Autonomy")
-                            .font(.headline)
+                            .dashboardFont(size: 13.5, weight: .semibold)
                         Text("Control how AI structures summaries and how strictly it follows your My Thoughts notes.")
-                            .font(.caption)
+                            .dashboardFont(size: 11.5)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -255,7 +255,7 @@ struct NotetakerTemplatesView: View {
 
                 VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
                     Text("Default Summary Style")
-                        .font(.subheadline.weight(.semibold))
+                        .dashboardFont(size: 12.5, weight: .semibold)
                         .foregroundStyle(DashboardPalette.ink)
                     HStack(spacing: 16) {
                         ForEach(MeetingAIAutonomy.allCases) { mode in
@@ -272,7 +272,7 @@ struct NotetakerTemplatesView: View {
                         DashboardDivider()
                     }
                     Text(settings.notetakerAutonomy.summary)
-                        .font(.caption)
+                        .dashboardFont(size: 11.5)
                         .foregroundStyle(DashboardPalette.muted)
                 }
                 .dashboardSurfaceCard(padding: Theme.Spacing.xl)
@@ -281,7 +281,7 @@ struct NotetakerTemplatesView: View {
                     let isDefault = settings.notetakerDefaultTemplateID == template.id
                     HStack(alignment: .top, spacing: Theme.Spacing.lg) {
                         Image(systemName: template.icon)
-                            .font(.title3)
+                            .dashboardFont(size: 16)
                             .foregroundStyle(isDefault ? DashboardPalette.rausch : DashboardPalette.ink)
                             .frame(width: 28, height: 28)
 
@@ -291,7 +291,7 @@ struct NotetakerTemplatesView: View {
                                     .dashboardFont(size: 13, weight: .semibold)
                                 if isDefault {
                                     Text("Default")
-                                        .font(.caption2.weight(.semibold))
+                                        .dashboardFont(size: 10.5, weight: .semibold)
                                         .padding(.horizontal, Theme.Spacing.sm)
                                         .padding(.vertical, 2)
                                         .background(DashboardPalette.rauschSoft, in: Capsule())
@@ -299,10 +299,10 @@ struct NotetakerTemplatesView: View {
                                 }
                             }
                             Text(template.summary)
-                                .font(.caption)
+                                .dashboardFont(size: 11.5)
                                 .foregroundStyle(.secondary)
                             Text("Sections: \(template.sections.joined(separator: " · "))")
-                                .font(.caption2)
+                                .dashboardFont(size: 10.5)
                                 .foregroundStyle(.secondary)
                         }
 
@@ -643,9 +643,9 @@ struct NotetakerTutorialSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Welcome to Notetaker")
-                        .font(.title3.weight(.bold))
+                        .dashboardFont(size: 18, weight: .bold)
                     Text("Bot-free local call recording, live thoughts, and AI meeting notes.")
-                        .font(.caption)
+                        .dashboardFont(size: 11.5)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -654,6 +654,7 @@ struct NotetakerTutorialSheet: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Dismiss"))
             }
 
             VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -712,7 +713,7 @@ struct NotetakerTutorialSheet: View {
                 Text(title)
                     .dashboardFont(size: 13, weight: .semibold)
                 Text(subtitle)
-                    .font(.caption)
+                    .dashboardFont(size: 11.5)
                     .foregroundStyle(.secondary)
             }
         }

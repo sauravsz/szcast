@@ -14,6 +14,15 @@ final class TranscriptStudioCoordinator {
 
         static let browserTabs: [NotetakerSection] = [.pastNotes, .imports, .templates, .askAll]
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .pastNotes: String(localized: "Past notes")
+            case .imports: String(localized: "Media & URLs")
+            case .templates: String(localized: "Templates")
+            case .askAll: String(localized: "Ask All")
+            case .settings: String(localized: "Settings")
+            }
+        }
     }
 
     enum StudioTab: String, CaseIterable, Identifiable {
@@ -22,6 +31,14 @@ final class TranscriptStudioCoordinator {
         case transcript = "Transcript"
         case askAI = "Ask AI"
         var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .thoughts: String(localized: "My Thoughts")
+            case .summary: String(localized: "Summary")
+            case .transcript: String(localized: "Transcript")
+            case .askAI: String(localized: "Ask AI")
+            }
+        }
     }
 
     struct QAMessage: Identifiable, Equatable {
@@ -563,7 +580,7 @@ final class TranscriptStudioCoordinator {
                     TranscriptPDFExporter.render(record: $0)
                 }
                 try data.write(to: url, options: .atomic)
-                self?.showMessage("Exported \(url.lastPathComponent)", .success)
+                self?.showMessage(String(localized: "Exported \(url.lastPathComponent)"), .success)
             } catch {
                 self?.showMessage(error.localizedDescription, .danger)
             }
