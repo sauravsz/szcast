@@ -72,14 +72,25 @@ export default defineConfig({
           label: 'Start Here',
           items: [
             { label: 'Overview', slug: 'index' },
+            { label: 'Quickstart', slug: 'getting-started/quickstart' },
             { label: 'Install & First Launch', slug: 'getting-started/install' },
+            { label: 'Permissions Explained', slug: 'getting-started/permissions' },
+            { label: 'Gatekeeper Help', slug: 'getting-started/gatekeeper' },
             { label: 'Keyboard Shortcuts', slug: 'getting-started/shortcuts' },
+          ],
+        },
+        {
+          label: 'Dictation',
+          items: [
+            { label: 'Dictation Overview', slug: 'dictation' },
+            { label: 'Cleanup Modes & Dictionary', slug: 'dictation/cleanup-and-dictionary' },
           ],
         },
         {
           label: 'Privacy & Reference',
           items: [
             { label: 'Privacy & Usage Count', slug: 'privacy' },
+            { label: 'How szcast Compares', slug: 'compare' },
             { label: 'Settings Map (34 Tabs)', slug: 'reference/settings-map' },
             { label: 'Changelog & Releases', slug: 'reference/changelog' },
           ],

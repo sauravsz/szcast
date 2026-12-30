@@ -92,3 +92,4 @@ docs/development-plan/
 
 # Astro Starlight generated cache
 docs-site/.astro/
+!docs-site/src/content/docs/**/index.md
