@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct StatsDashboardView: View {
-    @Environment(\.metrics) private var metrics
     @Environment(AppSettings.self) private var settings
     var monitor: StatsMonitor = .shared
 
@@ -55,6 +54,30 @@ struct StatsDashboardView: View {
                 monitor.stop()
             }
         }
+    }
+
+    nonisolated static func ramBarWidths(
+        app: UInt64, wired: UInt64, compressed: UInt64, total: UInt64, width: CGFloat
+    ) -> (app: CGFloat, wired: CGFloat, compressed: CGFloat) {
+        guard total > 0, width.isFinite, width > 0 else { return (0, 0, 0) }
+        let totalDouble = Double(total)
+        let rawApp = max(0, Double(app) / totalDouble)
+        let rawWired = max(0, Double(wired) / totalDouble)
+        let rawCompressed = max(0, Double(compressed) / totalDouble)
+        let safeApp = rawApp.isFinite ? rawApp : 0
+        let safeWired = rawWired.isFinite ? rawWired : 0
+        let safeCompressed = rawCompressed.isFinite ? rawCompressed : 0
+        let sum = safeApp + safeWired + safeCompressed
+        guard sum > 0 else { return (0, 0, 0) }
+        let scale = sum > 1 ? 1 / sum : 1
+        // Clamp against remaining width so rounding never pushes the total past width.
+        let clampedApp = min(width, max(0, width * CGFloat(safeApp * scale)))
+        let clampedWired = min(max(0, width - clampedApp), max(0, width * CGFloat(safeWired * scale)))
+        let clampedCompressed = min(
+            max(0, width - clampedApp - clampedWired),
+            max(0, width * CGFloat(safeCompressed * scale))
+        )
+        return (clampedApp, clampedWired, clampedCompressed)
     }
 }
 
@@ -153,10 +176,13 @@ private struct RAMMetricCard: View {
 
             // Multi-segmented bar (App, Wired, Compressed)
             GeometryReader { geo in
-                let w = geo.size.width
-                let appW = w * CGFloat(Double(ram.appBytes) / Double(ram.totalBytes))
-                let wiredW = w * CGFloat(Double(ram.wiredBytes) / Double(ram.totalBytes))
-                let compW = w * CGFloat(Double(ram.compressedBytes) / Double(ram.totalBytes))
+                let bar = StatsDashboardView.ramBarWidths(
+                    app: ram.appBytes,
+                    wired: ram.wiredBytes,
+                    compressed: ram.compressedBytes,
+                    total: ram.totalBytes,
+                    width: geo.size.width
+                )
 
                 ZStack(alignment: .leading) {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
@@ -164,9 +190,9 @@ private struct RAMMetricCard: View {
                         .frame(height: 6)
 
                     HStack(spacing: 0) {
-                        Rectangle().fill(DashboardPalette.rausch).frame(width: max(0, appW))
-                        Rectangle().fill(DashboardPalette.rawAmber).frame(width: max(0, wiredW))
-                        Rectangle().fill(DashboardPalette.muted).frame(width: max(0, compW))
+                        Rectangle().fill(DashboardPalette.rausch).frame(width: bar.app)
+                        Rectangle().fill(DashboardPalette.rawAmber).frame(width: bar.wired)
+                        Rectangle().fill(DashboardPalette.muted).frame(width: bar.compressed)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     .frame(height: 6)

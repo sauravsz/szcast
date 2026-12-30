@@ -3,7 +3,7 @@ import AppKit
 
 enum StatsPopoverStyle {
     static let width: CGFloat = 290
-    static let cornerRadius: CGFloat = 12
+    static let cornerRadius: CGFloat = DashboardPalette.subcardCornerRadius
     static let horizontalPadding: CGFloat = 12
     static let verticalPadding: CGFloat = 10
 

@@ -535,10 +535,10 @@ private struct ClipboardCodePreview: View {
                 HStack {
                     Text(language.rawValue)
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Theme.Colors.accent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.accentColor.opacity(0.12), in: Capsule())
+                        .background(Theme.Colors.accent.opacity(0.12), in: Capsule())
                     Spacer()
                     Text("\(lines.count) lines")
                         .font(.caption2)
@@ -557,7 +557,7 @@ private struct ClipboardCodePreview: View {
                                     .foregroundStyle(Theme.Colors.textTertiary)
                                     .frame(width: gutterWidth, alignment: .trailing)
                                 Text(ClipboardSyntaxHighlighter.highlight(line, language: language))
-                                    .font(.system(size: 12, design: .monospaced))
+                                    .font(metrics.typography.code)
                                     .textSelection(.enabled)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -565,7 +565,7 @@ private struct ClipboardCodePreview: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
                             Text(verbatim: line)
-                                .font(.system(size: 13))
+                                .font(metrics.typography.rowTitle)
                                 .textSelection(.enabled)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -671,40 +671,43 @@ private enum ClipboardSyntaxHighlighter {
 
         let lineNSString = line as NSString
         let fullRange = NSRange(location: 0, length: lineNSString.length)
-
-        if let commentRegex {
-            let matches = commentRegex.matches(in: line, range: fullRange)
-            for m in matches {
-                if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
-                    attributed[attrRange].foregroundColor = Color.secondary.opacity(0.7)
-                }
+        var painted: [NSRange] = []
+        // Advance past each winning comment or string so a `//` inside quotes cannot hide a trailing comment.
+        var cursor = 0
+        while cursor < fullRange.length {
+            let tail = NSRange(location: cursor, length: fullRange.length - cursor)
+            let nextComment = commentRegex?.firstMatch(in: line, range: tail)
+            let nextString = stringRegex?.firstMatch(in: line, range: tail)
+            let pick: (NSRange, Color)? = switch (nextComment, nextString) {
+            case let (c?, s?):
+                c.range.location <= s.range.location
+                    ? (c.range, Theme.Colors.Syntax.comment)
+                    : (s.range, Theme.Colors.Syntax.string)
+            case let (c?, nil): (c.range, Theme.Colors.Syntax.comment)
+            case let (nil, s?): (s.range, Theme.Colors.Syntax.string)
+            case (nil, nil): nil
             }
+            guard let (range, color) = pick, range.length > 0 else { break }
+            if let r = Range(range, in: line), let attrRange = Range(r, in: attributed) {
+                attributed[attrRange].foregroundColor = color
+                painted.append(range)
+            }
+            cursor = NSMaxRange(range)
+        }
+        let trailing: [(NSRange, Color)] = [
+            (numberRegex, Theme.Colors.Syntax.number),
+            (keywordRegex, Theme.Colors.Syntax.keyword),
+        ].flatMap { pair in
+            pair.0?.matches(in: line, range: fullRange).map { ($0.range, pair.1) } ?? []
         }
 
-        if let stringRegex {
-            let matches = stringRegex.matches(in: line, range: fullRange)
-            for m in matches {
-                if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
-                    attributed[attrRange].foregroundColor = Color.mint
-                }
+        for (range, color) in trailing {
+            if painted.contains(where: { NSIntersectionRange($0, range).length > 0 }) {
+                continue
             }
-        }
-
-        if let numberRegex {
-            let matches = numberRegex.matches(in: line, range: fullRange)
-            for m in matches {
-                if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
-                    attributed[attrRange].foregroundColor = Color.cyan
-                }
-            }
-        }
-
-        if let keywordRegex {
-            let matches = keywordRegex.matches(in: line, range: fullRange)
-            for m in matches {
-                if let r = Range(m.range, in: line), let attrRange = Range(r, in: attributed) {
-                    attributed[attrRange].foregroundColor = Color.accentColor
-                }
+            if let r = Range(range, in: line), let attrRange = Range(r, in: attributed) {
+                attributed[attrRange].foregroundColor = color
+                painted.append(range)
             }
         }
 
@@ -978,6 +981,7 @@ final class ClipboardLinkPreviewCache {
 }
 
 private struct ClipboardLinkPreviewView: View {
+    @Environment(\.metrics) private var metrics
     let url: URL
     let rawText: String
     @State private var entry: ClipboardLinkPreviewCache.Entry?
@@ -1020,9 +1024,9 @@ private struct ClipboardLinkPreviewView: View {
                     .scaledToFill()
                     .frame(maxWidth: .infinity, maxHeight: 165)
                     .clipped()
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous))
                     .overlay(
-                        RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                        RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                             .strokeBorder(Theme.Colors.cardStroke, lineWidth: 1)
                     )
             }
@@ -1037,11 +1041,11 @@ private struct ClipboardLinkPreviewView: View {
                 } else {
                     Image(systemName: "globe")
                         .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.Colors.textSecondary)
                 }
                 Text(verbatim: entry.metadata.siteName ?? url.host ?? url.absoluteString)
                     .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(1)
                 Spacer()
                 Button {
@@ -1051,7 +1055,7 @@ private struct ClipboardLinkPreviewView: View {
                         .font(.system(size: 11, weight: .medium))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.Colors.accent)
             }
 
             if let title = entry.metadata.title, !title.isEmpty {
@@ -1065,7 +1069,7 @@ private struct ClipboardLinkPreviewView: View {
             if let summary = entry.metadata.summary, !summary.isEmpty {
                 Text(verbatim: summary)
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(4)
                     .textSelection(.enabled)
             }
@@ -1074,11 +1078,11 @@ private struct ClipboardLinkPreviewView: View {
         }
         .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(Theme.Colors.controlSurface.opacity(0.65))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .strokeBorder(Theme.Colors.cardStroke, lineWidth: 1)
         )
     }
@@ -1088,10 +1092,10 @@ private struct ClipboardLinkPreviewView: View {
             HStack(spacing: 8) {
                 Image(systemName: "link")
                     .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Colors.textSecondary)
                 Text(verbatim: url.host ?? url.absoluteString)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.Colors.textSecondary)
                     .lineLimit(1)
                 Spacer()
                 if isLoading {
@@ -1105,18 +1109,18 @@ private struct ClipboardLinkPreviewView: View {
                             .font(.system(size: 11, weight: .medium))
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Theme.Colors.accent)
                 }
             }
             rawURLBox
         }
         .padding(12)
         .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(Theme.Colors.controlSurface.opacity(0.65))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .strokeBorder(Theme.Colors.cardStroke, lineWidth: 1)
         )
     }
