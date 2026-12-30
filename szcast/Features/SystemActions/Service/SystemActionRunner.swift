@@ -223,8 +223,8 @@ enum SystemActionRunner {
                 mirrored ? String(localized: "Display Mirroring On") : String(localized: "Display Mirroring Off"))
         case .cleanKeyboard:
             guard AppCore.shared.settings.cleanKeyboardEnabled else { return nil }
-            let stored = UserDefaults.standard.integer(forKey: "cleanKeyboard.defaultDuration")
-            AppCore.shared.cleanKeyboardService.startCleaning(duration: stored > 0 ? stored : 60)
+            AppCore.shared.cleanKeyboardService.startCleaning(
+                duration: AppCore.shared.settings.cleanKeyboardDefaultDuration)
             return .message(String(localized: "Clean Keyboard Activated"))
         }
         return nil

@@ -733,7 +733,7 @@ struct ChangelogSettingsView: View {
     }
 
     private var currentAppVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "2.0.2"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "—"
     }
 
     private var filteredReleases: [ChangelogRelease] {

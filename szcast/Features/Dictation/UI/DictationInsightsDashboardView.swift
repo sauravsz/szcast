@@ -1482,7 +1482,9 @@ private struct TransformationFeedRow: View {
                         CircleMiniActionButton(
                             systemImage: isPlayingAudio ? "stop.fill" : "play.fill",
                             tint: isPlayingAudio ? DashboardPalette.rausch : DashboardPalette.ink,
-                            help: isPlayingAudio ? "Stop playback" : "Play original dictation audio"
+                            help: isPlayingAudio
+                                ? String(localized: "Stop playback")
+                                : String(localized: "Play original dictation audio")
                         ) {
                             onToggleAudio(audioURL)
                         }
@@ -1492,7 +1494,9 @@ private struct TransformationFeedRow: View {
                         CircleMiniActionButton(
                             systemImage: "arrow.triangle.2.circlepath",
                             tint: showingRaw ? DashboardPalette.rawAmber : DashboardPalette.ink,
-                            help: showingRaw ? "Show polished text" : "Show original raw ASR"
+                            help: showingRaw
+                                ? String(localized: "Show polished text")
+                                : String(localized: "Show original raw ASR")
                         ) {
                             withAnimation(DashboardMetricsMotion.gentle) {
                                 showingRaw.toggle()
@@ -1503,7 +1507,7 @@ private struct TransformationFeedRow: View {
                     CircleMiniActionButton(
                         systemImage: copiedRow ? "checkmark" : "doc.on.doc",
                         tint: copiedRow ? DashboardPalette.liveGreen : DashboardPalette.ink,
-                        help: "Copy text"
+                        help: String(localized: "Copy text")
                     ) {
                         Paster.copyPlainText(displayText)
                         withAnimation(DashboardMetricsMotion.pop) { copiedRow = true }

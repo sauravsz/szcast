@@ -160,7 +160,7 @@ struct BitwardenScreen: PaletteScreen {
         } else if !item.username.isEmpty {
             service.copyUsername(for: item)
         } else if !item.notes.isEmpty {
-            service.copyPlainValue(item.notes, label: String(localized: "Notes"))
+            service.copyNotes(for: item)
         }
     }
 
@@ -175,7 +175,7 @@ struct BitwardenScreen: PaletteScreen {
             return true
         }
         if !item.notes.isEmpty {
-            service.copyPlainValue(item.notes, label: String(localized: "Notes"))
+            service.copyNotes(for: item)
             return true
         }
         return false
@@ -1466,6 +1466,16 @@ private struct BitwardenTotpCard: View {
 
 // MARK: - Resumed Quick View & Helpers
 
+private extension BitwardenService {
+    func copyNotes(for item: BitwardenItem) {
+        if item.reprompt {
+            copySensitiveIdentityValue(item.notes, label: String(localized: "Notes"), item: item)
+        } else {
+            copyPlainValue(item.notes, label: String(localized: "Notes"))
+        }
+    }
+}
+
 private struct BitwardenResumedCard: View {
     @Environment(\.metrics) private var metrics
     let item: BitwardenItem
@@ -1523,7 +1533,7 @@ private struct BitwardenResumedCard: View {
                 }
                 if item.type == .secureNote, !item.notes.isEmpty {
                     Button(String(localized: "Copy Notes")) {
-                        service.copyPlainValue(item.notes, label: String(localized: "Notes"))
+                        service.copyNotes(for: item)
                     }
                     .buttonStyle(BitwardenPillButtonStyle(kind: .primary))
                 }

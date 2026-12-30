@@ -61,27 +61,42 @@ struct StatsSettingsView: View {
                 }
 
                 DashboardSettingsCard(anchor: .statsMenuBar) {
-                    menuBarToggle(isOn: $settings.statsCPUMenuBar) {
+                    menuBarToggle(
+                        accessibilityTitle: "Show CPU in Menu Bar",
+                        isOn: $settings.statsCPUMenuBar
+                    ) {
                         SettingsRowTitle(.statsMenuBar, "Show CPU in Menu Bar")
                     }
                     .disabled(!settings.statsCPUEnabled)
                     DashboardDivider()
-                    menuBarToggle(isOn: $settings.statsRAMMenuBar) {
+                    menuBarToggle(
+                        accessibilityTitle: "Show Memory in Menu Bar",
+                        isOn: $settings.statsRAMMenuBar
+                    ) {
                         SettingsRowTitle(.statsMenuBar, "Show Memory in Menu Bar")
                     }
                     .disabled(!settings.statsRAMEnabled)
                     DashboardDivider()
-                    menuBarToggle(isOn: $settings.statsDiskMenuBar) {
+                    menuBarToggle(
+                        accessibilityTitle: "Show Disk in Menu Bar",
+                        isOn: $settings.statsDiskMenuBar
+                    ) {
                         SettingsRowTitle(.statsMenuBar, "Show Disk in Menu Bar")
                     }
                     .disabled(!settings.statsDiskEnabled)
                     DashboardDivider()
-                    menuBarToggle(isOn: $settings.statsBatteryMenuBar) {
+                    menuBarToggle(
+                        accessibilityTitle: "Show Battery in Menu Bar",
+                        isOn: $settings.statsBatteryMenuBar
+                    ) {
                         SettingsRowTitle(.statsMenuBar, "Show Battery in Menu Bar")
                     }
                     .disabled(!settings.statsBatteryEnabled)
                     DashboardDivider()
-                    menuBarToggle(isOn: $settings.statsNetworkMenuBar) {
+                    menuBarToggle(
+                        accessibilityTitle: "Show Network in Menu Bar",
+                        isOn: $settings.statsNetworkMenuBar
+                    ) {
                         SettingsRowTitle(.statsMenuBar, "Show Network in Menu Bar")
                     }
                     .disabled(!settings.statsNetworkEnabled)
@@ -177,6 +192,7 @@ struct StatsSettingsView: View {
 
     @ViewBuilder
     private func menuBarToggle<Title: View>(
+        accessibilityTitle: LocalizedStringKey,
         isOn: Binding<Bool>,
         @ViewBuilder title: () -> Title
     ) -> some View {
@@ -190,6 +206,7 @@ struct StatsSettingsView: View {
                 .labelsHidden()
                 .toggleStyle(.switch)
                 .tint(DashboardPalette.switchTint)
+                .accessibilityLabel(accessibilityTitle)
         }
     }
 }

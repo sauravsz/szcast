@@ -400,6 +400,18 @@ final class AppSettings {
         didSet { defaults.set(cleanKeyboardEnabled, forKey: Key.cleanKeyboardEnabled.rawValue) }
     }
 
+    /// Default lock duration in seconds for Clean Keyboard mode.
+    var cleanKeyboardDefaultDuration: Int {
+        didSet {
+            let clamped = cleanKeyboardDefaultDuration > 0 ? cleanKeyboardDefaultDuration : 60
+            if clamped != cleanKeyboardDefaultDuration {
+                cleanKeyboardDefaultDuration = clamped
+                return
+            }
+            defaults.set(clamped, forKey: Key.cleanKeyboardDefaultDuration.rawValue)
+        }
+    }
+
     /// The per-app key System Settings writes too, so the two never disagree.
     var language: AppLanguage {
         didSet { defaults.set([language.rawValue], forKey: Key.language.rawValue) }
@@ -1410,6 +1422,9 @@ final class AppSettings {
             savedReaderLocation.flatMap { SystemsReaderSaveLocation(rawValue: $0)?.rawValue }
             ?? SystemsReaderSaveLocation.inbox.rawValue
         cleanKeyboardEnabled = defaults.bool(forKey: Key.cleanKeyboardEnabled.rawValue)
+        let storedCleanKeyboardDuration =
+            StoredDefaults.int(forKey: Key.cleanKeyboardDefaultDuration.rawValue, in: defaults) ?? 0
+        cleanKeyboardDefaultDuration = storedCleanKeyboardDuration > 0 ? storedCleanKeyboardDuration : 60
         statsEnabled =
             defaults.object(forKey: Key.statsEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.statsEnabled.rawValue)

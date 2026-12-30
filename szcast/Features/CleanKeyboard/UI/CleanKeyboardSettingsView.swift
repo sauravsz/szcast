@@ -2,9 +2,9 @@ import SwiftUI
 
 struct CleanKeyboardSettingsView: View {
     @Environment(AppSettings.self) private var settings
-    @AppStorage("cleanKeyboard.defaultDuration") private var defaultDuration: Int = 60
 
     var body: some View {
+        @Bindable var settings = settings
         DashboardSettingsPage(tab: .cleanKeyboard) {
             DashboardPageHeader(
                 "Clean Keyboard",
@@ -23,7 +23,7 @@ struct CleanKeyboardSettingsView: View {
                     )
                 } trailing: {
                     Button("Start Cleaning Mode") {
-                        AppCore.shared.cleanKeyboardService.startCleaning(duration: defaultDuration)
+                        AppCore.shared.cleanKeyboardService.startCleaning(duration: settings.cleanKeyboardDefaultDuration)
                     }
                     .buttonStyle(.brandPrimary)
                 }
@@ -38,7 +38,7 @@ struct CleanKeyboardSettingsView: View {
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
-                    Picker("", selection: $defaultDuration) {
+                    Picker("", selection: $settings.cleanKeyboardDefaultDuration) {
                         Text("30 seconds").tag(30)
                         Text("60 seconds (1 minute)").tag(60)
                         Text("90 seconds").tag(90)

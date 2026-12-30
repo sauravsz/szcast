@@ -434,6 +434,8 @@ enum SettingsBackupCoverage {
             "Systems Reader extended feature save queue preference.",
         AppSettingsKey.cleanKeyboardEnabled.rawValue:
             "Extended feature toggle state.",
+        AppSettingsKey.cleanKeyboardDefaultDuration.rawValue:
+            "Clean Keyboard default lock duration is a local preference on this Mac.",
         AppSettingsKey.statsEnabled.rawValue:
             "Extended feature toggle state.",
         AppSettingsKey.statsCPUEnabled.rawValue:

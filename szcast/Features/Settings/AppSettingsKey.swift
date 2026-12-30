@@ -254,6 +254,7 @@ enum AppSettingsKey: String, CaseIterable {
     case systemsReaderBaseURL = "systemsReaderBaseURL"
     case systemsReaderDefaultLocation = "systemsReaderDefaultLocation"
     case cleanKeyboardEnabled = "cleanKeyboardEnabled"
+    case cleanKeyboardDefaultDuration = "cleanKeyboard.defaultDuration"
     case appThemePreset = "settings:appThemePreset"
     case statsEnabled = "statsEnabled"
     case statsCPUEnabled = "statsCPUEnabled"
