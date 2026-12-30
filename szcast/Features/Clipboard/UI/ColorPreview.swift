@@ -47,7 +47,7 @@ struct ColorPreview: View {
                             if copiedFormat == format {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(Color.green)
+                                    .foregroundStyle(DashboardPalette.liveGreen)
                             } else {
                                 Image(systemName: "doc.on.doc")
                                     .font(.system(size: 10))

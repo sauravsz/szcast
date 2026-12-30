@@ -28,39 +28,39 @@ struct ModalActionButtonStyle: ButtonStyle {
                 .contentShape(Capsule())
                 .background(Capsule().fill(fill))
                 .animation(.easeOut(duration: Theme.Duration.hover), value: hovered)
-                .opacity(isEnabled ? 1 : 0.45)
+                .opacity((role == .primary || role == .destructive || isEnabled) ? 1 : 0.45)
                 .onHover { hovered = $0 }
         }
 
         private var fill: Color {
             switch role {
             case .primary:
-                Theme.Colors.primaryAction.opacity(accentOpacity)
+                if !isEnabled { return DashboardPalette.surfaceStrong }
+                return (configuration.isPressed || hovered)
+                    ? DashboardPalette.rauschPressed
+                    : DashboardPalette.rausch
             case .destructive:
-                Theme.Colors.destructive.opacity(accentOpacity)
+                if !isEnabled { return DashboardPalette.destructiveDisabledFill }
+                return (configuration.isPressed || hovered)
+                    ? DashboardPalette.destructiveFillPressed
+                    : DashboardPalette.destructiveFill
             case .standard, .cancel:
                 if configuration.isPressed {
-                    Theme.Colors.controlPressed
+                    return Theme.Colors.controlPressed
                 } else if hovered {
-                    Theme.Colors.controlHover
+                    return Theme.Colors.controlHover
                 } else {
-                    Theme.Colors.controlSurface
+                    return Theme.Colors.controlSurface
                 }
             }
-        }
-
-        private var accentOpacity: Double {
-            if configuration.isPressed { return 0.36 }
-            if hovered { return 0.28 }
-            return 0.20
         }
 
         private var labelColor: Color {
             switch role {
             case .standard: .primary
-            case .primary: Theme.Colors.primaryAction
+            case .primary: isEnabled ? DashboardPalette.onAccent : DashboardPalette.muted
             case .cancel: Theme.Colors.textSecondary
-            case .destructive: Theme.Colors.destructive
+            case .destructive: isEnabled ? Color.white : DashboardPalette.errorText
             }
         }
     }

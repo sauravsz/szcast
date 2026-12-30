@@ -11,7 +11,7 @@ struct NoAIProvidersBanner: View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
             HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
                 Text("No AI providers available")
                     .font(.headline)
                 Spacer()

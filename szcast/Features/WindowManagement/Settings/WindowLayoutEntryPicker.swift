@@ -85,7 +85,7 @@ struct WindowLayoutEntryPicker: View {
                     draft.removeSelectedEntry()
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.red)
+                .foregroundStyle(DashboardPalette.errorText)
                 .padding(.horizontal, Theme.Spacing.md)
                 .frame(height: Theme.Size.layoutControlHeight, alignment: .leading)
             }

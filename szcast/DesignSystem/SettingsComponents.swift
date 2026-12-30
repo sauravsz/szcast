@@ -138,7 +138,7 @@ struct SettingsScopeRow: View {
             HStack(spacing: Theme.Spacing.sm) {
                 if isMissing {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DashboardPalette.rawAmber)
                         .help("This location no longer exists.")
                 }
                 Button(action: onRemove) {
@@ -794,6 +794,13 @@ struct DashboardStatusBadge: View {
 
     let text: String
     let style: Style
+    let backgroundOverride: Color?
+
+    init(text: String, style: Style, backgroundOverride: Color? = nil) {
+        self.text = text
+        self.style = style
+        self.backgroundOverride = backgroundOverride
+    }
 
     var body: some View {
         _ = themePreset
@@ -802,7 +809,7 @@ struct DashboardStatusBadge: View {
             .foregroundStyle(foreground)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(background))
+            .background(Capsule().fill(backgroundOverride ?? background))
     }
 
     private var foreground: Color {
@@ -962,6 +969,7 @@ struct DashboardToggleRow<Title: View>: View {
                 .tint(DashboardPalette.switchTint)
                 .controlSize(.small)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1188,6 +1196,7 @@ struct DashboardFeatureSwitchCard: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
+                        .accessibilityLabel(Text(enableTitle))
                 }
 
                 if let showsInLauncher {
@@ -1318,7 +1327,7 @@ private struct DashboardButtonBody: View {
         case .ink:
             return isEnabled ? DashboardPalette.selectedSegmentInk : DashboardPalette.muted
         case .destructive:
-            return Color.white
+            return isEnabled ? Color.white : DashboardPalette.errorText
         case .secondary, .tertiaryLink:
             return isEnabled ? DashboardPalette.ink : DashboardPalette.mutedSoft
         }
@@ -1337,10 +1346,10 @@ private struct DashboardButtonBody: View {
                 ? DashboardPalette.ink.opacity(0.85)
                 : (isHovered ? DashboardPalette.selectedSegmentBg.opacity(0.9) : DashboardPalette.selectedSegmentBg)
         case .destructive:
-            if !isEnabled { return DashboardPalette.errorText.opacity(0.35) }
+            if !isEnabled { return DashboardPalette.destructiveDisabledFill }
             return (configuration.isPressed || isHovered)
-                ? DashboardPalette.errorText.opacity(0.88)
-                : DashboardPalette.errorText
+                ? DashboardPalette.destructiveFillPressed
+                : DashboardPalette.destructiveFill
         case .secondary:
             if !isEnabled { return DashboardPalette.surfaceSoft }
             return (configuration.isPressed || isHovered)
@@ -1459,6 +1468,7 @@ extension View {
     }
 }
 
+@MainActor
 enum DashboardFonts {
     static func font(
         size: CGFloat,

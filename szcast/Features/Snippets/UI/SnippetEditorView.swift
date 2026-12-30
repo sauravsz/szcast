@@ -256,7 +256,7 @@ struct SnippetEditorView: View {
             if let errorMessage = editor.errorMessage {
                 Text(errorMessage)
                     .font(metrics.typography.rowTrailing)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -35,7 +35,7 @@ struct QuicklinkEditorView: View {
                         if let errorMessage = editor.errorMessage {
                             Text(errorMessage)
                                 .font(metrics.typography.rowTrailing)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(DashboardPalette.rawAmber)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -122,7 +122,7 @@ struct QuicklinkEditorView: View {
                 }
             } else {
                 Text("This doesn't look like a URL, file path, or deeplink.")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
             }
         }
         .font(metrics.typography.rowTrailing)

@@ -117,21 +117,21 @@ struct DisplayTweaksSettingsView: View {
 
                         GammaControlSliderRow(
                             title: "Red",
-                            titleColor: Color(red: 0.90, green: 0.36, blue: 0.36),
+                            titleColor: GammaControlSliderRow.redChannelColor,
                             value: $gammaSet.gammaPointBlackR,
                             range: 0.00...1.00
                         ) { onGammaSetChanged() }
 
                         GammaControlSliderRow(
                             title: "Green",
-                            titleColor: Color(red: 0.25, green: 0.70, blue: 0.36),
+                            titleColor: GammaControlSliderRow.greenChannelColor,
                             value: $gammaSet.gammaPointBlackG,
                             range: 0.00...1.00
                         ) { onGammaSetChanged() }
 
                         GammaControlSliderRow(
                             title: "Blue",
-                            titleColor: Color(red: 0.32, green: 0.48, blue: 0.88),
+                            titleColor: GammaControlSliderRow.blueChannelColor,
                             value: $gammaSet.gammaPointBlackB,
                             range: 0.00...1.00
                         ) { onGammaSetChanged() }
@@ -145,21 +145,21 @@ struct DisplayTweaksSettingsView: View {
 
                         GammaControlSliderRow(
                             title: "Red",
-                            titleColor: Color(red: 0.90, green: 0.36, blue: 0.36),
+                            titleColor: GammaControlSliderRow.redChannelColor,
                             value: $gammaSet.gammaPointMiddleR,
                             range: 0.50...1.50
                         ) { onGammaSetChanged() }
 
                         GammaControlSliderRow(
                             title: "Green",
-                            titleColor: Color(red: 0.25, green: 0.70, blue: 0.36),
+                            titleColor: GammaControlSliderRow.greenChannelColor,
                             value: $gammaSet.gammaPointMiddleG,
                             range: 0.50...1.50
                         ) { onGammaSetChanged() }
 
                         GammaControlSliderRow(
                             title: "Blue",
-                            titleColor: Color(red: 0.32, green: 0.48, blue: 0.88),
+                            titleColor: GammaControlSliderRow.blueChannelColor,
                             value: $gammaSet.gammaPointMiddleB,
                             range: 0.50...1.50
                         ) { onGammaSetChanged() }
@@ -173,21 +173,21 @@ struct DisplayTweaksSettingsView: View {
 
                         GammaControlSliderRow(
                             title: "Red",
-                            titleColor: Color(red: 0.90, green: 0.36, blue: 0.36),
+                            titleColor: GammaControlSliderRow.redChannelColor,
                             value: $gammaSet.gammaPointWhiteR,
                             range: 0.50...1.50
                         ) { onGammaSetChanged() }
 
                         GammaControlSliderRow(
                             title: "Green",
-                            titleColor: Color(red: 0.25, green: 0.70, blue: 0.36),
+                            titleColor: GammaControlSliderRow.greenChannelColor,
                             value: $gammaSet.gammaPointWhiteG,
                             range: 0.50...1.50
                         ) { onGammaSetChanged() }
 
                         GammaControlSliderRow(
                             title: "Blue",
-                            titleColor: Color(red: 0.32, green: 0.48, blue: 0.88),
+                            titleColor: GammaControlSliderRow.blueChannelColor,
                             value: $gammaSet.gammaPointWhiteB,
                             range: 0.50...1.50
                         ) { onGammaSetChanged() }
@@ -356,6 +356,19 @@ struct DisplayTweaksSettingsView: View {
 // MARK: - Gamma Control Slider Row
 
 struct GammaControlSliderRow: View {
+    fileprivate static let redChannelColor = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 1.0, green: 0.502, blue: 0.502, alpha: 1.0),
+        light: NSColor(srgbRed: 0.702, green: 0.149, blue: 0.118, alpha: 1.0)
+    )
+    fileprivate static let greenChannelColor = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 0.357, green: 0.851, blue: 0.494, alpha: 1.0),
+        light: NSColor(srgbRed: 0.094, green: 0.416, blue: 0.196, alpha: 1.0)
+    )
+    fileprivate static let blueChannelColor = Theme.Colors.adaptive(
+        dark: NSColor(srgbRed: 0.490, green: 0.659, blue: 1.0, alpha: 1.0),
+        light: NSColor(srgbRed: 0.114, green: 0.306, blue: 0.847, alpha: 1.0)
+    )
+
     let title: String
     var titleColor: Color = DashboardPalette.ink
     @Binding var value: Double
@@ -377,7 +390,7 @@ struct GammaControlSliderRow: View {
         HStack(spacing: 12) {
             Text(title)
                 .dashboardFont(size: 13, weight: .semibold)
-                .foregroundColor(titleColor == .primary ? DashboardPalette.ink : titleColor)
+                .foregroundStyle(titleColor)
                 .frame(width: 170, alignment: .leading)
 
             Slider(value: interactiveValue, in: range, step: 0.01)
@@ -423,10 +436,10 @@ struct GammaControlReferenceBar: View {
                 endPoint: .trailing
             )
             .frame(height: 10)
-            .cornerRadius(2)
+            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 0.5)
             )
 
             // RGB color gradient ramp
@@ -441,10 +454,10 @@ struct GammaControlReferenceBar: View {
                 endPoint: .trailing
             )
             .frame(height: 10)
-            .cornerRadius(2)
+            .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 2)
-                    .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 0.5)
             )
         }
         .padding(.vertical, 4)
@@ -456,7 +469,7 @@ struct CheckeredBox: View {
     var body: some View {
         ZStack {
             Rectangle()
-                .fill(Color.black.opacity(0.4))
+                .fill(Color.black.opacity(0.5))
             GeometryReader { geo in
                 let w = geo.size.width / 2
                 let h = geo.size.height / 2
@@ -467,9 +480,10 @@ struct CheckeredBox: View {
                 .fill(color)
             }
         }
+        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 2)
-                .stroke(Color.secondary.opacity(0.4), lineWidth: 0.5)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .stroke(Color.white.opacity(0.22), lineWidth: 0.5)
         )
     }
 }

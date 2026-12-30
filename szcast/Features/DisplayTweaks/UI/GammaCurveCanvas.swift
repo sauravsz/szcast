@@ -13,15 +13,15 @@ struct GammaCurveCanvas: View {
             let gw = w - pad * 2
             let gh = h - pad * 2
 
-            // Background surface
+            // Locked matte dark optical background matching `DashboardPalette.labStage`.
             let bgRect = CGRect(origin: .zero, size: size)
             context.fill(
                 Path(roundedRect: bgRect, cornerRadius: 6),
-                with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.8)))
+                with: .color(Color(nsColor: SettingsPaletteSpec.srgb(0.10, 0.10, 0.12))))
 
             // Inner graph frame
             let graphRect = CGRect(x: pad, y: pad, width: gw, height: gh)
-            context.stroke(Path(graphRect), with: .color(.secondary.opacity(0.3)), lineWidth: 0.5)
+            context.stroke(Path(graphRect), with: .color(.white.opacity(0.24)), lineWidth: 0.5)
 
             // Grid lines (quarter steps)
             for step in 1...3 {
@@ -32,19 +32,19 @@ struct GammaCurveCanvas: View {
                 var vLine = Path()
                 vLine.move(to: CGPoint(x: x, y: pad))
                 vLine.addLine(to: CGPoint(x: x, y: pad + gh))
-                context.stroke(vLine, with: .color(.secondary.opacity(0.15)), lineWidth: 0.5)
+                context.stroke(vLine, with: .color(.white.opacity(0.12)), lineWidth: 0.5)
 
                 var hLine = Path()
                 hLine.move(to: CGPoint(x: pad, y: y))
                 hLine.addLine(to: CGPoint(x: pad + gw, y: y))
-                context.stroke(hLine, with: .color(.secondary.opacity(0.15)), lineWidth: 0.5)
+                context.stroke(hLine, with: .color(.white.opacity(0.12)), lineWidth: 0.5)
             }
 
             // Diagonal baseline reference (dashed)
             var diag = Path()
             diag.move(to: CGPoint(x: pad, y: pad + gh))
             diag.addLine(to: CGPoint(x: pad + gw, y: pad))
-            context.stroke(diag, with: .color(.secondary.opacity(0.25)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            context.stroke(diag, with: .color(.white.opacity(0.28)), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
 
             // Transfer Curves
             if redTable.count == 256 {

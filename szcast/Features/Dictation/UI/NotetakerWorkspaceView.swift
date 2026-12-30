@@ -258,9 +258,9 @@ struct NotetakerBrowserListView: View {
                     case .preparing, .transcribing:
                         ProgressView().controlSize(.mini)
                     case .completed:
-                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(DashboardPalette.liveGreen)
                     case .failed:
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(DashboardPalette.errorText)
                     }
                     Text(job.title).font(.caption2).lineLimit(1)
                 }
@@ -848,7 +848,7 @@ struct NotetakerDetailWorkspaceView: View {
                 } else if let errorMsg = coordinator.aiErrorMessage ?? meetingNotetaker.lastAIError {
                     HStack(spacing: Theme.Spacing.md) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(DashboardPalette.rawAmber)
                         Text(errorMsg)
                             .font(.caption)
                         Spacer()

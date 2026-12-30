@@ -78,8 +78,8 @@ struct IconSize: Hashable, Sendable {
 
 /// App icons by path, downsampled and byte-bounded, so rows don't re-hit `NSWorkspace`.
 enum IconCache {
-    /// `NSCache` is thread-safe but not `Sendable`, so assert the guarantee once here.
-    private final class Cache: NSCache<NSString, NSImage>, @unchecked Sendable {}
+    /// `NSCache` is thread-safe; keep `nonisolated(unsafe)` on constants instead of subclassing `Sendable`.
+    private final class Cache: NSCache<NSString, NSImage> {}
 
     /// Carries the size so a lookup can reject a bitmap the interface has since resized past.
     private final class RowImage {
@@ -92,10 +92,10 @@ enum IconCache {
         }
     }
 
-    private final class RowCache: NSCache<NSString, RowImage>, @unchecked Sendable {}
+    private final class RowCache: NSCache<NSString, RowImage> {}
 
     // One entry per file, not per file and size: resizing must replace rows, never accumulate them.
-    private static let rowCache: RowCache = {
+    nonisolated(unsafe) private static let rowCache: RowCache = {
         let cache = RowCache()
         cache.totalCostLimit = 8 * 1024 * 1024
         return cache
@@ -103,14 +103,14 @@ enum IconCache {
 
     private static let displayPixel: CGFloat = 48
 
-    private static let cache: Cache = {
+    nonisolated(unsafe) private static let cache: Cache = {
         let cache = Cache()
         cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
 
     // One 200-row result set fits; unlike launcher icons, these are discarded with the list.
-    private static let fittedCache: Cache = {
+    nonisolated(unsafe) private static let fittedCache: Cache = {
         let cache = Cache()
         cache.totalCostLimit = 8 * 1024 * 1024
         return cache
@@ -284,8 +284,7 @@ enum IconCache {
             resolvedTint.color.setFill()
             NSBezierPath(roundedRect: tile, xRadius: 9, yRadius: 9).fill()
 
-            // Raycast squircle style keeps crisp white glyph ink over vibrant background
-            let ink = NSColor.white
+            let ink = Self.contrastingInk(for: resolvedTint.color)
             // A symbol picks its glyph by the drawing appearance, which off-main isn't the surface's.
             NSAppearance(named: isDark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
                 guard let symbol = glyph(named: name, tint: ink, isDark: isDark) else { return }
@@ -300,6 +299,23 @@ enum IconCache {
         let (icon, cost) = downsampled(image)
         cache.setObject(icon, forKey: key, cost: cost)
         return icon
+    }
+
+    /// Picks whichever of white or dark charcoal yields higher WCAG contrast on `background`.
+    static func contrastingInk(for background: NSColor) -> NSColor {
+        guard let rgb = background.usingColorSpace(.sRGB) else { return .white }
+        func linearize(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let bg = 0.2126 * linearize(Double(rgb.redComponent))
+            + 0.7152 * linearize(Double(rgb.greenComponent))
+            + 0.0722 * linearize(Double(rgb.blueComponent))
+        let dark = 0.2126 * linearize(0.06) + 0.7152 * linearize(0.06) + 0.0722 * linearize(0.08)
+        let darkContrast = (max(bg, dark) + 0.05) / (min(bg, dark) + 0.05)
+        let whiteContrast = (1.0 + 0.05) / (bg + 0.05)
+        return darkContrast > whiteContrast
+            ? NSColor(srgbRed: 0.06, green: 0.06, blue: 0.08, alpha: 1)
+            : .white
     }
 
     private static func glyph(named name: String, tint: NSColor, isDark: Bool) -> NSImage? {

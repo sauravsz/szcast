@@ -127,7 +127,9 @@ private struct WorkflowEditor: View {
                     ContentUnavailableView("Add the first step", systemImage: "list.number")
                 }
             }
-            if let failure { Text(failure).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            if let failure {
+                Text(failure).foregroundStyle(DashboardPalette.errorText).fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 Menu("Add Step") { stepChoices(at: steps.count) }.fixedSize()
                 Spacer()

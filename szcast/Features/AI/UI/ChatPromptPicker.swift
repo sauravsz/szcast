@@ -102,7 +102,7 @@ struct PromptVariablesSheet: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(DashboardPalette.errorText)
             }
 
             HStack {

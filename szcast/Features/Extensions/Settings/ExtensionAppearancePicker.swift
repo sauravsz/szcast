@@ -156,11 +156,11 @@ struct SymbolTile: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: side * 0.5, height: side * 0.5)
-                .foregroundStyle(.white)
+                .foregroundStyle(tint.glyphColor)
         } else {
             Image(systemName: symbol)
                 .dashboardFont(size: side * 0.46, weight: .medium)
-                .foregroundStyle(.white)
+                .foregroundStyle(tint.glyphColor)
         }
     }
 

@@ -214,7 +214,7 @@ struct ExtensionFormView: View {
                 if let error = field.string("error"), !error.isEmpty {
                     Text(error)
                         .font(metrics.typography.rowTrailing)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(DashboardPalette.errorText)
                         // Spoken by the control it belongs to, so this text is its echo.
                         .accessibilityHidden(true)
                 }

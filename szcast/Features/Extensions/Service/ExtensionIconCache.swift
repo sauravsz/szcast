@@ -5,11 +5,11 @@ enum ExtensionIconCache {
     /// Below `IconCache.appIconExtent`; change it only against a rendered strip of icons.
     static let extent: CGFloat = 0.76
 
-    /// `NSCache` is thread-safe but not `Sendable`, so assert the guarantee once here.
-    private final class Cache: NSCache<NSString, NSImage>, @unchecked Sendable {}
+    /// `NSCache` is thread-safe; keep `nonisolated(unsafe)` on the constant instead of subclassing `Sendable`.
+    private final class Cache: NSCache<NSString, NSImage> {}
 
     /// Its own budget: Detail markdown caches images far larger than a row icon.
-    private static let cache: Cache = {
+    nonisolated(unsafe) private static let cache: Cache = {
         let cache = Cache()
         cache.totalCostLimit = 16 * 1024 * 1024
         return cache

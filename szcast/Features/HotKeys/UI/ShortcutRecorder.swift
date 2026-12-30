@@ -75,7 +75,7 @@ struct ShortcutRecorder: View {
                     Permissions.openAccessibilitySettings()
                 } label: {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DashboardPalette.rawAmber)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(String(localized: "Open “\(Permissions.appControlName)” settings"))
@@ -83,7 +83,7 @@ struct ShortcutRecorder: View {
             } else if hotKeys.failedRegistrations[action] != nil {
                 let chord = binding.keycaps.joined()
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
                     .accessibilityLabel(String(localized: "Shortcut unavailable (\(chord))"))
                     .help(
                         String(

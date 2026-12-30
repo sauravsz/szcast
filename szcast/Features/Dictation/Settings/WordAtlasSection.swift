@@ -758,7 +758,7 @@ private struct WordRepositoryFolderRowView: View {
 
             if isMissing {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
                     .help("This folder no longer exists.")
             }
 

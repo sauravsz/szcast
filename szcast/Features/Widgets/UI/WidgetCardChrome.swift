@@ -146,7 +146,7 @@ struct WidgetCardChrome<Content: View>: View {
             } else if let errorMessage {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: metrics.scaled(10)))
-                    .foregroundStyle(Color.red.opacity(0.85))
+                    .foregroundStyle(DashboardPalette.errorText)
                     .help(errorMessage)
             }
             if showPageControls && pageCount > 1, let onSelectPage {

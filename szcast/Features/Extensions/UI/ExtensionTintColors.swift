@@ -38,4 +38,21 @@ extension ExtensionTint {
     }
 
     var symbolTint: SymbolTint { SymbolTint(key: rawValue, color: nsColor) }
+
+    /// Picks whichever of white or dark charcoal yields higher WCAG contrast on this tint.
+    var glyphNSColor: NSColor {
+        let rgb = components
+        func linearize(_ channel: Double) -> Double {
+            channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+        }
+        let bg = 0.2126 * linearize(rgb.red) + 0.7152 * linearize(rgb.green) + 0.0722 * linearize(rgb.blue)
+        let dark = 0.2126 * linearize(0.06) + 0.7152 * linearize(0.06) + 0.0722 * linearize(0.08)
+        let darkContrast = (max(bg, dark) + 0.05) / (min(bg, dark) + 0.05)
+        let whiteContrast = (1.0 + 0.05) / (bg + 0.05)
+        return darkContrast > whiteContrast
+            ? NSColor(srgbRed: 0.06, green: 0.06, blue: 0.08, alpha: 1)
+            : .white
+    }
+
+    var glyphColor: Color { Color(nsColor: glyphNSColor) }
 }

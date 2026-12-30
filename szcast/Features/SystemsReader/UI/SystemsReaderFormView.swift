@@ -38,7 +38,7 @@ struct SystemsReaderFormView: View {
                     FormRow {
                         Text(errorMessage)
                             .font(metrics.typography.rowTrailing)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(DashboardPalette.rawAmber)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

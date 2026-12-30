@@ -1102,7 +1102,8 @@ struct ModelLibrarySettingsView: View {
 
                     DashboardStatusBadge(
                         text: hasKey ? "Ready" : "No Key",
-                        style: hasKey ? .greenSoft : .neutral
+                        style: hasKey ? .greenSoft : .neutral,
+                        backgroundOverride: hasKey ? nil : DashboardPalette.surfaceCard
                     )
                 }
                 .contentShape(Rectangle())

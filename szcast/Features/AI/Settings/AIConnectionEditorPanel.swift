@@ -378,7 +378,7 @@ struct AIConnectionEditorPanel: View {
                 Button {
                     removeModel(model)
                 } label: {
-                    Image(systemName: "minus.circle").foregroundStyle(.red)
+                    Image(systemName: "minus.circle").foregroundStyle(DashboardPalette.errorText)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(displayTitle)")

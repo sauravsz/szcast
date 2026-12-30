@@ -195,12 +195,13 @@ struct NotetakerSettingsView: View {
             .buttonStyle(.plain)
             .foregroundStyle(meetingNotetaker.isRecording ? Color.white : DashboardPalette.ink)
             .background(
-                meetingNotetaker.isRecording ? Color.red : DashboardPalette.surfaceStrong,
+                meetingNotetaker.isRecording ? DashboardPalette.destructiveFill : DashboardPalette.surfaceStrong,
                 in: Capsule()
             )
             .overlay(
                 Capsule().strokeBorder(
-                    meetingNotetaker.isRecording ? Color.red.opacity(0.6) : DashboardPalette.hairlineHover,
+                    meetingNotetaker.isRecording
+                        ? DashboardPalette.destructiveFill.opacity(0.6) : DashboardPalette.hairlineHover,
                     lineWidth: Theme.Size.hairline
                 )
             )
@@ -721,7 +722,7 @@ private struct LiveMeetingStatusBar: View {
                     if meetingNotetaker.isCatchingUp {
                         ProgressView().controlSize(.small)
                     } else if let err = meetingNotetaker.lastAIError {
-                        Text(err).font(.caption).foregroundStyle(.orange)
+                        Text(err).font(.caption).foregroundStyle(DashboardPalette.rawAmber)
                     } else if !meetingNotetaker.liveCatchUpText.isEmpty {
                         Text(meetingNotetaker.liveCatchUpText)
                             .font(.caption)

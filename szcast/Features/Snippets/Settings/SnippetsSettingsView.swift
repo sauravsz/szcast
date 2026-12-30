@@ -834,7 +834,7 @@ private struct SnippetBrowserItemRow: View {
 
             Button(action: onDelete) {
                 Image(systemName: "trash")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(DashboardPalette.errorText)
             }
             .buttonStyle(.plain)
             .help("Delete Snippet")

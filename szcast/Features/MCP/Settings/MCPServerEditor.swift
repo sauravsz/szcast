@@ -353,7 +353,7 @@ struct MCPServerEditor: View {
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(DashboardPalette.rawAmber)
         }
     }
 

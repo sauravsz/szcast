@@ -33,6 +33,28 @@ struct IconCacheTests {
             "the same tint is stable")
     }
 
+    static func contrastingTileInk() {
+        let darkInk = NSColor(srgbRed: 0.06, green: 0.06, blue: 0.08, alpha: 1)
+        let bright: [NSColor] = [
+            NSColor(srgbRed: 1.00, green: 0.84, blue: 0.04, alpha: 1),
+            NSColor(srgbRed: 0.64, green: 0.86, blue: 0.24, alpha: 1),
+            NSColor(srgbRed: 0.39, green: 0.82, blue: 1.00, alpha: 1),
+            NSColor(srgbRed: 0.40, green: 0.83, blue: 0.81, alpha: 1),
+            NSColor(srgbRed: 1.00, green: 0.62, blue: 0.04, alpha: 1),
+        ]
+        let deep: [NSColor] = [
+            NSColor(srgbRed: 0.05, green: 0.12, blue: 0.35, alpha: 1),
+            NSColor(srgbRed: 0.48, green: 0.12, blue: 0.14, alpha: 1),
+            NSColor(srgbRed: 0.25, green: 0.20, blue: 0.65, alpha: 1),
+        ]
+        for color in bright {
+            expect(IconCache.contrastingInk(for: color) == darkInk, "bright tint uses dark glyph ink")
+        }
+        for color in deep {
+            expect(IconCache.contrastingInk(for: color) == .white, "deep tint uses white glyph ink")
+        }
+    }
+
     static func bitmap(_ image: NSImage) -> Data? { image.tiffRepresentation }
 
     static func semanticSymbolNames() {
@@ -244,6 +266,7 @@ struct IconCacheTests {
         await asynchronousRows()
         semanticSymbolNames()
         tintedTiles()
+        contrastingTileInk()
         restyling()
         styleFingerprint()
 

@@ -115,9 +115,9 @@ private struct DuckDuckGoEmailContentView: View {
             HStack(spacing: Theme.Spacing.md) {
                 Image(systemName: "envelope.badge.shield.half.filled")
                     .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
                     .frame(width: 44, height: 44)
-                    .background(Color.orange.opacity(0.12))
+                    .background(DashboardPalette.rawAmber.opacity(0.12))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -139,7 +139,7 @@ private struct DuckDuckGoEmailContentView: View {
                 if service.hasToken {
                     HStack(spacing: Theme.Spacing.sm) {
                         Image(systemName: "checkmark.circle.fill")
-                            .foregroundStyle(Color.green)
+                            .foregroundStyle(DashboardPalette.liveGreen)
                         Text(String(localized: "DuckDuckGo Token is configured in Keychain."))
                             .font(.callout)
                             .foregroundStyle(.primary)
@@ -184,7 +184,7 @@ private struct DuckDuckGoEmailContentView: View {
                     if let err = draft.errorMessage {
                         Text(err)
                             .font(.caption)
-                            .foregroundStyle(Color.red)
+                            .foregroundStyle(DashboardPalette.errorText)
                     }
 
                     HStack(spacing: Theme.Spacing.md) {

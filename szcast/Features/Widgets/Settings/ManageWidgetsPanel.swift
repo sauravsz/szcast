@@ -292,7 +292,7 @@ struct ManageWidgetsPanel: View {
                 } else {
                     Image(systemName: entry.symbolName)
                         .font(.title3)
-                        .foregroundStyle(isAdded ? Color.green : Theme.Colors.textPrimary)
+                        .foregroundStyle(isAdded ? DashboardPalette.liveGreen : Theme.Colors.textPrimary)
                         .frame(width: 24, height: 24)
                 }
             }
@@ -547,7 +547,7 @@ struct ManageWidgetsPanel: View {
                             .foregroundStyle(DashboardPalette.muted)
                     } control: {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(DashboardPalette.errorText)
                     }
                 }
             }
