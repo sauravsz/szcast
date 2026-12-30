@@ -793,6 +793,15 @@ final class AppSettings {
         didSet { defaults.set(dictationWordRepoMarkdownFolders, forKey: Key.dictationWordRepoMarkdownFolders.rawValue) }
     }
 
+    var dictationWordRepoDirectObsidianVaultPath: String? {
+        didSet {
+            defaults.set(
+                dictationWordRepoDirectObsidianVaultPath,
+                forKey: Key.dictationWordRepoDirectObsidianVaultPath.rawValue
+            )
+        }
+    }
+
     var dictationVoiceSubmit: Bool {
         didSet { defaults.set(dictationVoiceSubmit, forKey: Key.dictationVoiceSubmit.rawValue) }
     }
@@ -1760,6 +1769,10 @@ final class AppSettings {
         dictationWordRepoMarkdownFolders = DictationWordRepoFolderScope.normalizePaths(
             defaults.stringArray(forKey: Key.dictationWordRepoMarkdownFolders.rawValue) ?? []
         )
+        dictationWordRepoDirectObsidianVaultPath = defaults
+            .string(forKey: Key.dictationWordRepoDirectObsidianVaultPath.rawValue)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .flatMap { $0.isEmpty ? nil : DictationWordRepoFolderScope.abbreviate($0) }
         dictationVoiceSubmit = defaults.object(forKey: Key.dictationVoiceSubmit.rawValue) == nil
             || defaults.bool(forKey: Key.dictationVoiceSubmit.rawValue)
         dictationCodeAndMarkdownSyntax = defaults.object(forKey: Key.dictationCodeAndMarkdownSyntax.rawValue) == nil

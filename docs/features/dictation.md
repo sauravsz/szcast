@@ -27,8 +27,11 @@ CPU/GPU to avoid multi-minute Neural Engine compilation of 2-bit weights, while 
 - Share spelling hints is off by default. Selecting a cloud speech provider does not turn it on.
   The setting applies to live speech, file transcription, meetings, media and external cleanup.
   It does not control sending audio, transcripts or text explicitly selected for a command.
-  A rejected Accessibility snapshot cannot trigger OCR. Markdown content comes only from eligible
-  AIOS folders and the optional sanitized Obsidian mirror, never from live vault discovery.
+  A rejected Accessibility snapshot cannot trigger OCR. Markdown content comes from eligible AIOS
+  folders, the optional sanitized Obsidian mirror, or an explicitly selected read-only direct
+  Obsidian vault (never auto-discovered; opened with read-only `O_NOFOLLOW` descriptor traversal and
+  strict exclusions for `.obsidian/`, dotfiles, symlinks, credentials, excluded AIOS areas,
+  dataless files, and files over 256 KiB or containing invalid UTF-8/NUL bytes).
 - Microphone status appears in Permissions and the Dictation pane. Neither pane prompts on display;
   only a user action requests access, while revoked access is refreshed from macOS.
 - `HotKeyAction.dictation` uses the shared recorder and conflict handling. Toggle mode accepts any

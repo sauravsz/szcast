@@ -470,6 +470,9 @@ enum SettingsSearchCatalog {
         .init(.dictationDictation, "Enable Dictation"),
         .init(.dictationCommands, "Recording mode"),
         .init(.dictationCommands, "Shortcut"),
+        .init(.dictationCommands, "Add Selected Word to Dictionary", keywords: [
+            "dictionary", "word", "vocabulary", "hotkey", "shortcut"
+        ]),
         .init(.dictationCommands, "Play sounds", keywords: ["sound", "chime", "beep", "audio", "feedback"]),
         .init(.dictationOutput, "Input device", keywords: ["microphone", "audio", "input"]),
         .init(.dictationOutput, "Media during dictation", keywords: ["audio", "pause", "mute", "duck", "music"]),
@@ -494,6 +497,9 @@ enum SettingsSearchCatalog {
         ]),
         .init(.dictationOutput, "Learn from Markdown files", keywords: [
             "markdown", "md", "obsidian", "vault", "notes", "word repository", "word atlas"
+        ]),
+        .init(.dictationOutput, "Direct Obsidian vault (read-only)", keywords: [
+            "obsidian", "vault", "markdown", "read-only"
         ]),
         .init(.dictationOutput, "Share spelling hints", keywords: ["vocabulary", "privacy", "cloud", "hints"]),
         .init(.dictationOutput, "Audio archive retention", keywords: ["history", "recordings", "m4a", "retention", "days"])

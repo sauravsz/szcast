@@ -196,6 +196,7 @@ enum AppSettingsKey: String, CaseIterable {
     case dictationWordRepoMarkdownEnabled = "dictationWordRepoMarkdownEnabled"
     case dictationWordRepoIncludeObsidianVaults = "dictationWordRepoIncludeObsidianVaults"
     case dictationWordRepoMarkdownFolders = "dictationWordRepoMarkdownFolders"
+    case dictationWordRepoDirectObsidianVaultPath = "dictationWordRepoDirectObsidianVaultPath"
     case dictationVoiceSubmit = "dictationVoiceSubmit"
     case dictationCodeAndMarkdownSyntax = "dictationCodeAndMarkdownSyntax"
     case dictationVoiceCommandsEnabled = "dictationVoiceCommandsEnabled"

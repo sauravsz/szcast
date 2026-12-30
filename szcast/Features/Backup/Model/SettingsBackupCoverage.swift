@@ -338,6 +338,8 @@ enum SettingsBackupCoverage {
             "Obsidian vault auto-detection preference stays local to this Mac.",
         AppSettingsKey.dictationWordRepoMarkdownFolders.rawValue:
             "Selected Markdown and Obsidian vault paths stay local to this Mac.",
+        AppSettingsKey.dictationWordRepoDirectObsidianVaultPath.rawValue:
+            "Direct Obsidian vault path stays local to this Mac and requires explicit consent.",
         AppSettingsKey.dictationVoiceSubmit.rawValue:
             "Voice submit command preference stays local to this Mac.",
         AppSettingsKey.dictationCodeAndMarkdownSyntax.rawValue:

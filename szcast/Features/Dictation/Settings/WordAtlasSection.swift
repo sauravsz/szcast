@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 
 struct WordAtlasSection: View {
@@ -484,6 +485,9 @@ private struct WordRepositoryFoldersCard: View {
 
     @State private var missingPaths: Set<String> = []
     @State private var missingMarkdownPaths: Set<String> = []
+    @State private var directVaultIssue: String?
+    @State private var directVaultHasObsidianMarker = false
+    @State private var directVaultError: String?
     @State private var refreshDebounceTask: Task<Void, Never>?
 
     private var focusedCount: Int {
@@ -587,7 +591,7 @@ private struct WordRepositoryFoldersCard: View {
                     Text("Include Obsidian mirror")
                         .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                         .foregroundStyle(DashboardPalette.ink)
-                    Text("Uses sanitized AIOS copy only.")
+                    Text("Uses the sanitized AIOS copy only.")
                         .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                         .foregroundStyle(DashboardPalette.muted)
                 } control: {
@@ -595,6 +599,60 @@ private struct WordRepositoryFoldersCard: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
+                }
+
+                DashboardDivider()
+
+                DashboardLabeledRow {
+                    HStack(spacing: 6) {
+                        SettingsRowTitle(.dictationOutput, "Direct Obsidian vault (read-only)")
+                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                            .foregroundStyle(DashboardPalette.ink)
+                        if directVaultHasObsidianMarker {
+                            DashboardStatusBadge(text: "Obsidian vault", style: .neutral)
+                        }
+                    }
+                    Text("Read-only. Skips .obsidian/, dotfiles, symlinks, credentials, and large or binary files.")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    HStack(spacing: 8) {
+                        Button("Choose Vault…", action: chooseDirectObsidianVault)
+                            .buttonStyle(.brandSecondary(compact: true))
+                        if settings.dictationWordRepoDirectObsidianVaultPath != nil {
+                            Button("Remove") {
+                                settings.dictationWordRepoDirectObsidianVaultPath = nil
+                                directVaultError = nil
+                            }
+                            .buttonStyle(.brandSecondary(compact: true))
+                        }
+                    }
+                }
+
+                if let vaultPath = settings.dictationWordRepoDirectObsidianVaultPath {
+                    SettingsScopeRow(
+                        scope: vaultPath,
+                        path: DictationWordRepoFolderScope.expand(vaultPath).path,
+                        isMissing: directVaultIssue != nil
+                    ) {
+                        settings.dictationWordRepoDirectObsidianVaultPath = nil
+                        directVaultError = nil
+                    }
+                    if let directVaultIssue {
+                        Text(directVaultIssue)
+                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                            .foregroundStyle(DashboardPalette.rawAmber)
+                    }
+                } else {
+                    Text("Not selected")
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                }
+
+                if let directVaultError {
+                    Text(directVaultError)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.errorText)
                 }
 
                 if !settings.dictationWordRepoMarkdownFolders.isEmpty {
@@ -651,6 +709,10 @@ private struct WordRepositoryFoldersCard: View {
             refreshMissing()
             scheduleRepositoryRefresh()
         }
+        .onChange(of: settings.dictationWordRepoDirectObsidianVaultPath) { _, _ in
+            refreshMissing()
+            scheduleRepositoryRefresh()
+        }
     }
 
     private func refreshMissing() {
@@ -667,6 +729,87 @@ private struct WordRepositoryFoldersCard: View {
                 || url.resolvingSymlinksInPath().standardizedFileURL.path != url.path
                 || !fm.fileExists(atPath: url.path)
         })
+        if let rawVault = settings.dictationWordRepoDirectObsidianVaultPath, !rawVault.isEmpty {
+            let vaultURL = DictationWordRepoFolderScope.expand(rawVault)
+            let issue = directVaultValidationIssue(for: vaultURL)
+            directVaultIssue = issue
+            directVaultHasObsidianMarker = issue == nil
+                && DictationWordRepoFolderScope.hasObsidianMarker(at: vaultURL)
+        } else {
+            directVaultIssue = nil
+            directVaultHasObsidianMarker = false
+        }
+    }
+
+    private func directVaultValidationIssue(for url: URL) -> String? {
+        let std = url.standardizedFileURL
+        let resolved = std.resolvingSymlinksInPath().standardizedFileURL
+        guard resolved.path == std.path else {
+            return String(localized: "Symlinked folders cannot be used as a direct vault.")
+        }
+        var st = stat()
+        guard Darwin.lstat(std.path, &st) == 0 else {
+            return String(localized: "This folder no longer exists.")
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else {
+            return String(localized: "Choose a folder, not a file.")
+        }
+        let name = std.lastPathComponent
+        if DictationWordRepoFolderScope.isHiddenComponent(name) {
+            return String(localized: "Hidden folders cannot be used as a direct vault.")
+        }
+        if DictationWordRepoFolderScope.isSensitiveFileName(name)
+            || DictationVocabularyExtractor.isSensitiveTextOrPath(std.path)
+        {
+            return String(localized: "Sensitive folders cannot be used as a direct vault.")
+        }
+        if DictationVocabularyExtractor.isIgnoredVocabularyDirectoryName(name) {
+            return String(localized: "This folder is excluded from indexing.")
+        }
+        let workspace = FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: "AIOS", directoryHint: .isDirectory)
+            .standardizedFileURL
+        let stdLower = std.path.lowercased()
+        let blockedAIOSPaths = [
+            "transcripts",
+            "AIOS — 2. Areas/All Documents",
+            "AIOS — 2. Areas/Holding Tax",
+            "AIOS — 2. Areas/CV"
+        ].map { workspace.appending(path: $0, directoryHint: .isDirectory).standardizedFileURL.path.lowercased() }
+        if blockedAIOSPaths.contains(where: { stdLower == $0 || stdLower.hasPrefix($0 + "/") }) {
+            return String(localized: "This folder is excluded from indexing.")
+        }
+        guard DictationWordRepoFolderScope.allowsDirectVaultRoot(std) else {
+            return String(localized: "This folder cannot be indexed in read-only mode.")
+        }
+        guard Darwin.access(std.path, R_OK | X_OK) == 0 else {
+            return String(localized: "This folder is not readable.")
+        }
+        return nil
+    }
+
+    private func chooseDirectObsidianVault() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.prompt = String(localized: "Choose Vault")
+        panel.message = String(localized: "Choose an Obsidian vault folder to index in read-only mode.")
+        NSApp.activate()
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            let std = url.standardizedFileURL
+            Task { @MainActor in
+                if let issue = directVaultValidationIssue(for: std) {
+                    directVaultError = issue
+                    NSSound.beep()
+                    return
+                }
+                directVaultError = nil
+                settings.dictationWordRepoDirectObsidianVaultPath = DictationWordRepoFolderScope.abbreviate(std.path)
+            }
+        }
     }
 
     private func addMarkdownFolders() {

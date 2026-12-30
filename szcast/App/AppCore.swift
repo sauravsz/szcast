@@ -1445,6 +1445,7 @@ final class AppCore {
                 _ = $0.dictationWordRepoMarkdownEnabled
                 _ = $0.dictationWordRepoIncludeObsidianVaults
                 _ = $0.dictationWordRepoMarkdownFolders
+                _ = $0.dictationWordRepoDirectObsidianVaultPath
             },
             reproject: {
                 if $0.didCreateDictationCoordinator {

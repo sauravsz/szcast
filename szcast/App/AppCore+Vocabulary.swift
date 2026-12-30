@@ -55,6 +55,7 @@ extension AppCore {
         let markdownEnabled = settings.dictationWordRepoMarkdownEnabled
         let includeObsidianVaults = settings.dictationWordRepoIncludeObsidianVaults
         let markdownFolders = settings.dictationWordRepoMarkdownFolders
+        let directObsidianVaultPath = settings.dictationWordRepoDirectObsidianVaultPath
         let vocabEntries = autoScan
             ? fileIndexer.index.vocabularyEntries()
             : (snapshot: nil, addedFolders: [String](), addedFiles: [String]())
@@ -83,6 +84,7 @@ extension AppCore {
                                 folderScopes: folderScopes,
                                 markdownFolders: markdownFolders,
                                 includeObsidianVaults: includeObsidianVaults,
+                                directObsidianVaultPath: directObsidianVaultPath,
                                 homeDirectory: homeDirectory,
                                 workspaceURL: workspaceURL,
                                 isCancelled: cancelled
@@ -99,7 +101,8 @@ extension AppCore {
         guard !Task.isCancelled, autoScan == settings.dictationWordRepoAutoScan,
               folderScopes == settings.dictationWordRepoFolders, markdownEnabled == settings.dictationWordRepoMarkdownEnabled,
               includeObsidianVaults == settings.dictationWordRepoIncludeObsidianVaults,
-              markdownFolders == settings.dictationWordRepoMarkdownFolders else {
+              markdownFolders == settings.dictationWordRepoMarkdownFolders,
+              directObsidianVaultPath == settings.dictationWordRepoDirectObsidianVaultPath else {
             if !Task.isCancelled { dictationCoordinator.wordRepository.withdrawWorkspace() }
             return .init()
         }
@@ -132,10 +135,14 @@ extension AppCore {
         "Preboot", "Recovery", "VM", "Update", "Data", "Hardware", "xarts", "iSCPreboot"
     ]
 
+    private nonisolated static let maxMarkdownFileBytes = 262_144
+    private nonisolated static let sfDatalessFlag: UInt32 = 0x4000_0000
+
     private nonisolated static func shouldSkipVocabularyEntry(name: String, isDirectory: Bool) -> Bool {
-        guard !name.isEmpty, !name.hasPrefix(".") else { return true }
+        guard !name.isEmpty, !DictationWordRepoFolderScope.isHiddenComponent(name) else { return true }
         let lower = name.lowercased()
-        if lower == "accounts.json" ||
+        if DictationWordRepoFolderScope.isSensitiveFileName(name) ||
+            lower == "accounts.json" ||
             lower.contains("keesz") ||
             lower.contains("keepass") ||
             lower.contains("1password") ||
@@ -470,6 +477,7 @@ extension AppCore {
         folderScopes: [DictationWordRepoFolderScope],
         markdownFolders: [String],
         includeObsidianVaults: Bool,
+        directObsidianVaultPath: String? = nil,
         homeDirectory: URL? = nil,
         workspaceURL: URL? = nil,
         isCancelled: () -> Bool = { Task.isCancelled }
@@ -481,10 +489,50 @@ extension AppCore {
         ).standardizedFileURL
         let aiosStdPath = workspace.path
         let aiosResolvedPath = workspace.resolvingSymlinksInPath().standardizedFileURL.path
-        guard aiosStdPath == aiosResolvedPath else { return ([], []) }
-        func allowed(_ url: URL) -> Bool {
-            DictationWordRepoFolderScope.allowsMarkdown(url, in: workspace, includeMirror: includeObsidianVaults)
+        let workspaceIsCanonical = aiosStdPath == aiosResolvedPath
+
+        let excludedAIOSAreas = [
+            "AIOS — 2. Areas/All Documents",
+            "AIOS — 2. Areas/Holding Tax",
+            "AIOS — 2. Areas/CV"
+        ].flatMap { rel -> [String] in
+            let std = workspace.appending(path: rel, directoryHint: .isDirectory).standardizedFileURL.path
+            let res = URL(fileURLWithPath: aiosResolvedPath, isDirectory: true)
+                .appending(path: rel, directoryHint: .isDirectory).standardizedFileURL.path
+            return std == res ? [std] : [std, res]
         }
+
+        func isExcludedAIOSArea(_ url: URL) -> Bool {
+            let lower = url.standardizedFileURL.path.lowercased()
+            return excludedAIOSAreas.contains { area in
+                let areaLower = area.lowercased()
+                return lower == areaLower || lower.hasPrefix(areaLower + "/")
+            }
+        }
+
+        func allowedWorkspace(_ url: URL) -> Bool {
+            workspaceIsCanonical
+                && DictationWordRepoFolderScope.allowsMarkdown(url, in: workspace, includeMirror: includeObsidianVaults)
+                && !isExcludedAIOSArea(url)
+        }
+
+        func isAllowed(_ url: URL, directVaultRoot: URL?) -> Bool {
+            if isExcludedAIOSArea(url) { return false }
+            if let directVaultRoot {
+                if url.standardizedFileURL.path == directVaultRoot.standardizedFileURL.path {
+                    return DictationWordRepoFolderScope.allowsDirectVaultRoot(url)
+                }
+                return DictationWordRepoFolderScope.allowsDirectVaultMarkdown(url, in: directVaultRoot)
+            }
+            return allowedWorkspace(url)
+        }
+
+        func isCanonicalDirectory(_ url: URL) -> Bool {
+            var st = stat()
+            guard Darwin.lstat(url.path, &st) == 0 else { return false }
+            return (st.st_mode & S_IFMT) == S_IFDIR
+        }
+
         let focusRootPaths = folderScopes
             .filter { $0.mode == .focus }
             .map { DictationWordRepoFolderScope.expand($0.path, homeDirectory: homeURL).standardizedFileURL.path }
@@ -496,38 +544,8 @@ extension AppCore {
         var explicitMarkdownPaths = Set<String>()
         func markExplicitPath(_ url: URL) {
             let std = url.standardizedFileURL
-            if allowed(std) { explicitMarkdownPaths.insert(std.path) }
+            if allowedWorkspace(std) { explicitMarkdownPaths.insert(std.path) }
         }
-
-        var rootByPath: [String: Bool] = [:]
-        func addRoot(_ url: URL, focused: Bool) {
-            guard allowed(url) else { return }
-            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
-            guard resolved.path == url.standardizedFileURL.path, allowed(resolved),
-                  fm.fileExists(atPath: resolved.path),
-                  !shouldSkipVocabularyEntry(name: resolved.lastPathComponent, isDirectory: true),
-                  !DictationVocabularyExtractor.isSensitiveTextOrPath(resolved.path)
-            else { return }
-            let effectiveFocus = focused || isUnderFocusRoot(resolved.path)
-            rootByPath[resolved.path] = (rootByPath[resolved.path] ?? false) || effectiveFocus
-        }
-
-        for scope in folderScopes {
-            guard !isCancelled() else { break }
-            let expanded = DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL)
-            markExplicitPath(expanded)
-            addRoot(expanded, focused: scope.mode == .focus)
-        }
-        for rawPath in markdownFolders {
-            guard !isCancelled() else { break }
-            let expanded = DictationWordRepoFolderScope.expand(rawPath, homeDirectory: homeURL)
-            markExplicitPath(expanded)
-            addRoot(expanded, focused: false)
-        }
-        if includeObsidianVaults {
-            addRoot(DictationWordRepoFolderScope.mirror(in: workspace), focused: false)
-        }
-        guard !rootByPath.isEmpty else { return ([], []) }
 
         func isSkippedAIOSTranscripts(name: String, rawPath: String, resolvedPath: String) -> Bool {
             let isTranscripts = resolvedPath.hasSuffix("/AIOS/transcripts")
@@ -545,6 +563,70 @@ extension AppCore {
             }
         }
 
+        struct MarkdownRootEntry {
+            var focused: Bool
+            var directVaultRoot: URL?
+        }
+
+        var rootByPath: [String: MarkdownRootEntry] = [:]
+        func addRoot(_ url: URL, focused: Bool, directVaultRoot: URL? = nil) {
+            let std = url.standardizedFileURL
+            let initialRoot = directVaultRoot?.standardizedFileURL
+            guard isAllowed(std, directVaultRoot: initialRoot) else { return }
+            let resolved = std.resolvingSymlinksInPath().standardizedFileURL
+            let resolvedVaultRoot = initialRoot == nil ? nil : resolved
+            guard resolved.path == std.path,
+                  isCanonicalDirectory(resolved),
+                  isAllowed(resolved, directVaultRoot: resolvedVaultRoot),
+                  !isSkippedAIOSTranscripts(
+                      name: resolved.lastPathComponent,
+                      rawPath: resolved.path,
+                      resolvedPath: resolved.path
+                  ),
+                  !shouldSkipVocabularyEntry(name: resolved.lastPathComponent, isDirectory: true),
+                  !DictationVocabularyExtractor.isSensitiveTextOrPath(resolved.path)
+            else { return }
+            let effectiveFocus = focused || isUnderFocusRoot(resolved.path)
+            if var existing = rootByPath[resolved.path] {
+                existing.focused = existing.focused || effectiveFocus
+                if existing.directVaultRoot == nil {
+                    existing.directVaultRoot = resolvedVaultRoot
+                }
+                rootByPath[resolved.path] = existing
+            } else {
+                rootByPath[resolved.path] = MarkdownRootEntry(
+                    focused: effectiveFocus,
+                    directVaultRoot: resolvedVaultRoot
+                )
+            }
+        }
+
+        if workspaceIsCanonical {
+            for scope in folderScopes {
+                guard !isCancelled() else { break }
+                let expanded = DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL)
+                markExplicitPath(expanded)
+                addRoot(expanded, focused: scope.mode == .focus)
+            }
+            for rawPath in markdownFolders {
+                guard !isCancelled() else { break }
+                let expanded = DictationWordRepoFolderScope.expand(rawPath, homeDirectory: homeURL)
+                markExplicitPath(expanded)
+                addRoot(expanded, focused: false)
+            }
+            if includeObsidianVaults {
+                addRoot(DictationWordRepoFolderScope.mirror(in: workspace), focused: false)
+            }
+        }
+        if let rawVault = directObsidianVaultPath?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !rawVault.isEmpty,
+           !isCancelled()
+        {
+            let expanded = DictationWordRepoFolderScope.expand(rawVault, homeDirectory: homeURL)
+            addRoot(expanded, focused: false, directVaultRoot: expanded.standardizedFileURL)
+        }
+        guard !rootByPath.isEmpty else { return ([], []) }
+
         let keys: [URLResourceKey] = [
             .isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey
         ]
@@ -553,7 +635,7 @@ extension AppCore {
         let discoveryDeadline = Date().addingTimeInterval(4.5)
         let maxDiscoveryCandidates = 10_000
         let maxReadFiles = 4_000
-        var candidates: [(url: URL, modifiedAt: Date, isFocused: Bool)] = []
+        var candidates: [(url: URL, rootURL: URL, directVaultRoot: URL?, modifiedAt: Date, isFocused: Bool)] = []
         candidates.reserveCapacity(1_024)
         var seenFiles = Set<String>()
         var bestDepthByDir: [String: Int] = [:]
@@ -567,13 +649,13 @@ extension AppCore {
         }
 
         let sortedRoots = rootByPath.sorted { lhs, rhs in
-            if lhs.value != rhs.value { return lhs.value && !rhs.value }
+            if lhs.value.focused != rhs.value.focused { return lhs.value.focused && !rhs.value.focused }
             return lhs.key < rhs.key
         }
 
         return withoutDatalessMaterialization {
-            for (rootPath, rootFocused) in sortedRoots {
-                guard !Task.isCancelled else { break }
+            for (rootPath, entry) in sortedRoots {
+                guard !isCancelled() else { break }
                 guard Date() < discoveryDeadline, candidates.count < maxDiscoveryCandidates else { break }
                 guard shouldVisitDir(rootPath, depth: 0) else { continue }
                 let root = URL(fileURLWithPath: rootPath, isDirectory: true)
@@ -600,7 +682,7 @@ extension AppCore {
                             let dirPath = url.standardizedFileURL.path
                             if vals?.isPackage == true
                                 || shouldSkipVocabularyEntry(name: name, isDirectory: true)
-                                || !allowed(url)
+                                || !isAllowed(url, directVaultRoot: entry.directVaultRoot)
                                 || isSkippedAIOSTranscripts(name: name, rawPath: dirPath, resolvedPath: dirPath)
                                 || relDepth >= 10
                                 || !shouldVisitDir(dirPath, depth: relDepth)
@@ -614,15 +696,16 @@ extension AppCore {
                         guard ext == "md" || ext == "markdown",
                               name.lowercased() != "index.md",
                               !shouldSkipVocabularyEntry(name: name, isDirectory: false),
+                              isAllowed(url, directVaultRoot: entry.directVaultRoot),
                               !DictationVocabularyExtractor.isSensitiveTextOrPath(url.path)
                         else { continue }
                         let size = vals?.fileSize ?? 0
-                        guard size > 0, size <= 262_144 else { continue }
+                        guard size > 0, size <= maxMarkdownFileBytes else { continue }
                         let canonicalPath = url.standardizedFileURL.path
                         guard seenFiles.insert(canonicalPath).inserted else { continue }
                         let modified = vals?.contentModificationDate ?? .distantPast
-                        let focused = rootFocused || isUnderFocusRoot(canonicalPath)
-                        candidates.append((url, modified, focused))
+                        let focused = entry.focused || isUnderFocusRoot(canonicalPath)
+                        candidates.append((url, root, entry.directVaultRoot, modified, focused))
                     }
                 }
             }
@@ -638,11 +721,12 @@ extension AppCore {
             for item in candidates.prefix(maxReadFiles) {
                 guard !isCancelled() else { break }
                 guard Date() < overallDeadline else { break }
-                guard allowed(item.url), item.url.resolvingSymlinksInPath().standardizedFileURL.path == item.url.path,
-                      let data = try? Data(contentsOf: item.url, options: [.uncached]),
-                      let rawText = String(data: data, encoding: .utf8),
-                      !rawText.isEmpty, !DictationVocabularyExtractor.isSensitiveTextOrPath(rawText)
-                else { continue }
+                guard let rawText = readVerifiedMarkdownUTF8(
+                    fileURL: item.url,
+                    rootURL: item.rootURL,
+                    isAllowed: { isAllowed($0, directVaultRoot: item.directVaultRoot) },
+                    isCancelled: isCancelled
+                ) else { continue }
                 let clipped = String(rawText.prefix(12_000))
                 if item.isFocused {
                     focusedTexts.append(clipped)
@@ -652,6 +736,128 @@ extension AppCore {
             }
             return (focusedTexts, regularTexts)
         }
+    }
+
+    private nonisolated static func readVerifiedMarkdownUTF8(
+        fileURL: URL,
+        rootURL: URL,
+        isAllowed: (URL) -> Bool,
+        isCancelled: () -> Bool
+    ) -> String? {
+        let rootPath = rootURL.standardizedFileURL.path
+        let filePath = fileURL.standardizedFileURL.path
+        let rootPrefix = rootPath == "/" ? "/" : rootPath + "/"
+        guard filePath.hasPrefix(rootPrefix) else { return nil }
+        let relativeComponents = filePath
+            .dropFirst(rootPrefix.count)
+            .split(separator: "/", omittingEmptySubsequences: false)
+            .map(String.init)
+        guard !relativeComponents.isEmpty,
+              relativeComponents.allSatisfy({
+                  !$0.isEmpty && $0 != "." && $0 != ".." && !DictationWordRepoFolderScope.isHiddenComponent($0)
+              })
+        else { return nil }
+
+        let dirFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        let leafFlags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+
+        let rootFD = Darwin.open(rootPath, dirFlags)
+        guard rootFD >= 0 else { return nil }
+        defer { Darwin.close(rootFD) }
+
+        var rootStat = stat()
+        guard Darwin.fstat(rootFD, &rootStat) == 0,
+              (rootStat.st_mode & S_IFMT) == S_IFDIR,
+              let canonicalRootPath = canonicalPath(for: rootFD),
+              canonicalRootPath == rootPath
+        else { return nil }
+
+        var currentFD = rootFD
+        var ownsCurrentFD = false
+        defer {
+            if ownsCurrentFD { Darwin.close(currentFD) }
+        }
+
+        for component in relativeComponents.dropLast() {
+            guard !isCancelled(),
+                  !shouldSkipVocabularyEntry(name: component, isDirectory: true)
+            else { return nil }
+            let nextFD = Darwin.openat(currentFD, component, dirFlags)
+            guard nextFD >= 0 else { return nil }
+            if ownsCurrentFD { Darwin.close(currentFD) }
+            currentFD = nextFD
+            ownsCurrentFD = true
+
+            var dirStat = stat()
+            guard Darwin.fstat(currentFD, &dirStat) == 0,
+                  (dirStat.st_mode & S_IFMT) == S_IFDIR,
+                  dirStat.st_dev == rootStat.st_dev
+            else { return nil }
+        }
+
+        guard !isCancelled() else { return nil }
+        let leafName = relativeComponents[relativeComponents.count - 1]
+        guard !shouldSkipVocabularyEntry(name: leafName, isDirectory: false) else { return nil }
+
+        let fileFD = Darwin.openat(currentFD, leafName, leafFlags)
+        guard fileFD >= 0 else { return nil }
+        defer { Darwin.close(fileFD) }
+
+        var fileStat = stat()
+        guard Darwin.fstat(fileFD, &fileStat) == 0,
+              (fileStat.st_mode & S_IFMT) == S_IFREG,
+              fileStat.st_dev == rootStat.st_dev,
+              (fileStat.st_flags & sfDatalessFlag) == 0,
+              fileStat.st_size > 0,
+              fileStat.st_size <= off_t(maxMarkdownFileBytes)
+        else { return nil }
+
+        guard let canonicalFilePath = canonicalPath(for: fileFD) else { return nil }
+        let canonicalRootPrefix = canonicalRootPath == "/" ? "/" : canonicalRootPath + "/"
+        guard canonicalFilePath.hasPrefix(canonicalRootPrefix) else { return nil }
+        let canonicalFileURL = URL(fileURLWithPath: canonicalFilePath, isDirectory: false).standardizedFileURL
+        guard isAllowed(canonicalFileURL),
+              !DictationVocabularyExtractor.isSensitiveTextOrPath(canonicalFilePath)
+        else { return nil }
+
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(min(Int(fileStat.st_size), maxMarkdownFileBytes))
+        var buffer = [UInt8](repeating: 0, count: 16_384)
+        while !isCancelled() {
+            let remaining = (maxMarkdownFileBytes + 1) - bytes.count
+            guard remaining > 0 else { return nil }
+            let count = Darwin.read(fileFD, &buffer, min(buffer.count, remaining))
+            if count == 0 { break }
+            if count < 0 {
+                if errno == EINTR { continue }
+                return nil
+            }
+            if bytes.count + count > maxMarkdownFileBytes {
+                return nil
+            }
+            let chunk = buffer.prefix(count)
+            if chunk.contains(0) {
+                return nil
+            }
+            bytes.append(contentsOf: chunk)
+        }
+
+        guard !isCancelled(), !bytes.isEmpty,
+              let rawText = String(bytes: bytes, encoding: .utf8),
+              !rawText.isEmpty,
+              !DictationVocabularyExtractor.isSensitiveTextOrPath(rawText)
+        else { return nil }
+        return rawText
+    }
+
+    private nonisolated static func canonicalPath(for fd: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard Darwin.fcntl(fd, F_GETPATH, &buffer) == 0,
+              let nul = buffer.firstIndex(of: 0)
+        else { return nil }
+        let bytes = buffer[..<nul].map(UInt8.init(bitPattern:))
+        guard let path = String(bytes: bytes, encoding: .utf8), !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path).standardizedFileURL.path
     }
 
     nonisolated static func discoveryHints(
