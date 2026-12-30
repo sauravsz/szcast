@@ -20,6 +20,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     private var anchor: CGPoint?
     // The laid-out frame's inset, including during synchronous resize callbacks.
     private var renderingOutset: CGFloat = 0
+    private var pickerOffset: CGFloat = 0
     /// Live only between mouse-down and mouse-up on a drag handle; nil means a move was ours.
     private var drag: DragSession?
     private let dropGuides = PaletteDropGuideController()
@@ -318,12 +319,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     }
 
     func hide(restoreFocus: Bool) {
-        core.autofillCoordinator.closePicker()
         // A hide and re-show can coalesce into one SwiftUI visibility update.
         panel?.onDismissMenu?()
         NotesPanel.refusesInheritedKey = previousOwnWindow?.isVisible != true
         panel?.orderOut(nil)
         NotesPanel.refusesInheritedKey = false
+        // Never rebuild a full vault while the picker is still on screen.
+        core.autofillCoordinator.closePicker()
         commandEscapeTap.disable()
         core.inputSourceSwitcher.endSession()
         core.calendarCoordinator.paletteDidHide()
@@ -452,7 +454,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     /// A drag re-anchors the session, so the next resize grows from where the user left it.
     func windowDidMove(_ notification: Notification) {
         guard let panel else { return }
-        let moved = PalettePlacement.anchor(of: panel.frame, outset: renderingOutset)
+        let moved = PalettePlacement.anchor(
+            of: panel.frame, outset: renderingOutset, horizontalOffset: pickerOffset)
         guard moved != anchor else { return }
         guard drag != nil else { anchor = moved; return }
         let snapped = trackDrag(to: moved)
@@ -460,7 +463,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         if snapped != moved {
             let contentSize = panel.frame.insetBy(dx: renderingOutset, dy: renderingOutset).size
             panel.setFrameOrigin(
-                PalettePlacement.frame(at: snapped, size: contentSize, outset: renderingOutset).origin)
+                PalettePlacement.frame(
+                    at: snapped, size: contentSize, outset: renderingOutset, horizontalOffset: pickerOffset).origin)
         }
     }
 
@@ -470,7 +474,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     func beginDrag() {
         guard let panel, let screen = panel.screen ?? targetScreen() else { return }
         let home = defaultAnchor(on: screen)
-        let current = PalettePlacement.anchor(of: panel.frame, outset: renderingOutset)
+        let current = PalettePlacement.anchor(
+            of: panel.frame, outset: renderingOutset, horizontalOffset: pickerOffset)
         let candidate = PalettePlacement.snapped(
             current, home: home, visibleFrame: screen.visibleFrame,
             expandedHeight: metrics.size.panelHeight,
@@ -864,11 +869,18 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         guard let sessionAnchor = resolveAnchor() else { return }
         let presentation = core.paletteCoordinator.presentation
         let size = metrics.size
-        let height = presentation.height(in: metrics)
+        let picker = core.autofillCoordinator.compactProvider != nil
+        let width = picker ? metrics.scaled(552) : size.panelWidth
+        let height = picker ? metrics.scaled(354) : presentation.height(in: metrics)
         let placementAnchor: CGPoint
+        pickerOffset = 0
         if presentation == .expanded,
             let screen = (!wasFresh && panel.isVisible ? panel.screen : nil) ?? targetScreen()
         {
+            if picker {
+                pickerOffset = PalettePlacement.pickerOffset(
+                    from: sessionAnchor, panelWidth: size.panelWidth, pickerWidth: width, in: screen.visibleFrame)
+            }
             placementAnchor = PalettePlacement.clampedExpandedAnchor(
                 sessionAnchor, panelHeight: height, in: screen.visibleFrame)
         } else {
@@ -876,8 +888,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         }
         renderingOutset = presentation.renderingOutset
         let frame = PalettePlacement.frame(
-            at: placementAnchor, size: CGSize(width: size.panelWidth, height: height),
-            outset: renderingOutset)
+            at: placementAnchor, size: CGSize(width: width, height: height),
+            outset: renderingOutset, horizontalOffset: pickerOffset)
         if panel.frame != frame {
             CATransaction.begin()
             CATransaction.setDisableActions(true)

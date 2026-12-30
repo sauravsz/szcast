@@ -47,6 +47,7 @@ struct PalettePlacementTests {
     static func main() {
         theDefaultPlacement()
         glassDrawingClearance()
+        autofillPlacement()
         restoringOnItsOwnDisplay()
         offsetsFollowTheirDisplay()
         restoringPartlyOffscreen()
@@ -59,6 +60,27 @@ struct PalettePlacementTests {
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
+    }
+
+    static func autofillPlacement() {
+        let size = CGSize(width: 552, height: 354)
+        for display in [laptop, external] {
+            for x in [display.minX - 300, display.midX - width / 2, display.maxX - 80] {
+                let origin = CGPoint(x: x, y: display.maxY - 120)
+                let offset = PalettePlacement.pickerOffset(
+                    from: origin, panelWidth: width, pickerWidth: size.width, in: display)
+                let frame = PalettePlacement.frame(at: origin, size: size, outset: 4, horizontalOffset: offset)
+                let content = frame.insetBy(dx: 4, dy: 4)
+                expect(display.contains(content), "Autofill controls stay on the selected display")
+                expect(content.maxY == origin.y, "Autofill preserves the search field's top edge")
+                if x == display.midX - width / 2 {
+                    expect(abs(content.midX - display.midX) <= 0.5, "Autofill shares the launcher center")
+                }
+                let moved = PalettePlacement.anchor(
+                    of: frame.offsetBy(dx: 21, dy: -9), outset: 4, horizontalOffset: offset)
+                expect(moved == CGPoint(x: x + 21, y: origin.y - 9), "Drag does not save a picker inset")
+            }
+        }
     }
 
     // MARK: - The untouched placement

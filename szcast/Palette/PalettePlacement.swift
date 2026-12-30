@@ -5,13 +5,23 @@ enum PalettePlacement {
     static let maxSnapEntrySpeedPointsPerSecond: CGFloat = 600
 
     /// The visible surface stays anchored while native glass draws outside its bounds.
-    static func frame(at anchor: CGPoint, size: CGSize, outset: CGFloat) -> CGRect {
-        CGRect(x: anchor.x, y: anchor.y - size.height, width: size.width, height: size.height)
+    static func frame(
+        at anchor: CGPoint, size: CGSize, outset: CGFloat, horizontalOffset: CGFloat = 0
+    ) -> CGRect {
+        CGRect(x: anchor.x + horizontalOffset, y: anchor.y - size.height, width: size.width, height: size.height)
             .insetBy(dx: -outset, dy: -outset)
     }
 
-    static func anchor(of frame: CGRect, outset: CGFloat) -> CGPoint {
-        CGPoint(x: frame.minX + outset, y: frame.maxY - outset)
+    static func anchor(of frame: CGRect, outset: CGFloat, horizontalOffset: CGFloat = 0) -> CGPoint {
+        CGPoint(x: frame.minX + outset - horizontalOffset, y: frame.maxY - outset)
+    }
+
+    // Drag and restoration always use the full palette's top-left corner.
+    static func pickerOffset(
+        from anchor: CGPoint, panelWidth: CGFloat, pickerWidth: CGFloat, in visibleFrame: CGRect
+    ) -> CGFloat {
+        let centered = anchor.x + ((panelWidth - pickerWidth) / 2).rounded()
+        return max(visibleFrame.minX, min(centered, visibleFrame.maxX - pickerWidth)) - anchor.x
     }
 
     /// The untouched placement: centred, top edge a fraction of the way down, growing downward.

@@ -20,6 +20,19 @@ final class AutofillCoordinator {
 
     init(core: AppCore) { self.core = core }
 
+    // Keep unlock, account details and editor surfaces at their normal size.
+    var compactProvider: AutofillProvider? {
+        guard let provider = provider(for: core.palette.mode), canOpenPicker(for: provider) else { return nil }
+        switch provider {
+        case .bitwarden:
+            let service = core.bitwardenService
+            return service.isUnlocked && service.isPickingLogin ? provider : nil
+        case .keesz:
+            let service = core.keeSZService
+            return service.isUnlocked && service.isPickingLogin ? provider : nil
+        }
+    }
+
     func openPicker() {
         guard operation == nil else { return }
         let provider = core.settings.autofillProvider
@@ -43,9 +56,8 @@ final class AutofillCoordinator {
               core.isAutofillProviderEnabled(provider),
               canOpenPicker(for: provider) else { return }
         let browser = AutofillBrowser(rawValue: target?.bundleIdentifier ?? "")
-        guard explicitPicker || (provider == core.settings.autofillProvider && browser != nil && core.palette.query.isEmpty) else {
-            return
-        }
+        let automatic = provider == core.settings.autofillProvider && browser != nil && core.palette.query.isEmpty
+        guard explicitPicker || automatic else { return }
         enforceAutoLock(for: provider)
         activeProvider = provider
         setPicker(.resolving, on: provider)
@@ -55,6 +67,7 @@ final class AutofillCoordinator {
             return
         }
         detection = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             let site = await AutofillTarget.suggestion(for: target)
             guard let self, !Task.isCancelled, activeProvider == provider,
                   core.isAutofillProviderEnabled(provider),
@@ -62,7 +75,9 @@ final class AutofillCoordinator {
                   core.paletteCoordinator.targetApp == target,
                   currentPicker(on: provider) == .resolving else { return }
             setPicker(site.map(AutofillPicker.matches) ?? .unavailable, on: provider)
-            core.palette.selection = 0
+            if provider != .bitwarden || !AutofillPicker.isSearching(core.palette.query) {
+                core.palette.selection = 0
+            }
         }
     }
 
@@ -187,6 +202,7 @@ final class AutofillCoordinator {
         expectedName: String,
         authorize: @escaping @MainActor () -> Login?
     ) {
+        let session = core.palette.focusToken
         let initialChangeCount = clipboard.changeCount
         let deadline = ContinuousClock.now + .seconds(45)
         operation = Task { [weak self] in
@@ -195,15 +211,17 @@ final class AutofillCoordinator {
             guard ContinuousClock.now < deadline,
                   core.isAutofillProviderEnabled(provider),
                   core.paletteCoordinator.isShowing(mode(for: provider)),
-                  core.paletteCoordinator.targetApp == app else { return }
+                  core.palette.focusToken == session, core.paletteCoordinator.targetApp == app else { return }
             core.paletteCoordinator.hidePalette()
             for _ in 0..<20 {
-                if NSWorkspace.shared.frontmostApplication == app { break }
-                if let active = NSWorkspace.shared.frontmostApplication, active != NSRunningApplication.current { break }
+                guard !core.paletteCoordinator.isVisible else { return }
+                let active = NSWorkspace.shared.frontmostApplication
+                if active == app || (active != nil && active != NSRunningApplication.current) { break }
                 do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
             }
-            guard !Task.isCancelled else { return }
-            guard ContinuousClock.now < deadline, core.isAutofillProviderEnabled(provider),
+            guard !Task.isCancelled, !core.paletteCoordinator.isVisible else { return }
+            guard ContinuousClock.now < deadline, NSWorkspace.shared.frontmostApplication == app,
+                  core.isAutofillProviderEnabled(provider),
                   let item = authorize(),
                   item.name == expectedName, target.fill(username: item.username, password: item.password) else {
                 core.showMessage(String(localized: "Autofill stopped. Check the form and try again."), tone: .danger)

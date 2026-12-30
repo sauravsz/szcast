@@ -51,8 +51,9 @@ final class BitwardenService {
         let finishingDetection = autofillPicker == .resolving && state != nil
         autofillPicker = state
         if !finishingDetection { resumedItem = nil }
-        selectedItem = nil
-        applyFilters()
+        let preserveSelection = finishingDetection && AutofillPicker.isSearching(searchQuery)
+        if !preserveSelection { selectedItem = nil }
+        applyFilters(preserveSelection: preserveSelection)
     }
     var folders: [BitwardenFolder] = []
     var collections: [BitwardenCollection] = []
@@ -1522,8 +1523,15 @@ final class BitwardenService {
         resetAutoLockTimer()
     }
 
-    private func applyFilters() {
+    private func applyFilters(preserveSelection: Bool = false) {
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let picker = autofillPicker, query.isEmpty {
+            // Detection has no rows yet. Once verified, sort only the site's matches.
+            var matches = picker.results(items, query: query) { matchesAutofill($0, at: $1) }
+            matches.sort(by: order.precedes)
+            publishResults(matches, preserveSelection: false)
+            return
+        }
         var list = items.filter { item in
             if autofillPicker != nil {
                 return item.type == .login && !item.isInTrash
@@ -1563,8 +1571,12 @@ final class BitwardenService {
         if let autofillPicker {
             list = autofillPicker.results(list, query: query) { matchesAutofill($0, at: $1) }
         }
+        publishResults(list, preserveSelection: autofillPicker == nil || preserveSelection)
+    }
+
+    private func publishResults(_ list: [BitwardenItem], preserveSelection: Bool) {
         filteredItems = list
-        if autofillPicker == nil, let sel = selectedItem, let match = list.first(where: { $0.id == sel.id }) {
+        if preserveSelection, let sel = selectedItem, let match = list.first(where: { $0.id == sel.id }) {
             selectedItem = match
         } else {
             selectedItem = list.first

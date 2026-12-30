@@ -77,11 +77,15 @@ enum AutofillPicker: Equatable, Sendable {
     ) -> [Item] {
         let searching = Self.isSearching(query)
         guard let destination else { return searching ? candidates : [] }
+        guard searching else { return candidates.filter { matchesSite($0, destination) } }
         var matches: [Item] = []
         var others: [Item] = []
         for item in candidates {
-            if matchesSite(item, destination) { matches.append(item) }
-            else if searching { others.append(item) }
+            if matchesSite(item, destination) {
+                matches.append(item)
+            } else {
+                others.append(item)
+            }
         }
         return matches + others
     }

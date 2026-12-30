@@ -17,23 +17,34 @@ struct AutofillTarget {
     static func suggestion(for app: NSRunningApplication) async -> AutofillDestination? {
         guard !app.isTerminated, app.processIdentifier != getpid(), let bundle = app.bundleIdentifier,
               AXIsProcessTrusted() else { return nil }
-        guard let browser = AutofillBrowser(rawValue: bundle) else {
-            return signed(app, team: nil) ? .application(bundle) : nil
-        }
-        guard signed(app, team: browser.team) else { return nil }
-        AccessibilityText.warmUp(app: app)
+        let browser = AutofillBrowser(rawValue: bundle)
+        let pid = app.processIdentifier
+        guard await verifySuggestion(pid: pid, bundle: bundle, team: browser?.team),
+              !Task.isCancelled, !app.isTerminated else { return nil }
+        guard browser != nil else { return .application(bundle) }
         for attempt in 0..<3 {
             if attempt > 0 {
                 do { try await Task.sleep(for: .milliseconds(120)) } catch { return nil }
             }
             guard !Task.isCancelled, !app.isTerminated else { return nil }
-            if let destination = await readPage(pid: app.processIdentifier) { return destination }
+            if let destination = await readPage(pid: pid, warmUp: attempt == 0) {
+                guard !Task.isCancelled, !app.isTerminated else { return nil }
+                return destination
+            }
         }
         return nil
     }
 
     @concurrent
-    private static func readPage(pid: pid_t) async -> AutofillDestination? {
+    private static func verifySuggestion(pid: pid_t, bundle: String, team: String?) async -> Bool {
+        !Task.isCancelled && signed(pid: pid, bundle: bundle, team: team)
+    }
+
+    @concurrent
+    private static func readPage(pid: pid_t, warmUp: Bool) async -> AutofillDestination? {
+        guard !Task.isCancelled else { return nil }
+        if warmUp { AccessibilityText.warmUp(pid: pid, timeout: 0.12) }
+        guard !Task.isCancelled else { return nil }
         let root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.12)
         guard let window = element(root, kAXFocusedWindowAttribute) else { return nil }
@@ -148,11 +159,15 @@ struct AutofillTarget {
     }
 
     private static func signed(_ app: NSRunningApplication, team: String?) -> Bool {
-        guard let bundle = app.bundleIdentifier,
-              bundle.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-".contains($0)) })
+        guard let bundle = app.bundleIdentifier else { return false }
+        return signed(pid: app.processIdentifier, bundle: bundle, team: team)
+    }
+
+    nonisolated private static func signed(pid: pid_t, bundle: String, team: String?) -> Bool {
+        guard bundle.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || ".-".contains($0)) })
         else { return false }
         var code: SecCode?
-        let attributes = [kSecGuestAttributePid as String: NSNumber(value: app.processIdentifier)] as CFDictionary
+        let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
         guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess,
               let code else { return false }
         var rule = "identifier \"" + bundle + "\" and anchor apple generic"

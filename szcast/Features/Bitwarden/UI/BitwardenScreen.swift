@@ -295,7 +295,11 @@ private struct BitwardenPaletteContainerView: View {
 
     var body: some View {
         ZStack {
-            BitwardenPalette.windowFill.ignoresSafeArea()
+            if service.isUnlocked && service.isPickingLogin && !service.isFormActive {
+                Theme.Colors.panelOpaqueBackground
+            } else {
+                BitwardenPalette.windowFill.ignoresSafeArea()
+            }
             contentView
             if service.pendingReprompt != nil {
                 BitwardenRepromptOverlay(service: service)
@@ -663,104 +667,189 @@ private struct BitwardenSplitVaultView: View {
 }
 
 private struct BitwardenSuggestionList: View {
-    @Bindable var service: BitwardenService
+    @Environment(\.metrics) private var metrics
+    let service: BitwardenService
     let picker: AutofillPicker
-    @Bindable var vm: PaletteState
+    let vm: PaletteState
     let showAll: () -> Void
 
+    private struct Cursor: Equatable {
+        let query: String
+        let picker: AutofillPicker
+        let id: String?
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "lock.shield")
-                    .foregroundStyle(BitwardenPalette.accentMutedText)
+        let searching = AutofillPicker.isSearching(service.searchQuery)
+        VStack(spacing: 0) {
+            HStack(spacing: metrics.spacing.sm) {
+                Image(systemName: picker.destination == nil ? "globe" : "lock.shield")
+                    .foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityHidden(true)
-                if case .matches(let destination) = picker {
+                if let destination = picker.destination {
                     Text(verbatim: destination.label)
-                        .font(.headline)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(destination.label)
                 } else {
-                    Text("Autofill Login").font(.headline)
+                    Text("Autofill Login")
                 }
-                Spacer()
-                if AutofillPicker.isSearching(service.searchQuery) {
-                    Text("All Logins").font(.subheadline).foregroundStyle(BitwardenPalette.textSecondary)
+                Spacer(minLength: metrics.spacing.sm)
+                if searching {
+                    Text("All Logins").foregroundStyle(Theme.Colors.textSecondary)
                 } else {
                     Button("Show All Logins", action: showAll)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Theme.Colors.accent)
+                        .focusable(false)
                 }
             }
-            Divider()
-            let searching = AutofillPicker.isSearching(service.searchQuery)
-            switch picker {
-            case .resolving where !searching:
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .unavailable where !searching:
-                ContentUnavailableView {
-                    Label("Couldn’t verify the active site", systemImage: "globe")
-                } description: {
-                    Text("Open an HTTPS login page and allow Accessibility access for szcast.")
-                }
-            default:
-                if service.filteredItems.isEmpty {
-                    ContentUnavailableView {
-                        Label("No matching logins", systemImage: "key")
-                    } description: {
-                        if !searching {
-                            Text("Type to search all logins.")
-                        } else {
-                            Text("Try a different search.")
-                        }
-                    }
+            .font(metrics.typography.bar)
+            .padding(.horizontal, metrics.spacing.md)
+            .frame(height: metrics.scaled(36))
+
+            Group {
+                if !searching && picker == .resolving {
+                    DetectionProgress()
+                } else if !searching && picker == .unavailable {
+                    notice(
+                        "globe", title: Text("Couldn’t verify the active site"),
+                        detail: Text("Open an HTTPS login page and allow Accessibility access for szcast."))
+                } else if service.filteredItems.isEmpty {
+                    notice(
+                        "key", title: Text("No matching logins"),
+                        detail: searching ? Text("Try a different search.") : Text("Type to search all logins."))
                 } else {
-                    matches
+                    matches(searching: searching)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .padding(16)
+        .foregroundStyle(Theme.Colors.textPrimary)
+        .padding(.horizontal, metrics.spacing.md)
     }
 
-    private var matches: some View {
-        ScrollViewReader { proxy in
+    private struct DetectionProgress: View {
+        @State private var delayed = false
+
+        var body: some View {
+            Color.clear.overlay {
+                if delayed { ProgressView().controlSize(.small).accessibilityLabel("Autofill Login") }
+            }
+            .task {
+                do { try await Task.sleep(for: .milliseconds(140)) } catch { return }
+                delayed = true
+            }
+        }
+    }
+
+    private func notice(_ icon: String, title: Text, detail: Text) -> some View {
+        VStack(spacing: metrics.spacing.sm) {
+            Image(systemName: icon).font(.title2).accessibilityHidden(true)
+            title.font(metrics.typography.rowTitle.weight(.medium))
+            detail.font(metrics.typography.rowTrailing).foregroundStyle(Theme.Colors.textSecondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, metrics.spacing.xl)
+    }
+
+    private func matches(searching: Bool) -> some View {
+        let items = service.filteredItems
+        let cursor = Cursor(query: service.searchQuery, picker: picker, id: service.selectedItem?.id)
+        return ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 4) {
-                    let items = service.filteredItems
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                LazyVStack(spacing: metrics.spacing.xxs) {
+                    ForEach(items.enumerated(), id: \.element.id) { index, item in
                         Button {
-                            guard service.searchQuery == vm.query else { return }
+                            guard cursor.query == vm.query, service.searchQuery == vm.query,
+                                  picker == service.autofillPicker else { return }
                             service.activateSuggestion(item)
                         } label: {
-                            BitwardenListRow(
-                                item: item, isSelected: service.selectedItem?.id == item.id,
-                                siteMatch: AutofillPicker.isSearching(service.searchQuery) && service.shouldFill(item),
+                            BitwardenSuggestionRow(
+                                item: item, selected: cursor.id == item.id,
+                                siteMatch: searching && service.shouldFill(item),
                                 slot: items.count > 1 ? FavoriteSlots.digit(at: index) : nil)
-                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .id(item.id)
+                        .focusable(false)
+                        .accessibilityAddTraits(cursor.id == item.id ? .isSelected : [])
                     }
                 }
             }
-            .onChange(of: service.searchQuery) { _, _ in
-                vm.selection = 0
-                if let first = service.filteredItems.first { proxy.scrollTo(first.id, anchor: .top) }
-            }
-            .onChange(of: service.selectedItem?.id) { _, id in
-                guard let id, let index = service.filteredItems.firstIndex(where: { $0.id == id }) else { return }
-                vm.selection = index
-                proxy.scrollTo(id)
+            .onChange(of: cursor, initial: true) { old, next in
+                guard let id = next.id else { return }
+                if !items.indices.contains(vm.selection) || items[vm.selection].id != id {
+                    guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+                    vm.selection = index
+                }
+                proxy.scrollTo(id, anchor: old.query == next.query ? nil : .top)
             }
         }
+    }
+}
+
+private struct BitwardenSuggestionRow: View {
+    @Environment(\.metrics) private var metrics
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovered = false
+    let item: BitwardenItem
+    let selected: Bool
+    let siteMatch: Bool
+    let slot: Character?
+
+    var body: some View {
+        HStack(spacing: metrics.spacing.md) {
+            Image(systemName: item.type.symbolName)
+                .foregroundStyle(selected ? Theme.Colors.accent : Theme.Colors.textSecondary)
+                .frame(width: metrics.size.rowIcon)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: metrics.spacing.xxs) {
+                HStack(spacing: metrics.spacing.xs) {
+                    Text(verbatim: item.name).font(metrics.typography.rowTitle.weight(.medium))
+                    if item.hasPasskey {
+                        Image(systemName: "person.badge.key").accessibilityLabel("Has a passkey")
+                            .help("Passkey stored in Bitwarden. Use Bitwarden to sign in.")
+                    }
+                    if item.favorite { Image(systemName: "star.fill").foregroundStyle(Theme.Colors.warning) }
+                    if item.reprompt { Image(systemName: "lock.shield") }
+                }
+                Text(verbatim: item.subtitle)
+                    .font(metrics.typography.rowTrailing)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+                    .truncationMode(.middle)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            if siteMatch {
+                Image(systemName: "checkmark.shield").foregroundStyle(Theme.Colors.accent)
+                    .accessibilityLabel("Autofill Login").help("Autofill Login")
+            }
+            if item.totpConfig != nil { Image(systemName: "clock.badge.checkmark") }
+            if let slot {
+                HStack(spacing: metrics.spacing.xxs) {
+                    KeyCapChip(text: "⌘", style: .outline)
+                    KeyCapChip(text: String(slot), style: .outline)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Command \(String(slot))")
+            }
+        }
+        .font(metrics.typography.bar)
+        .padding(.horizontal, metrics.spacing.md)
+        .frame(minHeight: metrics.scaled(50))
+        .background {
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
+                .fill(selected ? Theme.Colors.selection : hovered ? Theme.Colors.rowHover : Color.clear)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: hovered)
+        }
+        .contentShape(Rectangle())
+        .armedHover($hovered)
     }
 }
 
 private struct BitwardenListRow: View {
     let item: BitwardenItem
     let isSelected: Bool
-    var siteMatch = false
-    var slot: Character?
 
     var body: some View {
         HStack(spacing: 9) {
@@ -798,24 +887,10 @@ private struct BitwardenListRow: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if siteMatch {
-                Image(systemName: "checkmark.shield")
-                    .foregroundStyle(BitwardenPalette.accentMutedText)
-                    .accessibilityLabel("Autofill Login")
-                    .help("Autofill Login")
-            }
             if item.totpConfig != nil {
                 Image(systemName: "clock.badge.checkmark")
                     .font(.system(size: 10.5))
                     .foregroundStyle(BitwardenPalette.accentMutedText)
-            }
-            if let slot {
-                HStack(spacing: 2) {
-                    KeyCapChip(text: "⌘", style: .outline)
-                    KeyCapChip(text: String(slot), style: .outline)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Command \(String(slot))")
             }
         }
         .padding(.horizontal, 8)

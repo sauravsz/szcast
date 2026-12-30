@@ -101,7 +101,11 @@ enum AccessibilityText {
 
     /// Chromium builds its tree only once asked, so Chrome and Electron answer nothing until this.
     static func warmUp(app: NSRunningApplication) {
-        let application = AXUIElementCreateApplication(app.processIdentifier)
+        warmUp(pid: app.processIdentifier, timeout: timeout)
+    }
+
+    nonisolated static func warmUp(pid: pid_t, timeout: Float) {
+        let application = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(application, timeout)
         activateManualAccessibility(of: application)
     }

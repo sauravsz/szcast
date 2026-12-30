@@ -932,6 +932,11 @@ struct RootPaletteView: View {
             }
             .modifier(SearchFieldHiding(hidden: hidesSearchField, apply: applySearchFieldHiding))
             .onChange(of: presentation) { handlePresentationChange() }
+            .onChange(of: core.autofillCoordinator.compactProvider) {
+                guard vm.isVisible else { return }
+                vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
+                core.paletteCoordinator.syncPaletteSize()
+            }
     }
 
     private func handleQueryRewriteTokenChange() {
@@ -1590,6 +1595,9 @@ struct RootPaletteView: View {
         if vm.mode == .extensionCommand, let placeholder = extensionScreen.searchPlaceholder {
             return placeholder
         }
+        if core.autofillCoordinator.compactProvider != nil {
+            return String(localized: "Type to search all logins.")
+        }
         return vm.mode.placeholder
     }
 
@@ -1623,7 +1631,15 @@ struct RootPaletteView: View {
         HStack(spacing: metrics.spacing.xs) {
             HStack(spacing: 0) {
                 appMenuButton
-                UpdatePill()
+                if let provider = core.autofillCoordinator.compactProvider {
+                    Text(verbatim: provider.displayName)
+                        .font(metrics.typography.bar)
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .padding(.leading, metrics.spacing.sm)
+                        .lineLimit(1)
+                } else {
+                    UpdatePill()
+                }
             }
             .modifier(ExtensionToastSlot(extensions: extensions, showing: vm.mode == .extensionCommand))
             Spacer(minLength: 0)

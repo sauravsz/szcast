@@ -18,6 +18,12 @@ struct AutofillPolicyTest {
         precondition(results(.unavailable, "example") == candidates)
         precondition(results(.resolving, "example") == candidates)
         precondition(results(.unavailable, "").isEmpty && results(.resolving, "").isEmpty)
+        for state in [AutofillPicker.resolving, .unavailable] {
+            let hidden = state.results(candidates, query: "  ") { _, _ in
+                fatalError("An unresolved page must not scan login candidates")
+            }
+            precondition(hidden.isEmpty)
+        }
         precondition(!site.accepts(candidates[0], match: nil))
         precondition(picker.webOrigin == candidates[1])
         precondition(AutofillPicker.matches(.application("org.example.App")).webOrigin == nil)
