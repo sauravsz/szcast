@@ -330,6 +330,21 @@ enum DictationInsertionContext {
         return markers.contains { lower.contains($0) }
     }
 
+    /// Excludes terminals, multiplexers, screen sharing, and sensitive apps from post-paste AX reads.
+    static func supportsPostPasteRead(_ bundleID: String?) -> Bool {
+        guard !isTerminalEmulator(bundleID) else { return false }
+        let lower = bundleID?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        if lower.contains("tmux") || lower.contains("screensharing") {
+            return false
+        }
+        return !DictationVocabularyExtractor.isSensitiveApp(bundleID: bundleID, appName: nil)
+    }
+
+    static func focusedElement(in app: NSRunningApplication?) -> AXUIElement? {
+        guard let app, Permissions.isAccessibilityTrusted() else { return nil }
+        return AccessibilityText.focusedElement(in: app)
+    }
+
     /// Returns true when macOS Secure Event Input (password fields, sudo prompts, 1Password/Bitwarden prompts) is active.
     static var isSecureInputActive: Bool {
         IsSecureEventInputEnabled()

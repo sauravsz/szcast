@@ -1,31 +1,49 @@
 import AppKit
+@preconcurrency import ApplicationServices
 
 extension DictationCoordinator {
     func postPasteLearningTask(
         pastedText: String,
         baselineText: String,
         target: InjectionTarget?,
+        baselineElement: AXUIElement? = nil,
         settings: AppSettings,
-        isSecureInput: @escaping @MainActor () -> Bool
+        isSecureInput: @escaping @MainActor () -> Bool,
+        pollDelays: [Duration] = [.seconds(3), .seconds(5), .seconds(7), .seconds(10)]
     ) -> Task<Void, Never>? {
         let pastedClean = pastedText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !pastedClean.isEmpty, baselineText.count <= 8_000 else { return nil }
+        guard !pastedClean.isEmpty, baselineText.count <= 16_000 else { return nil }
         let appBundleID = target?.externalApp?.bundleIdentifier
         let appName = target?.externalApp?.localizedName
-        guard !DictationInsertionContext.isEventOnlyTarget(appBundleID),
+        guard DictationInsertionContext.supportsPostPasteRead(appBundleID),
               !DictationVocabularyExtractor.isSensitiveApp(bundleID: appBundleID, appName: appName)
         else { return nil }
         return Task { @MainActor [weak self] in
             let activeBaseline = baselineText
             var expectedSegment = pastedClean
+            // Require two matching polls so mid-typing partials are not committed.
+            var pendingEditedSegment: String?
+            let maxShrink = min(pastedClean.count, 32)
 
-            for delaySeconds in [3, 5] {
-                try? await Task.sleep(for: .seconds(delaySeconds))
+            for delay in pollDelays {
+                try? await Task.sleep(for: delay)
                 guard let self, !Task.isCancelled, !isSecureInput() else { return }
+                if let app = target?.externalApp {
+                    guard !app.isTerminated else { return }
+                    guard app.isActive else { continue }
+                    if let baselineElement {
+                        guard let currentElement = DictationInsertionContext.focusedElement(in: app),
+                              CFEqual(currentElement, baselineElement)
+                        else { return }
+                    }
+                }
                 guard let updatedText = DictationInsertionContext.readFieldText(in: target),
                       updatedText != activeBaseline,
-                      updatedText.count + 4 >= activeBaseline.count
-                else { continue }
+                      updatedText.count + maxShrink >= activeBaseline.count
+                else {
+                    pendingEditedSegment = nil
+                    continue
+                }
 
                 let editedSegment = Self.extractInsertedSegment(baseline: activeBaseline, updated: updatedText)
                 let expectedWords = expectedSegment.split(whereSeparator: \.isWhitespace).count
@@ -34,7 +52,16 @@ extension DictationCoordinator {
                       editedSegment != expectedSegment,
                       editedWords <= max(expectedWords * 2 + 2, expectedWords + 4),
                       editedSegment.count <= max(expectedSegment.count * 2 + 12, expectedSegment.count + 24)
-                else { continue }
+                else {
+                    pendingEditedSegment = nil
+                    continue
+                }
+
+                guard editedSegment == pendingEditedSegment else {
+                    pendingEditedSegment = editedSegment
+                    continue
+                }
+                pendingEditedSegment = nil
 
                 patternStore.ingestPostPasteEdit(
                     pasted: expectedSegment,

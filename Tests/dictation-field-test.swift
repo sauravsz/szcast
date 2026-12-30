@@ -34,6 +34,7 @@ struct DictationFieldTest {
         try await testDeepgramStreamingR12Matrix()
         try await testOutboundConsentAndTransportSpies()
         try await testCancelRescueDecouplingAndFileTranscriptionCancellation()
+        try await testPostPasteReadAndAddSelectedWordHardening()
         print("ALL PASSED")
     }
 
@@ -2339,6 +2340,300 @@ struct DictationFieldTest {
         }
     }
 
+    private static func testPostPasteReadAndAddSelectedWordHardening() async throws {
+        // 1. supportsPostPasteRead allows editors/chat apps and excludes terminals, tmux, screen sharing, sensitive apps.
+        for allowed in [
+            "com.microsoft.VSCode",
+            "md.obsidian",
+            "com.tinyspeck.slackmacgap",
+            "com.apple.dt.Xcode",
+            "com.apple.Notes",
+            nil
+        ] {
+            expect(
+                DictationInsertionContext.supportsPostPasteRead(allowed),
+                "supportsPostPasteRead allows \(allowed ?? "nil")"
+            )
+        }
+        for blocked in [
+            "com.googlecode.iterm2",
+            "com.apple.Terminal",
+            "com.mitchellh.ghostty",
+            "dev.warp.Warp-Stable",
+            "org.alacritty",
+            "co.zeit.hyper",
+            "net.kovidgoyal.kitty",
+            "com.github.wez.wezterm",
+            "org.tmux.session",
+            "com.apple.ScreenSharing",
+            "com.1password.1password",
+            "com.apple.Passwords",
+            "com.bitwarden.desktop"
+        ] {
+            expect(
+                !DictationInsertionContext.supportsPostPasteRead(blocked),
+                "supportsPostPasteRead rejects \(blocked)"
+            )
+        }
+
+        // 2. validateSelectedWord rejects empty, multiline, overlong, and secret values.
+        expect(
+            DictationCoordinator.validateSelectedWord(nil) == .failure(.empty)
+                && DictationCoordinator.validateSelectedWord("") == .failure(.empty)
+                && DictationCoordinator.validateSelectedWord("   \n\t  ") == .failure(.empty),
+            "validateSelectedWord rejects nil and whitespace-only input"
+        )
+        expect(
+            DictationCoordinator.validateSelectedWord("hello\nworld") == .failure(.multiline)
+                && DictationCoordinator.validateSelectedWord("hello\rworld") == .failure(.multiline)
+                && DictationCoordinator.validateSelectedWord("hello\r\nworld") == .failure(.multiline),
+            "validateSelectedWord rejects multiline selections"
+        )
+        expect(
+            DictationCoordinator.validateSelectedWord("  hello\n") == .success("hello"),
+            "validateSelectedWord trims trailing newline on single-word selection"
+        )
+        expect(
+            DictationCoordinator.validateSelectedWord(String(repeating: "a", count: 81)) == .failure(.tooLong)
+                && DictationCoordinator.validateSelectedWord(String(repeating: "a", count: 80))
+                    == .success(String(repeating: "a", count: 80)),
+            "validateSelectedWord enforces 80-character limit"
+        )
+        expect(
+            DictationCoordinator.validateSelectedWord("one two three four five six")
+                == .success("one two three four five six")
+                && DictationCoordinator.validateSelectedWord("one two three four five six seven")
+                    == .failure(.tooLong),
+            "validateSelectedWord enforces 6-word limit"
+        )
+        expect(
+            DictationCoordinator.validateSelectedWord("sk-1234567890abcdef") == .failure(.secretValue)
+                && DictationCoordinator.validateSelectedWord("key ghp_1234567890abcdef") == .failure(.secretValue)
+                && DictationCoordinator.validateSelectedWord("550e8400-e29b-41d4-a716-446655440000")
+                    == .failure(.secretValue),
+            "validateSelectedWord rejects secret tokens and UUIDs"
+        )
+        expect(
+            DictationCoordinator.validateSelectedWord("Antigravity") == .success("Antigravity")
+                && DictationCoordinator.validateSelectedWord("Swift Concurrency") == .success("Swift Concurrency"),
+            "validateSelectedWord accepts valid words and short phrases"
+        )
+
+        // 3. Coordinator addSelectedWordToDictionary guards: disabled, secure input, sensitive app, AX-first, fallback, re-entrancy.
+        let blockedMessage = String(localized: "Cannot add text from a protected field or app")
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            let peekCount = Mutex(0)
+            final class PeekBox: @unchecked Sendable {
+                var handler: @MainActor (NSRunningApplication?) async -> String? = { _ in "ShouldNotRead" }
+            }
+            let peekBox = PeekBox()
+            fixture.peekSelectionOverride = { app in
+                peekCount.withLock { $0 += 1 }
+                return await peekBox.handler(app)
+            }
+
+            // Disabled dictation exits without touching clipboard or showing a message.
+            fixture.settings.dictationEnabled = false
+            fixture.targetOverride = { .external(NSRunningApplication.current) }
+            fixture.coordinator.addSelectedWordToDictionary()
+            try await Task.sleep(for: .milliseconds(20))
+            expect(
+                fixture.messages.isEmpty && fixture.isolatedDictionaryStore.words.isEmpty
+                    && peekCount.withLock { $0 } == 0,
+                "addSelectedWordToDictionary exits early when dictation is disabled"
+            )
+
+            // Secure input blocks before AX or clipboard access.
+            fixture.settings.dictationEnabled = true
+            fixture.isSecureInput = true
+            fixture.coordinator.addSelectedWordToDictionary()
+            expect(
+                fixture.messages.last == blockedMessage && peekCount.withLock { $0 } == 0
+                    && fixture.isolatedDictionaryStore.words.isEmpty,
+                "addSelectedWordToDictionary blocks during secure input without clipboard access"
+            )
+
+            // Sensitive app blocks before AX or clipboard access.
+            fixture.isSecureInput = false
+            let sensitiveApp = StubRunningApplication(
+                bundleID: "com.1password.1password",
+                name: "1Password"
+            )
+            fixture.targetOverride = { .external(sensitiveApp) }
+            fixture.coordinator.addSelectedWordToDictionary()
+            expect(
+                fixture.messages.filter { $0 == blockedMessage }.count == 2
+                    && peekCount.withLock { $0 } == 0
+                    && fixture.isolatedDictionaryStore.words.isEmpty,
+                "addSelectedWordToDictionary blocks sensitive apps without clipboard access"
+            )
+
+            // AX-first adds valid word from ownEditor without invoking clipboard fallback.
+            let editor = ComposerTextView()
+            editor.string = "Use SzcastTerm here"
+            let termRange = (editor.string as NSString).range(of: "SzcastTerm")
+            editor.setSelectedRange(termRange)
+            fixture.targetOverride = { .ownEditor(editor) }
+            fixture.coordinator.addSelectedWordToDictionary()
+            expect(
+                fixture.isolatedDictionaryStore.words.contains { $0.canonical == "SzcastTerm" }
+                    && peekCount.withLock { $0 } == 0
+                    && fixture.messages.last == String(localized: "Added \"SzcastTerm\" to Dictionary"),
+                "addSelectedWordToDictionary uses AX selection without touching clipboard"
+            )
+
+            // AX-first rejects multiline selection without falling back to clipboard.
+            editor.string = "first line\nsecond line"
+            editor.setSelectedRange(NSRange(location: 0, length: editor.string.count))
+            fixture.coordinator.addSelectedWordToDictionary()
+            expect(
+                fixture.messages.last == String(localized: "Select a single line to add to Dictionary")
+                    && peekCount.withLock { $0 } == 0,
+                "addSelectedWordToDictionary rejects multiline AX selection without clipboard fallback"
+            )
+
+            // Clipboard fallback adds valid word, blocks re-entrancy, and rejects secrets.
+            let previousTrust = Permissions.accessibilityTrusted
+            Permissions.accessibilityTrusted = false
+            defer { Permissions.accessibilityTrusted = previousTrust }
+            let pendingPeek = Mutex<CheckedContinuation<String?, Never>?>(nil)
+            let peekEntered = Mutex(false)
+            fixture.targetOverride = { .external(NSRunningApplication.current) }
+            peekBox.handler = { _ in
+                await withCheckedContinuation { cont in
+                    pendingPeek.withLock { $0 = cont }
+                    peekEntered.withLock { $0 = true }
+                }
+            }
+            fixture.coordinator.addSelectedWordToDictionary()
+            try await wait { peekEntered.withLock { $0 } }
+            fixture.coordinator.addSelectedWordToDictionary()
+            expect(
+                peekCount.withLock { $0 } == 1,
+                "addSelectedWordToDictionary ignores re-entrant calls while peek is in flight"
+            )
+            pendingPeek.withLock { let c = $0; $0 = nil; return c }?.resume(returning: "FallbackTerm")
+            try await wait {
+                fixture.isolatedDictionaryStore.words.contains { $0.canonical == "FallbackTerm" }
+            }
+            expect(
+                fixture.messages.last == String(localized: "Added \"FallbackTerm\" to Dictionary"),
+                "addSelectedWordToDictionary adds word returned by clipboard fallback"
+            )
+
+            // Clipboard fallback rejects secrets and re-checks secure input after await.
+            peekBox.handler = { _ in "sk-1234567890abcdef" }
+            fixture.coordinator.addSelectedWordToDictionary()
+            try await wait {
+                fixture.messages.last == String(localized: "Selected text looks like a secret and was not added")
+            }
+            expect(
+                !fixture.isolatedDictionaryStore.words.contains { $0.canonical.hasPrefix("sk-") },
+                "addSelectedWordToDictionary rejects secret values from clipboard fallback"
+            )
+
+            let secureGate = Mutex<CheckedContinuation<String?, Never>?>(nil)
+            let secureEntered = Mutex(false)
+            peekBox.handler = { _ in
+                await withCheckedContinuation { cont in
+                    secureGate.withLock { $0 = cont }
+                    secureEntered.withLock { $0 = true }
+                }
+            }
+            fixture.coordinator.addSelectedWordToDictionary()
+            try await wait { secureEntered.withLock { $0 } }
+            fixture.isSecureInput = true
+            secureGate.withLock { let c = $0; $0 = nil; return c }?.resume(returning: "PostSecureWord")
+            try await wait { fixture.messages.last == blockedMessage }
+            expect(
+                !fixture.isolatedDictionaryStore.words.contains { $0.canonical == "PostSecureWord" },
+                "addSelectedWordToDictionary re-checks secure input after clipboard fallback"
+            )
+        }
+
+        // 4. postPasteLearningTask honors 16,000-char limit, requires two matching polls to settle, and allows shortening edits.
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            let editor = ComposerTextView()
+            let tooLongTask = fixture.coordinator.postPasteLearningTask(
+                pastedText: "hello",
+                baselineText: String(repeating: "x", count: 16_001),
+                target: .ownEditor(editor),
+                settings: fixture.settings,
+                isSecureInput: { false }
+            )
+            expect(tooLongTask == nil, "postPasteLearningTask skips baselines over 16,000 chars")
+
+            let okLengthTask = fixture.coordinator.postPasteLearningTask(
+                pastedText: "hello",
+                baselineText: String(repeating: "x", count: 12_000),
+                target: .ownEditor(editor),
+                settings: fixture.settings,
+                isSecureInput: { false }
+            )
+            expect(okLengthTask != nil, "postPasteLearningTask accepts baselines up to 16,000 chars")
+            okLengthTask?.cancel()
+
+            // Settle guard ignores a single-poll mid-typing partial and commits once stable across two polls.
+            fixture.isolatedDictionaryStore.selfLearningEnabled = true
+            editor.string = "Prefix sentence here anti gravity"
+            let settleTask = fixture.coordinator.postPasteLearningTask(
+                pastedText: "anti gravity",
+                baselineText: "Prefix sentence here",
+                target: .ownEditor(editor),
+                settings: fixture.settings,
+                isSecureInput: { false },
+                pollDelays: [.milliseconds(20), .milliseconds(30), .milliseconds(30), .milliseconds(30)]
+            )
+            editor.string = "Prefix sentence here Anti"
+            try await Task.sleep(for: .milliseconds(35))
+            editor.string = "Prefix sentence here Antigravity"
+            await settleTask?.value
+            expect(
+                fixture.isolatedDictionaryStore.words.contains { $0.canonical == "Antigravity" }
+                    && !fixture.isolatedDictionaryStore.words.contains { $0.canonical == "Anti" },
+                "postPasteLearningTask waits for two matching polls and skips mid-typing partials"
+            )
+
+            // Shortening edit relaxes baseline shrink guard up to min(pastedClean.count, 32).
+            let shrinkEditor = ComposerTextView()
+            let shrinkBaseline = "Intro words placeholder"
+            shrinkEditor.string = "Intro SzcastTool"
+            let shrinkTask = fixture.coordinator.postPasteLearningTask(
+                pastedText: "szcast tool",
+                baselineText: shrinkBaseline,
+                target: .ownEditor(shrinkEditor),
+                settings: fixture.settings,
+                isSecureInput: { false },
+                pollDelays: [.milliseconds(20), .milliseconds(20)]
+            )
+            await shrinkTask?.value
+            expect(
+                fixture.isolatedDictionaryStore.words.contains { $0.canonical == "SzcastTool" },
+                "postPasteLearningTask allows shortening edits beyond 4 chars within pasted length"
+            )
+        }
+    }
+
+    private final class StubRunningApplication: NSRunningApplication, @unchecked Sendable {
+        private let stubBundleID: String?
+        private let stubName: String?
+
+        init(bundleID: String?, name: String?) {
+            self.stubBundleID = bundleID
+            self.stubName = name
+            super.init()
+        }
+
+        override var bundleIdentifier: String? { stubBundleID }
+        override var localizedName: String? { stubName }
+        override var isActive: Bool { true }
+        override var isTerminated: Bool { false }
+    }
+
     nonisolated private static func XCTUnwrapLike<T>(_ value: T?) throws -> T {
         guard let value else { throw CocoaError(.coderInvalidValue) }
         return value
@@ -2400,6 +2695,7 @@ struct DictationFieldTest {
         var groqPolishOverride: GroqPolishService?
         var deepgramStreamFactory: (@MainActor () -> DeepgramStreamingSession)?
         var ollamaTransportOverride: TranscriptAIService.HTTPTransport?
+        var peekSelectionOverride: (@MainActor (NSRunningApplication?) async -> String?)?
         var messages: [String] = []
         private let isolatedSuiteName = "com.sauravsz.szcast.fieldtest.\(UUID().uuidString)"
         let isolatedDir = FileManager.default.temporaryDirectory
@@ -2472,6 +2768,7 @@ struct DictationFieldTest {
                 groqPolish: groqPolishOverride,
                 deepgramStreamFactory: deepgramStreamFactory,
                 ollamaTransport: ollamaTransportOverride,
+                peekSelection: peekSelectionOverride,
                 allowsModelDiscovery: false),
             confirmEnable: { false },
             showMessage: { [weak self] message, _ in self?.messages.append(message) })

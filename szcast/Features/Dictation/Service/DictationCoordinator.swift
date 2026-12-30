@@ -74,6 +74,7 @@ final class DictationCoordinator {
         var groqPolish: GroqPolishService?
         var deepgramStreamFactory: (@MainActor () -> DeepgramStreamingSession)?
         var ollamaTransport: TranscriptAIService.HTTPTransport?
+        var peekSelection: (@MainActor (NSRunningApplication?) async -> String?)?
         var allowsModelDiscovery = true
     }
 
@@ -162,6 +163,7 @@ final class DictationCoordinator {
     @ObservationIgnored private var fileTranscriptionTask: Task<Void, Never>?
     @ObservationIgnored private var fileTranscriptionToken: UUID?
     @ObservationIgnored private var isTerminating = false
+    @ObservationIgnored private var isAddingSelectedWord = false
     @ObservationIgnored private var cueTask: Task<Void, Never>?
     @ObservationIgnored private var releaseGraceTask: Task<Void, Never>?
     @ObservationIgnored private var autoLearnTask: Task<Void, Never>?
@@ -1636,19 +1638,30 @@ final class DictationCoordinator {
                             }
                             panel.showSuccessAndClose()
                             if let axBaseline {
+                                let baselineElement = target?.ownEditor == nil
+                                    ? DictationInsertionContext.focusedElement(in: app)
+                                    : nil
                                 scheduleAutoLearnCheck(
                                     pastedText: text,
                                     baselineText: axBaseline,
-                                    target: target
+                                    target: target,
+                                    baselineElement: baselineElement
                                 )
                             }
                             reset(cancelTranscription: false, keepPanel: true)
                         case .notWritten:
                             lastDeliveryWasDirectAX = false
                             let restoreClipboard = !(destination.copies || settings.dictationAutoCopyToClipboard)
-                            let shouldReadBaseline = !DictationInsertionContext.isEventOnlyTarget(app?.bundleIdentifier)
+                            let shouldReadBaseline = DictationInsertionContext.supportsPostPasteRead(app?.bundleIdentifier)
+                                && !DictationVocabularyExtractor.isSensitiveApp(
+                                    bundleID: app?.bundleIdentifier,
+                                    appName: app?.localizedName
+                                )
                             let baselineFieldText = shouldReadBaseline
                                 ? DictationInsertionContext.readFieldText(in: target)
+                                : nil
+                            let baselineElement = (baselineFieldText != nil && target?.ownEditor == nil)
+                                ? DictationInsertionContext.focusedElement(in: app)
                                 : nil
 
                             Self.logStage("paste preparation", since: deliveryStart)
@@ -1673,7 +1686,8 @@ final class DictationCoordinator {
                                         scheduleAutoLearnCheck(
                                             pastedText: text,
                                             baselineText: baselineFieldText,
-                                            target: target
+                                            target: target,
+                                            baselineElement: baselineElement
                                         )
                                     }
                                     reset(cancelTranscription: false, keepPanel: true)
@@ -2064,12 +2078,17 @@ final class DictationCoordinator {
     private func scheduleAutoLearnCheck(
         pastedText: String,
         baselineText: String,
-        target: InjectionTarget?
+        target: InjectionTarget?,
+        baselineElement: AXUIElement? = nil
     ) {
         autoLearnTask?.cancel()
         autoLearnTask = postPasteLearningTask(
-            pastedText: pastedText, baselineText: baselineText, target: target,
-            settings: settings, isSecureInput: environment.isSecureInput
+            pastedText: pastedText,
+            baselineText: baselineText,
+            target: target,
+            baselineElement: baselineElement,
+            settings: settings,
+            isSecureInput: environment.isSecureInput
         )
     }
 
@@ -2704,22 +2723,108 @@ final class DictationCoordinator {
         showMessage(String(localized: "Copied last dictation to clipboard"), .success)
     }
 
-    func addSelectedWordToDictionary() {
-        let pb = NSPasteboard.general
-        let initialChangeCount = pb.changeCount
-        Paster.postCommandC()
+    enum SelectedDictionaryWordRejection: Error, Equatable {
+        case empty
+        case multiline
+        case tooLong
+        case secretValue
 
+        var message: String {
+            switch self {
+            case .empty:
+                return String(localized: "Select a word to add to Dictionary")
+            case .multiline:
+                return String(localized: "Select a single line to add to Dictionary")
+            case .tooLong:
+                return String(localized: "Selected text is too long to add to Dictionary")
+            case .secretValue:
+                return String(localized: "Selected text looks like a secret and was not added")
+            }
+        }
+    }
+
+    static func validateSelectedWord(_ raw: String?) -> Result<String, SelectedDictionaryWordRejection> {
+        guard let raw else { return .failure(.empty) }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure(.empty) }
+        if trimmed.contains(where: \.isNewline)
+            || trimmed.unicodeScalars.contains(where: { $0 == "\r" || $0 == "\n" })
+        {
+            return .failure(.multiline)
+        }
+        let cleaned = DictationInsertionContext
+            .stripControlCharacters(trimmed, preserveNewlinesAndTabs: false)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return .failure(.empty) }
+        let tokens = cleaned.split(whereSeparator: \.isWhitespace)
+        if cleaned.count > 80 || tokens.count > 6 {
+            return .failure(.tooLong)
+        }
+        if DictationVocabularyExtractor.looksLikeSecretValue(cleaned)
+            || tokens.contains(where: { DictationVocabularyExtractor.looksLikeSecretValue(String($0)) })
+        {
+            return .failure(.secretValue)
+        }
+        return .success(cleaned)
+    }
+
+    func addSelectedWordToDictionary() {
+        guard settings.dictationEnabled, !isAddingSelectedWord else { return }
+        let activeTarget = environment.target()
+        let app = activeTarget?.ownEditor != nil ? nil : (activeTarget?.externalApp ?? environment.foreground())
+        let effectiveTarget = activeTarget ?? app.map(InjectionTarget.external)
+        if environment.isSecureInput()
+            || DictationVocabularyExtractor.isSensitiveApp(
+                bundleID: app?.bundleIdentifier,
+                appName: app?.localizedName
+            )
+            || isFocusedFieldSecure(in: effectiveTarget)
+        {
+            showMessage(String(localized: "Cannot add text from a protected field or app"), .neutral)
+            return
+        }
+
+        if let axSelection = DictationInsertionContext.readSelectedText(in: effectiveTarget) {
+            commitSelectedDictionaryWord(axSelection)
+            return
+        }
+
+        guard let app else {
+            showMessage(SelectedDictionaryWordRejection.empty.message, .neutral)
+            return
+        }
+        isAddingSelectedWord = true
         Task { @MainActor [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
             guard let self else { return }
-            guard pb.changeCount != initialChangeCount,
-                  let word = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !word.isEmpty else {
-                self.showMessage(String(localized: "Select a word to add to Dictionary"), .neutral)
+            defer { self.isAddingSelectedWord = false }
+            let copied: String?
+            if let peek = self.environment.peekSelection {
+                copied = await peek(app)
+            } else {
+                copied = await self.injector.peekSelectionWithoutActivating(from: app)
+            }
+            guard self.settings.dictationEnabled else { return }
+            if self.environment.isSecureInput()
+                || DictationVocabularyExtractor.isSensitiveApp(
+                    bundleID: app.bundleIdentifier,
+                    appName: app.localizedName
+                )
+                || self.isFocusedFieldSecure(in: .external(app))
+            {
+                self.showMessage(String(localized: "Cannot add text from a protected field or app"), .neutral)
                 return
             }
-            self.dictionaryStore.addWord(canonical: word)
-            self.showMessage(String(localized: "Added \"\(word)\" to Dictionary"), .success)
+            self.commitSelectedDictionaryWord(copied)
+        }
+    }
+
+    private func commitSelectedDictionaryWord(_ raw: String?) {
+        switch Self.validateSelectedWord(raw) {
+        case .success(let word):
+            dictionaryStore.addWord(canonical: word)
+            showMessage(String(localized: "Added \"\(word)\" to Dictionary"), .success)
+        case .failure(let reason):
+            showMessage(reason.message, .neutral)
         }
     }
 
