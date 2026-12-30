@@ -2715,6 +2715,42 @@ struct DictationTest {
             writablePattern.hasDirtyState,
             "PatternStore keeps hasDirtyState true when prepareForTermination write fails"
         )
+
+        let ggufDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-gguf-test-\(UUID().uuidString)")
+        try? fm.createDirectory(at: ggufDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: ggufDir) }
+        let garbage = ggufDir.appendingPathComponent("garbage.gguf")
+        try? Data(repeating: 0x41, count: 16).write(to: garbage)
+        var rejectedGarbage = false
+        do {
+            try DictationS1Downloader.verifyGGUFFile(at: garbage, minBytes: 4)
+        } catch {
+            rejectedGarbage = true
+        }
+        assertTrue(rejectedGarbage, "verifyGGUFFile rejects non-GGUF payload")
+
+        let goodHeader = ggufDir.appendingPathComponent("valid.gguf")
+        try? (Data("GGUF".utf8) + Data(repeating: 0, count: 12)).write(to: goodHeader)
+        var rejectedHash = false
+        do {
+            try DictationS1Downloader.verifyGGUFFile(
+                at: goodHeader, minBytes: 4, expectedSHA256: String(repeating: "0", count: 64))
+        } catch {
+            rejectedHash = true
+        }
+        assertTrue(rejectedHash, "verifyGGUFFile rejects mismatched SHA-256")
+        try? DictationS1Downloader.verifyGGUFFile(at: goodHeader, minBytes: 4)
+        let dest = ggufDir.appendingPathComponent("installed.gguf")
+        let oldContent = Data("GGUF".utf8) + Data("existing-model".utf8)
+        try? oldContent.write(to: dest)
+        var keptExisting = false
+        do {
+            try DictationS1Downloader.installAtomically(from: garbage, to: dest)
+        } catch {
+            keptExisting = ((try? Data(contentsOf: dest)) == oldContent)
+        }
+        assertTrue(keptExisting, "installAtomically keeps existing model when verification fails")
     }
 
     private static func assertTrue(_ condition: @autoclosure () -> Bool, _ message: String) {

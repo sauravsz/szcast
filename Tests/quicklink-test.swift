@@ -435,6 +435,15 @@ struct QuicklinkTests {
         reopened.load()
         expect(names(reopened) == ["Kept"], "a failed import leaves the library on disk untouched")
 
+        let invalid = Quicklink(name: "Bad Link", link: "not a valid destination")
+        let rejected = store.replace(with: [link("Good New"), invalid])
+        expect(rejected == 0, "a replace containing an unresolvable link aborts before deleting")
+        expect(names(store) == ["Kept"], "a rejected replace preserves existing quicklinks in memory")
+        expect(published == 0, "a rejected replace publishes nothing")
+        let reopenedAfterInvalid = QuicklinkStore(directory: dir)
+        reopenedAfterInvalid.load()
+        expect(names(reopenedAfterInvalid) == ["Kept"], "a rejected replace preserves existing quicklinks on disk")
+
         let replaced = store.replace(with: [link("One"), link("Two"), link("one")])
         expect(replaced == 2, "a clean import replaces the library, skipping a duplicate name")
         expect(names(store) == ["One", "Two"], "the replaced library holds only the import")
@@ -444,6 +453,18 @@ struct QuicklinkTests {
         expect(appended.map(\.name) == ["Three"], "an append skips a name already taken")
         expect(names(store) == ["One", "Three", "Two"], "an append keeps the library and sorts it")
         expect(published == 2, "a whole append publishes once")
+
+        let futureDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("quicklink-future-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: futureDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: futureDir) }
+        let futureDB = futureDir.appendingPathComponent("quicklinks.sqlite3")
+        sqlite(futureDB, "PRAGMA user_version = 999;")
+        let downgraded = QuicklinkStore(directory: futureDir)
+        downgraded.load()
+        expect(!downgraded.isAvailable, "a future schema version refuses writes read-only")
+        expect(downgraded.replace(with: [link("Overwrite")]) == 0, "downgraded store refuses replace")
+        expect(sqlite(futureDB, "PRAGMA user_version;") == ["999"], "downgraded store leaves user_version untouched")
     }
 
     // MARK: - Archive

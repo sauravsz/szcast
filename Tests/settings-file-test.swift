@@ -417,6 +417,19 @@ struct SettingsFileTest {
         check("clampedDouble parses string", StoredDefaults.clampedDouble(forKey: "strNum", in: defaults, range: 0.25...60, fallback: 1.0) == 12.5)
         check("clampedInt clamps Int.max", StoredDefaults.clampedInt(forKey: "intMax", in: defaults, range: 0...64, fallback: 0) == 64)
         check("clampedInt clamps negative", StoredDefaults.clampedInt(forKey: "neg", in: defaults, range: 0...64, fallback: 0) == 0)
+
+        let dir = scratchFolder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let corruptURL = dir.appending(path: "settings.json")
+        try? write("{ broken json", to: corruptURL)
+        let fixture = Fixture()
+        let repo = SettingsFileRepository(fileURL: corruptURL, bindings: bindings(fixture))
+        repo.start(importing: true)
+        fixture.seconds = 99
+        repo.flush()
+        check("malformed settings.json is never overwritten", contents(of: corruptURL) == "{ broken json")
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        check("malformed settings.json is quarantined", files.contains { $0.hasPrefix("settings.json.corrupt-") })
     }
 
     private static func scratchFolder() -> URL {

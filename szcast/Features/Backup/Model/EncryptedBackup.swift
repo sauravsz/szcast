@@ -6,6 +6,25 @@ struct EncryptedBackup: Codable, Sendable, Equatable {
     let created: Date
     let configuration: Data
     let snippets: [String]
+    /// Optional relative paths & folder metadata (added compatibly; absent in older archives).
+    let snippetPaths: [String]?
+    let snippetFolderMetadata: [String: Data]?
+
+    init(
+        version: String,
+        created: Date,
+        configuration: Data,
+        snippets: [String],
+        snippetPaths: [String]? = nil,
+        snippetFolderMetadata: [String: Data]? = nil
+    ) {
+        self.version = version
+        self.created = created
+        self.configuration = configuration
+        self.snippets = snippets
+        self.snippetPaths = snippetPaths
+        self.snippetFolderMetadata = snippetFolderMetadata
+    }
 
     enum Failure: LocalizedError {
         case invalid, tooLarge, unavailable, incomplete

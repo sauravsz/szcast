@@ -7,7 +7,7 @@ final class ChatPromptStore {
     private(set) var prompts: [ChatPrompt] = []
 
     private let fileURL: URL
-    private let isAvailable: Bool
+    private var isAvailable: Bool
 
     private static let folder = "szcast"
     private static let fileName = "chat-prompts.json"
@@ -37,9 +37,19 @@ final class ChatPromptStore {
             prompts = ChatPrompt.starterPrompts.sorted(by: ChatPrompt.precedes)
             return
         }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            prompts = ChatPrompt.starterPrompts.sorted(by: ChatPrompt.precedes)
+            return
+        }
         guard let data = try? Data(contentsOf: fileURL),
               let saved = try? JSONDecoder().decode([ChatPrompt].self, from: data)
         else {
+            let backup = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("\(fileURL.lastPathComponent).corrupt-\(Int(Date().timeIntervalSince1970))")
+            if !FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.copyItem(at: fileURL, to: backup)
+            }
+            isAvailable = false
             prompts = ChatPrompt.starterPrompts.sorted(by: ChatPrompt.precedes)
             return
         }

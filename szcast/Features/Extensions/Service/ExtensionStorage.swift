@@ -89,6 +89,7 @@ final class ExtensionStorage {
 
     private let directory: URL
     private var stores: [String: Store] = [:]
+    private var quarantined: Set<String> = []
     /// Writes are coalesced, so a busy `Cache` doesn't hit the disk per key.
     private var dirty: Set<String> = []
     private var flushTask: Task<Void, Never>?
@@ -284,17 +285,38 @@ final class ExtensionStorage {
 
     private func store(for name: String) -> Store {
         if let existing = stores[name] { return existing }
-        let loaded =
-            (try? Data(contentsOf: fileURL(for: name)))
-            .flatMap { try? JSONDecoder().decode(Store.self, from: $0) } ?? Store()
+        let url = fileURL(for: name)
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            let fresh = Store()
+            stores[name] = fresh
+            return fresh
+        }
+        guard let data = try? Data(contentsOf: url),
+              let loaded = try? JSONDecoder().decode(Store.self, from: data)
+        else {
+            Self.quarantineCorruptFile(at: url)
+            quarantined.insert(name)
+            let empty = Store()
+            stores[name] = empty
+            return empty
+        }
         stores[name] = loaded
         return loaded
+    }
+
+    private static func quarantineCorruptFile(at url: URL) {
+        let backup = url.deletingLastPathComponent()
+            .appendingPathComponent("\(url.lastPathComponent).corrupt-\(Int(Date().timeIntervalSince1970))")
+        if !FileManager.default.fileExists(atPath: backup.path) {
+            try? FileManager.default.copyItem(at: url, to: backup)
+        }
     }
 
     private func mutate(_ name: String, _ body: (inout Store) -> Void) {
         var current = store(for: name)
         body(&current)
         stores[name] = current
+        guard !quarantined.contains(name) else { return }
         dirty.insert(name)
         scheduleFlush()
     }
@@ -312,7 +334,7 @@ final class ExtensionStorage {
         flushTask = nil
         let pending = dirty
         dirty.removeAll()
-        for name in pending {
+        for name in pending where !quarantined.contains(name) {
             guard let store = stores[name], let data = try? JSONEncoder().encode(store) else { continue }
             let url = fileURL(for: name)
             try? data.write(to: url, options: .atomic)

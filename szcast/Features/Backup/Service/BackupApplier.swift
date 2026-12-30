@@ -160,13 +160,30 @@ enum BackupApplier {
         var incoming: [Snippet] = []
         for document in documents {
             do {
-                let parsed = try SnippetMarkdownSerializer.parse(
+                var parsed = try SnippetMarkdownSerializer.parse(
                     content: document.contents,
                     fileURL: bundle.snippetsDirectory.appendingPathComponent(document.name))
+                let folderDir = (document.name as NSString).deletingLastPathComponent
+                if !folderDir.isEmpty, folderDir != "." {
+                    parsed.folder = SnippetFolderPath.validated(folderDir) ?? parsed.folder
+                }
                 incoming.append(parsed)
             } catch {
                 problems.append(
                     String(localized: "Couldn't import snippets: \(error.localizedDescription)"))
+            }
+        }
+        // Copy bundled `_folder.json` metadata into matching subfolders only when absent locally.
+        for item in bundle.readFolderMetadata(in: bundle.snippetsDirectory) {
+            let target = core.snippetsStore.snippetsDirectory.appendingPathComponent(item.relativePath)
+            guard !FileManager.default.fileExists(atPath: target.path) else { continue }
+            do {
+                try FileManager.default.createDirectory(
+                    at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try item.data.write(to: target, options: .atomic)
+            } catch {
+                problems.append(
+                    String(localized: "Couldn't import snippet folder settings: \(error.localizedDescription)"))
             }
         }
         // Deduped, so importing the same backup twice doesn't leave a second copy of everything.

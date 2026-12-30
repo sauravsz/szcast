@@ -129,9 +129,27 @@ final class BackupScheduler {
         try Task.checkCancellation()
         let snapshot = try SnippetRepository(snippetsDirectory: source).load()
         guard snapshot.issues.isEmpty else { throw EncryptedBackup.Failure.incomplete }
+        let snippetRoot = source.resolvingSymlinksInPath().standardizedFileURL
+        let rootPrefix = snippetRoot.path.hasSuffix("/") ? snippetRoot.path : snippetRoot.path + "/"
+        let serializedSnippets = snapshot.records.map { SnippetMarkdownSerializer.serialize($0.snippet) }
+        let relativePaths = snapshot.records.map { record -> String in
+            let resolved = record.fileURL.resolvingSymlinksInPath().standardizedFileURL.path
+            if resolved.hasPrefix(rootPrefix) {
+                return String(resolved.dropFirst(rootPrefix.count))
+            }
+            return record.fileURL.lastPathComponent
+        }
+        var folderMeta: [String: Data] = [:]
+        for item in BackupBundle(root: source).readFolderMetadata(in: source) {
+            folderMeta[item.relativePath] = item.data
+        }
         let backup = EncryptedBackup(
-            version: plan.appVersion, created: Date(), configuration: settings,
-            snippets: snapshot.records.map { SnippetMarkdownSerializer.serialize($0.snippet) })
+            version: plan.appVersion,
+            created: Date(),
+            configuration: settings,
+            snippets: serializedSnippets,
+            snippetPaths: relativePaths,
+            snippetFolderMetadata: folderMeta.isEmpty ? nil : folderMeta)
         let bytes = try backup.seal(to: schedule.recipient)
         try Task.checkCancellation()
         let id = UUID()
@@ -170,8 +188,29 @@ final class BackupScheduler {
             try bundle.write(backup.configuration, to: bundle.settingsURL)
             for (index, snippet) in backup.snippets.enumerated() {
                 try Task.checkCancellation()
+                if let paths = backup.snippetPaths, paths.indices.contains(index) {
+                    let parts = paths[index].split(separator: "/").map(String.init)
+                    if !parts.isEmpty, parts.count <= 4, parts.allSatisfy(BackupBundle.isSafeName) {
+                        let target = bundle.snippetsDirectory.appendingPathComponent(parts.joined(separator: "/"))
+                        try FileManager.default.createDirectory(
+                            at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        try Data(snippet.utf8).write(to: target, options: .atomic)
+                        continue
+                    }
+                }
                 try bundle.writeDocument(
                     title: "snippet-\(index)", extension: "md", contents: snippet, in: bundle.snippetsDirectory)
+            }
+            if let metadata = backup.snippetFolderMetadata {
+                for (relativePath, data) in metadata {
+                    let parts = relativePath.split(separator: "/").map(String.init)
+                    guard parts.count >= 2, parts.count <= 4, parts.last == "_folder.json",
+                          parts.allSatisfy(BackupBundle.isSafeName) else { continue }
+                    let target = bundle.snippetsDirectory.appendingPathComponent(parts.joined(separator: "/"))
+                    try FileManager.default.createDirectory(
+                        at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: target, options: .atomic)
+                }
             }
             try bundle.writeManifest(manifest)
             return (staging, manifest)

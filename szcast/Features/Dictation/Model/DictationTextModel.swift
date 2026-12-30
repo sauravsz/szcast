@@ -43,6 +43,9 @@ enum DictationTextModel: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
+    /// Optional pinned SHA-256 digest; keep nil until a verified release checksum is recorded.
+    var expectedSHA256: String? { nil }
+
     var fileName: String {
         switch self {
         case .s1Mini: "s1-mini-1.0.gguf"

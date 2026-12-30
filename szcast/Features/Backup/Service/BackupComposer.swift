@@ -62,12 +62,12 @@ enum BackupComposer {
             missingImages = outcome.missing
         }
         if let directory = plan.snippetsDirectory {
-            counts[BackupCategory.snippets.rawValue] = try copyDocuments(
-                from: directory, to: bundle.snippetsDirectory)
+            counts[BackupCategory.snippets.rawValue] = try BackupBundle.copyDocuments(
+                from: directory, to: bundle.snippetsDirectory, includeFolderMetadata: true)
         }
         if let directory = plan.notesDirectory {
-            counts[BackupCategory.notes.rawValue] = try copyDocuments(
-                from: directory, to: bundle.notesDirectory)
+            counts[BackupCategory.notes.rawValue] = try BackupBundle.copyDocuments(
+                from: directory, to: bundle.notesDirectory, includeFolderMetadata: false)
         }
         if !plan.learning.isEmpty {
             for (part, data) in plan.learning { try bundle.write(data, to: bundle.learningURL(part)) }
@@ -90,21 +90,14 @@ enum BackupComposer {
         let writer = try bundle.clipboardWriter()
         var written = 0
         var missing = 0
-        var failure: Error?
-        ClipboardStore.forEachStoredItem(inDatabaseAt: database) { item in
-            guard failure == nil else { return }
-            do {
-                guard let portable = try portableItem(item, into: bundle) else {
-                    missing += 1
-                    return
-                }
-                try writer.write(portable)
-                written += 1
-            } catch {
-                failure = error
+        try ClipboardStore.exportStoredItems(inDatabaseAt: database) { item in
+            guard let portable = try portableItem(item, into: bundle) else {
+                missing += 1
+                return
             }
+            try writer.write(portable)
+            written += 1
         }
-        if let failure { throw failure }
         return (written, missing)
     }
 
@@ -150,31 +143,5 @@ enum BackupComposer {
             kind: kind, text: item.text, imageName: imageName,
             createdAt: item.createdAt, sourceBundleID: item.sourceBundleID,
             pinnedAt: item.pinnedAt)
-    }
-
-    /// Markdown copied verbatim: both repositories read `.md` back, so a round trip loses nothing.
-    private nonisolated static func copyDocuments(
-        from source: URL, to destination: URL
-    ) throws
-        -> Int
-    {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: source.path)) ?? []
-        var copied = 0
-        for name in names.sorted()
-            where (name as NSString).pathExtension.caseInsensitiveCompare("md") == .orderedSame
-        {
-            guard BackupBundle.isSafeName(name) else { continue }
-            // Resolved: a symlinked note must travel as a file, since the reader refuses links.
-            let resolved = source.appendingPathComponent(name).resolvingSymlinksInPath()
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isDir),
-                !isDir.boolValue
-            else { continue }
-            try FileManager.default.copyItem(
-                at: resolved,
-                to: destination.appendingPathComponent(name))
-            copied += 1
-        }
-        return copied
     }
 }

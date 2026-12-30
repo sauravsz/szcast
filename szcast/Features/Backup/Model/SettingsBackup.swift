@@ -288,49 +288,118 @@ extension SettingsBackup {
     }
 
     @discardableResult
-    func apply(to core: AppCore) -> ApplySummary {
+    func apply(to core: AppCore, replaceExisting: Bool = false) -> ApplySummary {
         var summary = ApplySummary()
         if let s = settings { summary.settingsFields = applySettings(s, to: core) }
         if let customCommands {
-            summary.customCommands = core.customCommandCoordinator.replaceCustomCommands(customCommands)
+            let target = replaceExisting
+                ? customCommands
+                : Self.merging(existing: core.customCommands.commands, incoming: customCommands, key: \.id)
+            summary.customCommands = core.customCommandCoordinator.replaceCustomCommands(target)
         }
         // Before the hotkeys, so a restored binding has its quicklink to attach to.
         if let quicklinks {
-            summary.quicklinks = core.quicklinkCoordinator.replaceQuicklinks(quicklinks)
+            let target: [Quicklink]
+            if replaceExisting {
+                target = quicklinks
+            } else {
+                var seenIDs = Set(core.quicklinks.quicklinks.map(\.id))
+                var seenNames = Set(core.quicklinks.quicklinks.map {
+                    $0.name.folding(options: [.caseInsensitive], locale: .current)
+                })
+                var merged = core.quicklinks.quicklinks
+                for item in quicklinks {
+                    let folded = item.name.folding(options: [.caseInsensitive], locale: .current)
+                    guard seenIDs.insert(item.id).inserted, seenNames.insert(folded).inserted else {
+                        continue
+                    }
+                    merged.append(item)
+                }
+                target = merged
+            }
+            summary.quicklinks = core.quicklinkCoordinator.replaceQuicklinks(target)
         }
         // Before the hotkeys too, for the same reason: a binding needs its layout to attach to.
         if let windowLayouts {
+            let target = replaceExisting
+                ? windowLayouts
+                : Self.merging(existing: core.windowLayouts.layouts, incoming: windowLayouts, key: \.id)
             summary.windowLayouts =
-                core.windowLayoutCoordinator.replaceWindowLayouts(windowLayouts)
+                core.windowLayoutCoordinator.replaceWindowLayouts(target)
         }
         if let windowRooms {
-            summary.windowRooms = core.roomCoordinator.replaceRooms(windowRooms)
+            let target = replaceExisting
+                ? windowRooms
+                : Self.merging(existing: core.rooms.rooms, incoming: windowRooms, key: \.id)
+            summary.windowRooms = core.roomCoordinator.replaceRooms(target)
         }
         if let customWindowSizes {
+            let target = replaceExisting
+                ? customWindowSizes
+                : Self.merging(existing: core.customWindowSizes.sizes, incoming: customWindowSizes, key: \.id)
             summary.customWindowSizes =
-                core.customWindowSizeCoordinator.replaceCustomWindowSizes(customWindowSizes)
+                core.customWindowSizeCoordinator.replaceCustomWindowSizes(target)
         }
         if let hotkeys { summary.hotkeys = applyHotkeys(hotkeys, to: core) }
         if let favoriteApps {
-            core.favorites.replace(keys: favoriteApps)
-            summary.favorites = favoriteApps.count
+            let target = replaceExisting
+                ? favoriteApps
+                : Self.mergingOrdered(existing: core.favorites.keys, incoming: favoriteApps)
+            core.favorites.replace(keys: target)
+            summary.favorites = target.count
         }
         if hiddenLauncherItems != nil || hiddenLauncherKinds != nil {
-            let items = hiddenLauncherItems ?? Array(core.visibility.hiddenItemKeys)
-            let kinds = hiddenLauncherKinds ?? Array(core.visibility.disabledKinds)
+            let items = replaceExisting
+                ? (hiddenLauncherItems ?? Array(core.visibility.hiddenItemKeys))
+                : Self.mergingOrdered(
+                    existing: Array(core.visibility.hiddenItemKeys),
+                    incoming: hiddenLauncherItems ?? [])
+            let kinds = replaceExisting
+                ? (hiddenLauncherKinds ?? Array(core.visibility.disabledKinds))
+                : Self.mergingOrdered(
+                    existing: Array(core.visibility.disabledKinds),
+                    incoming: hiddenLauncherKinds ?? [])
             core.visibility.replace(hiddenItems: items, disabledKinds: kinds)
             summary.hiddenItems = items.count
         }
         if let launcherAliases {
-            core.aliases.replace(launcherAliases)
+            let target = replaceExisting
+                ? launcherAliases
+                : core.aliases.aliases.merging(launcherAliases) { existing, _ in existing }
+            core.aliases.replace(target)
             // Counted after the store, which drops blanks the file may carry.
             summary.aliases = core.aliases.aliases.count
         }
         if let pinnedEmoji {
-            core.pinnedEmoji.replace(pinnedEmoji)
+            let target = replaceExisting
+                ? pinnedEmoji
+                : Self.mergingOrdered(existing: core.pinnedEmoji.glyphs, incoming: pinnedEmoji)
+            core.pinnedEmoji.replace(target)
             summary.pinnedEmoji = core.pinnedEmoji.glyphs.count
         }
         return summary
+    }
+
+    private static func merging<Element, Key: Hashable>(
+        existing: [Element], incoming: [Element], key: KeyPath<Element, Key>
+    ) -> [Element] {
+        var seen = Set(existing.map { $0[keyPath: key] })
+        var result = existing
+        for item in incoming where seen.insert(item[keyPath: key]).inserted {
+            result.append(item)
+        }
+        return result
+    }
+
+    private static func mergingOrdered<Element: Hashable>(
+        existing: [Element], incoming: [Element]
+    ) -> [Element] {
+        var seen = Set(existing)
+        var result = existing
+        for item in incoming where seen.insert(item).inserted {
+            result.append(item)
+        }
+        return result
     }
 
     private func applySettings(_ s: SettingsData, to core: AppCore) -> Int {

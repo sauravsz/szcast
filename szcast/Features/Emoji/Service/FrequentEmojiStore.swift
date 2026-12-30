@@ -20,17 +20,27 @@ final class FrequentEmojiStore {
     /// Search re-reads `top()` across queries, so this sorts once per tally.
     @ObservationIgnored private var sortedMemo = Memo<Int, [String]>()
     private(set) var revision = 0
+    @ObservationIgnored private var canWrite = true
 
     init(fileURL: URL = AppPaths.applicationSupport().appendingPathComponent("emoji-frequency.json")) {
         self.fileURL = fileURL
-
-        if let data = try? Data(contentsOf: fileURL),
-            let decoded = try? JSONDecoder().decode([FrequentEmoji].self, from: data)
-        {
-            records = Self.history(decoded)
-        } else {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
             records = []
+            return
         }
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode([FrequentEmoji].self, from: data)
+        else {
+            let backup = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("\(fileURL.lastPathComponent).corrupt-\(Int(Date().timeIntervalSince1970))")
+            if !FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.copyItem(at: fileURL, to: backup)
+            }
+            canWrite = false
+            records = []
+            return
+        }
+        records = Self.history(decoded)
     }
 
     func record(_ glyph: String) {
@@ -77,6 +87,7 @@ final class FrequentEmojiStore {
     }
 
     private func persist() {
+        guard canWrite else { return }
         if let data = try? JSONEncoder().encode(records) {
             try? data.write(to: fileURL, options: .atomic)
         }

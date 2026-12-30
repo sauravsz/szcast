@@ -42,13 +42,27 @@ final class LauncherRankingStore {
 
     /// The in-flight persist, awaited by the next one so a burst can't land out of order.
     @ObservationIgnored private var writeTask: Task<Void, Never>?
+    @ObservationIgnored private var canWrite = true
 
     init(fileURL: URL? = nil, now: @escaping () -> Date = Date.init) {
         self.fileURL = fileURL ?? Self.defaultFileURL()
         self.now = now
-        let decoded =
-            (try? Data(contentsOf: self.fileURL))
-            .flatMap { try? JSONDecoder().decode([String: LauncherVisit].self, from: $0) } ?? [:]
+        guard FileManager.default.fileExists(atPath: self.fileURL.path) else {
+            visits = [:]
+            return
+        }
+        guard let data = try? Data(contentsOf: self.fileURL),
+              let decoded = try? JSONDecoder().decode([String: LauncherVisit].self, from: data)
+        else {
+            let backup = self.fileURL.deletingLastPathComponent()
+                .appendingPathComponent("\(self.fileURL.lastPathComponent).corrupt-\(Int(Date().timeIntervalSince1970))")
+            if !FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.copyItem(at: self.fileURL, to: backup)
+            }
+            canWrite = false
+            visits = [:]
+            return
+        }
         visits = Self.live(decoded, at: now())
     }
 
@@ -143,6 +157,7 @@ final class LauncherRankingStore {
 
     private func didMutate() {
         revision &+= 1
+        guard canWrite else { return }
         // Off-main: this lands on ↵, in front of the launch. Chained, so writes stay ordered.
         let snapshot = visits
         let fileURL = fileURL

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import os
@@ -162,12 +163,10 @@ final class DictationS1Downloader {
                 switch result {
                 case .success(let tempURL):
                     do {
-                        if FileManager.default.fileExists(atPath: destination.path) {
-                            try FileManager.default.removeItem(at: destination)
-                        }
-                        try FileManager.default.moveItem(at: tempURL, to: destination)
+                        try Self.installAtomically(from: tempURL, to: destination, expectedSHA256: model.expectedSHA256)
                         Task { await self.checkStatus() }
                     } catch {
+                        try? FileManager.default.removeItem(at: tempURL)
                         self.failedDownloadModel = model
                         self.status = .error("Failed to install model: \(error.localizedDescription)")
                     }
@@ -190,11 +189,74 @@ final class DictationS1Downloader {
     func importModelFile(from sourceURL: URL, as model: DictationTextModel = .s1Mini) async throws {
         let destination = DictationLlamaServerManager.defaultDestinationURL(for: model)
         try FileManager.default.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: destination.path) {
-            try FileManager.default.removeItem(at: destination)
-        }
-        try FileManager.default.copyItem(at: sourceURL, to: destination)
+        let staged = destination.deletingLastPathComponent()
+            .appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString).tmp")
+        defer { try? FileManager.default.removeItem(at: staged) }
+        try FileManager.default.copyItem(at: sourceURL, to: staged)
+        try Self.installAtomically(from: staged, to: destination, expectedSHA256: model.expectedSHA256)
         await checkStatus()
+    }
+
+    nonisolated static func verifyGGUFFile(at url: URL, minBytes: UInt64 = 10_000_000, expectedSHA256: String? = nil) throws {
+        let fm = FileManager.default
+        guard let attrs = try? fm.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? UInt64,
+              size >= minBytes else {
+            throw NSError(
+                domain: "DictationS1Download",
+                code: 422,
+                userInfo: [NSLocalizedDescriptionKey: "Downloaded model file is incomplete or invalid"]
+            )
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        let magic = try handle.read(upToCount: 4) ?? Data()
+        guard magic == Data("GGUF".utf8) else {
+            throw NSError(
+                domain: "DictationS1Download",
+                code: 422,
+                userInfo: [NSLocalizedDescriptionKey: "Downloaded file is not a valid GGUF model"]
+            )
+        }
+        if let expectedSHA256, !expectedSHA256.isEmpty {
+            try handle.seek(toOffset: 0)
+            var hasher = SHA256()
+            while let chunk = try handle.read(upToCount: 1_048_576), !chunk.isEmpty {
+                hasher.update(data: chunk)
+            }
+            let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+            guard digest.caseInsensitiveCompare(expectedSHA256) == .orderedSame else {
+                throw NSError(
+                    domain: "DictationS1Download",
+                    code: 422,
+                    userInfo: [NSLocalizedDescriptionKey: "Downloaded model checksum mismatch"]
+                )
+            }
+        }
+    }
+
+    nonisolated static func installAtomically(from source: URL, to destination: URL, expectedSHA256: String? = nil) throws {
+        try verifyGGUFFile(at: source, expectedSHA256: expectedSHA256)
+        let fm = FileManager.default
+        let parent = destination.deletingLastPathComponent()
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        let staged: URL
+        if source.deletingLastPathComponent().standardizedFileURL == parent.standardizedFileURL {
+            staged = source
+        } else {
+            staged = parent.appendingPathComponent(".\(destination.lastPathComponent).\(UUID().uuidString).tmp")
+            try fm.moveItem(at: source, to: staged)
+        }
+        do {
+            if fm.fileExists(atPath: destination.path) {
+                _ = try fm.replaceItemAt(destination, withItemAt: staged)
+            } else {
+                try fm.moveItem(at: staged, to: destination)
+            }
+        } catch {
+            try? fm.removeItem(at: staged)
+            throw error
+        }
     }
 
     /// Removes a downloaded local GGUF text model after stopping the daemon if it is active.
@@ -243,7 +305,7 @@ private final class DirectDownloadCoordinator: NSObject, URLSessionDownloadDeleg
         self.onProgress = onProgress
         self.onCompletion = onCompletion
         super.init()
-        let config = URLSessionConfiguration.default
+        let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60.0
         config.timeoutIntervalForResource = 3600.0
         let createdSession = URLSession(configuration: config, delegate: self, delegateQueue: nil)
@@ -408,9 +470,10 @@ private final class DirectDownloadCoordinator: NSObject, URLSessionDownloadDeleg
             return
         }
 
-        // Validate file size (s1-mini-1.0.gguf is ~462MB; anything under 10MB is corrupt or an error page)
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: location.path),
-           let size = attrs[.size] as? UInt64, size < 10_000_000 {
+        // Fail closed on missing size attributes, tiny files, or non-GGUF payloads.
+        let minExpected = expectedBytes > 1_024 ? UInt64(expectedBytes - 1_024) : 10_000_000
+        let minRequired = max(10_000_000, minExpected)
+        if (try? DictationS1Downloader.verifyGGUFFile(at: location, minBytes: minRequired)) == nil {
             let canRetryNext = lock.withLock { state -> Bool in
                 guard !state.isCancelled, !state.isFinished, state.currentIndex + 1 < state.urls.count else {
                     return false

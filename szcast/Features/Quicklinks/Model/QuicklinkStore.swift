@@ -39,7 +39,8 @@ final class QuicklinkStore {
     init(directory: URL? = nil) {
         let base = directory ?? Self.defaultDirectory
         dbURL = base.appendingPathComponent("quicklinks.sqlite3")
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         isAvailable = openDatabase()
         // A failed open leaves the file alone: this is authored data, so report, never delete.
         if !isAvailable { closeDatabase() }
@@ -232,13 +233,29 @@ final class QuicklinkStore {
     }
 
     private func insert(_ incoming: [Quicklink], replacing: Bool) -> [Quicklink] {
-        guard isAvailable, execute("BEGIN IMMEDIATE") else { return [] }
+        guard isAvailable else { return [] }
+        // Validate the whole batch before deleting on replace so an invalid row cannot wipe valid data.
+        var preview = replacing ? [] : quicklinks
+        var validatedBatch: [Quicklink] = []
+        for candidate in incoming {
+            do {
+                let value = try validated(candidate, among: preview)
+                preview.removeAll { $0.id == value.id }
+                preview.append(value)
+                validatedBatch.append(value)
+            } catch .duplicateName {
+                continue
+            } catch {
+                if replacing { return [] }
+                continue
+            }
+        }
+        guard execute("BEGIN IMMEDIATE") else { return [] }
         let oldIconPaths = replacing ? quicklinks.compactMap(\.iconPath) : []
         var library = replacing ? [] : quicklinks
         var added: [Quicklink] = []
         var succeeded = !replacing || execute("DELETE FROM quicklinks")
-        for candidate in incoming where succeeded {
-            guard let value = try? validated(candidate, among: library) else { continue }
+        for value in validatedBatch where succeeded {
             succeeded = upsert(value)
             library.removeAll { $0.id == value.id }
             library.append(value)
@@ -360,14 +377,39 @@ final class QuicklinkStore {
 
     // MARK: - SQLite
 
+    private static let schemaApplicationID: Int32 = 0x535A_514C // "SZQL"
+    private static let supportedSchemaVersion: Int32 = 1
+
+    private static func readPragmaInt(_ pragma: String, in db: OpaquePointer) -> Int32? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA \(pragma);", -1, &stmt, nil) == SQLITE_OK,
+              let stmt else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return sqlite3_column_int(stmt, 0)
+    }
+
+    private static func isCompatibleSchema(in db: OpaquePointer) -> Bool {
+        guard let appID = readPragmaInt("application_id", in: db),
+              let version = readPragmaInt("user_version", in: db) else { return false }
+        if appID != 0 && appID != schemaApplicationID { return false }
+        return version <= supportedSchemaVersion
+    }
+
     private func openDatabase() -> Bool {
         guard
             sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
                 == SQLITE_OK,
+            let db
+        else { return false }
+        sqlite3_busy_timeout(db, 5_000)
+        // Refuse newer schemas before touching journal mode or tables.
+        guard Self.isCompatibleSchema(in: db),
             sqlite3_exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
                 == SQLITE_OK,
             sqlite3_exec(db, Self.schema, nil, nil, nil) == SQLITE_OK
         else { return false }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dbURL.path)
         ensureColumn("is_enabled", definition: "INTEGER NOT NULL DEFAULT 1")
         ensureColumn("icon_path", definition: "TEXT")
         // After the schema, so a column added later can be indexed the same way.
@@ -375,6 +417,11 @@ final class QuicklinkStore {
             db,
             "CREATE INDEX IF NOT EXISTS quicklinks_pinned_at ON quicklinks(pinned_at) WHERE pinned_at IS NOT NULL",
             nil, nil, nil)
+        guard sqlite3_exec(
+            db,
+            "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);",
+            nil, nil, nil) == SQLITE_OK
+        else { return false }
         upsertStmt = prepare(
             """
             INSERT INTO quicklinks(id, name, link, open_with, icon, is_enabled, in_root_search, pinned_at, created_at, icon_path)

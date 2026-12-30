@@ -33,6 +33,7 @@ struct ClipboardSearchTests {
         }
         precondition(ClipboardStore.importStoredItems(inDatabaseAt: store.dbURL, entries) == entries.count)
         store.load()
+        try verifyExportThrowsWhenLocked(dbURL: store.dbURL)
         try await compare(store, phase: "disabled by default")
         precondition(store.setTextSearchEnabled(true))
         for entry in entries {
@@ -555,5 +556,63 @@ struct ClipboardSearchTests {
             }
         }
         store.onSearchResultsChanged = nil
+    }
+
+    static func verifyExportThrowsWhenLocked(dbURL: URL) throws {
+        var exported = 0
+        try ClipboardStore.exportStoredItems(inDatabaseAt: dbURL, busyTimeoutMs: 500) { _ in exported += 1 }
+        precondition(exported > 0, "exportStoredItems must succeed on healthy WAL database")
+
+        // Verify a locked non-WAL DB throws SQLITE_BUSY rather than returning an empty backup.
+        let lockedURL = dbURL.deletingLastPathComponent().appendingPathComponent("locked-export.sqlite3")
+        var locker: OpaquePointer?
+        precondition(sqlite3_open_v2(lockedURL.path, &locker, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
+        defer { sqlite3_close_v2(locker) }
+        precondition(sqlite3_exec(locker, "PRAGMA journal_mode=DELETE; CREATE TABLE items(id TEXT, kind TEXT, text TEXT, image_path TEXT, created_at REAL, source_app TEXT, pinned_at REAL);", nil, nil, nil) == SQLITE_OK)
+        precondition(sqlite3_exec(locker, "BEGIN EXCLUSIVE", nil, nil, nil) == SQLITE_OK)
+
+        var threwOnBusy = false
+        do {
+            try ClipboardStore.exportStoredItems(inDatabaseAt: lockedURL, busyTimeoutMs: 50) { _ in }
+        } catch {
+            threwOnBusy = true
+        }
+        precondition(threwOnBusy, "exportStoredItems must throw instead of silently returning empty on SQLITE_BUSY")
+        _ = sqlite3_exec(locker, "ROLLBACK", nil, nil, nil)
+
+        // Verify a missing-schema DB throws instead of silently exporting zero clips.
+        let emptySchemaURL = dbURL.deletingLastPathComponent().appendingPathComponent("empty-schema.sqlite3")
+        var emptyDB: OpaquePointer?
+        precondition(sqlite3_open_v2(emptySchemaURL.path, &emptyDB, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
+        sqlite3_close_v2(emptyDB)
+        var threwOnBadSchema = false
+        do {
+            try ClipboardStore.exportStoredItems(inDatabaseAt: emptySchemaURL, busyTimeoutMs: 50) { _ in }
+        } catch {
+            threwOnBadSchema = true
+        }
+        precondition(threwOnBadSchema, "exportStoredItems must throw on missing schema")
+
+        // Verify a future user_version DB is refused without altering its user_version.
+        let futureDir = dbURL.deletingLastPathComponent().appendingPathComponent("future-clipboard")
+        try FileManager.default.createDirectory(at: futureDir, withIntermediateDirectories: true)
+        let futureURL = futureDir.appendingPathComponent("clipboard.sqlite3")
+        var futureDB: OpaquePointer?
+        precondition(sqlite3_open_v2(futureURL.path, &futureDB, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK)
+        precondition(sqlite3_exec(futureDB, "PRAGMA user_version = 999;", nil, nil, nil) == SQLITE_OK)
+        sqlite3_close_v2(futureDB)
+        let futureStore = ClipboardStore(directory: futureDir)
+        futureStore.load()
+        precondition(futureStore.items.isEmpty, "downgraded clipboard store stays empty/closed")
+        var verifyDB: OpaquePointer?
+        precondition(sqlite3_open_v2(futureURL.path, &verifyDB, SQLITE_OPEN_READONLY, nil) == SQLITE_OK)
+        var verStmt: OpaquePointer?
+        var version: Int32 = -1
+        if sqlite3_prepare_v2(verifyDB, "PRAGMA user_version;", -1, &verStmt, nil) == SQLITE_OK,
+           sqlite3_step(verStmt) == SQLITE_ROW { version = sqlite3_column_int(verStmt, 0) }
+        sqlite3_finalize(verStmt)
+        sqlite3_close_v2(verifyDB)
+        precondition(version == 999, "downgraded clipboard store must leave user_version untouched")
+        checks += 4
     }
 }

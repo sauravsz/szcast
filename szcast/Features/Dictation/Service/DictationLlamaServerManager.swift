@@ -157,8 +157,9 @@ final class DictationLlamaServerManager {
     }
 
     nonisolated static func destinationURL(for model: DictationTextModel) -> URL {
-        FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Application Support/szcast/Models/s1-mini/\(model.fileName)")
+        // Channel-isolated destination (Debug/Dev/Release never collide on the same file).
+        AppPaths.applicationSupport()
+            .appendingPathComponent("Models/s1-mini/\(model.fileName)")
     }
 
     @discardableResult
@@ -183,10 +184,8 @@ final class DictationLlamaServerManager {
                 if let (tempURL, response) = try? await Self.session.download(for: request),
                    let http = response as? HTTPURLResponse, http.statusCode == 200 {
                     do {
-                        if FileManager.default.fileExists(atPath: destination.path) {
-                            try FileManager.default.removeItem(at: destination)
-                        }
-                        try FileManager.default.moveItem(at: tempURL, to: destination)
+                        try DictationS1Downloader.installAtomically(
+                            from: tempURL, to: destination, expectedSHA256: active.expectedSHA256)
                         return destination
                     } catch {
                         try? FileManager.default.removeItem(at: tempURL)
@@ -209,6 +208,8 @@ final class DictationLlamaServerManager {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let candidates: [URL] = [
             destinationURL(for: model),
+            // Legacy shared path kept read-only so existing installs avoid re-downloading 462 MB.
+            home.appendingPathComponent("Library/Application Support/szcast/Models/s1-mini/\(model.fileName)"),
             home.appendingPathComponent("Library/Application Support/szcast/Models/s1-mini-1.0.gguf"),
             home.appendingPathComponent("Library/Application Support/EnviousWispr/Models/s1-mini/s1-mini-1.0.gguf"),
             home.appendingPathComponent("Library/Application Support/EnviousWispr/Models/s1-mini.gguf"),

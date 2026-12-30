@@ -193,33 +193,123 @@ struct BackupBundle: Sendable {
     }
 
     func readDocuments(
-        in directory: URL, extension ext: String
+        in directory: URL, extension ext: String, maxDepth: Int = 3
     ) -> (documents: [(name: String, contents: String)], errors: [String]) {
         guard FileManager.default.fileExists(atPath: directory.path) else { return ([], []) }
-        let names: [String]
-        do {
-            names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-        } catch {
-            return ([], [error.localizedDescription])
-        }
         var docs: [(name: String, contents: String)] = []
         var errors: [String] = []
-        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey]
-        for name in names.sorted() {
-            guard Self.isSafeName(name),
-                (name as NSString).pathExtension.caseInsensitiveCompare(ext) == .orderedSame
-            else { continue }
-            let url = directory.appendingPathComponent(name)
-            let values = try? url.resourceValues(forKeys: keys)
-            guard values?.isSymbolicLink != true, values?.isRegularFile == true else { continue }
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
+
+        func walk(_ current: URL, relativePrefix: String, depth: Int) {
+            let names: [String]
             do {
-                let contents = try String(contentsOf: url, encoding: .utf8)
-                docs.append((name, contents))
+                names = try FileManager.default.contentsOfDirectory(atPath: current.path)
             } catch {
                 errors.append(error.localizedDescription)
+                return
+            }
+            for name in names.sorted() {
+                guard Self.isSafeName(name) else { continue }
+                let url = current.appendingPathComponent(name)
+                let values = try? url.resourceValues(forKeys: keys)
+                guard values?.isSymbolicLink != true else { continue }
+                let relative = relativePrefix.isEmpty ? name : "\(relativePrefix)/\(name)"
+                if values?.isDirectory == true {
+                    guard depth < maxDepth else { continue }
+                    walk(url, relativePrefix: relative, depth: depth + 1)
+                } else if values?.isRegularFile == true,
+                    (name as NSString).pathExtension.caseInsensitiveCompare(ext) == .orderedSame
+                {
+                    do {
+                        let contents = try String(contentsOf: url, encoding: .utf8)
+                        docs.append((relative, contents))
+                    } catch {
+                        errors.append(error.localizedDescription)
+                    }
+                }
             }
         }
+
+        walk(directory, relativePrefix: "", depth: 0)
         return (docs, errors)
+    }
+
+    func readFolderMetadata(in directory: URL, maxDepth: Int = 3) -> [(relativePath: String, data: Data)] {
+        guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+        var items: [(relativePath: String, data: Data)] = []
+        let keys: Set<URLResourceKey> = [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]
+
+        func walk(_ current: URL, relativePrefix: String, depth: Int) {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: current.path) else {
+                return
+            }
+            for name in names.sorted() {
+                guard Self.isSafeName(name) else { continue }
+                let url = current.appendingPathComponent(name)
+                let values = try? url.resourceValues(forKeys: keys)
+                guard values?.isSymbolicLink != true else { continue }
+                let relative = relativePrefix.isEmpty ? name : "\(relativePrefix)/\(name)"
+                if values?.isDirectory == true {
+                    guard depth < maxDepth else { continue }
+                    walk(url, relativePrefix: relative, depth: depth + 1)
+                } else if values?.isRegularFile == true, name == "_folder.json",
+                    let data = try? Data(contentsOf: url)
+                {
+                    items.append((relative, data))
+                }
+            }
+        }
+
+        walk(directory, relativePrefix: "", depth: 0)
+        return items
+    }
+
+    /// Copies Markdown (and optional snippet `_folder.json`) recursively while refusing symlinks escaping `source`.
+    static func copyDocuments(
+        from source: URL,
+        to destination: URL,
+        includeFolderMetadata: Bool = false,
+        maxDepth: Int = 3
+    ) throws -> Int {
+        let fm = FileManager.default
+        let sourceRoot = source.resolvingSymlinksInPath().standardizedFileURL
+        guard fm.fileExists(atPath: sourceRoot.path) else { return 0 }
+        let rootPrefix = sourceRoot.path.hasSuffix("/") ? sourceRoot.path : sourceRoot.path + "/"
+        var copied = 0
+
+        func walk(_ current: URL, relativePrefix: String, depth: Int) throws {
+            let names = (try? fm.contentsOfDirectory(atPath: current.path)) ?? []
+            for name in names.sorted() {
+                guard isSafeName(name) else { continue }
+                let entryURL = current.appendingPathComponent(name)
+                let resolved = entryURL.resolvingSymlinksInPath().standardizedFileURL
+                // Prevent symlink escapes outside the canonical source directory.
+                guard resolved.path.hasPrefix(rootPrefix) else { continue }
+                var isDir: ObjCBool = false
+                guard fm.fileExists(atPath: resolved.path, isDirectory: &isDir) else { continue }
+                let relative = relativePrefix.isEmpty ? name : "\(relativePrefix)/\(name)"
+                if isDir.boolValue {
+                    guard depth < maxDepth else { continue }
+                    try walk(resolved, relativePrefix: relative, depth: depth + 1)
+                } else {
+                    let isMarkdown =
+                        (name as NSString).pathExtension.caseInsensitiveCompare("md") == .orderedSame
+                    let isFolderMeta = includeFolderMetadata && name == "_folder.json"
+                    guard isMarkdown || isFolderMeta else { continue }
+                    let target = destination.appendingPathComponent(relative)
+                    try fm.createDirectory(
+                        at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if fm.fileExists(atPath: target.path) {
+                        try fm.removeItem(at: target)
+                    }
+                    try fm.copyItem(at: resolved, to: target)
+                    if isMarkdown { copied += 1 }
+                }
+            }
+        }
+
+        try walk(sourceRoot, relativePrefix: "", depth: 0)
+        return copied
     }
 
     func decodeLearning<Value: Decodable>(_ part: LearningPart, as type: Value.Type) -> Value? {

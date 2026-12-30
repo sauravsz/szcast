@@ -16,6 +16,7 @@ final class SettingsFileRepository {
     /// The render the stores and the file last agreed on; a save writes only past it.
     private var baseline: Data?
     private var saveTask: Task<Void, Never>?
+    private var canWrite = true
 
     private static let saveDelay = Duration.milliseconds(300)
 
@@ -38,7 +39,17 @@ final class SettingsFileRepository {
         if importing, FileManager.default.fileExists(atPath: fileURL.path) {
             let data = try? Data(contentsOf: fileURL)
             lastSeen = data
-            let issues = data.map { apply($0) } ?? [.unreadable]
+            let issues: [SettingsFileIssue]
+            if let data {
+                issues = apply(data)
+                if Self.hasFatalParseIssue(issues) {
+                    Self.quarantineCorruptFile(at: fileURL)
+                    canWrite = false
+                }
+            } else {
+                issues = [.unreadable]
+                canWrite = false
+            }
             baseline = renderObserved()
             report(issues)
         } else {
@@ -62,6 +73,7 @@ final class SettingsFileRepository {
         guard let data = try? Data(contentsOf: fileURL), data != lastSeen else { return }
         lastSeen = data
         let issues = apply(data)
+        if !Self.hasFatalParseIssue(issues) { canWrite = true }
         baseline = render()
         report(issues)
     }
@@ -112,9 +124,27 @@ final class SettingsFileRepository {
 
     private func save() {
         saveTask = nil
+        guard canWrite else { return }
         let data = renderObserved()
         guard data != baseline else { return }
         if !write(data) { report([.unwritable]) }
+    }
+
+    private static func hasFatalParseIssue(_ issues: [SettingsFileIssue]) -> Bool {
+        issues.contains {
+            switch $0 {
+            case .invalidJSON, .notAnObject(nil), .unreadable: true
+            default: false
+            }
+        }
+    }
+
+    private static func quarantineCorruptFile(at url: URL) {
+        let backup = url.deletingLastPathComponent()
+            .appendingPathComponent("\(url.lastPathComponent).corrupt-\(Int(Date().timeIntervalSince1970))")
+        if !FileManager.default.fileExists(atPath: backup.path) {
+            try? FileManager.default.copyItem(at: url, to: backup)
+        }
     }
 
     /// Atomic, and into a symlink's target, so a link into a dotfiles repository stays a link.

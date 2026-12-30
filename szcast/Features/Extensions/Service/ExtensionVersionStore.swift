@@ -52,12 +52,27 @@ final class ExtensionVersionStore {
 
     private let fileURL: URL
     private var entries: [String: Entry]
+    private var canWrite = true
 
     init(fileURL: URL) {
         self.fileURL = fileURL
-        entries =
-            (try? Data(contentsOf: fileURL))
-            .flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            entries = [:]
+            return
+        }
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode([String: Entry].self, from: data)
+        else {
+            let backup = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("\(fileURL.lastPathComponent).corrupt-\(Int(Date().timeIntervalSince1970))")
+            if !FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.copyItem(at: fileURL, to: backup)
+            }
+            canWrite = false
+            entries = [:]
+            return
+        }
+        entries = decoded
     }
 
     /// Names eligible for Store update tracking (only Store-sourced entries).
@@ -119,6 +134,7 @@ final class ExtensionVersionStore {
     }
 
     private func update(_ body: (inout [String: Entry]) -> Void) {
+        guard canWrite else { return }
         var next = entries
         body(&next)
         guard next != entries else { return }

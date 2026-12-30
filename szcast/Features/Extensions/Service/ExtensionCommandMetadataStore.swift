@@ -10,17 +10,30 @@ final class ExtensionCommandMetadataStore {
     @ObservationIgnored private var flushTask: Task<Void, Never>?
 
     private var records: [String: [String: ExtensionCommandMetadata]]
+    private var canWrite = true
 
     init(fileURL: URL) {
         self.fileURL = fileURL
         try? FileManager.default.createDirectory(
             at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        records =
-            (try? Data(contentsOf: fileURL))
-            .flatMap {
-                try? JSONDecoder().decode(
-                    [String: [String: ExtensionCommandMetadata]].self, from: $0)
-            } ?? [:]
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            records = [:]
+            return
+        }
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? JSONDecoder().decode(
+                [String: [String: ExtensionCommandMetadata]].self, from: data)
+        else {
+            let backup = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("\(fileURL.lastPathComponent).corrupt-\(Int(Date().timeIntervalSince1970))")
+            if !FileManager.default.fileExists(atPath: backup.path) {
+                try? FileManager.default.copyItem(at: fileURL, to: backup)
+            }
+            canWrite = false
+            records = [:]
+            return
+        }
+        records = decoded
     }
 
     func metadata(extension name: String, command: String) -> ExtensionCommandMetadata {
@@ -256,7 +269,7 @@ final class ExtensionCommandMetadataStore {
     func flush() {
         flushTask?.cancel()
         flushTask = nil
-        guard isDirty, let data = try? JSONEncoder().encode(records) else { return }
+        guard canWrite, isDirty, let data = try? JSONEncoder().encode(records) else { return }
         isDirty = false
         try? data.write(to: fileURL, options: .atomic)
     }

@@ -463,16 +463,44 @@ final class TranscriptStore {
             at: audioDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     }
 
+    private static let schemaApplicationID: Int32 = 0x535A_5452 // "SZTR"
+    private static let supportedSchemaVersion: Int32 = 1
+    private(set) var isAvailable = false
+
+    private static func readPragmaInt(_ pragma: String, in db: OpaquePointer) -> Int32? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA \(pragma);", -1, &stmt, nil) == SQLITE_OK,
+              let stmt else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return sqlite3_column_int(stmt, 0)
+    }
+
+    private static func isCompatibleSchema(in db: OpaquePointer) -> Bool {
+        guard let appID = readPragmaInt("application_id", in: db),
+              let version = readPragmaInt("user_version", in: db) else { return false }
+        if appID != 0 && appID != schemaApplicationID { return false }
+        return version <= supportedSchemaVersion
+    }
+
     private func openDatabase() {
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(databaseURL.path, &handle, flags, nil) == SQLITE_OK, let handle else {
             if let handle { sqlite3_close_v2(handle) }
+            isAvailable = false
+            return
+        }
+        sqlite3_busy_timeout(handle, 5_000)
+        // Refuse newer schemas before altering journal mode or tables.
+        guard Self.isCompatibleSchema(in: handle) else {
+            sqlite3_close_v2(handle)
+            isAvailable = false
             return
         }
         db = handle
+        isAvailable = true
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
-        sqlite3_busy_timeout(handle, 5_000)
         exec("""
             PRAGMA journal_mode = WAL;
             PRAGMA synchronous = NORMAL;
@@ -520,6 +548,7 @@ final class TranscriptStore {
         ensureColumn("template_id", definition: "TEXT")
         ensureColumn("completed_actions_json", definition: "TEXT NOT NULL DEFAULT '[]'")
         ensureColumn("open_questions_json", definition: "TEXT NOT NULL DEFAULT '[]'")
+        exec("PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);")
     }
 
     private func ensureColumn(_ name: String, definition: String) {

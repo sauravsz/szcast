@@ -40,6 +40,7 @@ struct BackupArchiveTest {
         validatesManifestAndBundleFields(in: root)
         categoriesAreComplete()
         staging()
+        nestedDocumentsAndSymlinkContainment(in: root)
 
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
@@ -414,5 +415,42 @@ struct BackupArchiveTest {
             !FileManager.default.fileExists(atPath: staging.root.path))
         staging.discard()
         check("discard is idempotent", true)
+    }
+
+    static func nestedDocumentsAndSymlinkContainment(in root: URL) {
+        let base = scratch()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let src = base.appendingPathComponent("src", isDirectory: true)
+        let nested = src.appendingPathComponent("Work/Templates", isDirectory: true)
+        let outside = base.appendingPathComponent("outside.md")
+        try? FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try? Data("# Root".utf8).write(to: src.appendingPathComponent("root.md"))
+        try? Data("# Nested".utf8).write(to: nested.appendingPathComponent("standup.md"))
+        try? Data("{\"icon\":\"briefcase\"}".utf8).write(to: nested.appendingPathComponent("_folder.json"))
+        try? Data("SECRET".utf8).write(to: outside)
+        try? FileManager.default.createSymbolicLink(
+            at: src.appendingPathComponent("escape.md"), withDestinationURL: outside)
+
+        let bundle = BackupBundle(root: base.appendingPathComponent("bundle"))
+        let docs = bundle.documents(in: src, extension: "md")
+        check(
+            "readDocuments returns nested relative paths",
+            docs.map(\.name) == ["Work/Templates/standup.md", "root.md"])
+        let meta = bundle.readFolderMetadata(in: src)
+        check(
+            "readFolderMetadata returns nested _folder.json",
+            meta.map(\.relativePath) == ["Work/Templates/_folder.json"])
+
+        let copiedDest = base.appendingPathComponent("copied", isDirectory: true)
+        let copiedCount = (try? BackupBundle.copyDocuments(
+            from: src, to: copiedDest, includeFolderMetadata: true)) ?? -1
+        check("copyDocuments copies root + nested md only", copiedCount == 2)
+        check(
+            "copyDocuments preserves _folder.json",
+            FileManager.default.fileExists(
+                atPath: copiedDest.appendingPathComponent("Work/Templates/_folder.json").path))
+        check(
+            "copyDocuments blocks symlink escaping source dir",
+            !FileManager.default.fileExists(atPath: copiedDest.appendingPathComponent("escape.md").path))
     }
 }

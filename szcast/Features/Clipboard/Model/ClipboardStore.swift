@@ -1165,16 +1165,40 @@ final class ClipboardStore {
         return true
     }
 
+    private static let schemaApplicationID: Int32 = 0x535A_434C // "SZCL"
+    private static let supportedSchemaVersion: Int32 = 1
+
+    private static func readPragmaInt(_ pragma: String, in db: OpaquePointer) -> Int32? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA \(pragma);", -1, &stmt, nil) == SQLITE_OK,
+              let stmt else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return sqlite3_column_int(stmt, 0)
+    }
+
+    private static func isCompatibleSchema(in db: OpaquePointer) -> Bool {
+        guard let appID = readPragmaInt("application_id", in: db),
+              let version = readPragmaInt("user_version", in: db) else { return false }
+        if appID != 0 && appID != schemaApplicationID { return false }
+        return version <= supportedSchemaVersion
+    }
+
     private func openDatabase() -> Bool {
         guard
             sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
-                == SQLITE_OK
+                == SQLITE_OK,
+            let db
         else { return false }
         sqlite3_busy_timeout(db, 5_000)
-        guard
+        guard Self.isCompatibleSchema(in: db),
             sqlite3_exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
                 == SQLITE_OK,
-            ensureSearchSchema()
+            ensureSearchSchema(),
+            sqlite3_exec(
+                db,
+                "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);",
+                nil, nil, nil) == SQLITE_OK
         else { return false }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dbURL.path)
         if let maxStmt = prepare("SELECT COALESCE(MAX(rowid), 0) FROM items") {
@@ -1347,6 +1371,46 @@ final class ClipboardStore {
         }
     }
 
+    enum ExportError: Error {
+        case cannotOpen(Int32)
+        case queryFailed(Int32)
+        case corruptRow
+    }
+
+    /// Snapshot export that waits briefly on WAL contention and throws instead of emitting a truncated backup.
+    nonisolated static func exportStoredItems(
+        inDatabaseAt url: URL, busyTimeoutMs: Int32 = 5_000,
+        _ body: (ClipboardItem) throws -> Void
+    ) throws {
+        var db: OpaquePointer?
+        let openCode = sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE, nil)
+        guard openCode == SQLITE_OK, let db else {
+            sqlite3_close_v2(db)
+            throw ExportError.cannotOpen(openCode)
+        }
+        defer { sqlite3_close_v2(db) }
+        sqlite3_busy_timeout(db, busyTimeoutMs)
+        let beginCode = sqlite3_exec(db, "BEGIN DEFERRED", nil, nil, nil)
+        guard beginCode == SQLITE_OK else { throw ExportError.queryFailed(beginCode) }
+        defer { _ = sqlite3_exec(db, "COMMIT", nil, nil, nil) }
+
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT id, kind, text, image_path, created_at, source_app, pinned_at
+            FROM items ORDER BY rowid
+            """
+        let prepCode = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepCode == SQLITE_OK else { throw ExportError.queryFailed(prepCode) }
+        defer { sqlite3_finalize(stmt) }
+        var status = sqlite3_step(stmt)
+        while status == SQLITE_ROW {
+            guard let item = row(stmt) else { throw ExportError.corruptRow }
+            try body(item)
+            status = sqlite3_step(stmt)
+        }
+        guard status == SQLITE_DONE else { throw ExportError.queryFailed(status) }
+    }
+
     /// Past the memory window, off-main. `READWRITE` because a WAL reader still writes `-shm`.
     nonisolated static func forEachStoredItem(
         inDatabaseAt url: URL, _ body: (ClipboardItem) -> Void
@@ -1358,6 +1422,7 @@ final class ClipboardStore {
         }
         defer { sqlite3_close_v2(db) }
         guard let db else { return }
+        sqlite3_busy_timeout(db, 5_000)
         _ = forEachStoredItem(in: db, skippingInvalidRows: true, body)
     }
 

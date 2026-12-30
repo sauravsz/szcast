@@ -457,11 +457,32 @@ final class ChatHistoryStore {
         return removed
     }
 
+    private static let schemaApplicationID: Int32 = 0x535A_4348 // "SZCH"
+    private static let supportedSchemaVersion: Int32 = 1
+
+    private static func readPragmaInt(_ pragma: String, in db: OpaquePointer) -> Int32? {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, "PRAGMA \(pragma);", -1, &stmt, nil) == SQLITE_OK,
+              let stmt else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return sqlite3_column_int(stmt, 0)
+    }
+
+    private static func isCompatibleSchema(in db: OpaquePointer) -> Bool {
+        guard let appID = readPragmaInt("application_id", in: db),
+              let version = readPragmaInt("user_version", in: db) else { return false }
+        if appID != 0 && appID != schemaApplicationID { return false }
+        return version <= supportedSchemaVersion
+    }
+
     private func ensureDatabase() -> Bool {
         if database != nil { return true }
         do {
             try FileManager.default.createDirectory(
-                at: databaseURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+                at: databaseURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
         } catch {
             isAvailable = false
             return false
@@ -470,16 +491,31 @@ final class ChatHistoryStore {
             sqlite3_open_v2(
                 databaseURL.path, &database,
                 SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK,
-            sqlite3_exec(database, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
-                == SQLITE_OK,
-            sqlite3_exec(database, Self.schema, nil, nil, nil) == SQLITE_OK
+            let db = database
         else {
-            sqlite3_close(database)
+            sqlite3_close_v2(database)
             database = nil
             isAvailable = false
             return false
         }
-        if let db = database { backfillFTSIfNeeded(in: db) }
+        sqlite3_busy_timeout(db, 5_000)
+        guard
+            Self.isCompatibleSchema(in: db),
+            sqlite3_exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
+                == SQLITE_OK,
+            sqlite3_exec(db, Self.schema, nil, nil, nil) == SQLITE_OK,
+            sqlite3_exec(
+                db,
+                "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);",
+                nil, nil, nil) == SQLITE_OK
+        else {
+            sqlite3_close_v2(database)
+            database = nil
+            isAvailable = false
+            return false
+        }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
+        backfillFTSIfNeeded(in: db)
         isAvailable = true
         return true
     }
