@@ -84,7 +84,7 @@ struct SettingsPaletteSpec: Sendable {
         darkMuted: NSColor = srgb(0.58, 0.58, 0.61),
         lightMuted: NSColor = srgb(0.416, 0.416, 0.416),
         darkMutedSoft: NSColor = srgb(0.60, 0.60, 0.63),
-        lightMutedSoft: NSColor = srgb(0.435, 0.435, 0.435),
+        lightMutedSoft: NSColor = srgb(0.388, 0.388, 0.388),
         forcesDark: Bool = false
     ) -> SettingsPaletteSpec {
         let resolvedLightCanvas = forcesDark ? darkCanvas : lightCanvas
@@ -159,6 +159,36 @@ struct SettingsPaletteSpec: Sendable {
             lightSelectedSegmentInk: forcesDark ? srgb(0.10, 0.10, 0.12) : srgb(1.0, 1.0, 1.0),
             forcesDark: forcesDark
         )
+    }
+}
+
+enum ThemeAppearancePolicy {
+    static func windowAppearanceName(for preset: PaletteThemePreset) -> NSAppearance.Name? {
+        preset.forcesDark ? .darkAqua : nil
+    }
+
+    static func windowAppearance(for preset: PaletteThemePreset) -> NSAppearance? {
+        windowAppearanceName(for: preset).flatMap { NSAppearance(named: $0) }
+    }
+
+    static func colorScheme(for preset: PaletteThemePreset) -> ColorScheme? {
+        preset.forcesDark ? .dark : nil
+    }
+
+    static func isDarkSurface(preset: PaletteThemePreset, appEffectiveIsDark: Bool) -> Bool {
+        preset.forcesDark || appEffectiveIsDark
+    }
+}
+
+/// Surfaces that must lock to dark aqua under forced-dark presets (e.g. Studio Dark).
+@MainActor
+protocol ThemeAppearancePanel: NSWindow {
+    func applyThemeAppearance(_ preset: PaletteThemePreset)
+}
+
+extension ThemeAppearancePanel {
+    func applyThemeAppearance(_ preset: PaletteThemePreset) {
+        appearance = ThemeAppearancePolicy.windowAppearance(for: preset)
     }
 }
 
@@ -377,11 +407,11 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
     }
 
     var forcedColorScheme: ColorScheme? {
-        forcesDark ? .dark : nil
+        ThemeAppearancePolicy.colorScheme(for: self)
     }
 
     var forcedAppearance: NSAppearance? {
-        forcesDark ? NSAppearance(named: .darkAqua) : nil
+        ThemeAppearancePolicy.windowAppearance(for: self)
     }
 
     var settingsSpec: SettingsPaletteSpec {
@@ -437,13 +467,13 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
                 darkHairlineHover: SettingsPaletteSpec.srgb(0.70, 0.84, 1.0, 0.28),
                 lightHairlineHover: SettingsPaletteSpec.srgb(0.690, 0.761, 0.835),
                 darkAccent: SettingsPaletteSpec.srgb(0.220, 0.740, 0.970),
-                lightAccent: SettingsPaletteSpec.srgb(0.008, 0.455, 0.690),
+                lightAccent: SettingsPaletteSpec.srgb(0.008, 0.400, 0.616),
                 darkAccentPressed: SettingsPaletteSpec.srgb(0.055, 0.647, 0.914),
-                lightAccentPressed: SettingsPaletteSpec.srgb(0.012, 0.412, 0.631),
+                lightAccentPressed: SettingsPaletteSpec.srgb(0.008, 0.345, 0.533),
                 darkOnAccent: SettingsPaletteSpec.srgb(0.04, 0.10, 0.16),
                 lightOnAccent: .srgbInk(1.0, alpha: 1.0),
                 darkSwitchTint: SettingsPaletteSpec.srgb(0.090, 0.565, 0.850),
-                lightSwitchTint: SettingsPaletteSpec.srgb(0.008, 0.455, 0.690),
+                lightSwitchTint: SettingsPaletteSpec.srgb(0.008, 0.400, 0.616),
                 darkInk: SettingsPaletteSpec.srgb(0.95, 0.97, 1.0),
                 darkBody: SettingsPaletteSpec.srgb(0.79, 0.84, 0.91),
                 darkMuted: SettingsPaletteSpec.srgb(0.55, 0.63, 0.74),
@@ -466,13 +496,13 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
                 darkHairlineHover: SettingsPaletteSpec.srgb(1.0, 0.90, 0.78, 0.26),
                 lightHairlineHover: SettingsPaletteSpec.srgb(0.776, 0.725, 0.678),
                 darkAccent: SettingsPaletteSpec.srgb(0.960, 0.620, 0.040),
-                lightAccent: SettingsPaletteSpec.srgb(0.690, 0.340, 0.008),
+                lightAccent: SettingsPaletteSpec.srgb(0.608, 0.290, 0.008),
                 darkAccentPressed: SettingsPaletteSpec.srgb(0.851, 0.467, 0.024),
-                lightAccentPressed: SettingsPaletteSpec.srgb(0.650, 0.320, 0.015),
+                lightAccentPressed: SettingsPaletteSpec.srgb(0.510, 0.243, 0.008),
                 darkOnAccent: SettingsPaletteSpec.srgb(0.11, 0.08, 0.05),
                 lightOnAccent: .srgbInk(1.0, alpha: 1.0),
                 darkSwitchTint: SettingsPaletteSpec.srgb(0.820, 0.490, 0.030),
-                lightSwitchTint: SettingsPaletteSpec.srgb(0.690, 0.340, 0.008),
+                lightSwitchTint: SettingsPaletteSpec.srgb(0.608, 0.290, 0.008),
                 darkInk: SettingsPaletteSpec.srgb(0.97, 0.95, 0.92),
                 darkBody: SettingsPaletteSpec.srgb(0.83, 0.79, 0.75),
                 darkMuted: SettingsPaletteSpec.srgb(0.61, 0.56, 0.52),
@@ -518,17 +548,17 @@ enum PaletteThemePreset: String, CaseIterable, Identifiable, Sendable {
                 darkHairlineHover: .srgbInk(1.0, alpha: 0.24),
                 lightHairlineHover: SettingsPaletteSpec.srgb(0.078, 0.078, 0.098, 0.24),
                 darkAccent: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43),
-                lightAccent: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212),
+                lightAccent: SettingsPaletteSpec.srgb(0.765, 0.035, 0.196),
                 darkAccentPressed: SettingsPaletteSpec.srgb(0.90, 0.14, 0.29),
-                lightAccentPressed: SettingsPaletteSpec.srgb(0.678, 0.031, 0.176),
+                lightAccentPressed: SettingsPaletteSpec.srgb(0.635, 0.027, 0.165),
                 darkAccentDisabled: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43, 0.30),
-                lightAccentDisabled: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212, 0.30),
+                lightAccentDisabled: SettingsPaletteSpec.srgb(0.765, 0.035, 0.196, 0.30),
                 darkAccentSoft: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43, 0.15),
-                lightAccentSoft: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212, 0.08),
+                lightAccentSoft: SettingsPaletteSpec.srgb(0.765, 0.035, 0.196, 0.08),
                 darkAccentGlowStroke: SettingsPaletteSpec.srgb(1.0, 0.30, 0.43, 0.42),
-                lightAccentGlowStroke: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212, 0.36),
+                lightAccentGlowStroke: SettingsPaletteSpec.srgb(0.765, 0.035, 0.196, 0.36),
                 lightOnAccent: SettingsPaletteSpec.srgb(1.0, 1.0, 1.0),
-                lightSwitchTint: SettingsPaletteSpec.srgb(0.812, 0.039, 0.212),
+                lightSwitchTint: SettingsPaletteSpec.srgb(0.765, 0.035, 0.196),
                 lightInk: SettingsPaletteSpec.srgb(0.098, 0.098, 0.114),
                 lightBody: SettingsPaletteSpec.srgb(0.220, 0.220, 0.243),
                 lightMuted: SettingsPaletteSpec.srgb(0.373, 0.373, 0.404),

@@ -3,6 +3,8 @@ import SwiftUI
 
 /// Models as checkboxes in one `Form` row, since a `Form` realizes every row and OpenCode has 400.
 struct AIModelChecklist: NSViewRepresentable {
+    @Environment(\.themeTokens) private var themeTokens
+
     struct Item: Equatable {
         let id: String
         let title: String
@@ -41,7 +43,7 @@ struct AIModelChecklist: NSViewRepresentable {
     }
 
     func updateNSView(_ container: NSView, context: Context) {
-        context.coordinator.show(self)
+        context.coordinator.show(self, accentNS: themeTokens.accentNS)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
@@ -53,10 +55,12 @@ struct AIModelChecklist: NSViewRepresentable {
     final class Coordinator: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         fileprivate weak var table: NSTableView?
         private var list: AIModelChecklist?
+        private var accentNS: NSColor = ThemeTokens.tokens(for: .szcastDark).accentNS
         private var shownIDs: [String] = []
 
-        fileprivate func show(_ list: AIModelChecklist) {
+        fileprivate func show(_ list: AIModelChecklist, accentNS: NSColor) {
             self.list = list
+            self.accentNS = accentNS
             guard let table else { return }
             let ids = list.items.map(\.id)
             guard ids == shownIDs else {
@@ -67,7 +71,7 @@ struct AIModelChecklist: NSViewRepresentable {
             let visible = table.rows(in: table.visibleRect)
             for row in visible.location..<visible.location + visible.length {
                 let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false)
-                (cell as? ChecklistCellView)?.show(list.items[row], showsDivider: row > 0)
+                (cell as? ChecklistCellView)?.show(list.items[row], showsDivider: row > 0, accentNS: accentNS)
             }
         }
 
@@ -82,7 +86,7 @@ struct AIModelChecklist: NSViewRepresentable {
             let reused = tableView.makeView(withIdentifier: ChecklistCellView.reuseID, owner: nil)
             let cell = reused as? ChecklistCellView ?? ChecklistCellView()
             cell.onToggle = { [weak self] id, isOn in self?.list?.onToggle(id, isOn) }
-            cell.show(list.items[row], showsDivider: row > 0)
+            cell.show(list.items[row], showsDivider: row > 0, accentNS: accentNS)
             return cell
         }
 
@@ -150,11 +154,12 @@ private final class ChecklistCellView: NSTableCellView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ item: AIModelChecklist.Item, showsDivider: Bool) {
+    func show(_ item: AIModelChecklist.Item, showsDivider: Bool, accentNS: NSColor) {
         itemID = item.id
         checkbox.title = item.title
         checkbox.state = item.isOn || item.isLocked ? .on : .off
         checkbox.isEnabled = !item.isLocked
+        checkbox.bezelColor = accentNS
         defaultTag.isHidden = !item.isLocked
         divider.isHidden = !showsDivider
     }

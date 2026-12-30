@@ -39,8 +39,9 @@ struct SettingsRootView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .tint(Theme.Colors.settingsAccent)
-        .preferredColorScheme(settings.appThemePreset.forcedColorScheme)
+        .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: settings.appThemePreset))
         .environment(\.paletteThemePreset, settings.appThemePreset)
+        .environment(\.themeTokens, ThemeTokens.tokens(for: settings.appThemePreset))
         .environment(\.settingsFontFamily, fontFamily)
         .font(DashboardFonts.font(size: 13, family: fontFamily))
         .frame(minWidth: 840, minHeight: 600)

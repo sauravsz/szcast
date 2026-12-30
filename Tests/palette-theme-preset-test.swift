@@ -241,6 +241,130 @@ struct PaletteThemePresetTest {
             contrastRatio(funSpec.lightAccent, blendedSoft) >= 4.5,
             "fun-us.lightAccent vs lightAccentSoft failed WCAG AA 4.5:1")
 
+        // Verify ThemeTokens parity and immutability across all 6 presets.
+        for preset in PaletteThemePreset.allCases {
+            let tokens = ThemeTokens.tokens(for: preset)
+            assert(tokens.preset == preset, "ThemeTokens preset mismatch for \(preset)")
+            assert(tokens.canvasNS == DashboardPalette.tokens(for: preset).canvas, "canvasNS parity failed")
+            assert(tokens.accentNS == DashboardPalette.tokens(for: preset).accent, "accentNS parity failed")
+
+            let spec = preset.settingsSpec
+            // ThemeAppearancePolicy matrix across {light, dark}.
+            if preset.forcesDark {
+                assert(ThemeAppearancePolicy.windowAppearanceName(for: preset) == .darkAqua)
+                assert(ThemeAppearancePolicy.windowAppearance(for: preset)?.name == .darkAqua)
+                assert(ThemeAppearancePolicy.colorScheme(for: preset) == .dark)
+                assert(ThemeAppearancePolicy.isDarkSurface(preset: preset, appEffectiveIsDark: false))
+                assert(ThemeAppearancePolicy.isDarkSurface(preset: preset, appEffectiveIsDark: true))
+            } else {
+                assert(ThemeAppearancePolicy.windowAppearanceName(for: preset) == nil)
+                assert(ThemeAppearancePolicy.windowAppearance(for: preset) == nil)
+                assert(ThemeAppearancePolicy.colorScheme(for: preset) == nil)
+                assert(!ThemeAppearancePolicy.isDarkSurface(preset: preset, appEffectiveIsDark: false))
+                assert(ThemeAppearancePolicy.isDarkSurface(preset: preset, appEffectiveIsDark: true))
+            }
+
+            // Matte dark labStage in both Light and Dark appearances.
+            let darkLab = tokens.labStage
+            var darkLabRGB: NSColor?
+            var lightLabRGB: NSColor?
+            darkAppearance.performAsCurrentDrawingAppearance {
+                darkLabRGB = NSColor(darkLab).usingColorSpace(.sRGB)
+            }
+            lightAppearance.performAsCurrentDrawingAppearance {
+                lightLabRGB = NSColor(darkLab).usingColorSpace(.sRGB)
+            }
+            assert(darkLabRGB == lightLabRGB, "\(preset) labStage must stay identical in Light and Dark")
+            assert(srgbLuminance(lightLabRGB!) < 0.1, "\(preset) labStage must remain matte dark")
+
+            // Full Light WCAG AA matrix incl. lightStrong and accentSoft over card/soft/strong.
+            if !spec.forcesDark {
+                for (bgName, bg) in [
+                    ("lightCanvas", spec.lightCanvas),
+                    ("lightCard", spec.lightCard),
+                    ("lightSoft", spec.lightSoft),
+                    ("lightStrong", spec.lightStrong),
+                ] {
+                    for (fgName, fg) in [
+                        ("lightInk", spec.lightInk),
+                        ("lightBody", spec.lightBody),
+                        ("lightMuted", spec.lightMuted),
+                        ("lightMutedSoft", spec.lightMutedSoft),
+                        ("lightAccent", spec.lightAccent),
+                    ] {
+                        assert(
+                            contrastRatio(fg, bg) >= 4.5,
+                            "\(preset.rawValue).\(fgName) vs \(bgName) = \(contrastRatio(fg, bg)) < 4.5")
+                    }
+                    let aRGB = spec.lightAccent.usingColorSpace(.sRGB)!
+                    let bRGB = bg.usingColorSpace(.sRGB)!
+                    let alpha = aRGB.alphaComponent * spec.lightAccentSoft.usingColorSpace(.sRGB)!.alphaComponent
+                    let softBg = NSColor(
+                        srgbRed: aRGB.redComponent * alpha + bRGB.redComponent * (1 - alpha),
+                        green: aRGB.greenComponent * alpha + bRGB.greenComponent * (1 - alpha),
+                        blue: aRGB.blueComponent * alpha + bRGB.blueComponent * (1 - alpha),
+                        alpha: 1.0
+                    )
+                    assert(
+                        contrastRatio(spec.lightAccent, softBg) >= 4.5,
+                        "\(preset.rawValue).lightAccent vs accentSoft on \(bgName) "
+                            + "= \(contrastRatio(spec.lightAccent, softBg)) < 4.5")
+
+                    lightAppearance.performAsCurrentDrawingAppearance {
+                        let g = NSColor(DashboardPalette.liveGreen).usingColorSpace(.sRGB)!
+                        let fl = NSColor(DashboardPalette.activeFlame).usingColorSpace(.sRGB)!
+                        let gSoft = NSColor(
+                            srgbRed: g.redComponent * 0.14 + bRGB.redComponent * 0.86,
+                            green: g.greenComponent * 0.14 + bRGB.greenComponent * 0.86,
+                            blue: g.blueComponent * 0.14 + bRGB.blueComponent * 0.86,
+                            alpha: 1.0
+                        )
+                        assert(
+                            contrastRatio(g, gSoft) >= 4.5,
+                            "liveGreen in greenSoft(0.14) on \(preset.rawValue).\(bgName) "
+                                + "= \(contrastRatio(g, gSoft)) < 4.5")
+                        assert(
+                            contrastRatio(fl, bg) >= 4.5,
+                            "activeFlame on \(preset.rawValue).\(bgName) = \(contrastRatio(fl, bg)) < 4.5")
+                        let t3 = NSColor(Theme.Colors.textTertiary).usingColorSpace(.sRGB)!
+                        let t3Blend = NSColor(
+                            srgbRed: t3.redComponent * t3.alphaComponent + bRGB.redComponent * (1 - t3.alphaComponent),
+                            green: t3.greenComponent * t3.alphaComponent + bRGB.greenComponent * (1 - t3.alphaComponent),
+                            blue: t3.blueComponent * t3.alphaComponent + bRGB.blueComponent * (1 - t3.alphaComponent),
+                            alpha: 1.0
+                        )
+                        assert(
+                            contrastRatio(t3Blend, bg) >= 4.5,
+                            "Theme.Colors.textTertiary light on \(preset.rawValue).\(bgName) "
+                                + "= \(contrastRatio(t3Blend, bg)) < 4.5")
+                    }
+                }
+                assert(
+                    contrastRatio(spec.lightAccent, spec.lightOnAccent) >= 4.5,
+                    "\(preset.rawValue).lightAccent vs lightOnAccent failed WCAG AA 4.5:1")
+            }
+        }
+
+        // Destructive button fills and disabled pairs meet WCAG AA 4.5:1 in both Light and Dark.
+        darkAppearance.performAsCurrentDrawingAppearance {
+            let fill = NSColor(DashboardPalette.destructiveFill)
+            let pressed = NSColor(DashboardPalette.destructiveFillPressed)
+            let dis = NSColor(DashboardPalette.destructiveDisabledFill)
+            let err = NSColor(DashboardPalette.errorText)
+            assert(contrastRatio(.white, fill) >= 4.5, "Dark destructiveFill vs white < 4.5")
+            assert(contrastRatio(.white, pressed) >= 4.5, "Dark destructiveFillPressed vs white < 4.5")
+            assert(contrastRatio(err, dis) >= 4.5, "Dark errorText vs destructiveDisabledFill < 4.5")
+        }
+        lightAppearance.performAsCurrentDrawingAppearance {
+            let fill = NSColor(DashboardPalette.destructiveFill)
+            let pressed = NSColor(DashboardPalette.destructiveFillPressed)
+            let dis = NSColor(DashboardPalette.destructiveDisabledFill)
+            let err = NSColor(DashboardPalette.errorText)
+            assert(contrastRatio(.white, fill) >= 4.5, "Light destructiveFill vs white < 4.5")
+            assert(contrastRatio(.white, pressed) >= 4.5, "Light destructiveFillPressed vs white < 4.5")
+            assert(contrastRatio(err, dis) >= 4.5, "Light errorText vs destructiveDisabledFill < 4.5")
+        }
+
         print("PaletteThemePresetTest passed successfully.")
     }
 }

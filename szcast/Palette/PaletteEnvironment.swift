@@ -14,7 +14,8 @@ private struct InterfaceMetricsScope: ViewModifier {
         content
             .environment(\.metrics, metrics)
             .environment(\.paletteThemePreset, settings.appThemePreset)
-            .preferredColorScheme(settings.appThemePreset.forcedColorScheme)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: settings.appThemePreset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: settings.appThemePreset))
     }
 }
 

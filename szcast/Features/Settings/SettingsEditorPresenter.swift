@@ -101,7 +101,7 @@ final class SettingsEditorPresenter: NSObject {
         }
     }
 
-    private final class Panel: NSPanel, AnimatedPanel {
+    private final class Panel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
         var cancelHandler: (() -> Void)?
 
         init(content: NSView, cornerRadius: CGFloat) {
@@ -145,7 +145,7 @@ final class SettingsEditorPresenter: NSObject {
         }
     }
 
-    private final class BlockingPanel: NSPanel {
+    private final class BlockingPanel: NSPanel, ThemeAppearancePanel {
         private weak var target: NSWindow?
 
         init(target: NSWindow, cornerRadius: CGFloat) {
@@ -267,10 +267,11 @@ final class SettingsEditorPresenter: NSObject {
             NSSize(width: max(1, fitting.width), height: max(1, fitting.height)))
 
         let panel = Panel(content: hosting, cornerRadius: DashboardPalette.modalCornerRadius)
-        panel.appearance = core.settings.appThemePreset.forcedAppearance
+        panel.applyThemeAppearance(core.settings.appThemePreset)
         panel.cancelHandler = { [weak self] in self?.dismiss(id: request.id) }
         let blocker = BlockingPanel(
             target: panel, cornerRadius: blockerCornerRadius(for: parent))
+        blocker.applyThemeAppearance(core.settings.appThemePreset)
         let presentation = Presentation(
             id: request.id, parent: parent, panel: panel, blocker: blocker,
             onDismiss: request.onDismiss)
@@ -427,8 +428,9 @@ extension View {
             .environment(core.extensionWidgetManager)
             .scrollContentBackground(.hidden)
             .tint(DashboardPalette.rausch)
-            .preferredColorScheme(core.settings.appThemePreset.forcedColorScheme)
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: core.settings.appThemePreset))
             .environment(\.paletteThemePreset, core.settings.appThemePreset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: core.settings.appThemePreset))
             .environment(\.settingsFontFamily, core.settings.settingsFontFamily)
             .font(DashboardFonts.font(size: 13, family: core.settings.settingsFontFamily))
             .motionScope()
