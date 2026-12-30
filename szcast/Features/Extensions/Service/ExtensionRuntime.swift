@@ -23,38 +23,107 @@ protocol ExtensionRuntimeDelegate: AnyObject {
 /// Standard GCD worker threads on macOS default to 512KB stack, which causes deep recursion
 /// and BPE tokenizer table initialization (e.g. gpt-tokenizer) to hit RangeError: Maximum call stack size exceeded.
 final class ExtensionExecutionQueue: @unchecked Sendable {
+    private let label: String
+    private let stackSize: Int
+    private let qualityOfService: QualityOfService
+    private let lock = NSLock()
     private var runLoop: CFRunLoop?
     private var thread: Thread?
-    private let ready = DispatchSemaphore(value: 0)
+    private var started = false
+    private var stopped = false
 
-    init(label: String, stackSize: Int = 8 * 1024 * 1024) {
-        let readySemaphore = self.ready
+    init(
+        label: String,
+        stackSize: Int = 8 * 1024 * 1024,
+        qualityOfService: QualityOfService = .userInitiated
+    ) {
+        self.label = label
+        self.stackSize = stackSize
+        self.qualityOfService = qualityOfService
+    }
+
+    private func ensureStarted() -> CFRunLoop? {
+        lock.lock()
+        if stopped {
+            lock.unlock()
+            return nil
+        }
+        if started, let loop = runLoop {
+            lock.unlock()
+            return loop
+        }
+        let ready = DispatchSemaphore(value: 0)
+        started = true
         let worker = Thread { [weak self] in
-            self?.runLoop = CFRunLoopGetCurrent()
-            readySemaphore.signal()
+            let currentLoop = CFRunLoopGetCurrent()
             let port = NSMachPort()
             RunLoop.current.add(port, forMode: .common)
+            if let self {
+                self.lock.lock()
+                self.runLoop = currentLoop
+                let alreadyStopped = self.stopped
+                self.lock.unlock()
+                ready.signal()
+                if alreadyStopped { return }
+            } else {
+                ready.signal()
+                return
+            }
             while !Thread.current.isCancelled {
+                if let self {
+                    self.lock.lock()
+                    let shouldExit = self.stopped
+                    self.lock.unlock()
+                    if shouldExit { break }
+                } else {
+                    break
+                }
                 RunLoop.current.run(mode: .default, before: Date.distantFuture)
             }
         }
         thread = worker
         worker.name = label
         worker.stackSize = stackSize
-        worker.qualityOfService = .userInitiated
+        worker.qualityOfService = qualityOfService
+        lock.unlock()
         worker.start()
-        self.ready.wait()
+        ready.wait()
+        lock.lock()
+        defer { lock.unlock() }
+        return stopped ? nil : runLoop
     }
 
     func async(_ work: @escaping @Sendable () -> Void) {
-        guard let runLoop else { return }
-        CFRunLoopPerformBlock(runLoop, CFRunLoopMode.commonModes.rawValue, work)
-        CFRunLoopWakeUp(runLoop)
+        guard let loop = ensureStarted() else { return }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue, work)
+        CFRunLoopWakeUp(loop)
+    }
+
+    @discardableResult
+    func asyncIfStarted(_ work: @escaping @Sendable () -> Void) -> Bool {
+        lock.lock()
+        let loop = (!stopped && started) ? runLoop : nil
+        lock.unlock()
+        guard let loop else { return false }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue, work)
+        CFRunLoopWakeUp(loop)
+        return true
     }
 
     deinit {
-        thread?.cancel()
-        if let runLoop { CFRunLoopStop(runLoop) }
+        lock.lock()
+        stopped = true
+        let loop = runLoop
+        let worker = thread
+        lock.unlock()
+        worker?.cancel()
+        if let loop {
+            CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) {
+                CFRunLoopStop(CFRunLoopGetCurrent())
+            }
+            CFRunLoopWakeUp(loop)
+            CFRunLoopStop(loop)
+        }
     }
 }
 
@@ -97,11 +166,12 @@ final class ExtensionRuntime: @unchecked Sendable {
     }
 
     private let queue: ExtensionExecutionQueue
+    private let priority: DispatchQoS
     private let limits: Limits
     private var context: JSContext?
     private var activeSessions: Set<String> = []
     private var timers: [String: DispatchSourceTimer] = [:]
-    private var hostTasks: [String: Task<Void, Never>] = [:]
+    private var hostTasks: [String: (token: UUID, task: Task<Void, Never>)] = [:]
     private var hostGeneration = UUID()
     private var timerGeneration = UUID()
     private var renderGeneration = UUID()
@@ -139,7 +209,18 @@ final class ExtensionRuntime: @unchecked Sendable {
         limits: Limits = Limits(),
         priority: DispatchQoS = .userInitiated
     ) {
-        queue = ExtensionExecutionQueue(label: "com.sauravsz.szcast.extensions.js")
+        let foundationQoS: QualityOfService = switch priority.qosClass {
+        case .userInteractive: .userInteractive
+        case .userInitiated: .userInitiated
+        case .utility: .utility
+        case .background: .background
+        default: .default
+        }
+        self.priority = priority
+        queue = ExtensionExecutionQueue(
+            label: "com.sauravsz.szcast.extensions.js",
+            qualityOfService: foundationQoS
+        )
         self.hostAPI = hostAPI
         self.runtimeOverride = runtimeURL
         self.limits = limits
@@ -391,34 +472,42 @@ final class ExtensionRuntime: @unchecked Sendable {
                 .invokeMethod("settle", withArguments: [callId, false, message])
             return
         }
-        hostTasks[callId]?.cancel()
+        hostTasks[callId]?.task.cancel()
         // Decode to `RenderValue` here so only `Sendable` values reach the main actor.
         let arguments = RenderValue.arguments(from: argsJSON)
         let hostAPI = self.hostAPI
         let generation = self.hostGeneration
-        hostTasks[callId] = Task { @MainActor [weak self] in
+        let token = UUID()
+        let task = Task { @MainActor [weak self] in
             guard !Task.isCancelled else {
-                await self?.releaseHostCallOnCancellation(callId: callId, generation: generation)
+                await self?.releaseHostCallOnCancellation(
+                    callId: callId, generation: generation, token: token)
                 return
             }
             do {
                 let json = try await hostAPI.perform(
                     api: api, method: method, arguments: arguments)
-                await self?.settle(callId: callId, generation: generation, ok: true, payload: json)
+                await self?.settle(
+                    callId: callId, generation: generation, token: token, ok: true, payload: json)
             } catch {
                 await self?.settle(
-                    callId: callId, generation: generation, ok: false,
+                    callId: callId, generation: generation, token: token, ok: false,
                     payload: (error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             }
         }
+        hostTasks[callId] = (token: token, task: task)
         publishCountsOnQueue()
     }
 
-    private func releaseHostCallOnCancellation(callId: String, generation: UUID) async {
+    private func releaseHostCallOnCancellation(
+        callId: String, generation: UUID, token: UUID
+    ) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async {
                 defer { continuation.resume() }
-                guard generation == self.hostGeneration else { return }
+                guard generation == self.hostGeneration,
+                      self.hostTasks[callId]?.token == token
+                else { return }
                 self.hostTasks[callId] = nil
                 if self.hostTasks.isEmpty { self.resumeIdleWaiters() }
                 self.publishCountsOnQueue()
@@ -426,11 +515,15 @@ final class ExtensionRuntime: @unchecked Sendable {
         }
     }
 
-    private func settle(callId: String, generation: UUID, ok: Bool, payload: String) async {
+    private func settle(
+        callId: String, generation: UUID, token: UUID, ok: Bool, payload: String
+    ) async {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async {
                 defer { continuation.resume() }
-                guard generation == self.hostGeneration else { return }
+                guard generation == self.hostGeneration,
+                      self.hostTasks[callId]?.token == token
+                else { return }
                 self.hostTasks[callId] = nil
                 _ = self.context?.objectForKeyedSubscript("__szcast")?
                     .invokeMethod("settle", withArguments: [callId, ok, payload])
@@ -464,7 +557,7 @@ final class ExtensionRuntime: @unchecked Sendable {
         queue.async {
             guard self.idleWaiters.contains(where: { $0.id == id }) else { return }
             self.hostGeneration = UUID()
-            for task in self.hostTasks.values { task.cancel() }
+            for entry in self.hostTasks.values { entry.task.cancel() }
             self.hostTasks.removeAll()
             self.report(
                 level: "warning",
@@ -544,7 +637,7 @@ final class ExtensionRuntime: @unchecked Sendable {
             return
         }
         let timerGeneration = self.timerGeneration
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: .userInitiated))
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: priority.qosClass))
         let interval = max(milliseconds, 0) / 1000
         if repeats {
             timer.schedule(deadline: .now() + interval, repeating: max(interval, 0.001))
@@ -570,7 +663,7 @@ final class ExtensionRuntime: @unchecked Sendable {
     }
 
     func clearTimer(id: String) {
-        queue.async {
+        queue.asyncIfStarted {
             self.clearTimerOnQueue(id: id)
         }
     }
@@ -584,7 +677,7 @@ final class ExtensionRuntime: @unchecked Sendable {
     private func cancelOwnedResourcesOnQueue() {
         for timer in timers.values { timer.cancel() }
         timers.removeAll()
-        for task in hostTasks.values { task.cancel() }
+        for entry in hostTasks.values { entry.task.cancel() }
         hostTasks.removeAll()
         queuedRenders = 0
         hostGeneration = UUID()
@@ -599,7 +692,7 @@ final class ExtensionRuntime: @unchecked Sendable {
         let hostAPI = self.hostAPI
         Task { @MainActor in hostAPI.sessionEnded() }
         nodeShims.terminateProcesses(shuttingDown: true)
-        queue.async {
+        queue.asyncIfStarted {
             self.shutdownOnQueue()
         }
     }
@@ -610,8 +703,11 @@ final class ExtensionRuntime: @unchecked Sendable {
         await MainActor.run { hostAPI.sessionEnded() }
         nodeShims.terminateProcesses(shuttingDown: true)
         await withCheckedContinuation { continuation in
-            queue.async {
+            let scheduled = queue.asyncIfStarted {
                 self.shutdownOnQueue()
+                continuation.resume()
+            }
+            if !scheduled {
                 continuation.resume()
             }
         }

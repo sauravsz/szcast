@@ -322,7 +322,11 @@ enum ExtensionAsyncProcess {
 
         /// Drains `stdout` and `stderr` concurrently with a size cap before waiting on exit,
         /// so filling >64 KB stderr never deadlocks.
-        func collect(timeout: Double?) throws -> [String: Any] {
+        func collect(
+            timeout: Double?,
+            drainStdout: Bool = true,
+            drainStderr: Bool = true
+        ) throws -> [String: Any] {
             let group = DispatchGroup()
             let pid = task.processIdentifier
             let task = self.task
@@ -333,8 +337,8 @@ enum ExtensionAsyncProcess {
                 limit: Self.maxPipeBytes, group: group, onExceed: terminateOnExceed)
             let errDrain = PipeAccumulator(
                 limit: Self.maxPipeBytes, group: group, onExceed: terminateOnExceed)
-            outDrain.attach(stdout)
-            errDrain.attach(stderr)
+            if drainStdout { outDrain.attach(stdout) }
+            if drainStderr { errDrain.attach(stderr) }
 
             var watchdog: DispatchSourceTimer?
             if let timeout, timeout > 0 { watchdog = terminationWatchdog(after: timeout / 1000) }
@@ -342,8 +346,8 @@ enum ExtensionAsyncProcess {
             watchdog?.cancel()
             // Bound post-exit drain so an escaped grandchild holding pipe FDs cannot hang forever.
             _ = group.wait(timeout: .now() + .seconds(2))
-            outDrain.detach(stdout)
-            errDrain.detach(stderr)
+            if drainStdout { outDrain.detach(stdout) }
+            if drainStderr { errDrain.detach(stderr) }
             if outDrain.didExceedLimit || errDrain.didExceedLimit {
                 throw ProcessError.outputLimitExceeded(Self.maxPipeBytes)
             }
@@ -381,6 +385,10 @@ enum ExtensionAsyncProcess {
         let owner: UUID
         var watchdog: DispatchSourceTimer?
         var isCollected = false
+        let stdoutGroup = DispatchGroup()
+        let stderrGroup = DispatchGroup()
+        let stdoutQueue = DispatchQueue(label: "com.sauravsz.szcast.ext.proc.stdout", qos: .userInitiated)
+        let stderrQueue = DispatchQueue(label: "com.sauravsz.szcast.ext.proc.stderr", qos: .userInitiated)
     }
 
     /// Active children keyed by pid so uncollected or in-flight children are terminated on shutdown.
@@ -434,17 +442,23 @@ enum ExtensionAsyncProcess {
 
     /// Next chunk of fd 1 or 2, nil at EOF; `wait` then finds both pipes drained.
     static func read(_ arguments: [RenderValue]) async throws -> String? {
+        let isStderr = arguments[safe: 1]?.doubleValue == 2
         guard let pid = arguments.first?.doubleValue.flatMap({ Int32(exactly: $0) }),
-            let child = tracked.withLock({ map -> Child? in
+            let (child, readGroup, readQueue) = tracked.withLock({ map -> (Child, DispatchGroup, DispatchQueue)? in
                 guard let entry = map[pid], !entry.isCollected else { return nil }
-                return entry.child
+                let group = isStderr ? entry.stderrGroup : entry.stdoutGroup
+                let queue = isStderr ? entry.stderrQueue : entry.stdoutQueue
+                group.enter()
+                return (entry.child, group, queue)
             })
         else { throw ProcessError.notStarted }
-        guard let pipe = arguments[safe: 1]?.doubleValue == 2 ? child.stderr : child.stdout else {
+        guard let pipe = isStderr ? child.stderr : child.stdout else {
+            readGroup.leave()
             return nil
         }
         return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
+            readQueue.async {
+                defer { readGroup.leave() }
                 let data = pipe.fileHandleForReading.availableData
                 continuation.resume(returning: data.isEmpty ? nil : data.base64EncodedString())
             }
@@ -453,11 +467,11 @@ enum ExtensionAsyncProcess {
 
     static func wait(_ pid: RenderValue?) async throws -> [String: Any] {
         guard let pid = pid?.doubleValue.flatMap({ Int32(exactly: $0) }),
-            let child = tracked.withLock({ map -> Child? in
+            let (child, stdoutGroup, stderrGroup) = tracked.withLock({ map -> (Child, DispatchGroup, DispatchGroup)? in
                 guard var entry = map[pid], !entry.isCollected else { return nil }
                 entry.isCollected = true
                 map[pid] = entry
-                return entry.child
+                return (entry.child, entry.stdoutGroup, entry.stderrGroup)
             })
         else { throw ProcessError.notStarted }
         defer {
@@ -466,9 +480,13 @@ enum ExtensionAsyncProcess {
         }
 
         return try await withCheckedThrowingContinuation { continuation in
-            // The drain blocks until the child closes its output, which can be minutes away.
+            // Wait for any in-flight `read()` on each fd before attaching `PipeAccumulator` so handlers never race `availableData`.
             DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try child.collect(timeout: nil) })
+                let stdoutSettled = stdoutGroup.wait(timeout: .now() + .seconds(2)) == .success
+                let stderrSettled = stderrGroup.wait(timeout: .now() + .seconds(2)) == .success
+                continuation.resume(with: Result {
+                    try child.collect(timeout: nil, drainStdout: stdoutSettled, drainStderr: stderrSettled)
+                })
             }
         }
     }
@@ -549,8 +567,9 @@ private final class PipeAccumulator: @unchecked Sendable {
             if chunk.isEmpty {
                 readable.readabilityHandler = nil
                 self?.finish()
-            } else {
-                self?.append(chunk)
+            } else if self?.append(chunk) == false {
+                readable.readabilityHandler = nil
+                self?.finish()
             }
         }
     }
@@ -566,11 +585,11 @@ private final class PipeAccumulator: @unchecked Sendable {
         return buffer
     }
 
-    private func append(_ chunk: Data) {
+    private func append(_ chunk: Data) -> Bool {
         lock.lock()
         if exceededLimit {
             lock.unlock()
-            return
+            return false
         }
         let remaining = limit - buffer.count
         if chunk.count > remaining {
@@ -578,10 +597,11 @@ private final class PipeAccumulator: @unchecked Sendable {
             let handler = onExceed
             lock.unlock()
             handler?()
-            return
+            return false
         }
         buffer.append(chunk)
         lock.unlock()
+        return true
     }
 
     private func finish() {

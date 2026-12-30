@@ -237,11 +237,13 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             backgroundTask?.cancel()
             backgroundTask = nil
             installed = []
+            updates = [:]
             appIndex?.setExtensionCommands([])
             menuBars?.stop()
             menuBars = nil
             await abortBackgroundRun(revoked: true)
             await stop()
+            await runtime.shutdownAsync()
             commandMetadata.flush()
             return
         }
@@ -493,7 +495,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             }
             return found
         }
-        guard !Task.isCancelled else { return }
+        guard isEnabled, !Task.isCancelled else { return }
         updates = Dictionary(
             storeVersions.reconcile(with: latest).map { ($0.name, $0) }, uniquingKeysWith: { $1 })
     }
@@ -1208,7 +1210,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         }.value
         guard isCurrent(lease), !Task.isCancelled else {
             if backgroundSessionID == session && backgroundGeneration == activeBG {
-                finishBackgroundSession(reference, succeeded: false)
+                finishBackgroundSession(reference, succeeded: false, recordResult: false)
                 await tearDownRuntime(session, prewarm: false)
             }
             return
@@ -1228,7 +1230,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
             session: session, code: code, file: bundle, mode: command.mode, context: context)
         guard isCurrent(lease) else {
             if backgroundSessionID == session && backgroundGeneration == activeBG {
-                finishBackgroundSession(reference, succeeded: false)
+                finishBackgroundSession(reference, succeeded: false, recordResult: false)
                 await tearDownRuntime(session, prewarm: false)
             }
             return
@@ -1237,18 +1239,20 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
         succeeded = await waitForBackgroundResult(session: session, timeout: timeout)
         guard isCurrent(lease) else {
             if backgroundSessionID == session && backgroundGeneration == activeBG {
-                finishBackgroundSession(reference, succeeded: false)
+                finishBackgroundSession(reference, succeeded: false, recordResult: false)
                 await tearDownRuntime(session, prewarm: false)
             }
             return
         }
-        finishBackgroundSession(reference, succeeded: succeeded)
+        finishBackgroundSession(reference, succeeded: succeeded, recordResult: !Task.isCancelled)
         await tearDownRuntime(session, prewarm: false)
     }
 
-    private func finishBackgroundSession(_ reference: ExtensionCommandRef, succeeded: Bool) {
-        // Gone mid-run or revoked means disabled/uninstalled: never write stale metadata.
-        if isEnabled, !backgroundRevoked, extensionNamed(reference.extensionName) != nil {
+    private func finishBackgroundSession(
+        _ reference: ExtensionCommandRef, succeeded: Bool, recordResult: Bool = true
+    ) {
+        // Gone mid-run, revoked, or preempted/cancelled: never write misleading metadata.
+        if recordResult, isEnabled, !backgroundRevoked, extensionNamed(reference.extensionName) != nil {
             commandMetadata.recordBackgroundResult(
                 extension: reference.extensionName, command: reference.commandName,
                 success: succeeded,
@@ -1289,7 +1293,7 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 if let backgroundResult, backgroundSessionID == session {
                     continuation.resume(returning: backgroundResult)
                 } else if backgroundSessionID != session || backgroundGeneration != capturedBG || Task.isCancelled {
-                    continuation.resume(returning: !backgroundRevoked && isEnabled)
+                    continuation.resume(returning: false)
                 } else {
                     backgroundContinuation = continuation
                 }
@@ -1300,19 +1304,19 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                     self.backgroundSessionID == session,
                     self.backgroundGeneration == capturedBG
                 else { return }
-                self.resumeBackground(forSession: session, with: !self.backgroundRevoked && self.isEnabled)
+                self.resumeBackground(forSession: session, with: false)
             }
         }
     }
 
-    /// Ends the in-flight background run; preemption preserves schedule, revocation does not.
+    /// Ends the in-flight background run without recording a synthetic success or failure.
     private func abortBackgroundRun(revoked: Bool = false) async {
         guard let session = backgroundSessionID, let reference = backgroundRef else { return }
         let capturedBG = backgroundGeneration
         if revoked { backgroundRevoked = true }
-        resumeBackground(forSession: session, with: !revoked)
+        resumeBackground(forSession: session, with: false)
         if backgroundSessionID == session && backgroundGeneration == capturedBG {
-            finishBackgroundSession(reference, succeeded: !revoked)
+            finishBackgroundSession(reference, succeeded: false, recordResult: false)
         }
         await tearDownRuntime(session, prewarm: false)
     }
