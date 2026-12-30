@@ -14,6 +14,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     private var liveResizeStartHeight: CGFloat?
     private var previousApp: NSRunningApplication?
     private weak var previousOwnWindow: NSWindow?
+    private var focusGeneration = 0
 
     init(coordinator: NotesCoordinator) {
         self.coordinator = coordinator
@@ -32,19 +33,31 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         seatTrafficLights(in: panel)
         // The corner is clipped in SwiftUI, so the shadow has to be recut from what was drawn.
         panel.invalidateShadow()
-        if focusEditor { self.focusEditor(in: panel) }
+        if focusEditor {
+            self.focusEditor(in: panel)
+        } else {
+            focusGeneration &+= 1
+        }
     }
 
     func hide(restoreFocus: Bool) {
+        focusGeneration &+= 1
+        editor?.dismissCompletions()
         let restore = restoreFocus && !userMovedOn
-        panel?.orderOut(nil)
+        InheritedKey.suppress { panel?.orderOut(nil) }
         guard restore else { return }
         if let previousOwnWindow, previousOwnWindow.isVisible {
-            NSApp.activate(ignoringOtherApps: true)
+            NSApp.activate()
             previousOwnWindow.makeKeyAndOrderFront(nil)
         } else {
             previousApp?.activate()
         }
+    }
+
+    func restoreFocus() {
+        guard let panel, panel.isVisible else { return }
+        panel.makeKeyAndOrderFront(nil)
+        focusEditor(in: panel)
     }
 
     func editorReady(_ textView: NoteTextView) {
@@ -86,11 +99,13 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     /// Only this controller knows the host window, so handing it over stays its job.
     func presentSwitcher(_ switcher: NoteSwitcherWindowController) {
         guard let panel, panel.isVisible else { return }
+        focusGeneration &+= 1
         switcher.show(under: panel)
     }
 
     func toggleActionsMenu(_ menu: NoteActionsMenuWindowController, items: [NoteActionMenuItem]) {
         guard let panel, panel.isVisible else { return }
+        focusGeneration &+= 1
         menu.toggle(under: panel, items: items)
     }
 
@@ -127,7 +142,10 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowDidResignKey(_ notification: Notification) {
+        focusGeneration &+= 1
+        editor?.dismissCompletions()
         coordinator.closeHeadingMenu()
+        coordinator.flushAutosaveIfNoConflict()
     }
 
     /// `contentMinSize` alone leaks frames below it; AppKit takes whatever this returns verbatim.
@@ -225,7 +243,9 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         panel.contentMinSize = Theme.Size.noteWindow
         panel.delegate = self
         panel.onEscape = { [weak self, weak coordinator] in
-            if self?.editor?.enclosingScrollView?.isFindBarVisible == true {
+            if self?.editor?.isCompletionVisible == true {
+                self?.editor?.dismissCompletions()
+            } else if self?.editor?.enclosingScrollView?.isFindBarVisible == true {
                 self?.editor?.find(.hideFindInterface)
             } else {
                 coordinator?.handleEscape()
@@ -392,11 +412,15 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
 
     private func focusEditor(in panel: NotesPanel) {
         guard let editor else { return }
+        focusGeneration &+= 1
+        let generation = focusGeneration
         panel.makeFirstResponder(editor)
-        Task { @MainActor [weak panel, weak editor] in
+        Task { @MainActor [weak self, weak panel, weak editor] in
             await Task.yield()
-            guard let panel, panel.isVisible, let editor else { return }
-            panel.makeKeyAndOrderFront(nil)
+            guard let self, generation == self.focusGeneration,
+                let panel, panel.isVisible, panel.isKeyWindow,
+                let editor, editor.window === panel
+            else { return }
             panel.makeFirstResponder(editor)
         }
     }

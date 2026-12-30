@@ -93,7 +93,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
 
     func toggle(under host: NSWindow, items: [NoteActionMenuItem]) {
         if isOpen {
-            close()
+            close(restoreParentFocus: true)
         } else {
             open(under: host, items: items)
         }
@@ -116,16 +116,18 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
         panel.invalidateShadow()
     }
 
-    func close() {
+    func close(restoreParentFocus: Bool = false) {
         guard let panel, panel.isVisible else { return }
         let parent = panel.parent
         parent?.removeChildWindow(panel)
-        panel.orderOut(nil)
-        parent?.makeKeyAndOrderFront(nil)
+        InheritedKey.suppress { panel.orderOut(nil) }
+        if restoreParentFocus, let parent, parent.isVisible {
+            parent.makeKeyAndOrderFront(nil)
+        }
     }
 
     func windowDidResignKey(_ notification: Notification) {
-        close()
+        close(restoreParentFocus: false)
     }
 
     private func ensurePanel() -> NoteActionsMenuPanel {
@@ -136,7 +138,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
             onCommit: { [weak self] item in
                 self?.commit(item)
             },
-            onCancel: { [weak self] in self?.close() }
+            onCancel: { [weak self] in self?.close(restoreParentFocus: true) }
         )
         .environment(\.paletteThemePreset, preset)
         .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
@@ -153,7 +155,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
             guard let self, let item = self.state.selectedItem else { return }
             self.commit(item)
         }
-        panel.onDismiss = { [weak self] in self?.close() }
+        panel.onDismiss = { [weak self] in self?.close(restoreParentFocus: true) }
         self.panel = panel
         return panel
     }
@@ -161,7 +163,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
     private func commit(_ item: NoteActionMenuItem) {
         let query = state.query.trimmingCharacters(in: .whitespacesAndNewlines)
         coordinator.recordActionMenuChoice(id: item.id, query: query)
-        close()
+        close(restoreParentFocus: false)
         item.perform()
     }
 
@@ -183,7 +185,7 @@ private final class NoteActionsMenuPanel: NSPanel, ThemeAppearancePanel {
     var onCommit: (() -> Void)?
     var onDismiss: (() -> Void)?
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !InheritedKey.isRefused }
 
     override init(
         contentRect: NSRect,
@@ -204,24 +206,27 @@ private final class NoteActionsMenuPanel: NSPanel, ThemeAppearancePanel {
         if event.type == .keyDown {
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             if mods == .command, event.charactersIgnoringModifiers?.lowercased() == "k" {
-                onDismiss?()
+                if !event.isARepeat { onDismiss?() }
                 return
             }
-            switch Int(event.keyCode) {
-            case kVK_UpArrow:
-                onNavigate?(-1)
-                return
-            case kVK_DownArrow:
-                onNavigate?(1)
-                return
-            case kVK_Return, kVK_ANSI_KeypadEnter:
-                onCommit?()
-                return
-            case kVK_Escape:
-                onDismiss?()
-                return
-            default:
-                break
+            let hasMarkedText = (firstResponder as? NSTextView)?.hasMarkedText() == true
+            if !hasMarkedText, mods.isEmpty {
+                switch Int(event.keyCode) {
+                case kVK_UpArrow:
+                    onNavigate?(-1)
+                    return
+                case kVK_DownArrow:
+                    onNavigate?(1)
+                    return
+                case kVK_Return, kVK_ANSI_KeypadEnter:
+                    if !event.isARepeat { onCommit?() }
+                    return
+                case kVK_Escape:
+                    if !event.isARepeat { onDismiss?() }
+                    return
+                default:
+                    break
+                }
             }
         }
         super.sendEvent(event)

@@ -4,6 +4,7 @@ struct NoteSwitcherView: View {
     let onContentHeight: (CGFloat) -> Void
     @Environment(NotesCoordinator.self) private var notes
     @FocusState private var searchFocused: Bool
+    @State private var isVisible = false
 
     private var surface: RoundedRectangle {
         RoundedRectangle(cornerRadius: Theme.Radius.menuPanel, style: .continuous)
@@ -17,7 +18,11 @@ struct NoteSwitcherView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .glassSurface(in: surface)
         .clipShape(surface)
-        .onAppear(perform: focusSearch)
+        .onAppear {
+            isVisible = true
+            focusSearch()
+        }
+        .onDisappear { isVisible = false }
         .onChange(of: notes.switcherFocusRevision) { _, _ in focusSearch() }
         .onChange(of: notes.visibleNotes) { _, _ in
             notes.reconcileSwitcherSelection()
@@ -116,6 +121,7 @@ struct NoteSwitcherView: View {
     private func focusSearch() {
         Task { @MainActor in
             await Task.yield()
+            guard isVisible, notes.isSwitcherPresented, !notes.isRenamingSwitcherNote else { return }
             searchFocused = true
         }
     }
@@ -142,6 +148,7 @@ private struct NoteSwitcherRow: View {
     let onCancelRename: () -> Void
     let onCopyLink: () -> Void
     let onTrash: () -> Void
+    @Environment(NotesCoordinator.self) private var notes
     @State private var hovered = false
     @FocusState private var titleFocused: Bool
 
@@ -210,8 +217,10 @@ private struct NoteSwitcherRow: View {
         }
         .onChange(of: editing) { _, editing in
             if editing {
+                let id = summary.id
                 Task { @MainActor in
                     await Task.yield()
+                    guard notes.isSwitcherPresented, notes.switcherEditingID == id else { return }
                     titleFocused = true
                 }
             }

@@ -46,9 +46,10 @@ final class NoteCompletionState {
 /// Floating Slash `/` and `[[Wikilink]]` completion menu anchored cleanly beneath the Note caret.
 @MainActor
 final class NoteCompletionController {
-    private let state = NoteCompletionState()
+    let state = NoteCompletionState()
     private var panel: NotesPanel?
-    private weak var hostWindow: NSWindow?
+    private(set) weak var hostWindow: NSWindow?
+    private weak var hostTextView: NoteTextView?
     var onSelect: ((NoteCompletionState.Option, NSRange) -> Void)?
 
     var isVisible: Bool { panel?.isVisible == true && !state.options.isEmpty }
@@ -68,8 +69,10 @@ final class NoteCompletionController {
         show(underCaretOf: textView, in: window)
     }
 
-    func handleKeyDown(_ event: NSEvent) -> Bool {
-        guard isVisible else { return false }
+    func handleKeyDown(_ event: NSEvent, hasMarkedText: Bool = false) -> Bool {
+        guard isVisible, !hasMarkedText, hostTextView?.hasMarkedText() != true,
+            event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift])
+        else { return false }
         switch Int(event.keyCode) {
         case kVK_UpArrow:
             state.moveSelection(by: -1)
@@ -77,10 +80,12 @@ final class NoteCompletionController {
         case kVK_DownArrow:
             state.moveSelection(by: 1)
             return true
-        case kVK_Return, kVK_Tab:
+        case kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab:
+            guard !event.isARepeat else { return true }
             commitSelection()
             return true
         case kVK_Escape:
+            guard !event.isARepeat else { return true }
             dismiss()
             return true
         default:
@@ -99,6 +104,9 @@ final class NoteCompletionController {
     }
 
     func dismiss() {
+        hostWindow = nil
+        hostTextView = nil
+        state.update(options: [], replacementRange: NSRange(location: 0, length: 0))
         guard let panel else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
@@ -112,6 +120,7 @@ final class NoteCompletionController {
             host.addChildWindow(panel, ordered: .above)
         }
         hostWindow = host
+        hostTextView = textView
         let selection = textView.selectedRange()
         var actualRange = NSRange(location: selection.location, length: 0)
         var caretScreenRect = textView.firstRect(forCharacterRange: actualRange, actualRange: &actualRange)

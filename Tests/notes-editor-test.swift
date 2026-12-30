@@ -39,6 +39,9 @@ struct NotesEditorTests {
         testHeightBeforeDraw()
         testObsidianLivePreviewAndFontSize()
         testNoteCompletionUTF16Offsets()
+        testNoteCompletionKeyHandling()
+        testNotesPanelEscapeHandling()
+        testNoteTextViewCompletionDismissalLifecycle()
         print(failures == 0 ? "Notes editor tests passed" : "\(failures) tests failed")
         exit(failures == 0 ? 0 : 1)
     }
@@ -1392,6 +1395,172 @@ struct NotesEditorTests {
         editor.textView.setSelectedRange(NSRange(location: 2, length: 0))
         editor.textView.deleteBackward(nil)
         check("Backspace on an empty heading clears the marker", editor.textView.string == "")
+    }
+
+    private static func testNoteCompletionKeyHandling() {
+        let editor = makeEditor(
+            input: NoteEditorInput(id: NoteID(rawValue: "CompKeys.md"), source: "🚀 /", epoch: 10),
+            rendersMarkdown: true)
+        editor.textView.setSelectedRange(NSRange(location: (editor.textView.string as NSString).length, length: 0))
+        let controller = NoteCompletionController()
+        var selected: [(NoteCompletionState.Option, NSRange)] = []
+        controller.onSelect = { selected.append(($0, $1)) }
+        controller.refresh(in: editor.textView, availableNoteTitles: ["Plan", "Other"])
+        check("completion menu opens for slash trigger", controller.isVisible)
+        check("completion menu records host window", controller.hostWindow === editor.window)
+        let childPanel = editor.window.childWindows?.compactMap { $0 as? NotesPanel }.first
+        check("completion panel never accepts key focus", childPanel?.acceptsKey == false && childPanel?.canBecomeKey == false)
+
+        let markedKeys = [kVK_UpArrow, kVK_DownArrow, kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape]
+        for code in markedKeys {
+            let event = keyDown("", keyCode: code, modifiers: [], in: editor.window)
+            check(
+                "completion ignores key code \(code) during IME marked text",
+                !controller.handleKeyDown(event, hasMarkedText: true))
+        }
+        check("IME marked keys leave completion visible without committing", controller.isVisible && selected.isEmpty)
+
+        let modifiedCases: [(Int, NSEvent.ModifierFlags, String)] = [
+            (kVK_UpArrow, [.command], "⌘↑"),
+            (kVK_DownArrow, [.command], "⌘↓"),
+            (kVK_Tab, [.shift], "⇧Tab"),
+            (kVK_Tab, [.option], "⌥Tab"),
+            (kVK_Return, [.command], "⌘↵"),
+            (kVK_ANSI_KeypadEnter, [.command], "⌘KeypadEnter"),
+            (kVK_Escape, [.command], "⌘Esc"),
+            (kVK_Escape, [.option], "⌥Esc"),
+            (kVK_Escape, [.control], "⌃Esc"),
+            (kVK_Escape, [.shift], "⇧Esc")
+        ]
+        for (code, mods, label) in modifiedCases {
+            let event = keyDown("", keyCode: code, modifiers: mods, in: editor.window)
+            check("completion ignores \(label)", !controller.handleKeyDown(event, hasMarkedText: false))
+        }
+        check(
+            "modified keys leave completion visible at index 0",
+            controller.isVisible && controller.state.selectedIndex == 0 && selected.isEmpty)
+
+        check(
+            "completion Down arrow moves selection",
+            controller.handleKeyDown(keyDown("", keyCode: kVK_DownArrow, modifiers: [], in: editor.window))
+                && controller.state.selectedIndex == 1)
+        check(
+            "completion Up arrow moves selection back",
+            controller.handleKeyDown(keyDown("", keyCode: kVK_UpArrow, modifiers: [], in: editor.window))
+                && controller.state.selectedIndex == 0)
+
+        for code in [kVK_Return, kVK_ANSI_KeypadEnter, kVK_Tab, kVK_Escape] {
+            let repeatEvent = keyDown("", keyCode: code, modifiers: [], isARepeat: true, in: editor.window)
+            _ = controller.handleKeyDown(repeatEvent, hasMarkedText: false)
+            check(
+                "repeated key code \(code) does not commit or dismiss completion",
+                controller.isVisible && selected.isEmpty)
+        }
+
+        let keypadEnter = keyDown("\u{3}", keyCode: kVK_ANSI_KeypadEnter, modifiers: [], in: editor.window)
+        check(
+            "KeypadEnter commits selected completion and clears hostWindow/options",
+            controller.handleKeyDown(keypadEnter, hasMarkedText: false)
+                && selected.count == 1
+                && !controller.isVisible
+                && controller.hostWindow == nil
+                && controller.state.options.isEmpty)
+
+        controller.refresh(in: editor.textView, availableNoteTitles: ["Plan"])
+        check("completion reopens before Escape test", controller.isVisible && controller.hostWindow === editor.window)
+        check(
+            "bare Esc dismisses completion and clears hostWindow/options",
+            controller.handleKeyDown(keyDown("\u{1B}", keyCode: kVK_Escape, modifiers: [], in: editor.window))
+                && !controller.isVisible
+                && controller.hostWindow == nil
+                && controller.state.options.isEmpty
+                && controller.state.replacementRange == NSRange(location: 0, length: 0))
+    }
+
+    private static func testNotesPanelEscapeHandling() {
+        let editor = makeEditor(
+            input: NoteEditorInput(id: NoteID(rawValue: "PanelEsc.md"), source: "/", epoch: 11),
+            rendersMarkdown: true)
+        let textView = NSTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 180))
+        textView.isEditable = true
+        textView.isSelectable = true
+        let scrollView = NSScrollView(frame: textView.frame)
+        scrollView.documentView = textView
+        let panel = NotesPanel(
+            content: scrollView, size: CGSize(width: 320, height: 180),
+            styleMask: .borderless, acceptsMain: true)
+        var escapes = 0
+        panel.onEscape = { [weak noteTextView = editor.textView] in
+            if noteTextView?.isCompletionVisible == true {
+                noteTextView?.dismissCompletions()
+            } else {
+                escapes += 1
+            }
+        }
+        panel.makeFirstResponder(textView)
+
+        check("NotesPanel accepts key when allowed", panel.canBecomeKey)
+        InheritedKey.suppress {
+            check("NotesPanel refuses key while InheritedKey is suppressed", !panel.canBecomeKey)
+        }
+        panel.acceptsKey = false
+        check("NotesPanel refuses key when acceptsKey is false", !panel.canBecomeKey)
+        panel.acceptsKey = true
+
+        textView.setMarkedText(
+            "あ", selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        panel.sendEvent(keyDown("\u{1B}", keyCode: kVK_Escape, modifiers: [], in: panel))
+        panel.cancelOperation(nil)
+        check("NotesPanel ignores Esc and cancelOperation during IME marked text", escapes == 0)
+        textView.unmarkText()
+
+        let escMods: [NSEvent.ModifierFlags] = [[.command], [.option], [.control], [.shift]]
+        for mods in escMods {
+            panel.sendEvent(keyDown("\u{1B}", keyCode: kVK_Escape, modifiers: mods, in: panel))
+        }
+        check("NotesPanel ignores modified Esc", escapes == 0)
+
+        panel.sendEvent(keyDown("\u{1B}", keyCode: kVK_Escape, modifiers: [], isARepeat: true, in: panel))
+        check("NotesPanel ignores repeated Esc", escapes == 0)
+
+        editor.textView.setSelectedRange(NSRange(location: 1, length: 0))
+        editor.textView.refreshCompletions()
+        check("completions open before Esc test", editor.textView.isCompletionVisible)
+        panel.sendEvent(keyDown("\u{1B}", keyCode: kVK_Escape, modifiers: [], in: panel))
+        check(
+            "Esc with visible completions dismisses completions before handleEscape",
+            !editor.textView.isCompletionVisible && escapes == 0)
+
+        panel.sendEvent(keyDown("\u{1B}", keyCode: kVK_Escape, modifiers: [], in: panel))
+        check("subsequent bare Esc invokes handleEscape", escapes == 1)
+    }
+
+    private static func testNoteTextViewCompletionDismissalLifecycle() {
+        let editor = makeEditor(
+            input: NoteEditorInput(id: NoteID(rawValue: "CompLife.md"), source: "/", epoch: 12),
+            rendersMarkdown: true)
+        let center = NotificationCenter.default
+        let notifications: [(Notification.Name, String)] = [
+            (NSWindow.didResignKeyNotification, "didResignKey"),
+            (NSWindow.willCloseNotification, "willClose"),
+            (NSWindow.didMiniaturizeNotification, "didMiniaturize"),
+            (NSWindow.didMoveNotification, "didMove"),
+            (NSWindow.didResizeNotification, "didResize")
+        ]
+        for (name, label) in notifications {
+            editor.textView.setSelectedRange(NSRange(location: 1, length: 0))
+            editor.textView.refreshCompletions()
+            check("completions open before \(label)", editor.textView.isCompletionVisible)
+            center.post(name: name, object: editor.window)
+            check("completions dismiss on \(label)", !editor.textView.isCompletionVisible)
+        }
+
+        editor.textView.setSelectedRange(NSRange(location: 1, length: 0))
+        editor.textView.refreshCompletions()
+        check("completions open before detach", editor.textView.isCompletionVisible)
+        editor.window.contentView = nil
+        check("completions dismiss on detach from window", !editor.textView.isCompletionVisible)
     }
 }
 

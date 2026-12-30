@@ -18,6 +18,7 @@ final class NotesPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     var claimsTitleBarDoubleClick: ((NSEvent) -> Bool)?
 
     private let acceptsMain: Bool
+    private var suppressCancelOperation = false
 
     init(content: NSView, size: CGSize, styleMask: NSWindow.StyleMask, acceptsMain: Bool) {
         self.acceptsMain = acceptsMain
@@ -68,10 +69,20 @@ final class NotesPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
         {
             return
         }
-        // The search and rename fields own Escape while they are editing.
-        guard event.type == .keyDown, Int(event.keyCode) == kVK_Escape, !event.isARepeat,
-            (firstResponder as? NSTextView)?.isFieldEditor != true
+        // The search and rename fields and active IME composition own Escape.
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let textView = firstResponder as? NSTextView
+        let isEscape = event.type == .keyDown && Int(event.keyCode) == kVK_Escape
+        guard isEscape, !event.isARepeat,
+            mods.isEmpty, textView?.isFieldEditor != true, textView?.hasMarkedText() != true
         else {
+            if isEscape, event.isARepeat || !mods.isEmpty {
+                // Prevent AppKit from bouncing rejected Esc back to cancelOperation.
+                suppressCancelOperation = true
+                defer { suppressCancelOperation = false }
+                super.sendEvent(event)
+                return
+            }
             super.sendEvent(event)
             return
         }
@@ -79,11 +90,12 @@ final class NotesPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     }
 
     override func cancelOperation(_ sender: Any?) {
+        guard !suppressCancelOperation, (firstResponder as? NSTextView)?.hasMarkedText() != true else {
+            return
+        }
         onEscape?()
     }
 
-    static var refusesInheritedKey = false
-
-    override var canBecomeKey: Bool { acceptsKey && !Self.refusesInheritedKey }
+    override var canBecomeKey: Bool { acceptsKey && !InheritedKey.isRefused }
     override var canBecomeMain: Bool { acceptsMain }
 }

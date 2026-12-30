@@ -50,20 +50,24 @@ final class DialogPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
             super.sendEvent(event)
             return
         }
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let hasMarkedText = (firstResponder as? NSTextView)?.hasMarkedText() == true
         switch Int(event.keyCode) {
-        case kVK_Escape:
+        case kVK_Escape where !hasMarkedText && !event.isARepeat && mods.isEmpty:
             onKey(.cancel)
-        case kVK_Return where returnBelongsToText(event):
-            super.sendEvent(event)
         case kVK_Return, kVK_ANSI_KeypadEnter:
-            onKey(.confirm)
-        case kVK_Tab where handlesTabKey && !hasMarkedText:
-            onKey(event.modifierFlags.contains(.shift) ? .backtab : .tab)
-        case kVK_LeftArrow where handlesArrowKeys,
-            kVK_DownArrow where handlesArrowKeys:
+            if returnBelongsToText(event, mods: mods, hasMarkedText: hasMarkedText) {
+                super.sendEvent(event)
+            } else if !event.isARepeat {
+                onKey(.confirm)
+            }
+        case kVK_Tab where handlesTabKey && !hasMarkedText && (mods.isEmpty || mods == .shift):
+            onKey(mods == .shift ? .backtab : .tab)
+        case kVK_LeftArrow where handlesArrowKeys && !hasMarkedText && mods.isEmpty,
+            kVK_DownArrow where handlesArrowKeys && !hasMarkedText && mods.isEmpty:
             onKey(.decrement)
-        case kVK_RightArrow where handlesArrowKeys,
-            kVK_UpArrow where handlesArrowKeys:
+        case kVK_RightArrow where handlesArrowKeys && !hasMarkedText && mods.isEmpty,
+            kVK_UpArrow where handlesArrowKeys && !hasMarkedText && mods.isEmpty:
             onKey(.increment)
         default:
             super.sendEvent(event)
@@ -71,15 +75,15 @@ final class DialogPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     }
 
     /// An input method commits its marked text on ↵, so that press is never a confirm.
-    private func returnBelongsToText(_ event: NSEvent) -> Bool {
-        hasMarkedText || (acceptsLineBreaks && !event.modifierFlags.contains(.command))
+    private func returnBelongsToText(
+        _ event: NSEvent, mods: NSEvent.ModifierFlags, hasMarkedText: Bool
+    ) -> Bool {
+        hasMarkedText
+            || (acceptsLineBreaks && mods != .command)
+            || (!acceptsLineBreaks && !mods.isEmpty)
     }
 
-    private var hasMarkedText: Bool {
-        (firstResponder as? NSTextView)?.hasMarkedText() == true
-    }
-
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !InheritedKey.isRefused }
     override var canBecomeMain: Bool { false }
 
     func focusFirstTextField() {

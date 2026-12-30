@@ -25,6 +25,7 @@ final class NotesCoordinator {
     @ObservationIgnored private lazy var actionsMenuController = NoteActionsMenuWindowController(
         coordinator: self)
     @ObservationIgnored private var menuBarController: NotesMenuBarController?
+    @ObservationIgnored private var resignActiveObserver: NotificationToken?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var issueTask: Task<Void, Never>?
     @ObservationIgnored private var operationTask: Task<Void, Never>?
@@ -75,6 +76,16 @@ final class NotesCoordinator {
             guard let self else { return }
             present(issue, generation: enablementGeneration)
         }
+        let center = NotificationCenter.default
+        resignActiveObserver = NotificationToken(
+            center.addObserver(
+                forName: NSApplication.didResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flushAutosaveIfNoConflict() }
+            },
+            center: center)
     }
 
     var notesDirectory: URL { store.notesDirectory }
@@ -284,9 +295,17 @@ final class NotesCoordinator {
         Task { await store.flush() }
     }
 
+    func flushAutosaveIfNoConflict() {
+        guard !store.hasConflict, !store.isResolvingConflict else { return }
+        Task { [weak self] in
+            guard let self, !self.store.hasConflict, !self.store.isResolvingConflict else { return }
+            await self.store.flush()
+        }
+    }
+
     func handleEscape() {
         if actionsMenuController.isOpen {
-            closeActionsMenu()
+            closeActionsMenu(restoreFocus: true)
         } else if isHeadingMenuPresented {
             closeHeadingMenu()
         } else if isSwitcherPresented {
@@ -570,7 +589,7 @@ final class NotesCoordinator {
             savePanel.allowedContentTypes = [.html]
         }
         savePanel.nameFieldStringValue = "\(baseName).\(ext)"
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         savePanel.begin { [weak self] response in
             guard response == .OK, let url = savePanel.url else { return }
             Task { @MainActor [weak self] in
@@ -602,8 +621,13 @@ final class NotesCoordinator {
         windowController.toggleActionsMenu(actionsMenuController, items: buildActionMenuItems())
     }
 
-    func closeActionsMenu() {
-        actionsMenuController.close()
+    func closeActionsMenu(restoreFocus: Bool = false) {
+        actionsMenuController.close(restoreParentFocus: restoreFocus)
+    }
+
+    private func runInPlace(_ action: () -> Void) {
+        windowController.restoreFocus()
+        action()
     }
 
     func actionMenuSnapshot() -> LearningScopeSnapshot {
@@ -651,55 +675,55 @@ final class NotesCoordinator {
             NoteActionMenuItem(
                 id: "bold", title: String(localized: "Bold"), section: .format,
                 symbol: "bold", shortcut: ["⌘", "B"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleInline(.bold)) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleInline(.bold)) } },
             NoteActionMenuItem(
                 id: "italic", title: String(localized: "Italic"), section: .format,
                 symbol: "italic", shortcut: ["⌘", "I"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleInline(.italic)) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleInline(.italic)) } },
             NoteActionMenuItem(
                 id: "highlight", title: String(localized: "Highlight"), section: .format,
                 symbol: "highlighter", shortcut: ["⇧", "⌘", "H"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleInline(.highlight)) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleInline(.highlight)) } },
             NoteActionMenuItem(
                 id: "strike", title: String(localized: "Strikethrough"), section: .format,
                 symbol: "strikethrough", shortcut: ["⇧", "⌘", "X"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleInline(.strikethrough)) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleInline(.strikethrough)) } },
             NoteActionMenuItem(
                 id: "code", title: String(localized: "Inline Code"), section: .format,
                 symbol: "chevron.left.forwardslash.chevron.right", shortcut: ["⌘", "E"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleInline(.code)) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleInline(.code)) } },
             NoteActionMenuItem(
                 id: "link", title: String(localized: "Insert Link"), section: .format,
                 symbol: "link", shortcut: ["⇧", "⌘", "K"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleLink) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleLink) } },
             NoteActionMenuItem(
                 id: "callout", title: String(localized: "Insert Callout"), section: .format,
                 symbol: "text.bubble", shortcut: [], isDestructive: false
-            ) { [weak self] in self?.format(.insertCallout(.note)) },
+            ) { [weak self] in self?.runInPlace { self?.format(.insertCallout(.note)) } },
             NoteActionMenuItem(
                 id: "table", title: String(localized: "Insert Table"), section: .format,
                 symbol: "tablecells", shortcut: [], isDestructive: false
-            ) { [weak self] in self?.format(.insertTable) },
+            ) { [weak self] in self?.runInPlace { self?.format(.insertTable) } },
             NoteActionMenuItem(
                 id: "codeblock", title: String(localized: "Code Block"), section: .format,
                 symbol: "curlybraces", shortcut: ["⌥", "⌘", "C"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleCodeBlock) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleCodeBlock) } },
             NoteActionMenuItem(
                 id: "quote", title: String(localized: "Block Quote"), section: .format,
                 symbol: "text.quote", shortcut: ["⇧", "⌘", "B"], isDestructive: false
-            ) { [weak self] in self?.format(.toggleQuote) },
+            ) { [weak self] in self?.runInPlace { self?.format(.toggleQuote) } },
             NoteActionMenuItem(
                 id: "copy-plain", title: String(localized: "Copy Plain Text"), section: .copyExport,
                 symbol: "doc.on.clipboard", shortcut: [], isDestructive: false
-            ) { [weak self] in self?.copyActiveNote(as: .plainText) },
+            ) { [weak self] in self?.runInPlace { self?.copyActiveNote(as: .plainText) } },
             NoteActionMenuItem(
                 id: "copy-md", title: String(localized: "Copy as Markdown"), section: .copyExport,
                 symbol: "doc.richtext", shortcut: [], isDestructive: false
-            ) { [weak self] in self?.copyActiveNote(as: .markdown) },
+            ) { [weak self] in self?.runInPlace { self?.copyActiveNote(as: .markdown) } },
             NoteActionMenuItem(
                 id: "copy-html", title: String(localized: "Copy as HTML"), section: .copyExport,
                 symbol: "chevron.left.slash.chevron.right", shortcut: [], isDestructive: false
-            ) { [weak self] in self?.copyActiveNote(as: .html) },
+            ) { [weak self] in self?.runInPlace { self?.copyActiveNote(as: .html) } },
             NoteActionMenuItem(
                 id: "export-md", title: String(localized: "Export as Markdown…"), section: .copyExport,
                 symbol: "square.and.arrow.up", shortcut: [], isDestructive: false
@@ -719,11 +743,11 @@ final class NotesCoordinator {
             NoteActionMenuItem(
                 id: "quicklink", title: String(localized: "Create Quicklink to Note"), section: .copyExport,
                 symbol: "link.badge.plus", shortcut: ["⇧", "⌘", "L"], isDestructive: false
-            ) { [weak self] in self?.createQuicklinkForActiveNote() },
+            ) { [weak self] in self?.runInPlace { self?.createQuicklinkForActiveNote() } },
             NoteActionMenuItem(
                 id: "deeplink", title: String(localized: "Copy Note Deeplink"), section: .copyExport,
                 symbol: "link", shortcut: ["⌥", "⌘", "L"], isDestructive: false
-            ) { [weak self] in self?.copyActiveNoteDeeplink() },
+            ) { [weak self] in self?.runInPlace { self?.copyActiveNoteDeeplink() } },
             NoteActionMenuItem(
                 id: "finder", title: String(localized: "Reveal in Finder"), section: .view,
                 symbol: "folder", shortcut: ["⌘", "O"], isDestructive: false
@@ -731,27 +755,27 @@ final class NotesCoordinator {
             NoteActionMenuItem(
                 id: "find", title: String(localized: "Find in Note"), section: .view,
                 symbol: "magnifyingglass", shortcut: ["⌘", "F"], isDestructive: false
-            ) { [weak self] in self?.windowController.showFindBar() },
+            ) { [weak self] in self?.runInPlace { self?.windowController.showFindBar() } },
             NoteActionMenuItem(
                 id: "bar", title: String(localized: "Toggle Formatting Bar"), section: .view,
                 symbol: "menubar.rectangle", shortcut: ["⌥", "⌘", "T"], isDestructive: false
-            ) { [weak self] in self?.toggleFormattingBar() },
+            ) { [weak self] in self?.runInPlace { self?.toggleFormattingBar() } },
             NoteActionMenuItem(
                 id: "zoom-in", title: String(localized: "Increase Font Size"), section: .view,
                 symbol: "plus.magnifyingglass", shortcut: ["⌘", "+"], isDestructive: false
-            ) { [weak self] in self?.increaseFontSize() },
+            ) { [weak self] in self?.runInPlace { self?.increaseFontSize() } },
             NoteActionMenuItem(
                 id: "zoom-out", title: String(localized: "Decrease Font Size"), section: .view,
                 symbol: "minus.magnifyingglass", shortcut: ["⌘", "-"], isDestructive: false
-            ) { [weak self] in self?.decreaseFontSize() },
+            ) { [weak self] in self?.runInPlace { self?.decreaseFontSize() } },
             NoteActionMenuItem(
                 id: "zoom-reset", title: String(localized: "Reset Font Size"), section: .view,
                 symbol: "arrow.counterclockwise", shortcut: ["⌘", "0"], isDestructive: false
-            ) { [weak self] in self?.resetFontSize() },
+            ) { [weak self] in self?.runInPlace { self?.resetFontSize() } },
             NoteActionMenuItem(
                 id: "unfold", title: String(localized: "Unfold All Sections"), section: .view,
                 symbol: "arrow.up.and.down", shortcut: [], isDestructive: false
-            ) { [weak self] in self?.windowController.unfoldAllSections() },
+            ) { [weak self] in self?.runInPlace { self?.windowController.unfoldAllSections() } },
             NoteActionMenuItem(
                 id: "fit",
                 title: fitsWindowToNote
@@ -760,12 +784,14 @@ final class NotesCoordinator {
                 section: .view, symbol: "arrow.up.left.and.arrow.down.right", shortcut: [], isDestructive: false
             ) { [weak self] in
                 guard let self else { return }
-                if self.fitsWindowToNote { self.keepWindowHeight() } else { self.fitWindowToNote() }
+                self.runInPlace {
+                    if self.fitsWindowToNote { self.keepWindowHeight() } else { self.fitWindowToNote() }
+                }
             },
             NoteActionMenuItem(
                 id: "top-right", title: String(localized: "Move to Top-Right"), section: .view,
                 symbol: "rectangle.inset.topright.filled", shortcut: [], isDestructive: false
-            ) { [weak self] in self?.moveToTopRight() },
+            ) { [weak self] in self?.runInPlace { self?.moveToTopRight() } },
             NoteActionMenuItem(
                 id: "settings", title: String(localized: "Notes Settings…"), section: .view,
                 symbol: "gearshape", shortcut: ["⌘", ","], isDestructive: false
@@ -775,7 +801,10 @@ final class NotesCoordinator {
                 NoteActionMenuItem(
                     id: "trash", title: String(localized: "Move to Trash"), section: .danger,
                     symbol: "trash", shortcut: ["⇧", "⌥", "⌘", "D"], isDestructive: true
-                ) { [weak self] in self?.deleteActiveNoteImmediately() }
+                ) { [weak self] in
+                    guard let self, let id = self.store.activeID else { return }
+                    self.trash(id)
+                }
             ] : [])
     }
 
@@ -994,8 +1023,9 @@ final class NotesCoordinator {
                 if retry { _ = await store.reload() }
             case .save(let failure):
                 if case .externalConflict = failure {
-                    // Disabling hides the editor before flushing. A late conflict must not reopen it.
+                    // Show conflicts only while open; the banner stays latched.
                     if generation == enablementGeneration,
+                        windowController.isVisible,
                         store.shouldPresentConflict(failure, notesEnabled: settings.notesEnabled)
                     {
                         windowController.show(focusEditor: true)

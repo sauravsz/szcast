@@ -93,7 +93,7 @@ final class NoteTextView: NSTextView, InjectableTextView {
     // MARK: - Keys
 
     override func keyDown(with event: NSEvent) {
-        if completionController.handleKeyDown(event) { return }
+        if completionController.handleKeyDown(event, hasMarkedText: hasMarkedText()) { return }
         isHandlingKeyDown = true
         defer { isHandlingKeyDown = false }
         super.keyDown(with: event)
@@ -648,6 +648,8 @@ final class NoteTextView: NSTextView, InjectableTextView {
         refreshCompletions()
     }
 
+    var isCompletionVisible: Bool { completionController.isVisible }
+
     func dismissCompletions() {
         completionController.dismiss()
     }
@@ -687,11 +689,31 @@ final class NoteTextView: NSTextView, InjectableTextView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         keyObservers = []
+        completionController.dismiss()
         guard let window else { return }
         let center = NotificationCenter.default
-        keyObservers = [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification].map { name in
+        let focusNames: [Notification.Name] = [
+            NSWindow.didBecomeKeyNotification,
+            NSWindow.didResignKeyNotification
+        ]
+        let dismissNames: [Notification.Name] = [
+            NSWindow.willCloseNotification,
+            NSWindow.didMiniaturizeNotification,
+            NSWindow.didMoveNotification,
+            NSWindow.didResizeNotification
+        ]
+        keyObservers = focusNames.map { name in
             let token = center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.editing?.focusChanged() }
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if name == NSWindow.didResignKeyNotification { self.completionController.dismiss() }
+                    self.editing?.focusChanged()
+                }
+            }
+            return NotificationToken(token, center: center)
+        } + dismissNames.map { name in
+            let token = center.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.completionController.dismiss() }
             }
             return NotificationToken(token, center: center)
         }
