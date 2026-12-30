@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-D=Szcast/Features/Dictation
+D=szcast/Features/Dictation
 sources=(
     "$D"/Model/{CustomWord,CustomWordsCSV,DictationSnippet,VocabularyPack,DictationVocabularyExtractor}.swift
     "$D"/Model/{DictationTextFormatter,DictationS1Settings,DictationIdleRelease,DictationModel}.swift
