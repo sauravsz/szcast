@@ -63,9 +63,11 @@ final class YouTubeTranscriptService {
             forHTTPHeaderField: "User-Agent")
         request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
+        let allowedYouTubeHosts = ["youtube.com", "google.com"]
+        let (data, _) = try await EphemeralHTTP.fetchBoundedData(
+            for: request, maxBytes: 4_000_000, timeout: 15,
+            allowedHostsSuffixes: allowedYouTubeHosts)
+        guard let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
             throw YouTubeError.networkFailed
         }
 
@@ -77,12 +79,13 @@ final class YouTubeTranscriptService {
             throw YouTubeError.noCaptionsAvailable
         }
 
-        // Fetch captions XML
+        // Fetch captions XML (restricted to Google/YouTube hosts to prevent scraped-URL SSRF).
         var capReq = URLRequest(url: captionTrackURL)
         capReq.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", forHTTPHeaderField: "User-Agent")
-        let (capData, capResp) = try await URLSession.shared.data(for: capReq)
-        guard let capHttp = capResp as? HTTPURLResponse, (200...299).contains(capHttp.statusCode),
-              let capXML = String(data: capData, encoding: .utf8) else {
+        let (capData, _) = try await EphemeralHTTP.fetchBoundedData(
+            for: capReq, maxBytes: 4_000_000, timeout: 15,
+            allowedHostsSuffixes: allowedYouTubeHosts)
+        guard let capXML = String(data: capData, encoding: .utf8) else {
             throw YouTubeError.captionsUnreadable
         }
 

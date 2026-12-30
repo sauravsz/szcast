@@ -536,7 +536,7 @@ run duckduckgo-email-test  Szcast/Features/DuckDuckGoEmail/Service/*.swift Szcas
 run systems-reader-test    Szcast/Features/SystemsReader/Model/*.swift Szcast/Features/SystemsReader/Service/*.swift Szcast/Platform/AccessibilityText.swift Szcast/Platform/FrontmostApp.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Features/Settings/AppSettingsKey.swift
 run clean-keyboard-test    Szcast/Features/CleanKeyboard/Service/*.swift
 run -O keesz-test          Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/KeeSZ/Service/*.swift Szcast/Features/Autofill/Model/*.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/VaultSessionController.swift Szcast/Platform/ProcessExit.swift
-run -O bitwarden-test      Szcast/Features/Autofill/Model/*.swift Szcast/Features/Bitwarden/Model/*.swift Szcast/Features/Bitwarden/Service/*.swift Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/TOTP/Model/TOTPCrypto.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/Backup/Service/Scrypt.swift Szcast/Features/Learning/Model/LearningModels.swift Szcast/Features/Learning/Model/SuffixQueryMatcher.swift Szcast/Features/Launcher/Model/SearchRelevance.swift Szcast/Features/AI/Model/AgentWorkspaceContext.swift Szcast/Features/AI/Model/ChatPrompt.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/AppPaths.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/VaultSessionController.swift Szcast/Platform/ProcessExit.swift
+run -O bitwarden-test      Szcast/Features/Autofill/Model/*.swift Szcast/Features/Bitwarden/Model/*.swift Szcast/Features/Bitwarden/Service/*.swift Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/TOTP/Model/TOTPCrypto.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/Backup/Service/Scrypt.swift Szcast/Features/Learning/Model/LearningModels.swift Szcast/Features/Learning/Model/SuffixQueryMatcher.swift Szcast/Features/Launcher/Model/SearchRelevance.swift Szcast/Features/AI/Model/AgentWorkspaceContext.swift Szcast/Features/AI/Model/ChatPrompt.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/AppPaths.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/VaultSessionController.swift Szcast/Platform/ProcessExit.swift Szcast/Platform/URLSanitizer.swift
 run bitwarden-auth-test    Szcast/Features/Bitwarden/Model/BitwardenModels.swift Szcast/Features/Bitwarden/Service/BitwardenAPIClient.swift
 run stats-feature-test     Szcast/Features/Stats/Model/*.swift Szcast/Features/Stats/Service/*.swift \
                            Szcast/Features/Stats/UI/StatsMenuBarRenderer.swift Szcast/Platform/ProcessExit.swift \
@@ -963,6 +963,7 @@ run media-ingest-test      Szcast/Features/Dictation/Model/TimedTranscript.swift
                            Szcast/Features/Dictation/Model/MeetingNote.swift \
                            Szcast/Features/Dictation/Service/DictationFileTranscriber.swift \
                            Szcast/Features/Dictation/Service/MediaFetchService.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Platform/ExecutableLocator.swift \
                            Szcast/Platform/ProcessExit.swift
 run hotkey-test            Szcast/Features/HotKeys/Model/DoubleTapModifier.swift \
@@ -1148,6 +1149,7 @@ run uninstall-test         Szcast/Features/Uninstall/Model/UninstallTarget.swift
 run quicklink-test         Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Images/ChatGPTIconProvider.swift \
                            Szcast/Platform/FaviconDownloader.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/Quicklinks/Service/QuicklinkFaviconService.swift \
                            Szcast/Features/Quicklinks/Model/Quicklink.swift \
                            Szcast/Features/Quicklinks/Model/DefaultQuicklinks.swift \
@@ -1159,6 +1161,7 @@ run quicklink-test         Szcast/Platform/AppPaths.swift \
 run quicklink-coordinator-test Szcast/Platform/AppPaths.swift \
                            Szcast/Platform/Images/ChatGPTIconProvider.swift \
                            Szcast/Platform/FaviconDownloader.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/Quicklinks/Service/QuicklinkFaviconService.swift \
                            Szcast/Features/Quicklinks/Model/Quicklink.swift \
                            Szcast/Features/Quicklinks/Model/DefaultQuicklinks.swift \
@@ -1544,6 +1547,7 @@ run ai-chat-test           Szcast/Features/AI/Model/AIRequest.swift \
                            Szcast/Features/AI/Model/ChatPreset.swift \
                            Szcast/Features/AI/Model/ChatPresetStore.swift \
                            Szcast/Features/AI/Model/ChatPrompt.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/AI/Model/ChatPromptStore.swift \
                            Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
                            Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
@@ -1580,6 +1584,7 @@ run chat-route-observation-test \
                            Szcast/Features/AI/Model/ChatPreset.swift \
                            Szcast/Features/AI/Model/ChatPresetStore.swift \
                            Szcast/Features/AI/Model/ChatPrompt.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/AI/Model/ChatPromptStore.swift \
                            Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
                            Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
@@ -1789,6 +1794,7 @@ run resource-demand-test   $L/SearchRelevance.swift $L/ScriptRomanization.swift 
                            Szcast/Features/AI/Model/ChatPreset.swift \
                            Szcast/Features/AI/Model/ChatPresetStore.swift \
                            Szcast/Features/AI/Model/ChatPrompt.swift \
+                           Szcast/Platform/URLSanitizer.swift \
                            Szcast/Features/AI/Model/ChatPromptStore.swift \
                            Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
                            Szcast/Features/AI/Model/AgentWorkspaceContext.swift \

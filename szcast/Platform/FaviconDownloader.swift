@@ -60,13 +60,9 @@ public enum FaviconDownloader {
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  data.count >= minByteCount
-            else {
-                return nil
-            }
+            let (data, _) = try await EphemeralHTTP.fetchBoundedData(
+                for: request, maxBytes: 1_048_576, timeout: timeout)
+            guard data.count >= minByteCount else { return nil }
             return data
         } catch {
             return nil

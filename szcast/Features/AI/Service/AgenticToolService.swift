@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 import Vision
@@ -102,8 +103,18 @@ final class AgenticToolService: Sendable {
         tools.contains { $0.name == name }
     }
 
-    /// Executes the tool call safely and returns an `AIToolResult`.
-    func invoke(_ call: AIToolCall, historyStore: ChatHistoryStore?) async -> AIToolResult {
+    /// Executes the tool call safely and returns an `AIToolResult`. Fails closed when `approval` is absent.
+    func invoke(
+        _ call: AIToolCall,
+        historyStore: ChatHistoryStore?,
+        approval: (@Sendable (AIToolCall) async -> Bool)? = nil
+    ) async -> AIToolResult {
+        guard isAgenticTool(call.name) else {
+            return .failure(call.id, String(localized: "Unknown tool \(call.name)"))
+        }
+        guard let approval, await approval(call) else {
+            return .failure(call.id, String(localized: "Tool execution denied."))
+        }
         switch call.name {
         case "read_active_window":
             return await readActiveWindow(callID: call.id)
@@ -128,20 +139,38 @@ final class AgenticToolService: Sendable {
     // MARK: - Tool Implementations
 
     @MainActor
-    private func readActiveWindow(callID: String) async -> AIToolResult {
+    private func resolveTargetApp() -> NSRunningApplication? {
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let frontApp: NSRunningApplication? = {
-            if let current = NSWorkspace.shared.frontmostApplication,
-               current.processIdentifier != ownPID, !current.isTerminated {
-                return current
-            }
-            if let external = externalAppProvider?(), !external.isTerminated {
-                return external
-            }
-            return NSWorkspace.shared.frontmostApplication
-        }()
-        guard let frontApp else {
+        if let current = NSWorkspace.shared.frontmostApplication,
+           current.processIdentifier != ownPID, !current.isTerminated {
+            return current
+        }
+        if let external = externalAppProvider?(), !external.isTerminated {
+            return external
+        }
+        return NSWorkspace.shared.frontmostApplication
+    }
+
+    @MainActor
+    private func sensitiveContextReason(for app: NSRunningApplication?) -> String? {
+        if IsSecureEventInputEnabled() {
+            return "Blocked while Secure Input is active."
+        }
+        if let app, DictationVocabularyExtractor.isSensitiveApp(
+            bundleID: app.bundleIdentifier, appName: app.localizedName
+        ) {
+            return "Blocked for sensitive application."
+        }
+        return nil
+    }
+
+    @MainActor
+    private func readActiveWindow(callID: String) async -> AIToolResult {
+        guard let frontApp = resolveTargetApp() else {
             return .failure(callID, "No active application found.")
+        }
+        if let reason = sensitiveContextReason(for: frontApp) {
+            return .failure(callID, reason)
         }
         let appName = frontApp.localizedName ?? "Unknown App"
         let bundleID = frontApp.bundleIdentifier ?? "Unknown Bundle ID"
@@ -191,6 +220,9 @@ final class AgenticToolService: Sendable {
     }
 
     private func readScreenOCR(callID: String) async -> AIToolResult {
+        if let reason = await MainActor.run(body: { sensitiveContextReason(for: resolveTargetApp()) }) {
+            return .failure(callID, reason)
+        }
         let tempURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("szcast_ocr_\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: tempURL) }
@@ -234,7 +266,18 @@ final class AgenticToolService: Sendable {
 
     @MainActor
     private func readClipboard(callID: String) -> AIToolResult {
-        if let string = NSPasteboard.general.string(forType: .string), !string.isEmpty {
+        if let reason = sensitiveContextReason(for: resolveTargetApp()) {
+            return .failure(callID, reason)
+        }
+        let pasteboard = NSPasteboard.general
+        let sensitiveTypes: Set<NSPasteboard.PasteboardType> = [
+            NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
+            NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+        ]
+        if let types = pasteboard.types, types.contains(where: sensitiveTypes.contains) {
+            return .failure(callID, "Blocked concealed or transient clipboard content.")
+        }
+        if let string = pasteboard.string(forType: .string), !string.isEmpty {
             return AIToolResult(callID: callID, content: string, isError: false)
         }
         return AIToolResult(callID: callID, content: "Clipboard is empty or contains non-text content.", isError: false)
@@ -245,27 +288,20 @@ final class AgenticToolService: Sendable {
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let urlString = json["url"] as? String,
               let url = URL(string: urlString),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https"
+              EphemeralHTTP.isPublicHTTPURL(url)
         else {
-            return .failure(call.id, "Invalid URL argument.")
+            return .failure(call.id, "Invalid or blocked URL argument.")
         }
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
         request.setValue(
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
                 + "(KHTML, like Gecko) Version/18.0 Safari/605.1.15",
             forHTTPHeaderField: "User-Agent")
 
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let httpResponse = response as? HTTPURLResponse,
-                (200...299).contains(httpResponse.statusCode)
-            else {
-                let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-                return .failure(call.id, "HTTP request failed with status code \(code)")
-            }
+            let (data, _) = try await EphemeralHTTP.fetchBoundedData(
+                for: request, maxBytes: 2_000_000, timeout: 15)
             guard let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .ascii) else {
                 return .failure(call.id, "Unable to decode webpage response as text.")
             }

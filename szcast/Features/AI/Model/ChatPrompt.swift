@@ -250,10 +250,8 @@ enum ChatPromptURLFetcher {
     static func fetchReadableText(from url: URL) async throws -> String {
         var request = URLRequest(url: url, timeoutInterval: 10)
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X) szcast/1.0", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
-            throw URLError(.badServerResponse)
-        }
+        let (data, response) = try await EphemeralHTTP.fetchBoundedData(
+            for: request, maxBytes: 2_000_000, timeout: 10)
         guard let raw = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
             return ""
         }

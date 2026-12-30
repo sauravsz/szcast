@@ -953,12 +953,14 @@ final class AIChatCoordinator {
         let chatID = chat.session.id
         let session = AIToolSession(
             tools: tools, maxCalls: core.aiSettings.toolRounds.limit
-        ) { [mcp = core.mcpCoordinator, history = core.chatHistory] call in
+        ) { [weak self, weak chat, mcp = core.mcpCoordinator, history = core.chatHistory] call in
             if let agentContext, AgentWorkspaceToolService.isAgentTool(call.name) {
                 return await AgentWorkspaceToolService.invoke(call, context: agentContext)
             }
             if AgenticToolService.shared.isAgenticTool(call.name) {
-                return await AgenticToolService.shared.invoke(call, historyStore: history)
+                return await AgenticToolService.shared.invoke(call, historyStore: history) { toolCall in
+                    await self?.confirmSystemTool(toolCall, in: chat) ?? false
+                }
             }
             return await mcp.invoke(call, in: chatID)
         }
@@ -1130,6 +1132,30 @@ final class AIChatCoordinator {
         )
         if answer == 0 {
             chat?.agentApprovedCapabilities.insert(capability.rawValue)
+            return true
+        }
+        return answer == 1
+    }
+
+    private func confirmSystemTool(_ call: AIToolCall, in chat: AIChatState?) async -> Bool {
+        let approvalKey = "system:\(call.name)"
+        if let chat, chat.agentApprovedCapabilities.contains(approvalKey) {
+            return true
+        }
+        let toolTitle = AgenticToolService.shared.tools.first { $0.name == call.name }?.title ?? call.name
+        let answer = await core.choose(
+            title: String(localized: "Allow System Tool?"),
+            message: String(localized: "The model wants to run \(toolTitle) (\(call.name))."),
+            symbol: "lock.shield",
+            options: [
+                DialogAction(title: String(localized: "Always Allow in Chat")),
+                DialogAction(title: String(localized: "Allow Once")),
+                DialogAction(title: String(localized: "Deny"), role: .cancel)
+            ],
+            defaultIndex: 2
+        )
+        if answer == 0 {
+            chat?.agentApprovedCapabilities.insert(approvalKey)
             return true
         }
         return answer == 1

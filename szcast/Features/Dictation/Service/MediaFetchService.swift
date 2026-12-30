@@ -397,11 +397,14 @@ enum MediaFetchService {
     }
 
     private static func downloadFileEphemeral(from url: URL, to destination: URL) async throws {
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 1_800
-        let session = URLSession(configuration: config)
+        guard EphemeralHTTP.isPublicHTTPURL(url), let host = url.host else {
+            throw EphemeralHTTP.Failure.blockedURL
+        }
+        let isPublic = await Task.detached(priority: .utility) {
+            EphemeralHTTP.resolvesToPublicIP(host)
+        }.value
+        guard isPublic else { throw EphemeralHTTP.Failure.blockedURL }
+        let session = EphemeralHTTP.makeSession(timeout: 30, resourceTimeout: 1_800)
         defer { session.invalidateAndCancel() }
         var req = URLRequest(url: url)
         req.setValue("szcast/1.0", forHTTPHeaderField: "User-Agent")
@@ -417,17 +420,10 @@ enum MediaFetchService {
     }
 
     private static func fetchDataEphemeral(from url: URL) async throws -> Data {
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.timeoutIntervalForRequest = 30
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
         var req = URLRequest(url: url)
         req.setValue("szcast/1.0", forHTTPHeaderField: "User-Agent")
-        let (data, response) = try await session.data(for: req)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
+        let (data, _) = try await EphemeralHTTP.fetchBoundedData(
+            for: req, maxBytes: 4_000_000, timeout: 30)
         return data
     }
 }

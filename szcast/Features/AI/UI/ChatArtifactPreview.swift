@@ -75,7 +75,11 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
     private var usesDarkCanvas = true
     private var renderGeneration = 0
 
-    private static let mermaidCDN = URL(string: "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js")!
+    private static let mermaidVersion = "11.4.1"
+    private static let mermaidCDN = URL(
+        string: "https://cdn.jsdelivr.net/npm/mermaid@\(mermaidVersion)/dist/mermaid.min.js")!
+    private static let previewCSP =
+        #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;">"#
 
     private override init() {
         super.init()
@@ -96,9 +100,9 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         }
 
         usesDarkCanvas = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-        let container = buildContentView()
 
         if let panel, panel.isVisible {
+            let container = buildContentView()
             panel.contentView = container
             panel.makeKeyAndOrderFront(nil)
             renderCurrent()
@@ -106,7 +110,11 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         }
 
         if let anchor, anchor.window != nil {
-            popover?.performClose(nil)
+            // Close any existing popover before buildContentView() so popoverDidClose cannot tear down the new webView.
+            let oldPopover = popover
+            popover = nil
+            oldPopover?.performClose(nil)
+            let container = buildContentView()
             let pop = NSPopover()
             pop.behavior = .transient
             pop.contentSize = NSSize(width: 560, height: 420)
@@ -117,14 +125,19 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
             popover = pop
             pop.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
         } else {
+            let oldPopover = popover
+            popover = nil
+            oldPopover?.performClose(nil)
+            let container = buildContentView()
             openFloatingPanel(with: container)
         }
         renderCurrent()
     }
 
     private func openFloatingPanel(with content: NSView) {
-        popover?.performClose(nil)
+        let oldPopover = popover
         popover = nil
+        oldPopover?.performClose(nil)
 
         let win = NSPanel(
             contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),
@@ -141,6 +154,12 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
     }
 
     private func buildContentView() -> NSView {
+        if let previous = webView {
+            previous.stopLoading()
+            previous.navigationDelegate = nil
+            previous.removeFromSuperview()
+            webView = nil
+        }
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 560, height: 420))
 
         let toolbar = NSView()
@@ -320,11 +339,22 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         NSApp.activate()
         savePanel.begin { response in
             guard response == .OK, let url = savePanel.url else { return }
-            try? Data(item.code.utf8).write(to: url, options: .atomic)
+            do {
+                try Data(item.code.utf8).write(to: url, options: .atomic)
+            } catch {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = String(localized: "Could Not Save File")
+                alert.informativeText = error.localizedDescription
+                alert.runModal()
+            }
         }
     }
 
     @objc private func detachToWindow() {
+        let oldPopover = popover
+        popover = nil
+        oldPopover?.performClose(nil)
         let container = buildContentView()
         openFloatingPanel(with: container)
         renderCurrent()
@@ -333,11 +363,14 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
     // MARK: - Teardown & WKNavigationDelegate
 
     func popoverDidClose(_ notification: Notification) {
-        if panel?.isVisible != true { tearDownWebView() }
+        guard let closing = notification.object as? NSPopover, closing === popover else { return }
         popover = nil
+        if panel?.isVisible != true { tearDownWebView() }
     }
 
     func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === panel else { return }
+        panel = nil
         if popover?.isShown != true { tearDownWebView() }
     }
 
@@ -376,18 +409,20 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
     // MARK: - Mermaid Lazy Cache & Templates
 
     private func loadOrCacheMermaidJS() async -> String? {
-        let cacheDir = AppPaths.applicationSupport().appending(path: "Cache", directoryHint: .isDirectory)
-        let cacheFile = cacheDir.appending(path: "mermaid.min.js")
+        let cacheDir = AppPaths.caches().appending(path: "Mermaid", directoryHint: .isDirectory)
+        let cacheFile = cacheDir.appending(path: "mermaid-\(Self.mermaidVersion).min.js")
         if let cached = try? String(contentsOf: cacheFile, encoding: .utf8), !cached.isEmpty {
             return cached
         }
         do {
-            let (data, response) = try await URLSession.shared.data(from: Self.mermaidCDN)
-            guard let http = response as? HTTPURLResponse,
-                (200...299).contains(http.statusCode),
-                let text = String(data: data, encoding: .utf8),
-                !text.isEmpty
-            else { return nil }
+            var request = URLRequest(url: Self.mermaidCDN)
+            request.setValue("szcast/1.0", forHTTPHeaderField: "User-Agent")
+            let (data, _) = try await EphemeralHTTP.fetchBoundedData(
+                for: request, maxBytes: 4_000_000, timeout: 15,
+                allowedHostsSuffixes: ["cdn.jsdelivr.net"])
+            guard let text = String(data: data, encoding: .utf8), !text.isEmpty else {
+                return nil
+            }
             try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
             try? data.write(to: cacheFile, options: .atomic)
             return text
@@ -396,11 +431,25 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         }
     }
 
+    private static func injectCSP(intoFullHTML html: String) -> String {
+        if let headRange = html.range(of: #"<head\b[^>]*>"#, options: [.regularExpression, .caseInsensitive]) {
+            var copy = html
+            copy.insert(contentsOf: "\n\(previewCSP)\n", at: headRange.upperBound)
+            return copy
+        }
+        if let htmlRange = html.range(of: #"<html\b[^>]*>"#, options: [.regularExpression, .caseInsensitive]) {
+            var copy = html
+            copy.insert(contentsOf: "\n<head>\(previewCSP)</head>\n", at: htmlRange.upperBound)
+            return copy
+        }
+        return "<head>\(previewCSP)</head>\n\(html)"
+    }
+
     static func wrapHTML(_ raw: String, dark: Bool) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
         if lower.hasPrefix("<!doctype") || lower.hasPrefix("<html") {
-            return trimmed
+            return injectCSP(intoFullHTML: trimmed)
         }
         let bg = dark ? "#141416" : "#ffffff"
         let fg = dark ? "#ececef" : "#18181b"
@@ -409,6 +458,7 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
             <html>
             <head>
             <meta charset="utf-8">
+            \(previewCSP)
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
               :root { color-scheme: \(dark ? "dark" : "light"); }
@@ -434,6 +484,7 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
             <html>
             <head>
             <meta charset="utf-8">
+            \(previewCSP)
             <style>
               html, body {
                 margin: 0; padding: 16px; width: 100%; min-height: 100%;
@@ -456,7 +507,8 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
         guard let mermaidScript else {
             return """
                 <!DOCTYPE html>
-                <html><body style="margin:16px;background:\(bg);color:\(fg);font-family:-apple-system,sans-serif;">
+                <html><head><meta charset="utf-8">\(previewCSP)</head>
+                <body style="margin:16px;background:\(bg);color:\(fg);font-family:-apple-system,sans-serif;">
                 <p style="font-size:12px;opacity:0.75;">Mermaid runtime unavailable offline (connect once to cache).</p>
                 <pre style="white-space:pre-wrap;font-size:12px;">\(source.htmlEscaped)</pre>
                 </body></html>
@@ -467,6 +519,7 @@ final class ChatArtifactPreviewController: NSObject, WKNavigationDelegate, NSPop
             <html>
             <head>
             <meta charset="utf-8">
+            \(previewCSP)
             <style>
               html, body {
                 margin: 0; padding: 16px; width: 100%; min-height: 100%;

@@ -1962,9 +1962,61 @@ struct CalcTests {
         phraseTests()
         wordingTests()
         nonFiniteGuardTests()
+        ephemeralHTTPGuardTests()
 
         print("\n\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    static func ephemeralHTTPGuardTests() {
+        let blocked: [(String, [String]?)] = [
+            ("file:///etc/passwd", nil),
+            ("ftp://example.com/file", nil),
+            ("http://user:pass@example.com/", nil),
+            ("http://localhost/admin", nil),
+            ("http://localhost./admin", nil),
+            ("http://sub.localhost/", nil),
+            ("http://printer.local/", nil),
+            ("http://service.internal/", nil),
+            ("http://127.0.0.1/", nil),
+            ("http://127.1/", nil),
+            ("http://0x7f000001/", nil),
+            ("http://2130706433/", nil),
+            ("http://0.0.0.0/", nil),
+            ("http://[::1]/", nil),
+            ("http://[::ffff:127.0.0.1]/", nil),
+            ("http://[fe80::1%25en0]/", nil),
+            ("http://[fc00::1]/", nil),
+            ("http://169.254.169.254/latest/meta-data/", nil),
+            ("http://10.0.0.1/", nil),
+            ("http://100.64.0.1/", nil),
+            ("http://172.16.0.1/", nil),
+            ("http://192.168.1.1/", nil),
+            ("http://224.0.0.1/", nil),
+            ("https://evil.example.com/", ["youtube.com", "google.com"]),
+            ("https://notyoutube.com/", ["youtube.com"]),
+        ]
+        for (raw, allowlist) in blocked {
+            let ok = URL(string: raw).map {
+                EphemeralHTTP.isPublicHTTPURL($0, allowedHostsSuffixes: allowlist)
+            } ?? false
+            check("blocked \(raw)", expected: "false", got: "\(ok)")
+        }
+
+        let allowed: [(String, [String]?)] = [
+            ("https://example.com/page", nil),
+            ("http://93.184.216.34/", nil),
+            ("https://www.youtube.com/watch?v=abc", ["youtube.com", "google.com"]),
+            ("https://youtube.com/watch?v=abc", ["youtube.com", "google.com"]),
+            ("https://video.google.com/timedtext", ["youtube.com", "google.com"]),
+            ("https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js", ["cdn.jsdelivr.net"]),
+        ]
+        for (raw, allowlist) in allowed {
+            let ok = URL(string: raw).map {
+                EphemeralHTTP.isPublicHTTPURL($0, allowedHostsSuffixes: allowlist)
+            } ?? false
+            check("allowed \(raw)", expected: "true", got: "\(ok)")
+        }
     }
 
     static func nonFiniteGuardTests() {
