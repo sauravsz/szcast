@@ -486,19 +486,49 @@ final class DictationCapture {
             sessionStopTask = Self.retireAudioEngineOffMain(builtBox.engine, priorStop: sessionStopTask)
             return
         }
+        let warmStartLock = OSAllocatedUnfairLock<(started: Bool, finished: Bool, abandoned: Bool)>(
+            initialState: (started: false, finished: false, abandoned: false)
+        )
         let started = await Self.awaitOnLifecycleQueue(seconds: Self.sessionStartTimeoutSeconds) {
-            try? builtBox.engine.start()
+            let shouldSkip = warmStartLock.withLock { state -> Bool in
+                if state.abandoned {
+                    state.finished = true
+                    return true
+                }
+                return false
+            }
+            guard !shouldSkip else {
+                builtBox.engine.inputNode.removeTap(onBus: 0)
+                return
+            }
+            let didStart = (try? builtBox.engine.start()) != nil
+            let stopLate = warmStartLock.withLock { state -> Bool in
+                state.finished = true
+                if state.abandoned { return true }
+                state.started = didStart
+                return false
+            }
+            if stopLate {
+                builtBox.engine.inputNode.removeTap(onBus: 0)
+                builtBox.engine.stop()
+            }
         }
-        guard started,
-              !Task.isCancelled,
-              warmPreRollActive,
-              warmPreRollGeneration == generation,
-              !isCaptureActive,
-              session == nil,
-              audioEngine == nil,
-              builtBox.engine.isRunning
-        else {
-            sessionStopTask = Self.retireAudioEngineOffMain(builtBox.engine, priorStop: sessionStopTask)
+        let warmStillValid = started
+            && !Task.isCancelled
+            && warmPreRollActive
+            && warmPreRollGeneration == generation
+            && !isCaptureActive
+            && session == nil
+            && audioEngine == nil
+            && builtBox.engine.isRunning
+        let outcome = warmStartLock.withLock { state -> (started: Bool, finished: Bool) in
+            if !warmStillValid { state.abandoned = true }
+            return (state.started, state.finished)
+        }
+        guard warmStillValid, outcome.started else {
+            if outcome.finished {
+                sessionStopTask = Self.retireAudioEngineOffMain(builtBox.engine, priorStop: sessionStopTask)
+            }
             return
         }
         self.audioEngine = builtBox.engine
@@ -650,8 +680,8 @@ final class DictationCapture {
         let deviceUID = device.uniqueID
         let btFlag = isBluetooth
         let vpFlag = voiceProcessing
-        let engineStartLock = OSAllocatedUnfairLock<(box: AudioEngineBox?, started: Bool, abandoned: Bool)>(
-            initialState: (box: nil, started: false, abandoned: false)
+        let engineStartLock = OSAllocatedUnfairLock<(box: AudioEngineBox?, started: Bool, finished: Bool, abandoned: Bool)>(
+            initialState: (box: nil, started: false, finished: false, abandoned: false)
         )
         let engineStartTask = Task {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
@@ -667,7 +697,10 @@ final class DictationCapture {
                         )
                         let box = AudioEngineBox(engine)
                         let shouldAbort = engineStartLock.withLock { state -> Bool in
-                            if state.abandoned { return true }
+                            if state.abandoned {
+                                state.finished = true
+                                return true
+                            }
                             state.box = box
                             return false
                         }
@@ -677,6 +710,7 @@ final class DictationCapture {
                         }
                         try engine.start()
                         let stopLate = engineStartLock.withLock { state -> Bool in
+                            state.finished = true
                             if state.abandoned { return true }
                             state.started = true
                             return false
@@ -685,7 +719,16 @@ final class DictationCapture {
                             engine.inputNode.removeTap(onBus: 0)
                             engine.stop()
                         }
-                    } catch {}
+                    } catch {
+                        let engineToClean = engineStartLock.withLock { state -> AudioEngineBox? in
+                            state.finished = true
+                            return state.abandoned ? state.box : nil
+                        }
+                        if let engineToClean {
+                            engineToClean.engine.inputNode.removeTap(onBus: 0)
+                            engineToClean.engine.stop()
+                        }
+                    }
                 }
             }
         }
@@ -695,13 +738,13 @@ final class DictationCapture {
         }
         if completedInTime { sessionStartTask = nil }
         let isStillActive = isCaptureActive && captureGeneration == capGen
-        let startOutcome = engineStartLock.withLock { state -> (box: AudioEngineBox?, started: Bool) in
+        let startOutcome = engineStartLock.withLock { state -> (box: AudioEngineBox?, started: Bool, finished: Bool) in
             if !completedInTime || !isStillActive { state.abandoned = true }
-            return (state.box, state.started)
+            return (state.box, state.started, state.finished)
         }
         guard isStillActive else {
             _ = collector.finish()
-            if let engine = startOutcome.box?.engine {
+            if startOutcome.finished, let engine = startOutcome.box?.engine {
                 sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
             }
             throw CancellationError()
@@ -716,7 +759,9 @@ final class DictationCapture {
         }
         if let engine = startOutcome.box?.engine {
             _ = collector.finish()
-            sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
+            if startOutcome.finished {
+                sessionStopTask = Self.retireAudioEngineOffMain(engine, priorStop: sessionStopTask)
+            }
         }
 
         // Fallback path: AVCaptureSession (handles exotic aggregate/virtual drivers gracefully).
@@ -972,6 +1017,7 @@ final class DictationCapture {
         return await withCheckedContinuation { continuation in
             let timeout = Task {
                 try? await Task.sleep(for: .seconds(seconds))
+                guard !Task.isCancelled else { return }
                 if settled.withLock({ let was = $0; $0 = true; return !was }) {
                     continuation.resume(returning: false)
                 }

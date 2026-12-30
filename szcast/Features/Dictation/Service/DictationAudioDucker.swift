@@ -197,6 +197,7 @@ final class DictationAudioDucker {
     }
 
     func restoreImmediately() {
+        resumeMedia()
         transition?.cancel()
         if let snapshot, let current = try? snapshot.output.read(), snapshot.volume.matches(current) {
             do { try snapshot.output.write(snapshot.volume.original) } catch {

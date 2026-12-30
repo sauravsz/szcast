@@ -33,6 +33,7 @@ struct DictationFieldTest {
         try await testContextLifecycleAndRankingInCoordinator()
         try await testDeepgramStreamingR12Matrix()
         try await testOutboundConsentAndTransportSpies()
+        try await testCancelRescueDecouplingAndFileTranscriptionCancellation()
         print("ALL PASSED")
     }
 
@@ -2149,6 +2150,198 @@ struct DictationFieldTest {
                    && groqPolishCalls.withLock { $0.count } == beforePolish,
                    "History re-transcription makes zero outbound requests")
         }
+    }
+
+    private static func testCancelRescueDecouplingAndFileTranscriptionCancellation() async throws {
+        let okResp: @Sendable (URLRequest, Data) throws -> (Data, URLResponse) = { req, data in
+            let url = try XCTUnwrapLike(req.url)
+            let resp = try XCTUnwrapLike(HTTPURLResponse(
+                url: url, statusCode: 200, httpVersion: nil, headerFields: nil
+            ))
+            return (data, resp)
+        }
+
+        // 1. Rescue ASR runs after .idle is released; starting a new session cancels it safely.
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.settings.dictationMode = .pushToTalk
+            fixture.settings.dictationRetainCancelled = false
+            fixture.hotKeys.dictationBinding = .init(shortcut: nil, holdKey: 63)
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.capture.simulatedSamples = [Float](repeating: 0.04, count: 48_000)
+            fixture.coordinator.cancel()
+            try await wait { fixture.models.pending != nil }
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            expect(true, "Cancel rescue releases .idle before slow rescue ASR finishes")
+
+            fixture.models.finish("stale rescue text")
+            try await wait { fixture.models.finished }
+            try await wait {
+                fixture.coordinator.historyStore.items.contains {
+                    $0.text == "[Interrupted Dictation — Audio Saved]"
+                }
+            }
+            expect(
+                fixture.coordinator.lastDictation == nil,
+                "Cancelled rescue does not clobber lastDictation"
+            )
+            expect(
+                !fixture.messages.contains { $0.contains("Interrupted dictation saved") },
+                "Cancelled rescue does not show a stale recovery message"
+            )
+            await fixture.coordinator.historyStore.flushPendingWrites()
+        }
+
+        // 2. Disabling dictation during a long hold skips rescue ASR and saves raw audio.
+        do {
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.settings.dictationMode = .pushToTalk
+            fixture.settings.dictationRetainCancelled = false
+            fixture.hotKeys.dictationBinding = .init(shortcut: nil, holdKey: 63)
+
+            fixture.coordinator.pressed()
+            try await wait { fixture.capture.isRecording }
+            fixture.capture.simulatedSamples = [Float](repeating: 0.04, count: 48_000)
+            fixture.coordinator.setEnabled(false)
+            try await wait {
+                fixture.coordinator.historyStore.items.contains {
+                    $0.text == "[Interrupted Dictation — Audio Saved]"
+                }
+            }
+            expect(
+                fixture.models.pending == nil && fixture.coordinator.lastDictation == nil,
+                "Disabling dictation skips rescue ASR and persists raw audio"
+            )
+            await fixture.coordinator.historyStore.flushPendingWrites()
+        }
+
+        // 3. Overlapping transcribeFile calls cancel the earlier run so it cannot write stale state.
+        do {
+            let callCount = Mutex(0)
+            let firstGate = Mutex<CheckedContinuation<Void, Never>?>(nil)
+            let firstEntered = Mutex(false)
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.groqAudioOverride = GroqAudioService(transport: { req in
+                let index = callCount.withLock { n -> Int in
+                    n += 1
+                    return n
+                }
+                if index == 1 {
+                    await withCheckedContinuation { cont in
+                        firstGate.withLock { $0 = cont }
+                        firstEntered.withLock { $0 = true }
+                    }
+                    return try okResp(req, Data("{\"text\":\"stale first text\"}".utf8))
+                }
+                return try okResp(req, Data("{\"text\":\"second file text\"}".utf8))
+            })
+            fixture.settings.dictationTranscriptionProvider = .cloud
+            fixture.settings.dictationCloudSpeechProvider = .groq
+            fixture.settings.groqAPIKey = "groq-test-key"
+            fixture.settings.dictationS1Enabled = false
+
+            try? FileManager.default.createDirectory(at: fixture.isolatedDir, withIntermediateDirectories: true)
+            let firstURL = fixture.isolatedDir.appendingPathComponent("first.wav")
+            let secondURL = fixture.isolatedDir.appendingPathComponent("second.wav")
+            let sine = (0..<3_200).map { Float(sin(Double($0) * 0.1)) * 0.25 }
+            DictationHistoryStore.writeWAV(samples: sine, to: firstURL)
+            DictationHistoryStore.writeWAV(samples: sine, to: secondURL)
+
+            let copiesBefore = Paster.copies.count
+            fixture.coordinator.transcribeFile(url: firstURL)
+            try await wait { firstEntered.withLock { $0 } }
+
+            fixture.coordinator.transcribeFile(url: secondURL)
+            try await wait { fixture.coordinator.lastDictation == "Second file text" }
+            let copiesAfterSecond = Paster.copies.count
+            let messagesAfterSecond = fixture.messages.count
+
+            let gate = firstGate.withLock { cont -> CheckedContinuation<Void, Never>? in
+                let saved = cont
+                cont = nil
+                return saved
+            }
+            gate?.resume()
+            try await Task.sleep(for: .milliseconds(40))
+
+            expect(
+                fixture.coordinator.lastDictation == "Second file text",
+                "Superseded file transcription does not overwrite lastDictation"
+            )
+            expect(
+                Paster.copies.count == copiesAfterSecond
+                    && Paster.copies.count == copiesBefore + 1,
+                "Superseded file transcription does not write to clipboard"
+            )
+            expect(
+                fixture.messages.count == messagesAfterSecond,
+                "Superseded file transcription does not post a stale message"
+            )
+        }
+
+        // 4. Disabling dictation cancels an in-flight executeFileTranscription (text and error paths).
+        for shouldFail in [false, true] {
+            let gate = Mutex<CheckedContinuation<Void, Never>?>(nil)
+            let entered = Mutex(false)
+            let fixture = Fixture()
+            defer { fixture.cleanup() }
+            fixture.groqAudioOverride = GroqAudioService(transport: { req in
+                await withCheckedContinuation { cont in
+                    gate.withLock { $0 = cont }
+                    entered.withLock { $0 = true }
+                }
+                if shouldFail {
+                    throw URLError(.cannotConnectToHost)
+                }
+                return try okResp(req, Data("{\"text\":\"teardown text\"}".utf8))
+            })
+            fixture.settings.dictationTranscriptionProvider = .cloud
+            fixture.settings.dictationCloudSpeechProvider = .groq
+            fixture.settings.groqAPIKey = "groq-test-key"
+            fixture.settings.dictationS1Enabled = false
+
+            try? FileManager.default.createDirectory(at: fixture.isolatedDir, withIntermediateDirectories: true)
+            let url = fixture.isolatedDir.appendingPathComponent("teardown.wav")
+            let sine = (0..<3_200).map { Float(sin(Double($0) * 0.1)) * 0.25 }
+            DictationHistoryStore.writeWAV(samples: sine, to: url)
+
+            let copiesBefore = Paster.copies.count
+            let task = Task { @MainActor in
+                await fixture.coordinator.executeFileTranscription(from: url)
+            }
+            try await wait { entered.withLock { $0 } }
+            let messagesBeforeDisable = fixture.messages.count
+            fixture.coordinator.setEnabled(false)
+
+            let cont = gate.withLock { saved -> CheckedContinuation<Void, Never>? in
+                let out = saved
+                saved = nil
+                return out
+            }
+            cont?.resume()
+            await task.value
+
+            expect(
+                fixture.coordinator.lastDictation == nil
+                    && Paster.copies.count == copiesBefore
+                    && fixture.messages.count == messagesBeforeDisable,
+                shouldFail
+                    ? "Cancelled file transcription suppresses stale error messages"
+                    : "Cancelled file transcription suppresses stale completion writes"
+            )
+        }
+    }
+
+    nonisolated private static func XCTUnwrapLike<T>(_ value: T?) throws -> T {
+        guard let value else { throw CocoaError(.coderInvalidValue) }
+        return value
     }
 
     private struct TestChatReq: Decodable {

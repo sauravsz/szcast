@@ -74,7 +74,7 @@ final class ModifierTapMonitor: HealthCheckable {
     var isPaused = false {
         didSet {
             guard isPaused != oldValue else { return }
-            if isPaused, holding {
+            if isPaused, holding || holdingSecondary {
                 releaseActiveHoldOnInterruption()
             }
             resetDetectors()
@@ -228,13 +228,23 @@ final class ModifierTapMonitor: HealthCheckable {
                 holdStartedAt = ProcessInfo.processInfo.systemUptime
                 onHoldPressed?()
             } else if let secondaryHoldKey, key == secondaryHoldKey {
+                pendingHold?.cancel()
+                cancelPendingSingle()
                 let hasTapBinding =
                     bound.contains(key.singleBinding)
                     || bound.contains(key.doubleBinding)
                 let holdDelay: TimeInterval = hasTapBinding ? 0.18 : 0.11
                 pendingHold = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(holdDelay))
-                    guard !Task.isCancelled, let self else { return }
+                    guard !Task.isCancelled,
+                          let self,
+                          !isPaused,
+                          sessionActive,
+                          self.secondaryHoldKey == key,
+                          !holding,
+                          !holdingSecondary,
+                          modifierDetector.held == [key]
+                    else { return }
                     pendingHold = nil
                     holdingSecondary = true
                     onSecondaryHoldPressed?()
@@ -430,7 +440,7 @@ final class ModifierTapMonitor: HealthCheckable {
 
     private func sessionDidChange(active: Bool) {
         sessionActive = active
-        if !active, holding {
+        if !active, holding || holdingSecondary {
             releaseActiveHoldOnInterruption()
         }
         resetDetectors()

@@ -76,7 +76,11 @@ final class DictationHistoryStore {
         let records = store.all(kind: .dictation, limit: 5_000)
         var changed = false
         var urlsToRemove: [URL] = []
-        for var rec in records where rec.audioFilename != nil && !rec.text.hasPrefix("[Dictation Recovery") {
+        for var rec in records
+        where rec.audioFilename != nil
+            && !rec.text.hasPrefix("[Dictation Recovery")
+            && rec.text != String(localized: "[Interrupted Dictation — Audio Saved]")
+        {
             if let file = rec.audioFilename {
                 urlsToRemove.append(audioDirectory.appendingPathComponent(file))
             }
@@ -162,7 +166,8 @@ final class DictationHistoryStore {
         words: [TranscriptWord] = [],
         segments: [TranscriptSegment] = [],
         modelID: String? = nil,
-        kind: TranscriptRecordKind = .dictation
+        kind: TranscriptRecordKind = .dictation,
+        forceArchiveAudio: Bool = false
     ) -> UUID? {
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty else { return nil }
@@ -170,7 +175,8 @@ final class DictationHistoryStore {
         let id = UUID()
         let now = Date()
         let isRecovery = clean.hasPrefix("[Dictation Recovery")
-        let effectiveSamples: [Float]? = (skipAudioArchiveOnSuccess && !isRecovery) ? nil : samples
+        let effectiveSamples: [Float]? = (skipAudioArchiveOnSuccess && !isRecovery && !forceArchiveAudio)
+            ? nil : samples
         let hasAudio = effectiveSamples?.isEmpty == false
         let preferredName = hasAudio ? "\(id.uuidString).m4a" : nil
         let optimistic = DictationHistoryItem(

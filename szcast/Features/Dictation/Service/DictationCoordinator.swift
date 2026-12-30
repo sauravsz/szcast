@@ -157,6 +157,11 @@ final class DictationCoordinator {
     @ObservationIgnored private var startTask: Task<Void, Never>?
     @ObservationIgnored private var transcriptionTask: Task<Void, Never>?
     @ObservationIgnored private var stopTask: Task<Void, Never>?
+    @ObservationIgnored private var rescueTask: Task<Void, Never>?
+    @ObservationIgnored private var rescueID: UUID?
+    @ObservationIgnored private var fileTranscriptionTask: Task<Void, Never>?
+    @ObservationIgnored private var fileTranscriptionToken: UUID?
+    @ObservationIgnored private var isTerminating = false
     @ObservationIgnored private var cueTask: Task<Void, Never>?
     @ObservationIgnored private var releaseGraceTask: Task<Void, Never>?
     @ObservationIgnored private var autoLearnTask: Task<Void, Never>?
@@ -352,6 +357,12 @@ final class DictationCoordinator {
             settings.dictationEnabled = false
             historyTranscriptionTask?.cancel()
             historyTranscriptionTask = nil
+            rescueTask?.cancel()
+            rescueID = nil
+            rescueTask = nil
+            fileTranscriptionTask?.cancel()
+            fileTranscriptionTask = nil
+            fileTranscriptionToken = nil
             invalidateContextSession()
             wordRepository.invalidatePendingWork()
             syncCapturePreferences()
@@ -621,6 +632,9 @@ final class DictationCoordinator {
         activeQueryToken = UUID()
         phase = .starting
         finishWhenStarted = false
+        rescueTask?.cancel()
+        rescueID = nil
+        rescueTask = nil
         speculativeTask?.cancel()
         speculativeTask = nil
         speculativeCoveredSample = 0
@@ -1865,17 +1879,50 @@ final class DictationCoordinator {
             // Always rescue long interrupted sessions (>= 2.5s) or any session when retainCancelled is enabled.
             let shouldRescueAudio = (retainCancelled && samplesToKeep.count >= 8_000)
                 || samplesToKeep.count >= 40_000
-            if shouldRescueAudio {
-                let rescueModel: DictationModel? = (settings.dictationTranscriptionProvider == .local
-                    && models.isInstalled(activeModel))
+            if isTerminating || !settings.dictationEnabled {
+                if shouldRescueAudio {
+                    historyStore.addAsync(
+                        text: String(localized: "[Interrupted Dictation — Audio Saved]"),
+                        rawText: "",
+                        duration: Double(samplesToKeep.count) / Double(DictationWire.sampleRate),
+                        appName: frontApp?.localizedName,
+                        appBundleID: frontApp?.bundleIdentifier,
+                        samples: samplesToKeep,
+                        modelID: activeModel.rawValue,
+                        forceArchiveAudio: true
+                    )
+                }
+                if !isTerminating { await models.stop() }
+                if token == current { phase = .idle; stopTask = nil }
+                return
+            }
+            if token == current { phase = .idle; stopTask = nil }
+            guard shouldRescueAudio else { return }
+            rescueTask?.cancel()
+            let activeRescueID = UUID()
+            rescueID = activeRescueID
+            rescueTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer {
+                    if self.rescueID == activeRescueID {
+                        self.rescueID = nil
+                        self.rescueTask = nil
+                    }
+                }
+                let rescueModel: DictationModel? = (self.settings.dictationTranscriptionProvider == .local
+                    && self.models.isInstalled(activeModel))
                     ? activeModel
-                    : installedFallbackLocalModel()
+                    : self.installedFallbackLocalModel()
                 var savedTranscribed = false
-                if let rescueModel,
-                   let timed = try? await models.transcribeTimed(
+                if !Task.isCancelled,
+                   self.settings.dictationEnabled,
+                   let rescueModel,
+                   let timed = try? await self.models.transcribeTimed(
                        samplesToKeep, model: rescueModel, language: activeLanguage,
-                       useVAD: settings.dictationVADEnabled
+                       useVAD: self.settings.dictationVADEnabled
                    ),
+                   !Task.isCancelled,
+                   self.settings.dictationEnabled,
                    !DictationInsertionContext.stripControlCharacters(timed.text)
                        .trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 {
@@ -1885,7 +1932,7 @@ final class DictationCoordinator {
                             DictationTextFormatter.format(cleanRawText, context: nil)
                         )
                     )
-                    historyStore.add(
+                    self.historyStore.addAsync(
                         text: formatted,
                         rawText: cleanRawText,
                         duration: Double(samplesToKeep.count) / Double(DictationWire.sampleRate),
@@ -1896,34 +1943,42 @@ final class DictationCoordinator {
                         segments: timed.segments,
                         modelID: rescueModel.rawValue
                     )
-                    lastDictation = formatted
+                    if !Task.isCancelled, self.token == current {
+                        self.lastDictation = formatted
+                    }
                     savedTranscribed = true
                 } else {
-                    historyStore.add(
+                    self.historyStore.addAsync(
                         text: String(localized: "[Interrupted Dictation — Audio Saved]"),
                         rawText: "",
                         duration: Double(samplesToKeep.count) / Double(DictationWire.sampleRate),
                         appName: frontApp?.localizedName,
                         appBundleID: frontApp?.bundleIdentifier,
                         samples: samplesToKeep,
-                        modelID: (rescueModel ?? activeModel).rawValue
+                        modelID: (rescueModel ?? activeModel).rawValue,
+                        forceArchiveAudio: true
                     )
                 }
-                if wasLongHoldRecovery {
+                if wasLongHoldRecovery, !Task.isCancelled, self.settings.dictationEnabled {
                     let msg = savedTranscribed
                         ? String(localized: "Interrupted dictation saved to History")
                         : String(localized: "Interrupted audio saved to History")
-                    showMessage(msg, .neutral)
+                    self.showMessage(msg, .neutral)
                 }
             }
-            if !settings.dictationEnabled { await models.stop() }
-            if token == current { phase = .idle; stopTask = nil }
         }
     }
 
     func prepareForTermination() {
+        isTerminating = true
         historyTranscriptionTask?.cancel()
         historyTranscriptionTask = nil
+        rescueTask?.cancel()
+        rescueID = nil
+        rescueTask = nil
+        fileTranscriptionTask?.cancel()
+        fileTranscriptionTask = nil
+        fileTranscriptionToken = nil
         invalidateContextSession()
         enableTask?.cancel()
         releaseGraceTask?.cancel()
@@ -2422,12 +2477,14 @@ final class DictationCoordinator {
 
     private func guardedAICleanupHandler(
         token expectedToken: UUID?,
+        fileToken expectedFileToken: UUID? = nil,
         base: TranscriptAIService.AICleanupHandler?
     ) -> TranscriptAIService.AICleanupHandler? {
         guard let base else { return nil }
         return { @MainActor [weak self] systemPrompt, userPrompt in
             guard let self,
                   expectedToken.map({ self.token == $0 }) ?? true,
+                  expectedFileToken.map({ self.fileTranscriptionToken == $0 }) ?? true,
                   !Task.isCancelled,
                   self.settings.dictationEnabled else {
                 throw CancellationError()
@@ -2668,17 +2725,43 @@ final class DictationCoordinator {
 
     func transcribeFile(url: URL? = nil) {
         if let url {
-            Task { @MainActor [weak self] in await self?.executeFileTranscription(from: url) }
+            fileTranscriptionTask?.cancel()
+            let requestID = UUID()
+            fileTranscriptionToken = requestID
+            fileTranscriptionTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                defer {
+                    if self.fileTranscriptionToken == requestID {
+                        self.fileTranscriptionToken = nil
+                        self.fileTranscriptionTask = nil
+                    }
+                }
+                await self.runFileTranscription(from: url, requestID: requestID)
+            }
         } else {
             Self.chooseTranscriptionFile { [weak self] selected in self?.transcribeFile(url: selected) }
         }
     }
 
     func executeFileTranscription(from url: URL) async {
+        fileTranscriptionTask?.cancel()
+        fileTranscriptionTask = nil
+        let requestID = UUID()
+        fileTranscriptionToken = requestID
+        defer {
+            if fileTranscriptionToken == requestID {
+                fileTranscriptionToken = nil
+            }
+        }
+        await runFileTranscription(from: url, requestID: requestID)
+    }
+
+    private func runFileTranscription(from url: URL, requestID: UUID) async {
+        guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
         showMessage(String(localized: "Transcribing \(url.lastPathComponent)…"), .neutral)
         do {
             let samples = try await Self.readTranscriptionSamples(from: url)
-            try Task.checkCancellation()
+            guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
             guard !samples.isEmpty else {
                 showMessage(String(localized: "No audio data found in \(url.lastPathComponent)"), .danger)
                 return
@@ -2690,7 +2773,12 @@ final class DictationCoordinator {
             var usedModelID = settings.dictationModel.rawValue
             if settings.dictationTranscriptionProvider == .cloud {
                 let fileCanShare: @Sendable () async -> Bool = { @MainActor [weak self] in
-                    self?.settings.dictationShareVocabulary == true
+                    guard let self,
+                          !Task.isCancelled,
+                          self.fileTranscriptionToken == requestID,
+                          self.settings.dictationEnabled
+                    else { return false }
+                    return self.settings.dictationShareVocabulary
                 }
                 let hints = settings.dictationShareVocabulary ? dictionaryStore.promptVocabularyHint() : []
                 let result = try await DictationCloudSpeechService.transcribe(
@@ -2712,6 +2800,7 @@ final class DictationCoordinator {
             } else {
                 let model = resolved.model
                 if !models.isInstalled(model) {
+                    guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
                     showMessage(String(localized: "Download the dictation model in Model Library first"), .danger)
                     return
                 }
@@ -2724,7 +2813,7 @@ final class DictationCoordinator {
                     diarizeSpeakers: settings.dictationSpeakerCount
                 )
             }
-            try Task.checkCancellation()
+            guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
             let transcript = DictationInsertionContext.stripControlCharacters(timed.text)
             var processed = prepareFileTranscript(transcript, settings: settings)
 
@@ -2745,16 +2834,25 @@ final class DictationCoordinator {
                 )
                 let processedSnapshot = processed
                 let filePolishCanShare: @Sendable () async -> Bool = { @MainActor [weak self] in
-                    self?.settings.dictationShareVocabulary == true
+                    guard let self,
+                          !Task.isCancelled,
+                          self.fileTranscriptionToken == requestID,
+                          self.settings.dictationEnabled
+                    else { return false }
+                    return self.settings.dictationShareVocabulary
                 }
                 let filePolishVocab: TranscriptAIService.VocabularyConsentProvider = { @MainActor [weak self] stepProvider in
                     guard let self,
+                          !Task.isCancelled,
+                          self.fileTranscriptionToken == requestID,
+                          self.settings.dictationEnabled,
                           stepProvider.permitsVocabulary(sharing: self.settings.dictationShareVocabulary)
                     else { return [] }
                     return self.dictionaryStore.promptVocabularyHint(for: processedSnapshot)
                 }
                 let guardedFileAICleanup = guardedAICleanupHandler(
                     token: nil,
+                    fileToken: requestID,
                     base: aiTextCompletion
                 )
                 processed = await TranscriptAIService.polishLongTranscript(
@@ -2773,6 +2871,7 @@ final class DictationCoordinator {
                     vocabularyProvider: filePolishVocab,
                     ollamaTransport: environment.ollamaTransport
                 )
+                guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
                 if DictationTextFormatter.hasExplicitBacktrackCue(processed) {
                     processed = DictationTextFormatter.resolveBacktracks(processed)
                 }
@@ -2787,12 +2886,13 @@ final class DictationCoordinator {
                 )
             )
 
+            guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
             guard !text.isEmpty else {
                 showMessage(String(localized: "No speech recognized in file"), .neutral)
                 return
             }
 
-            try Task.checkCancellation()
+            guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
             lastDictation = text
             saveFileTranscript(
                 at: url, text: text, transcript: transcript, samples: samples, timed: timed, usedModelID: usedModelID
@@ -2802,6 +2902,7 @@ final class DictationCoordinator {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, fileTranscriptionToken == requestID else { return }
             showMessage(error.localizedDescription, .danger)
         }
     }
