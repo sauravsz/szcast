@@ -818,20 +818,15 @@ final class ClipboardLinkPreviewCache {
 
     private nonisolated static let maxDiskEntries = 150
     private nonisolated static let maxDiskBytes: Int64 = 64 * 1024 * 1024
-
-    private nonisolated static let sharedSession: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 6.0
-        config.timeoutIntervalForResource = 8.0
-        config.httpAdditionalHeaders = [
-            "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15",
-            "Accept": "text/html,application/xhtml+xml"
-        ]
-        return URLSession(configuration: config)
-    }()
+    private nonisolated static let maxHTMLBytes = 262_144
+    private nonisolated static let maxImageBytes = 4 * 1024 * 1024
+    private nonisolated static let requestTimeout: TimeInterval = 6.0
+    private nonisolated static let resourceTimeout: TimeInterval = 8.0
+    private nonisolated static let userAgent =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15"
 
     private nonisolated static func fetchAndCache(url: URL) async -> Entry? {
-        guard url.scheme == "http" || url.scheme == "https" else { return nil }
+        guard EphemeralHTTP.isPublicHTTPURL(url) else { return nil }
         let key = cacheKey(for: url)
         let dir = cacheDirectory
         let metaURL = dir.appending(path: "\(key).json")
@@ -850,8 +845,7 @@ final class ClipboardLinkPreviewCache {
             return Entry(metadata: meta, image: hero, favicon: fav)
         }
 
-        let session = sharedSession
-        guard let html = await fetchHTMLPrefix(url: url, session: session, maxBytes: 262_144) else {
+        guard let html = await fetchHTMLPrefix(url: url, maxBytes: maxHTMLBytes) else {
             return nil
         }
 
@@ -861,9 +855,9 @@ final class ClipboardLinkPreviewCache {
 
         async let heroDataTask: Data? = {
             guard let imageURL = metadata.imageURL else { return nil }
-            return await fetchImageData(url: imageURL, session: session)
+            return await fetchImageData(url: imageURL)
         }()
-        async let favDataTask = fetchFaviconData(for: metadata.faviconURL, host: url.host, session: session)
+        async let favDataTask = fetchFaviconData(for: metadata.faviconURL, host: url.host)
         let heroData = await heroDataTask
         let favData = await favDataTask
 
@@ -927,10 +921,29 @@ final class ClipboardLinkPreviewCache {
 
     private nonisolated static func fetchHTMLPrefix(
         url: URL,
-        session: URLSession,
         maxBytes: Int
     ) async -> String? {
-        guard let (bytes, response) = try? await session.bytes(from: url),
+        guard maxBytes > 0, EphemeralHTTP.isPublicHTTPURL(url), let host = url.host else {
+            return nil
+        }
+        let isPublic = await Task.detached(priority: .utility) {
+            EphemeralHTTP.resolvesToPublicIP(host)
+        }.value
+        guard isPublic else { return nil }
+
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = requestTimeout
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+
+        let session = EphemeralHTTP.makeSession(
+            timeout: requestTimeout,
+            resourceTimeout: resourceTimeout
+        )
+        defer { session.invalidateAndCancel() }
+
+        guard let (bytes, response) = try? await session.bytes(for: request),
               let http = response as? HTTPURLResponse,
               (200...299).contains(http.statusCode)
         else { return nil }
@@ -947,7 +960,7 @@ final class ClipboardLinkPreviewCache {
             for try await byte in bytes {
                 chunk.append(byte)
                 if chunk.count >= 4_096 {
-                    buffer.append(contentsOf: chunk)
+                    buffer.append(contentsOf: chunk.prefix(maxBytes - buffer.count))
                     chunk.removeAll(keepingCapacity: true)
                     if buffer.count >= maxBytes { break }
                 }
@@ -956,18 +969,28 @@ final class ClipboardLinkPreviewCache {
                 buffer.append(contentsOf: chunk.prefix(maxBytes - buffer.count))
             }
         } catch {
-            if !chunk.isEmpty { buffer.append(contentsOf: chunk) }
+            if error is CancellationError { return nil }
+            if !chunk.isEmpty, buffer.count < maxBytes {
+                buffer.append(contentsOf: chunk.prefix(maxBytes - buffer.count))
+            }
             if buffer.isEmpty { return nil }
         }
         return String(data: buffer, encoding: .utf8) ?? String(data: buffer, encoding: .isoLatin1)
     }
 
-    private nonisolated static func fetchImageData(url: URL, session: URLSession) async -> Data? {
-        guard let (data, response) = try? await session.data(from: url),
-              let http = response as? HTTPURLResponse,
-              (200...299).contains(http.statusCode),
+    private nonisolated static func fetchImageData(url: URL) async -> Data? {
+        var request = URLRequest(url: url)
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.timeoutInterval = requestTimeout
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("image/*,*/*;q=0.8", forHTTPHeaderField: "Accept")
+
+        guard let (data, _) = try? await EphemeralHTTP.fetchBoundedData(
+            for: request,
+            maxBytes: maxImageBytes,
+            timeout: requestTimeout
+        ),
               data.count > 64,
-              data.count <= 4 * 1024 * 1024,
               NSImage(data: data) != nil
         else { return nil }
         return data
@@ -975,16 +998,21 @@ final class ClipboardLinkPreviewCache {
 
     private nonisolated static func fetchFaviconData(
         for primaryURL: URL?,
-        host: String?,
-        session: URLSession
+        host: String?
     ) async -> Data? {
-        if let primaryURL, let data = await fetchImageData(url: primaryURL, session: session) {
+        if let primaryURL, let data = await fetchImageData(url: primaryURL) {
             return data
         }
-        if let host,
-           let googleURL = URL(string: "https://www.google.com/s2/favicons?domain=\(host)&sz=64"),
-           let data = await fetchImageData(url: googleURL, session: session) {
-            return data
+        if let host {
+            var components = URLComponents(string: "https://www.google.com/s2/favicons")
+            components?.queryItems = [
+                URLQueryItem(name: "domain", value: host),
+                URLQueryItem(name: "sz", value: "64")
+            ]
+            if let googleURL = components?.url,
+               let data = await fetchImageData(url: googleURL) {
+                return data
+            }
         }
         return nil
     }
