@@ -56,7 +56,8 @@ struct PaletteNavigationTests {
         expect(!vm.acceptsFocus(token), "pending caret work cannot steal control-list focus")
         vm.noteControlListOpen(false)
         vm.isComposing = true
-        expect(vm.keyOwner(markedText: false) == .inputMethod, "composition blocks row submission")
+        expect(vm.keyOwner(markedText: false) == .palette, "stale composition flag loses to live markedText")
+        expect(vm.keyOwner(markedText: true) == .inputMethod, "live marked text blocks row submission")
         vm.isComposing = false
         expect(vm.keyOwner(markedText: false) == .palette, "composition ends without a second command")
         vm.noteVisible(false)
@@ -308,6 +309,42 @@ struct PaletteNavigationTests {
         expect(submit(enabled: true, marked: true) == false && submissions == 0, "IME owns Return")
         expect(submit(enabled: true, repeating: true) == true && submissions == 0, "repeat does not submit")
         expect(submit(enabled: true) == true && submissions == 1, "enabled save is dispatched once")
+
+        expect(
+            PaletteState.resolvePanelReturn(
+                keyOwner: .inputMethod, isFormEditor: true, commandOnly: true,
+                isRepeat: false, canSubmit: true) == .passThrough,
+            "IME always passes Return through")
+        expect(
+            PaletteState.resolvePanelReturn(
+                keyOwner: .controlList, isFormEditor: true, commandOnly: true,
+                isRepeat: false, canSubmit: true) == .passThrough,
+            "open control list passes Return through")
+        expect(
+            PaletteState.resolvePanelReturn(
+                keyOwner: .menu, isFormEditor: false, commandOnly: false,
+                isRepeat: false, canSubmit: false) == .consume,
+            "open menu consumes panel Return")
+        expect(
+            PaletteState.resolvePanelReturn(
+                keyOwner: .palette, isFormEditor: false, commandOnly: true,
+                isRepeat: false, canSubmit: true) == nil,
+            "non-editor chords stay eligible for other handlers")
+        expect(
+            PaletteState.resolvePanelReturn(
+                keyOwner: .palette, isFormEditor: true, commandOnly: true,
+                isRepeat: false, canSubmit: true) == .submit,
+            "enabled form editor submits on fresh Cmd-Return")
+        expect(
+            PaletteState.resolvePanelReturn(
+                keyOwner: .palette, isFormEditor: true, commandOnly: true,
+                isRepeat: true, canSubmit: true) == .consume,
+            "repeated Cmd-Return is consumed without resubmitting")
+        expect(
+            PaletteState.resolvePanelReturn(
+                keyOwner: .palette, isFormEditor: true, commandOnly: true,
+                isRepeat: false, canSubmit: false) == .consume,
+            "disabled form editor consumes Cmd-Return")
 
         var moves: [Bool] = []
         func tab(_ backwards: Bool, marked: Bool = false) -> Bool {

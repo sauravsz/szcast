@@ -55,6 +55,7 @@ struct PalettePlacementTests {
         expandedDetentFollowsGeometry()
         shortDisplayExpandedClamping()
         menuPanelAnchors()
+        autoDismissSuppression()
         tokenGrammar()
         everyInterfaceSize()
 
@@ -434,6 +435,54 @@ struct PalettePlacementTests {
             visibleFrame: CGRect(x: 0, y: 0, width: 1000, height: 800),
             inset: inset, headerExtent: headerExtent)
         expect(clamped.maxX, 1000 - inset, "a leading menu clears the display's right edge")
+    }
+
+    static func autoDismissSuppression() {
+        expect(
+            PalettePlacement.activePanelWidth(
+                isCompact: true, compactWidth: 552, expandedWidth: 750),
+            552, "compact autofill uses its narrower width")
+        expect(
+            PalettePlacement.activePanelWidth(
+                isCompact: false, compactWidth: 552, expandedWidth: 750),
+            750, "standard palette uses the expanded width")
+
+        func suppressed(
+            isVisible: Bool = true,
+            isShowingDialog: Bool = false,
+            isCapturingSelection: Bool = false,
+            isMenuOpen: Bool = false,
+            keyWindowIsMenuPanel: Bool = false,
+            isQuickLookVisible: Bool = false,
+            keyWindowIsQuickLook: Bool = false,
+            isAuthenticating: Bool = false,
+            isShowingExternalPicker: Bool = false,
+            hasModalWindow: Bool = false
+        ) -> Bool {
+            PalettePlacement.shouldSuppressAutoDismiss(
+                isVisible: isVisible,
+                isShowingDialog: isShowingDialog,
+                isCapturingSelection: isCapturingSelection,
+                isMenuOpen: isMenuOpen,
+                keyWindowIsMenuPanel: keyWindowIsMenuPanel,
+                isQuickLookVisible: isQuickLookVisible,
+                keyWindowIsQuickLook: keyWindowIsQuickLook,
+                isAuthenticating: isAuthenticating,
+                isShowingExternalPicker: isShowingExternalPicker,
+                hasModalWindow: hasModalWindow)
+        }
+
+        expect(!suppressed(), "visible unblocked palette dismisses on resign")
+        expect(suppressed(isVisible: false), "hidden palette is a no-op")
+        expect(suppressed(isShowingDialog: true), "dialog suppresses auto-dismiss")
+        expect(suppressed(isCapturingSelection: true), "selection capture suppresses auto-dismiss")
+        expect(suppressed(isMenuOpen: true), "open menu suppresses auto-dismiss")
+        expect(suppressed(keyWindowIsMenuPanel: true), "key menu panel suppresses auto-dismiss")
+        expect(suppressed(isQuickLookVisible: true), "Quick Look suppresses auto-dismiss")
+        expect(suppressed(keyWindowIsQuickLook: true), "key Quick Look suppresses auto-dismiss")
+        expect(suppressed(isAuthenticating: true), "Touch ID auth suppresses auto-dismiss")
+        expect(suppressed(isShowingExternalPicker: true), "external picker suppresses auto-dismiss")
+        expect(suppressed(hasModalWindow: true), "modal window suppresses auto-dismiss")
     }
 
     // MARK: - The tokens these rules depend on

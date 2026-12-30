@@ -11,17 +11,6 @@ struct PaletteSearchField: View {
         Input(text: $palette.query, font: font, mode: palette.mode, prompt: prompt)
             .pointerStyle(.horizontalText)
             .frame(maxHeight: .infinity)
-            // The active editor keeps its original placeholder when the screen changes.
-            .background(alignment: .leading) {
-                if palette.query.isEmpty, !palette.isComposing {
-                    Text(prompt)
-                        .font(Font(font))
-                        .foregroundStyle(Theme.Colors.textTertiary)
-                        .lineLimit(1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
     }
 
     private struct Input: NSViewRepresentable {
@@ -41,6 +30,7 @@ struct PaletteSearchField: View {
             field.clipsToBounds = true
             // Keep pasted line breaks intact until PaletteState joins them.
             field.maximumNumberOfLines = 1
+            field.alignment = .natural
             field.cell?.isScrollable = true
             field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             field.delegate = context.coordinator
@@ -50,6 +40,16 @@ struct PaletteSearchField: View {
         func updateNSView(_ field: NSTextField, context: Context) {
             context.coordinator.text = $text
             if field.font != font { field.font = font }
+            let placeholder = NSAttributedString(
+                string: prompt,
+                attributes: [
+                    .font: font,
+                    .foregroundColor: NSColor(Theme.Colors.textTertiary)
+                ])
+            if field.placeholderAttributedString != placeholder {
+                field.placeholderAttributedString = placeholder
+                field.needsDisplay = true
+            }
             field.setAccessibilityLabel(prompt.isEmpty ? mode.placeholder : prompt)
             field.setAccessibilityIdentifier("palette.search.\(mode.rawValue)")
             guard (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }

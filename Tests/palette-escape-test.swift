@@ -30,12 +30,19 @@ struct PaletteEscapeTests {
     static func resolve(
         menuOpen: Bool = false, menuQuery: String = "", argumentFocused: Bool = false,
         query: String = "", mode: PaletteMode = .launcher, canGoBack: Bool = false,
-        behavior: EscapeKeyBehavior = .navigateBackOrClose, compactRootExpanded: Bool = false
+        behavior: EscapeKeyBehavior = .navigateBackOrClose, compactRootExpanded: Bool = false,
+        isComposing: Bool = false, isControlListOpen: Bool = false, isEditingField: Bool = false,
+        hasPendingReprompt: Bool = false, isFormActive: Bool = false,
+        hasResumedItem: Bool = false, isPickingLogin: Bool = false, isNativeEditor: Bool = false
     ) -> PaletteEscapeAction {
         PaletteEscapeAction.resolve(
             menuOpen: menuOpen, menuQuery: menuQuery, argumentFocused: argumentFocused,
             query: query, mode: mode, canGoBack: canGoBack, behavior: behavior,
-            compactRootExpanded: compactRootExpanded)
+            compactRootExpanded: compactRootExpanded, isComposing: isComposing,
+            isControlListOpen: isControlListOpen, isEditingField: isEditingField,
+            hasPendingReprompt: hasPendingReprompt, isFormActive: isFormActive,
+            hasResumedItem: hasResumedItem, isPickingLogin: isPickingLogin,
+            isNativeEditor: isNativeEditor)
     }
 
     static func main() {
@@ -178,6 +185,56 @@ struct PaletteEscapeTests {
             resolve(menuOpen: true, argumentFocused: true, query: "search"),
             .closeMenu,
             "a menu still outranks the argument field beneath it")
+        expect(
+            resolve(menuOpen: true, isComposing: true, isControlListOpen: true),
+            .passThroughToIME,
+            "live IME composition owns Escape ahead of menus and control lists")
+        expect(
+            resolve(mode: .extensionCommand, isControlListOpen: true),
+            .dismissControlList,
+            "an open control list closes before editors or query clearing")
+        expect(
+            resolve(mode: .snippetEditor, behavior: .closeAndPopToRoot, isFormActive: true),
+            .cancelNativeEditor,
+            "native editors cancel before close-and-pop-to-root hides the palette")
+        expect(
+            resolve(mode: .launcher, isNativeEditor: true),
+            .cancelNativeEditor,
+            "explicit native editor flag cancels ahead of hiding")
+        expect(
+            resolve(mode: .systemsReaderSave, canGoBack: true, behavior: .navigateBackOrClose),
+            .goBack,
+            "Systems Reader save pops back when a parent exists")
+        expect(
+            resolve(mode: .systemsReaderSave, canGoBack: true, behavior: .closeAndPopToRoot),
+            .hidePalette,
+            "Systems Reader save hides under close-and-pop-to-root")
+        expect(
+            resolve(
+                query: "abc", mode: .bitwarden, hasPendingReprompt: true, isFormActive: true,
+                hasResumedItem: true, isPickingLogin: true),
+            .cancelReprompt,
+            "reprompt cancels ahead of form, resumed item, picker, and query")
+        expect(
+            resolve(query: "abc", mode: .bitwarden, isFormActive: true, hasResumedItem: true),
+            .cancelForm,
+            "active vault form cancels ahead of resumed item and query")
+        expect(
+            resolve(query: "abc", mode: .bitwarden, hasResumedItem: true, isPickingLogin: true),
+            .clearResumedItem,
+            "resumed vault item clears ahead of picker and query")
+        expect(
+            resolve(query: "   ", mode: .bitwarden, isPickingLogin: true),
+            .closeAutofillPicker,
+            "empty or whitespace query closes the autofill picker")
+        expect(
+            resolve(query: "github", mode: .bitwarden, isPickingLogin: true),
+            .clearQuery,
+            "non-empty query clears before closing the autofill picker")
+        expect(
+            resolve(query: "stale", mode: .bitwarden, isEditingField: true),
+            .goBack,
+            "editing a non-search field skips clearing a hidden query")
 
         // ⌘esc never reaches the responder chain, so the tap decides what counts as the chord.
         expectChord(
@@ -202,6 +259,10 @@ struct PaletteEscapeTests {
             CommandEscapeTap.isChord(
                 keyCode: Int64(kVK_Escape), flags: [.maskCommand, .maskAlphaShift, .maskSecondaryFn]),
             true, "the flags a real keyboard adds do not disqualify the chord")
+        expectChord(
+            CommandEscapeTap.isChord(
+                keyCode: Int64(kVK_Escape), flags: [.maskCommand], isRepeat: 1),
+            false, "autorepeated Command-Escape is rejected")
 
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }

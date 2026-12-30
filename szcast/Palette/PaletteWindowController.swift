@@ -21,6 +21,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     // The laid-out frame's inset, including during synchronous resize callbacks.
     private var renderingOutset: CGFloat = 0
     private var pickerOffset: CGFloat = 0
+    private var isPositioningPanel = false
     /// Live only between mouse-down and mouse-up on a drag handle; nil means a move was ours.
     private var drag: DragSession?
     private let dropGuides = PaletteDropGuideController()
@@ -29,8 +30,13 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     private var screenParametersToken: NotificationToken?
     /// ⌘esc: the window server claims it, so no keystroke is left for the responder chain to see.
     private lazy var commandEscapeTap = CommandEscapeTap { [weak self] in
-        guard let self, self.panel?.isKeyWindow == true else { return }
-        self.core.palette.prepare(mode: .launcher)
+        guard let self,
+            self.panel?.isKeyWindow == true,
+            self.panel?.hasMarkedText != true,
+            !self.core.palette.menuOpen,
+            !self.core.palette.isControlListOpen
+        else { return }
+        self.resetToRootFromCommandEscape()
     }
 
     private struct DragSession {
@@ -69,15 +75,23 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         positionPanel(panel)
     }
 
+    private func shouldSuppressAutoDismiss(hasModalWindow: Bool) -> Bool {
+        PalettePlacement.shouldSuppressAutoDismiss(
+            isVisible: isVisible,
+            isShowingDialog: core.isShowingDialog,
+            isCapturingSelection: core.isCapturingSelection,
+            isMenuOpen: core.palette.menuOpen,
+            keyWindowIsMenuPanel: NSApp.keyWindow is MenuPanel,
+            isQuickLookVisible: QuickLookCoordinator.shared.isVisible,
+            keyWindowIsQuickLook: NSApp.keyWindow is QLPreviewPanel,
+            isAuthenticating: core.keeSZService.isAuthenticatingTouchID
+                || core.bitwardenService.isAuthenticatingTouchID,
+            isShowingExternalPicker: core.totpStore.isPresentingExternalPicker,
+            hasModalWindow: hasModalWindow)
+    }
+
     @objc private func handleApplicationDidResignActive(_ notification: Notification) {
-        guard isVisible, !core.isShowingDialog, !core.isCapturingSelection,
-            !core.keeSZService.isAuthenticatingTouchID, !core.bitwardenService.isAuthenticatingTouchID,
-            !core.totpStore.isPresentingExternalPicker,
-            NSApp.modalWindow == nil
-        else {
-            return
-        }
-        if core.palette.menuOpen { return }
+        guard !shouldSuppressAutoDismiss(hasModalWindow: NSApp.modalWindow != nil) else { return }
         core.paletteCoordinator.hidePalette(restoreFocus: false)
     }
 
@@ -196,121 +210,175 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    private var shortcutSurface: PaletteShortcutRouter.Surface {
+        switch core.palette.mode {
+        case .launcher: .launcher
+        case .ai: .ai
+        case .keesz: .keesz
+        case .bitwarden: .bitwarden
+        case .emoji: .emoji
+        default: .other
+        }
+    }
+
+    private var hasSelectedFieldText: Bool {
+        ((panel?.firstResponder as? NSTextView)?.selectedRange().length ?? 0) > 0
+    }
+
+    private var activePanelWidth: CGFloat {
+        PalettePlacement.activePanelWidth(
+            isCompact: core.autofillCoordinator.compactProvider != nil,
+            compactWidth: metrics.scaled(552),
+            expandedWidth: metrics.size.panelWidth)
+    }
+
     /// A local monitor sees keys before menu dispatch (`Edit ▸ Copy`/`Paste`); returning nil swallows them.
     private func installPasteMonitor() {
         pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.panel?.isKeyWindow == true,
                 let character = Self.commandCharacter(from: event)
             else { return event }
+            let marked = self.panel?.hasMarkedText == true
             if character == "v" {
-                return self.attachPastedFile() ? nil : event
+                guard PaletteShortcutRouter.pasteAction(
+                    surface: self.shortcutSurface,
+                    isRepeat: event.isARepeat,
+                    hasMarkedText: marked,
+                    menuOpen: self.core.palette.menuOpen,
+                    isControlListOpen: self.core.palette.isControlListOpen,
+                    isEditingField: self.core.palette.isEditingField,
+                    hasSelectedText: self.hasSelectedFieldText,
+                    hasFileURLs: true
+                ) == .attachFile
+                else { return event }
+                let files = PasteboardFiles.urls(on: .general)
+                guard !files.isEmpty else { return event }
+                return self.attachPastedFile(files: files) ? nil : event
             }
-            if character == "d", self.core.palette.mode == .keesz, !self.core.palette.menuOpen {
-                Task { @MainActor [weak self] in await self?.core.dialogs.manageBrowserSites() }
-                return nil
-            }
-            if self.handleKeeSZShortcut(character: character) || self.handleBitwardenShortcut(character: character) {
+            if self.handleKeeSZShortcut(
+                character: character, isRepeat: event.isARepeat, hasMarkedText: marked)
+                || self.handleBitwardenShortcut(
+                    character: character, shift: false, isRepeat: event.isARepeat,
+                    hasMarkedText: marked)
+            {
                 return nil
             }
             return event
         }
     }
 
-    private func handleKeeSZShortcut(character: String) -> Bool {
-        guard core.palette.mode == .keesz, !core.palette.menuOpen else { return false }
+    private func handleKeeSZShortcut(
+        character: String, isRepeat: Bool, hasMarkedText: Bool
+    ) -> Bool {
         let service = core.keeSZService
-        guard service.isConfigured, service.isUnlocked, !service.isFormActive else { return false }
-        if service.isPickingLogin, character.lowercased() != "f" { return false }
-
-        switch character.lowercased() {
-        case "n":
+        let target = service.isConfigured && service.isUnlocked && !service.isFormActive
+            ? KeeSZScreen.activeEntry(
+                service: service, query: core.palette.query, selection: core.palette.selection)
+            : nil
+        guard let action = PaletteShortcutRouter.vaultAction(
+            surface: shortcutSurface,
+            character: character,
+            shift: false,
+            isRepeat: isRepeat,
+            hasMarkedText: hasMarkedText,
+            menuOpen: core.palette.menuOpen,
+            isControlListOpen: core.palette.isControlListOpen,
+            isUnlocked: service.isUnlocked,
+            isConfigured: service.isConfigured,
+            isFormActive: service.isFormActive,
+            isPickingLogin: service.isPickingLogin,
+            hasSelectedText: hasSelectedFieldText,
+            hasTarget: target != nil
+        ) else { return false }
+        switch action {
+        case .manageBrowserSites:
+            Task { @MainActor [weak self] in await self?.core.dialogs.manageBrowserSites() }
+        case .newItem:
             service.beginCreateEntry()
-            return true
-        case "l":
+        case .lockVault:
             service.lockVault()
-            return true
-        default:
-            break
-        }
-
-        guard let target = KeeSZScreen.activeEntry(
-            service: service, query: core.palette.query, selection: core.palette.selection)
-        else { return false }
-
-        switch character.lowercased() {
-        case "f":
+        case .autofill:
+            guard let target else { return false }
             service.requestAutofill(for: target)
-            return true
-        case "c":
+        case .copyPassword:
+            guard let target else { return false }
             service.handleShortcutCopyPassword(entry: target)
-            return true
-        case "t":
+        case .copyTOTP:
+            guard let target else { return false }
             service.handleShortcutCopyTOTP(entry: target)
-            return true
-        case "b":
+        case .copyUsername:
+            guard let target else { return false }
             service.handleShortcutCopyUsername(entry: target)
-            return true
-        case "u":
+        case .openURL:
+            guard let target else { return false }
             service.handleShortcutOpenURL(entry: target)
-            return true
-        case "e":
+        case .editItem:
+            guard let target else { return false }
             service.beginEditEntry(target)
-            return true
-        default:
+        case .syncNow, .toggleRevealSecrets:
             return false
         }
+        return true
     }
 
-    private func handleBitwardenShortcut(character: String) -> Bool {
-        guard core.palette.mode == .bitwarden, !core.palette.menuOpen else { return false }
+    private func handleBitwardenShortcut(
+        character: String, shift: Bool, isRepeat: Bool, hasMarkedText: Bool
+    ) -> Bool {
         let service = core.bitwardenService
-        guard service.isUnlocked, !service.isFormActive, service.pendingReprompt == nil else { return false }
-        if service.isPickingLogin, character.lowercased() != "f" { return false }
-
-        switch character.lowercased() {
-        case "n":
+        let target = service.isUnlocked && !service.isFormActive && service.pendingReprompt == nil
+            ? BitwardenScreen.activeItem(service: service, selection: core.palette.selection)
+            : nil
+        guard let action = PaletteShortcutRouter.vaultAction(
+            surface: shortcutSurface,
+            character: character,
+            shift: shift,
+            isRepeat: isRepeat,
+            hasMarkedText: hasMarkedText,
+            menuOpen: core.palette.menuOpen,
+            isControlListOpen: core.palette.isControlListOpen,
+            isUnlocked: service.isUnlocked,
+            isFormActive: service.isFormActive,
+            hasPendingReprompt: service.pendingReprompt != nil,
+            isPickingLogin: service.isPickingLogin,
+            hasSelectedText: hasSelectedFieldText,
+            hasTarget: target != nil
+        ) else { return false }
+        switch action {
+        case .newItem:
             service.beginCreateItem()
-            return true
-        case "l":
+        case .lockVault:
             service.lockVault()
-            return true
-        case "r":
+        case .syncNow:
             Task { @MainActor in _ = await service.syncNow() }
-            return true
-        default:
-            break
-        }
-
-        guard let target = BitwardenScreen.activeItem(
-            service: service, selection: core.palette.selection)
-        else { return false }
-        switch character.lowercased() {
-        case "f":
+        case .autofill:
+            guard let target else { return false }
             service.requestAutofill(for: target)
-            return true
-        case "c":
+        case .copyPassword:
+            guard let target else { return false }
             service.copyPassword(for: target)
-            return true
-        case "t":
+        case .copyTOTP:
+            guard let target else { return false }
             service.copyTotpCode(for: target)
-            return true
-        case "b":
+        case .copyUsername:
+            guard let target else { return false }
             service.copyUsername(for: target)
-            return true
-        case "u":
+        case .openURL:
+            guard let target else { return false }
             service.openPrimaryURL(for: target)
-            return true
-        case "e":
+        case .editItem:
+            guard let target else { return false }
             service.openEditor(for: target)
-            return true
-        default:
+        case .toggleRevealSecrets:
+            guard let target else { return false }
+            service.toggleRevealSecrets(for: target)
+        case .manageBrowserSites:
             return false
         }
+        return true
     }
 
     /// Read once here: ⌘V is a keystroke path, and both routes want the same answer.
-    private func attachPastedFile() -> Bool {
-        let files = PasteboardFiles.urls(on: .general)
+    private func attachPastedFile(files: [URL]) -> Bool {
         switch core.palette.mode {
         case .ai: return core.quickAICoordinator.attachPastedFile(files: files)
         case .launcher: return core.quickAICoordinator.attachPastedFileFromLauncher(files: files)
@@ -321,9 +389,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     func hide(restoreFocus: Bool) {
         // A hide and re-show can coalesce into one SwiftUI visibility update.
         panel?.onDismissMenu?()
-        NotesPanel.refusesInheritedKey = previousOwnWindow?.isVisible != true
-        panel?.orderOut(nil)
-        NotesPanel.refusesInheritedKey = false
+        InheritedKey.suppress { panel?.orderOut(nil) }
         // Never rebuild a full vault while the picker is still on screen.
         core.autofillCoordinator.closePicker()
         commandEscapeTap.disable()
@@ -423,13 +489,15 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
     /// Not for a dialog or a modal: hiding tears down a running command.
     func windowDidResignKey(_ notification: Notification) {
         commandEscapeTap.disable()
-        if core.palette.menuOpen || NSApp.keyWindow is MenuPanel { return }
-        guard isVisible, !core.isShowingDialog, !core.isCapturingSelection else { return }
-        // Keep palette visible when Quick Look preview panel takes key focus.
-        if QuickLookCoordinator.shared.isVisible || NSApp.keyWindow is QLPreviewPanel { return }
-        // A file panel sets its own level under ours, so sink rather than dismiss.
-        if NSApp.modalWindow != nil {
-            panel?.level = .normal
+        let hasModalWindow = NSApp.modalWindow != nil
+        if shouldSuppressAutoDismiss(hasModalWindow: hasModalWindow) {
+            if isVisible, hasModalWindow,
+                !core.palette.menuOpen, !(NSApp.keyWindow is MenuPanel),
+                !core.isShowingDialog, !core.isCapturingSelection,
+                !QuickLookCoordinator.shared.isVisible, !(NSApp.keyWindow is QLPreviewPanel)
+            {
+                panel?.level = .normal
+            }
             return
         }
         core.paletteCoordinator.hidePalette(restoreFocus: false)
@@ -445,7 +513,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             else { return }
             // A re-summon leaves first responder where it was, so neither of these gets an event.
             panel.trackComposition()
-            if !core.palette.isComposing, let context = panel.fieldEditorContext {
+            if !panel.hasMarkedText, let context = panel.fieldEditorContext {
                 core.inputSourceSwitcher.applySession(to: context)
             }
         }
@@ -453,7 +521,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
 
     /// A drag re-anchors the session, so the next resize grows from where the user left it.
     func windowDidMove(_ notification: Notification) {
-        guard let panel else { return }
+        guard !isPositioningPanel, let panel else { return }
         let moved = PalettePlacement.anchor(
             of: panel.frame, outset: renderingOutset, horizontalOffset: pickerOffset)
         guard moved != anchor else { return }
@@ -517,23 +585,34 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         let speed = travel / max(elapsed, 0.001)
         session.lastRawAnchor = moved
         session.lastSampleTime = now
+        let isCompact = core.autofillCoordinator.compactProvider != nil
+        let width = activePanelWidth
+        var sampleAnchor = moved
         if let screen = panel?.screen, screen.frame != session.screenFrame {
+            let oldOffset = pickerOffset
+            let newOffset = isCompact
+                ? PalettePlacement.pickerOffset(
+                    from: moved, panelWidth: metrics.size.panelWidth,
+                    pickerWidth: width, in: screen.visibleFrame)
+                : 0
+            pickerOffset = newOffset
+            sampleAnchor = CGPoint(x: moved.x + oldOffset - newOffset, y: moved.y)
             session.screenFrame = screen.frame
             session.visibleFrame = screen.visibleFrame
             session.displayKey = screen.displayKey
             session.home = defaultAnchor(on: screen)
-            session.snap = PalettePlacement.Snap(anchor: moved, centeredX: false, height: nil)
+            session.snap = PalettePlacement.Snap(anchor: sampleAnchor, centeredX: false, height: nil)
             session.verticalEntryY = nil
         }
         let snap = PalettePlacement.snapped(
-            moved, home: session.home, visibleFrame: session.visibleFrame,
+            sampleAnchor, home: session.home, visibleFrame: session.visibleFrame,
             expandedHeight: metrics.size.panelHeight, within: Theme.Size.paletteSnapDistance,
             previous: session.snap, speed: speed)
         let enteredVertical = snap.centeredX && !session.snap.centeredX
         let enteredHome = snap.height == .home && session.snap.height != .home
-        if enteredVertical { session.verticalEntryY = moved.y }
+        if enteredVertical { session.verticalEntryY = sampleAnchor.y }
         if let verticalEntryY = session.verticalEntryY,
-            !snap.centeredX || abs(moved.y - verticalEntryY) > Theme.Size.dropGuideCombinedFlashTolerance
+            !snap.centeredX || abs(sampleAnchor.y - verticalEntryY) > Theme.Size.dropGuideCombinedFlashTolerance
         {
             session.verticalEntryY = nil
         }
@@ -541,13 +620,21 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             NSHapticFeedbackManager.defaultPerformer.perform(
                 .alignment, performanceTime: .drawCompleted)
         }
+        let homeOffset = isCompact
+            ? PalettePlacement.pickerOffset(
+                from: session.home, panelWidth: metrics.size.panelWidth,
+                pickerWidth: width, in: session.visibleFrame)
+            : 0
+        let guideHome = CGPoint(x: session.home.x + homeOffset, y: session.home.y)
+        let guideDragged = CGPoint(x: snap.anchor.x + pickerOffset, y: snap.anchor.y)
         if session.moved {
             dropGuides.move(
-                home: session.home, screenFrame: session.screenFrame, dragged: snap.anchor)
+                home: guideHome, width: width,
+                screenFrame: session.screenFrame, dragged: guideDragged)
         } else {
             dropGuides.show(
-                home: session.home, width: metrics.size.panelWidth,
-                screenFrame: session.screenFrame, dragged: snap.anchor)
+                home: guideHome, width: width,
+                screenFrame: session.screenFrame, dragged: guideDragged)
         }
         if enteredHome {
             dropGuides.flash(session.verticalEntryY == nil ? .horizontal : .both)
@@ -578,7 +665,14 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         panel.onBareBackspace = { [weak self] in
             guard let core = self?.core, core.palette.query.isEmpty else { return false }
             // A form field owns the key: the text it deletes is the field's, not a query's.
-            if core.palette.isEditingField { return false }
+            if core.palette.isEditingField
+                || (core.palette.mode == .bitwarden
+                    && (core.bitwardenService.isFormActive || core.bitwardenService.pendingReprompt != nil))
+                || (core.palette.mode == .keesz && core.keeSZService.isFormActive)
+                || (core.palette.mode == .totp && core.totpStore.isFormActive)
+            {
+                return false
+            }
             if core.palette.mode == .extensionCommand {
                 core.extensionCoordinator.exitExtensionScreen()
                 return true
@@ -609,12 +703,22 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         // Handled at the panel: the field editor or a missing main menu eats these first.
         panel.onCommandShortcut = { [weak self] event in
             guard let self else { return false }
+            let marked = (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
             if event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter {
-                let marked = (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true
                 let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                let isVaultForm =
+                    (core.palette.mode == .keesz && core.keeSZService.isFormActive
+                        && core.keeSZService.editorDraft != nil)
+                    || (core.palette.mode == .bitwarden && core.bitwardenService.isFormActive
+                        && (core.bitwardenService.editorDraft != nil
+                            || core.bitwardenService.activeFormMode == .createFolder))
+                let isFormEditor = core.palette.mode.isNativeEditor || isVaultForm
                 let handled = core.palette.routePanelReturn(
-                    markedText: marked, commandOnly: modifiers == .command, isRepeat: event.isARepeat
-                ) { [core] in
+                    markedText: marked,
+                    commandOnly: modifiers == .command,
+                    isRepeat: event.isARepeat,
+                    isFormEditor: isFormEditor
+                ) { [weak self, core] in
                     switch core.palette.mode {
                     case .quicklinkEditor:
                         let editor = core.quicklinkCoordinator
@@ -631,68 +735,58 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
                     case .systemsReaderSave:
                         let reader = core.systemsReaderService
                         return (reader.activeDraft?.canSubmit == true, { reader.submitActiveDraft() })
+                    case .keesz where core.keeSZService.isFormActive:
+                        guard let draft = core.keeSZService.editorDraft else { return nil }
+                        let service = core.keeSZService
+                        return (true, { Task { @MainActor in _ = await service.saveEntryDraft(draft) } })
+                    case .bitwarden where core.bitwardenService.isFormActive:
+                        let service = core.bitwardenService
+                        if service.editorDraft != nil {
+                            return (service.canWrite, { Task { @MainActor in _ = await service.saveDraft() } })
+                        }
+                        guard service.activeFormMode == .createFolder else { return nil }
+                        return (
+                            service.canWrite,
+                            {
+                                self?.panel?.firstResponder?.doCommand(
+                                    by: #selector(NSResponder.insertNewline(_:)))
+                            })
                     default: return nil
                     }
                 }
                 if let handled { return handled }
             }
-            if core.palette.mode == .keesz,
-                core.keeSZService.isFormActive,
-                let draft = core.keeSZService.editorDraft,
-                event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter,
-                event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-                !core.palette.isComposing
-            {
-                let service = core.keeSZService
-                Task { @MainActor in _ = await service.saveEntryDraft(draft) }
-                return true
-            }
-            if core.palette.mode == .bitwarden,
-                core.bitwardenService.isFormActive,
-                core.bitwardenService.editorDraft != nil,
-                event.keyCode == kVK_Return || event.keyCode == kVK_ANSI_KeypadEnter,
-                event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
-                !core.palette.isComposing
-            {
-                let service = core.bitwardenService
-                Task { @MainActor in _ = await service.saveDraft() }
-                return true
-            }
+            guard PaletteShortcutRouter.canHandleCommandShortcut(
+                isRepeat: event.isARepeat, hasMarkedText: marked)
+            else { return false }
             if self.core.palette.mode == .emoji, let zoom = Self.emojiGridZoom(from: event) {
                 self.core.palette.noteEmojiGridZoom(zoom)
                 return true
             }
             if self.core.palette.mode == .keesz,
                 let character = Self.commandCharacter(from: event),
-                self.handleKeeSZShortcut(character: character)
+                self.handleKeeSZShortcut(
+                    character: character, isRepeat: event.isARepeat, hasMarkedText: marked)
             {
                 return true
             }
             if self.core.palette.mode == .bitwarden,
                 let character = Self.commandCharacter(from: event),
-                self.handleBitwardenShortcut(character: character)
+                self.handleBitwardenShortcut(
+                    character: character, shift: false, isRepeat: event.isARepeat,
+                    hasMarkedText: marked)
             {
                 return true
             }
-            if self.core.palette.mode == .launcher,
-                self.core.palette.query.trimmingCharacters(in: .whitespaces).isEmpty,
-                self.core.paletteCoordinator.presentation != .compactBar,
-                self.handleLauncherWidgetShortcut(event: event)
-            {
+            if self.handleLauncherWidgetShortcut(event: event, hasMarkedText: marked) {
                 return true
             }
             if self.core.palette.mode == .bitwarden,
                 let character = Self.commandShiftCharacter(from: event),
-                character == "r",
-                !self.core.palette.menuOpen,
-                self.core.bitwardenService.isUnlocked,
-                !self.core.bitwardenService.isFormActive,
-                self.core.bitwardenService.pendingReprompt == nil,
-                !self.core.bitwardenService.isPickingLogin,
-                let target = BitwardenScreen.activeItem(
-                    service: self.core.bitwardenService, selection: self.core.palette.selection)
+                self.handleBitwardenShortcut(
+                    character: character, shift: true, isRepeat: event.isARepeat,
+                    hasMarkedText: marked)
             {
-                self.core.bitwardenService.toggleRevealSecrets(for: target)
                 return true
             }
             if let shiftCharacter = Self.commandShiftCharacter(from: event), shiftCharacter == "p" {
@@ -720,105 +814,126 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         return panel
     }
 
-    /// Handles bare Escape before AppKit responders can swallow it, matching `RootPaletteView`.
-    private func handleEscape() -> Bool {
-        if panel?.hasMarkedText == true {
-            core.palette.isComposing = true
-            return false
-        }
-        if core.palette.isComposing {
-            core.palette.isComposing = false
-        }
-        guard !core.palette.menuOpen else { return false }
-        if core.palette.isControlListOpen {
-            if core.palette.mode == .extensionCommand {
-                core.palette.dismissControlList()
-                return true
-            }
-            core.palette.noteControlListOpen(false)
-        }
-
+    private func resetToRootFromCommandEscape() {
         switch core.palette.mode {
         case .customCommandEditor:
             core.customCommandCoordinator.cancelCustomCommandEditing()
-            return true
         case .eventEditor:
             core.calendarCoordinator.cancelEventEditing()
-            return true
         case .quicklinkEditor:
             core.quicklinkCoordinator.cancelQuicklinkEditing()
-            return true
         case .snippetEditor:
             core.snippetCoordinator.cancelSnippetEditing()
-            return true
-        case .systemsReaderSave:
-            if core.settings.escapeKeyBehavior == .navigateBackOrClose, core.palette.pop() {
-                return true
-            }
-            core.paletteCoordinator.hidePalette()
-            core.palette.noteEditingField(false)
-            if core.settings.escapeKeyBehavior == .closeAndPopToRoot {
-                core.paletteCoordinator.popToRootNow()
-            }
-            return true
         case .totp where core.totpStore.isFormActive:
             core.totpStore.cancelActiveFlow()
-            return true
-        case .keesz where core.keeSZService.isFormActive:
-            core.keeSZService.cancelFormFlow()
-            return true
-        case .keesz where core.keeSZService.resumedEntry != nil:
-            core.keeSZService.clearResumedEntry()
-            return true
-        case .keesz where core.palette.query.isEmpty && core.keeSZService.autofillPicker != nil
-            && core.keeSZService.isPickingLogin:
-            core.autofillCoordinator.closePicker()
-            core.keeSZService.activeFilter = .all
-            core.palette.query = ""
-            core.palette.selection = 0
-            return true
-        case .bitwarden where core.bitwardenService.pendingReprompt != nil:
-            core.bitwardenService.cancelReprompt()
-            return true
-        case .bitwarden where core.bitwardenService.isFormActive:
-            core.bitwardenService.cancelForm()
-            return true
-        case .bitwarden where core.bitwardenService.resumedItem != nil:
-            core.bitwardenService.clearResumedItem()
-            return true
-        case .bitwarden where core.palette.query.isEmpty && core.bitwardenService.autofillPicker != nil
-            && core.bitwardenService.isPickingLogin:
-            core.autofillCoordinator.closePicker()
-            core.bitwardenService.setFilter(.logins)
-            core.palette.query = ""
-            core.palette.selection = 0
-            return true
+        case .keesz:
+            if core.keeSZService.isFormActive { core.keeSZService.cancelFormFlow() }
+            if core.keeSZService.resumedEntry != nil { core.keeSZService.clearResumedEntry() }
+            if core.keeSZService.autofillPicker != nil { core.autofillCoordinator.closePicker() }
+        case .bitwarden:
+            if core.bitwardenService.pendingReprompt != nil { core.bitwardenService.cancelReprompt() }
+            if core.bitwardenService.isFormActive { core.bitwardenService.cancelForm() }
+            if core.bitwardenService.resumedItem != nil { core.bitwardenService.clearResumedItem() }
+            if core.bitwardenService.autofillPicker != nil { core.autofillCoordinator.closePicker() }
         default:
             break
         }
+        core.palette.noteEditingField(false)
+        core.palette.prepare(mode: .launcher)
+    }
 
+    /// Handles bare Escape before AppKit responders can swallow it, matching `RootPaletteView`.
+    private func handleEscape() -> Bool {
+        let marked = panel?.hasMarkedText == true
+        if marked {
+            core.palette.isComposing = true
+        } else if core.palette.isComposing {
+            core.palette.isComposing = false
+        }
+        let mode = core.palette.mode
+        let isNativeEditor = mode.isNativeEditor
+        let hasPendingReprompt = mode == .bitwarden && core.bitwardenService.pendingReprompt != nil
+        let isFormActive =
+            (mode == .totp && core.totpStore.isFormActive)
+            || (mode == .keesz && core.keeSZService.isFormActive)
+            || (mode == .bitwarden && core.bitwardenService.isFormActive)
+        let hasResumedItem =
+            (mode == .keesz && core.keeSZService.resumedEntry != nil)
+            || (mode == .bitwarden && core.bitwardenService.resumedItem != nil)
+        let isPickingLogin =
+            (mode == .keesz && core.keeSZService.autofillPicker != nil
+                && core.keeSZService.isPickingLogin)
+            || (mode == .bitwarden && core.bitwardenService.autofillPicker != nil
+                && core.bitwardenService.isPickingLogin)
         let effectiveQuery =
-            (core.palette.mode == .bitwarden && !core.bitwardenService.isUnlocked)
-            || core.palette.mode.isNativeEditor
+            (mode == .bitwarden && !core.bitwardenService.isUnlocked) || isNativeEditor
             ? "" : core.palette.query
         let canGoBack = core.palette.canGoBack
-            || (core.palette.mode == .snippets && core.palette.snippetFolderPath != nil)
+            || (mode == .snippets && core.palette.snippetFolderPath != nil)
         let compactRootExpanded = core.settings.compactMode
-            && core.palette.mode == .launcher
+            && mode == .launcher
             && core.paletteCoordinator.presentation == .expanded
 
         switch PaletteEscapeAction.resolve(
-            menuOpen: false,
+            menuOpen: core.palette.menuOpen,
             menuQuery: core.palette.menuQuery,
             argumentFocused: false,
             query: effectiveQuery,
-            mode: core.palette.mode,
+            mode: mode,
             canGoBack: canGoBack,
             behavior: core.settings.escapeKeyBehavior,
-            compactRootExpanded: compactRootExpanded
+            compactRootExpanded: compactRootExpanded,
+            isComposing: marked,
+            isControlListOpen: core.palette.isControlListOpen,
+            isEditingField: core.palette.isEditingField,
+            hasPendingReprompt: hasPendingReprompt,
+            isFormActive: isFormActive,
+            hasResumedItem: hasResumedItem,
+            isPickingLogin: isPickingLogin,
+            isNativeEditor: isNativeEditor
         ) {
-        case .clearMenuQuery, .closeMenu, .leaveArgumentField:
+        case .passThroughToIME, .clearMenuQuery, .closeMenu, .leaveArgumentField:
             return false
+        case .dismissControlList:
+            core.palette.dismissControlList()
+            return true
+        case .cancelReprompt:
+            core.bitwardenService.cancelReprompt()
+            return true
+        case .cancelForm:
+            switch mode {
+            case .totp: core.totpStore.cancelActiveFlow()
+            case .keesz: core.keeSZService.cancelFormFlow()
+            case .bitwarden: core.bitwardenService.cancelForm()
+            default: break
+            }
+            return true
+        case .clearResumedItem:
+            switch mode {
+            case .keesz: core.keeSZService.clearResumedEntry()
+            case .bitwarden: core.bitwardenService.clearResumedItem()
+            default: break
+            }
+            return true
+        case .closeAutofillPicker:
+            core.autofillCoordinator.closePicker()
+            if mode == .keesz {
+                core.keeSZService.activeFilter = .all
+            } else if mode == .bitwarden {
+                core.bitwardenService.setFilter(.logins)
+            }
+            core.palette.query = ""
+            core.palette.selection = 0
+            return true
+        case .cancelNativeEditor:
+            switch mode {
+            case .customCommandEditor: core.customCommandCoordinator.cancelCustomCommandEditing()
+            case .eventEditor: core.calendarCoordinator.cancelEventEditing()
+            case .quicklinkEditor: core.quicklinkCoordinator.cancelQuicklinkEditing()
+            case .snippetEditor: core.snippetCoordinator.cancelSnippetEditing()
+            default: break
+            }
+            return true
         case .clearQuery:
             core.palette.query = ""
             return true
@@ -826,7 +941,10 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             core.extensionCoordinator.exitExtensionScreen()
             return true
         case .goBack:
-            if core.palette.mode == .snippets, core.palette.popSnippetFolder() {
+            if mode == .snippets, core.palette.popSnippetFolder() {
+                return true
+            }
+            if mode == .systemsReaderSave, core.palette.pop() {
                 return true
             }
             if !core.palette.goBackOrReturnToRoot() {
@@ -839,6 +957,9 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             return true
         case .hidePalette:
             core.paletteCoordinator.hidePalette()
+            if mode == .systemsReaderSave {
+                core.palette.noteEditingField(false)
+            }
             if core.settings.escapeKeyBehavior == .closeAndPopToRoot {
                 core.paletteCoordinator.popToRootNow()
             }
@@ -870,7 +991,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         let presentation = core.paletteCoordinator.presentation
         let size = metrics.size
         let picker = core.autofillCoordinator.compactProvider != nil
-        let width = picker ? metrics.scaled(552) : size.panelWidth
+        let width = activePanelWidth
         let height = picker ? metrics.scaled(354) : presentation.height(in: metrics)
         let placementAnchor: CGPoint
         pickerOffset = 0
@@ -891,6 +1012,8 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             at: placementAnchor, size: CGSize(width: width, height: height),
             outset: renderingOutset, horizontalOffset: pickerOffset)
         if panel.frame != frame {
+            isPositioningPanel = true
+            defer { isPositioningPanel = false }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             panel.setFrame(frame, display: !panel.isVisible)
@@ -935,10 +1058,18 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
             topMarginFraction: Theme.Size.paletteTopMarginFraction)
     }
 
-    private func handleLauncherWidgetShortcut(event: NSEvent) -> Bool {
-        guard !event.isARepeat else { return false }
+    private func handleLauncherWidgetShortcut(event: NSEvent, hasMarkedText: Bool) -> Bool {
         let slots = core.rootWidgetStore.visibleSlots()
-        guard !slots.isEmpty else { return false }
+        guard PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
+            surface: shortcutSurface,
+            query: core.palette.query,
+            isCompactBar: core.paletteCoordinator.presentation == .compactBar,
+            isRepeat: event.isARepeat,
+            hasMarkedText: hasMarkedText,
+            menuOpen: core.palette.menuOpen,
+            isControlListOpen: core.palette.isControlListOpen,
+            hasWidgets: !slots.isEmpty
+        ) else { return false }
         let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
         let char =
             ASCIIKeyboardLayout.character(for: event)?.lowercased()

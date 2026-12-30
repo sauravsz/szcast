@@ -4,6 +4,36 @@ import CoreGraphics
 enum PalettePlacement {
     static let maxSnapEntrySpeedPointsPerSecond: CGFloat = 600
 
+    static func activePanelWidth(
+        isCompact: Bool, compactWidth: CGFloat, expandedWidth: CGFloat
+    ) -> CGFloat {
+        isCompact ? compactWidth : expandedWidth
+    }
+
+    static func shouldSuppressAutoDismiss(
+        isVisible: Bool,
+        isShowingDialog: Bool,
+        isCapturingSelection: Bool,
+        isMenuOpen: Bool,
+        keyWindowIsMenuPanel: Bool,
+        isQuickLookVisible: Bool,
+        keyWindowIsQuickLook: Bool,
+        isAuthenticating: Bool,
+        isShowingExternalPicker: Bool,
+        hasModalWindow: Bool = false
+    ) -> Bool {
+        !isVisible
+            || isShowingDialog
+            || isCapturingSelection
+            || isMenuOpen
+            || keyWindowIsMenuPanel
+            || isQuickLookVisible
+            || keyWindowIsQuickLook
+            || isAuthenticating
+            || isShowingExternalPicker
+            || hasModalWindow
+    }
+
     /// The visible surface stays anchored while native glass draws outside its bounds.
     static func frame(
         at anchor: CGPoint, size: CGSize, outset: CGFloat, horizontalOffset: CGFloat = 0

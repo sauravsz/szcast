@@ -39,12 +39,23 @@ final class PaletteDropGuideController {
     }
 
     /// Re-point mid-drag. `windowDidMove` fires continuously, so an unchanged move costs nothing.
-    func move(home: CGPoint, screenFrame: CGRect, dragged: CGPoint) {
-        guard self.home != home || self.screenFrame != screenFrame || self.dragged != dragged else {
-            return
+    func move(home: CGPoint, width: CGFloat, screenFrame: CGRect, dragged: CGPoint) {
+        let resumingHide = hideTask != nil
+        hideTask?.cancel()
+        hideTask = nil
+        if resumingHide, let panel {
+            if !panel.isVisible { panel.orderFrontRegardless() }
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = Motion.duration(Theme.Duration.dropGuide)
+                panel.animator().alphaValue = 1
+            }
         }
+        guard self.home != home || self.width != width
+            || self.screenFrame != screenFrame || self.dragged != dragged
+        else { return }
         let crossedScreens = self.screenFrame != screenFrame
         self.home = home
+        self.width = width
         self.screenFrame = screenFrame
         self.dragged = dragged
         if crossedScreens { panel?.setFrame(screenFrame, display: false) }

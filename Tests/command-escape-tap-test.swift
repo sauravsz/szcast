@@ -110,10 +110,11 @@ struct CommandEscapeTapTests {
 
     private nonisolated static func invoke(
         _ record: TapRecord, type: CGEventType = .keyDown,
-        keyCode: Int = kVK_Escape, flags: CGEventFlags = .maskCommand
+        keyCode: Int = kVK_Escape, flags: CGEventFlags = .maskCommand, isRepeat: Int64 = 0
     ) -> Bool {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(keyCode), keyDown: true)!
         event.setIntegerValueField(.keyboardEventKeycode, value: Int64(keyCode))
+        event.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat)
         event.flags = flags
         let proxy = OpaquePointer(Unmanaged.passUnretained(record.port).toOpaque())
         return record.callback(proxy, type, event, record.userInfo) == nil
@@ -121,12 +122,12 @@ struct CommandEscapeTapTests {
 
     static func deliver(
         _ index: Int, type: CGEventType = .keyDown,
-        keyCode: Int = kVK_Escape, flags: CGEventFlags = .maskCommand
+        keyCode: Int = kVK_Escape, flags: CGEventFlags = .maskCommand, isRepeat: Int64 = 0
     ) -> Bool? {
         let result = Mutex<Bool?>(nil)
         let completed = DispatchSemaphore(value: 0)
         schedule(index) { record in
-            let claimed = invoke(record, type: type, keyCode: keyCode, flags: flags)
+            let claimed = invoke(record, type: type, keyCode: keyCode, flags: flags, isRepeat: isRepeat)
             result.withLock { $0 = claimed }
             completed.signal()
         }
@@ -157,6 +158,7 @@ struct CommandEscapeTapTests {
         expect(fixture.withLock { $0.attempts == 1 }, "repeated enable does not create another worker")
         expect(deliver(0, keyCode: kVK_ANSI_A, flags: []) == false, "ordinary typing passes through")
         expect(deliver(0, flags: [.maskCommand, .maskAlternate]) == false, "Force Quit passes through")
+        expect(deliver(0, isRepeat: 1) == false, "autorepeated Command-Escape passes through")
         expect(deliver(0) == true, "the worker swallows Command-Escape without waiting for main")
         expect(fires == 0, "the UI action is queued while main is blocked")
         await waitFor("the UI action arrives on main", { fires == 1 })

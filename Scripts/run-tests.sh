@@ -736,7 +736,8 @@ run launcher-query-remainder-test Szcast/Features/Launcher/Model/SearchRelevance
                             Szcast/Features/Launcher/Model/ScriptRomanization.swift \
                             Szcast/Features/Launcher/Model/LauncherMatch.swift \
                             Szcast/Features/Launcher/Model/EntryNaming.swift
-run palette-shortcut-test  Szcast/Palette/PaletteShortcut.swift
+run palette-shortcut-test  Szcast/Palette/PaletteShortcut.swift \
+                           Szcast/Palette/PaletteShortcutRouter.swift
 run ascii-layout-test      Szcast/Platform/ASCIIKeyboardLayout.swift
 run palette-tab-test       Szcast/Palette/PaletteMode.swift \
                            Szcast/Palette/PaletteTabAction.swift \
@@ -1232,10 +1233,19 @@ run notes-editor-test      Szcast/Platform/Signposts.swift \
                            Szcast/Features/Notes/UI/NoteBlockLayoutFragment.swift \
                            Szcast/Features/Notes/UI/NoteLayoutFragmentProvider.swift \
                            Szcast/Features/Notes/UI/NoteTextViewEditing.swift \
+                           Szcast/Platform/InheritedKey.swift \
                            Szcast/Features/Notes/UI/NotesPanel.swift \
                            Szcast/Features/Notes/UI/NoteCompletionController.swift \
                            Szcast/Features/Notes/UI/NoteTextView.swift \
                            Szcast/Features/Notes/UI/NoteEditorView.swift
+run dialog-panel-test      Szcast/Platform/Appearance.swift \
+                           Szcast/DesignSystem/PaletteThemePreset.swift \
+                           Szcast/DesignSystem/Theme.swift \
+                           Szcast/Platform/WindowLevel.swift \
+                           Szcast/Platform/InheritedKey.swift \
+                           Szcast/DesignSystem/Interaction/Motion.swift \
+                           Szcast/DesignSystem/Interaction/AnimatedPanel.swift \
+                           Szcast/Windows/Dialog/DialogPanel.swift
 run -O index notes-editor-performance \
                            Szcast/Platform/Signposts.swift \
                            Szcast/Platform/Appearance.swift \
@@ -1270,6 +1280,7 @@ run -O index notes-editor-performance \
                            Szcast/Features/Notes/UI/NoteBlockLayoutFragment.swift \
                            Szcast/Features/Notes/UI/NoteLayoutFragmentProvider.swift \
                            Szcast/Features/Notes/UI/NoteTextViewEditing.swift \
+                           Szcast/Platform/InheritedKey.swift \
                            Szcast/Features/Notes/UI/NotesPanel.swift \
                            Szcast/Features/Notes/UI/NoteCompletionController.swift \
                            Szcast/Features/Notes/UI/NoteTextView.swift \

@@ -979,7 +979,7 @@ struct RootPaletteView: View {
                     return .handled
                 }
                 // Marked text owns these keys: an IME drives its candidate window with them.
-                if vm.isComposing { return .ignored }
+                if hasMarkedText { return .ignored }
                 if isCollapsed {
                     if bareWindow, compactSelection.command != nil {
                         activateCompactSelection()
@@ -1006,15 +1006,16 @@ struct RootPaletteView: View {
                     moveMenu(-1)
                     return .handled
                 }
-                if vm.isComposing { return .ignored }
+                if hasMarkedText { return .ignored }
                 if presentation == .compactWidgets {
                     let slots = visibleWidgetSlots
                     guard !slots.isEmpty else { return .ignored }
                     vm.selectedWidgetIndex = min(vm.selectedWidgetIndex ?? 0, slots.count - 1)
                     return .handled
                 }
+                let mods = press.modifiers.intersection([.command, .control, .option, .shift])
                 if isCollapsed {
-                    if press.modifiers.contains([.command, .shift]),
+                    if mods == [.command, .shift],
                         !widgetStore.visibleSlots().isEmpty
                     {
                         vm.query = ""
@@ -1025,7 +1026,7 @@ struct RootPaletteView: View {
                     return .ignored
                 }
                 if !visibleWidgetSlots.isEmpty,
-                    press.modifiers.contains([.command, .shift]) || vm.selectedWidgetIndex != nil
+                    mods == [.command, .shift] || vm.selectedWidgetIndex != nil
                         || sel <= 0
                 {
                     let slots = visibleWidgetSlots
@@ -1037,14 +1038,15 @@ struct RootPaletteView: View {
             .onKeyPress(keys: [.leftArrow], phases: [.down, .repeat]) { press in
                 if vm.isControlListOpen { return .ignored }
                 if menuOpen { return .handled }
-                if vm.isComposing { return .ignored }
+                if hasMarkedText { return .ignored }
                 if moveCompactSelection(-1, modifiers: press.modifiers) { return .handled }
                 if let (idx, slot) = selectedWidgetSlot {
-                    if press.modifiers.contains([.command, .option]) {
+                    let mods = press.modifiers.intersection([.command, .control, .option, .shift])
+                    if mods == [.command, .option] {
                         widgetActions.reorderSelectedWidget(slot: slot, index: idx, delta: -1)
                         return .handled
                     }
-                    if press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) {
+                    if mods.isEmpty {
                         widgetActions.stepWidgetHorizontal(index: idx, slot: slot, delta: -1)
                         return .handled
                     }
@@ -1054,14 +1056,15 @@ struct RootPaletteView: View {
             .onKeyPress(keys: [.rightArrow], phases: [.down, .repeat]) { press in
                 if vm.isControlListOpen { return .ignored }
                 if menuOpen { return .handled }
-                if vm.isComposing { return .ignored }
+                if hasMarkedText { return .ignored }
                 if moveCompactSelection(1, modifiers: press.modifiers) { return .handled }
                 if let (idx, slot) = selectedWidgetSlot {
-                    if press.modifiers.contains([.command, .option]) {
+                    let mods = press.modifiers.intersection([.command, .control, .option, .shift])
+                    if mods == [.command, .option] {
                         widgetActions.reorderSelectedWidget(slot: slot, index: idx, delta: 1)
                         return .handled
                     }
-                    if press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]) {
+                    if mods.isEmpty {
                         widgetActions.stepWidgetHorizontal(index: idx, slot: slot, delta: 1)
                         return .handled
                     }
@@ -1069,7 +1072,7 @@ struct RootPaletteView: View {
                 return moveHorizontally(1, modifiers: press.modifiers) ? .handled : .ignored
             }
             .onKeyPress(keys: [.space], phases: .down) { press in
-                guard !bareWindow, !menuOpen, !vm.isComposing, !vm.isControlListOpen,
+                guard !bareWindow, !menuOpen, !hasMarkedText, !vm.isControlListOpen,
                     press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
                     let (_, slot) = selectedWidgetSlot
                 else { return .ignored }
@@ -1092,7 +1095,7 @@ struct RootPaletteView: View {
                     return .handled
                 }
                 if presentation == .compactWidgets, !canActOnSelection {
-                    return vm.isComposing ? .ignored : .handled
+                    return hasMarkedText ? .ignored : .handled
                 }
                 if vm.mode.isNativeEditor { return .ignored }
                 if isExtensionForm { return handleFormReturn(press) }
@@ -1123,54 +1126,26 @@ struct RootPaletteView: View {
                 return target.screen.pasteKeepingWindowOpen(at: target.index) ? .handled : .ignored
             }
             .onKeyPress(.escape) {
-                // If an open control list failed to claim Escape, dismiss it instead of trapping focus.
-                if vm.isControlListOpen {
-                    if vm.mode == .extensionCommand {
-                        vm.dismissControlList()
-                        return .handled
-                    }
-                    vm.noteControlListOpen(false)
+                if let panel = hostWindow as? PalettePanel, let onEscape = panel.onEscape {
+                    return onEscape() ? .handled : .ignored
                 }
                 if hasMarkedText {
                     vm.isComposing = true
-                    if !menuOpen { return .ignored }
-                } else if vm.isComposing {
-                    vm.isComposing = false
+                    return .ignored
                 }
-                if !menuOpen, vm.menuOpen { closeMenus() }
-                let effectiveQuery =
-                    (vm.mode == .bitwarden && !core.bitwardenService.isUnlocked)
-                    || vm.mode.isNativeEditor
-                    ? "" : vm.query
-                switch PaletteEscapeAction.resolve(
-                    menuOpen: menuOpen, menuQuery: vm.menuQuery,
-                    argumentFocused: argumentFocused != nil, query: effectiveQuery, mode: vm.mode,
-                    canGoBack: vm.canGoBack || (vm.mode == .snippets && vm.snippetFolderPath != nil),
-                    behavior: settings.escapeKeyBehavior,
-                    compactRootExpanded: settings.compactMode && vm.mode == .launcher
-                        && presentation == .expanded)
-                {
-                case .clearMenuQuery, .closeMenu:
+                if menuOpen {
                     escapeMenu()
-                case .leaveArgumentField:
-                    returnFocusToSearchField()
-                case .clearQuery:
-                    vm.query = ""
-                case .exitExtensionScreen:
-                    core.extensionCoordinator.exitExtensionScreen()
-                case .goBack:
-                    goBack()
-                case .collapsePalette:
-                    vm.query = ""
-                    vm.forceExpanded = false
-                    resetCompactSelection()
-                case .hidePalette:
-                    core.paletteCoordinator.hidePalette()
-                    if settings.escapeKeyBehavior == .closeAndPopToRoot {
-                        core.paletteCoordinator.popToRootNow()
-                    }
+                    return .handled
                 }
-                return .handled
+                if vm.isControlListOpen {
+                    vm.dismissControlList()
+                    return .handled
+                }
+                if argumentFocused != nil {
+                    returnFocusToSearchField()
+                    return .handled
+                }
+                return .ignored
             }
             .onKeyPress(keys: [.tab], phases: .down) { press in
                 let handled = vm.routeTab(
@@ -1209,7 +1184,7 @@ struct RootPaletteView: View {
                 return .handled
             }
             .onKeyPress(phases: .down) { press in
-                guard !bareWindow, !menuOpen, !vm.isComposing,
+                guard !bareWindow, !menuOpen, !hasMarkedText,
                     press.modifiers.intersection([.command, .control, .option, .shift]) == .control,
                     ASCIIKeyboardLayout.matches(press.key, character: "x"),
                     selectedWidgetSlot != nil
@@ -1347,7 +1322,7 @@ struct RootPaletteView: View {
     }
 
     private func moveCompactSelection(_ step: Int, modifiers: EventModifiers = []) -> Bool {
-        guard bareWindow, vm.query.isEmpty, !vm.isComposing, !menuOpen,
+        guard bareWindow, vm.query.isEmpty, !hasMarkedText, !menuOpen,
             !vm.isControlListOpen,
             modifiers.isDisjoint(with: [.command, .control, .option, .shift])
         else { return false }
@@ -1603,14 +1578,15 @@ struct RootPaletteView: View {
 
     /// The one search field — empty it's a drag handle, and any text hands every press to editing.
     private func searchField(prompt: String) -> some View {
-        PaletteSearchField(prompt: prompt)
+        _ = vm.isComposing
+        return PaletteSearchField(prompt: prompt)
             .focused($searchFocused)
             // Never branches on query — that tore down the field editor mid-keystroke once.
             .overlay {
                 if settings.paletteDraggable {
                     EmptyFieldDragHandle(
                         // Marked text leaves `query` empty, and composing it is still editing.
-                        isEmpty: vm.query.isEmpty && !vm.isComposing,
+                        isEmpty: vm.query.isEmpty && !hasMarkedText,
                         onBegan: beginDrag, onEnded: endDrag,
                         // A press that never moved was aimed at the field the handle covers.
                         onClick: { searchFocused = true })
@@ -1903,7 +1879,7 @@ struct RootPaletteView: View {
             {
                 argumentFocused = field
                 searchFocused = false
-            } else {
+            } else if vm.mode != .systemsReaderSave {
                 searchFocused = !screen.hidesSearchField
             }
         }
@@ -2107,7 +2083,10 @@ struct RootPaletteView: View {
     private func movePinnedOrFavorite(
         _ delta: Int, modifiers: SwiftUI.EventModifiers
     ) -> KeyPress.Result? {
-        guard modifiers.contains(.command), modifiers.contains(.option), !isCollapsed else {
+        let mods = modifiers.intersection([.command, .control, .option, .shift])
+        guard mods == [.command, .option], !isCollapsed,
+            !vm.isControlListOpen, !menuOpen, !hasMarkedText
+        else {
             return nil
         }
         guard let target = validatedSelectionTarget() else { return .handled }
@@ -2265,11 +2244,8 @@ struct RootPaletteView: View {
             }
             if vm.menuOpen { closeMenus() }
             if vm.isControlListOpen {
-                if vm.mode == .extensionCommand {
-                    vm.dismissControlList()
-                    return true
-                }
-                vm.noteControlListOpen(false)
+                vm.dismissControlList()
+                return true
             }
             if argumentFocused != nil {
                 returnFocusToSearchField()

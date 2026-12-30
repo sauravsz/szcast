@@ -155,12 +155,12 @@ final class PalettePanel: NSPanel, AnimatedPanel {
                 optionCommand: event.modifierFlags.contains([.command, .option]))
         default: break
         }
-        // Before every other rule, so the arrows' own policies apply to the chords too.
-        if event.type == .keyDown, let arrow = Self.emacsArrow(for: event) {
-            sendEvent(arrow)
+        if event.type == .keyDown, onToggleShortcut?(event) == true {
             return
         }
-        if event.type == .keyDown, onToggleShortcut?(event) == true {
+        // Before every other rule, so the arrows' own policies apply to the chords too.
+        if event.type == .keyDown, !hasMarkedText, let arrow = Self.emacsArrow(for: event) {
+            sendEvent(arrow)
             return
         }
         // A palette menu owns the keyboard. See docs/features/palette.md#menu-open-input-freeze.

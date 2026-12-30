@@ -155,7 +155,6 @@ final class PaletteState {
         if markedText { return .inputMethod }
         // The menu has its own editor; the palette's composition flag belongs to its parent.
         if menuOpen { return .menu }
-        if isComposing { return .inputMethod }
         return isControlListOpen ? .controlList : .palette
     }
 
@@ -184,19 +183,51 @@ final class PaletteState {
         }
     }
 
-    // Nil passes a non-editor chord on to the panel's other handlers.
-    func routePanelReturn(
-        markedText: Bool, commandOnly: Bool, isRepeat: Bool,
-        submission: () -> (enabled: Bool, submit: @MainActor () -> Void)?
-    ) -> Bool? {
-        switch keyOwner(markedText: markedText) {
-        case .inputMethod, .controlList: return false
-        case .menu: return true
+    enum PanelReturnRoute: Equatable {
+        case passThrough
+        case consume
+        case submit
+    }
+
+    static func resolvePanelReturn(
+        keyOwner: KeyOwner,
+        isFormEditor: Bool,
+        commandOnly: Bool,
+        isRepeat: Bool,
+        canSubmit: Bool
+    ) -> PanelReturnRoute? {
+        switch keyOwner {
+        case .inputMethod, .controlList: return .passThrough
+        case .menu: return .consume
         case .palette: break
         }
-        guard mode.isNativeEditor, commandOnly else { return nil }
-        if !isRepeat, let action = submission(), action.enabled { action.submit() }
-        return true
+        guard isFormEditor, commandOnly else { return nil }
+        return !isRepeat && canSubmit ? .submit : .consume
+    }
+
+    // Nil passes a non-editor chord on to the panel's other handlers.
+    func routePanelReturn(
+        markedText: Bool, commandOnly: Bool, isRepeat: Bool, isFormEditor: Bool? = nil,
+        submission: () -> (enabled: Bool, submit: @MainActor () -> Void)?
+    ) -> Bool? {
+        let owner = keyOwner(markedText: markedText)
+        let formEditor = isFormEditor ?? mode.isNativeEditor
+        let action =
+            (owner == .palette && formEditor && commandOnly && !isRepeat) ? submission() : nil
+        guard let route = Self.resolvePanelReturn(
+            keyOwner: owner,
+            isFormEditor: formEditor,
+            commandOnly: commandOnly,
+            isRepeat: isRepeat,
+            canSubmit: action?.enabled == true
+        ) else { return nil }
+        switch route {
+        case .passThrough: return false
+        case .consume: return true
+        case .submit:
+            action?.submit()
+            return true
+        }
     }
 
     var canGoBack: Bool { !backStack.isEmpty }

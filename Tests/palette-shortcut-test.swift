@@ -157,7 +157,135 @@ struct PaletteShortcutTests {
             expect(!shortcut.closesMenu, "\(shortcut) leaves an open menu as it is")
         }
 
+        shortcutRouterChecks()
+
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
+    }
+
+    static func shortcutRouterChecks() {
+        expect(
+            PaletteShortcutRouter.canHandleCommandShortcut(isRepeat: false, hasMarkedText: false),
+            "fresh command shortcut without IME composition is eligible")
+        expect(
+            !PaletteShortcutRouter.canHandleCommandShortcut(isRepeat: true, hasMarkedText: false),
+            "repeated command shortcut is rejected")
+        expect(
+            !PaletteShortcutRouter.canHandleCommandShortcut(isRepeat: false, hasMarkedText: true),
+            "IME marked text blocks command shortcuts")
+
+        expect(
+            PaletteShortcutRouter.pasteAction(
+                surface: .ai, isRepeat: false, hasMarkedText: false, menuOpen: false,
+                isControlListOpen: false, isEditingField: false, hasSelectedText: false,
+                hasFileURLs: true) == .attachFile,
+            "AI attaches pasted file URLs when no text is selected")
+        expect(
+            PaletteShortcutRouter.pasteAction(
+                surface: .launcher, isRepeat: false, hasMarkedText: false, menuOpen: false,
+                isControlListOpen: false, isEditingField: false, hasSelectedText: false,
+                hasFileURLs: true) == .attachFile,
+            "launcher attaches pasted file URLs when not editing or selecting text")
+        expect(
+            PaletteShortcutRouter.pasteAction(
+                surface: .ai, isRepeat: false, hasMarkedText: false, menuOpen: false,
+                isControlListOpen: false, isEditingField: false, hasSelectedText: true,
+                hasFileURLs: true) == .passThrough,
+            "selected text preserves normal Cmd-V replacement")
+        expect(
+            PaletteShortcutRouter.pasteAction(
+                surface: .launcher, isRepeat: false, hasMarkedText: false, menuOpen: false,
+                isControlListOpen: false, isEditingField: true, hasSelectedText: false,
+                hasFileURLs: true) == .passThrough,
+            "editing an argument field skips file attachment hijack")
+        expect(
+            PaletteShortcutRouter.pasteAction(
+                surface: .launcher, isRepeat: false, hasMarkedText: true, menuOpen: false,
+                isControlListOpen: false, isEditingField: false, hasSelectedText: false,
+                hasFileURLs: true) == .passThrough,
+            "IME composition skips file attachment hijack")
+        expect(
+            PaletteShortcutRouter.pasteAction(
+                surface: .bitwarden, isRepeat: false, hasMarkedText: false, menuOpen: false,
+                isControlListOpen: false, isEditingField: false, hasSelectedText: false,
+                hasFileURLs: true) == .passThrough,
+            "other surfaces pass Cmd-V straight through")
+        expect(
+            PaletteShortcutRouter.pasteAction(
+                surface: .ai, isRepeat: false, hasMarkedText: false, menuOpen: false,
+                isControlListOpen: false, isEditingField: false, hasSelectedText: false,
+                hasFileURLs: false) == .passThrough,
+            "plain text paste passes through when pasteboard has no file URLs")
+
+        expect(
+            PaletteShortcutRouter.vaultAction(
+                surface: .bitwarden, character: "c", shift: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: false, isUnlocked: true,
+                isFormActive: false, isPickingLogin: false, hasSelectedText: true, hasTarget: true)
+                == nil,
+            "Cmd-C keeps copying selected search text instead of the password")
+        expect(
+            PaletteShortcutRouter.vaultAction(
+                surface: .bitwarden, character: "c", shift: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: false, isUnlocked: true,
+                isFormActive: false, isPickingLogin: false, hasSelectedText: false, hasTarget: true)
+                == .copyPassword,
+            "Cmd-C copies password when no search text is selected")
+        expect(
+            PaletteShortcutRouter.vaultAction(
+                surface: .bitwarden, character: "r", shift: false, isRepeat: false,
+                hasMarkedText: true, menuOpen: false, isControlListOpen: false, isUnlocked: true,
+                isFormActive: false, isPickingLogin: false, hasSelectedText: false, hasTarget: true)
+                == nil,
+            "IME composition blocks vault shortcuts")
+        expect(
+            PaletteShortcutRouter.vaultAction(
+                surface: .bitwarden, character: "r", shift: true, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: false, isUnlocked: true,
+                isFormActive: false, isPickingLogin: false, hasSelectedText: false, hasTarget: true)
+                == .toggleRevealSecrets,
+            "Shift-Cmd-R reveals Bitwarden secrets outside picker and forms")
+        expect(
+            PaletteShortcutRouter.vaultAction(
+                surface: .bitwarden, character: "r", shift: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: false, isUnlocked: true,
+                isFormActive: false, isPickingLogin: false, hasSelectedText: false, hasTarget: false)
+                == .syncNow,
+            "Cmd-R syncs Bitwarden even with no selected row")
+        expect(
+            PaletteShortcutRouter.vaultAction(
+                surface: .keesz, character: "d", shift: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: false, isUnlocked: false,
+                isConfigured: false, isFormActive: false, isPickingLogin: false,
+                hasSelectedText: false, hasTarget: false) == .manageBrowserSites,
+            "KeeSZ Cmd-D remains available while locked")
+        expect(
+            PaletteShortcutRouter.vaultAction(
+                surface: .bitwarden, character: "n", shift: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: false, isUnlocked: true,
+                isFormActive: false, isPickingLogin: true, hasSelectedText: false, hasTarget: true)
+                == nil,
+            "login picker blocks non-autofill vault shortcuts")
+
+        expect(
+            PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
+                surface: .launcher, query: "   ", isCompactBar: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: false, hasWidgets: true),
+            "widget shortcuts work on empty expanded launcher with widgets")
+        expect(
+            !PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
+                surface: .launcher, query: "", isCompactBar: false, isRepeat: false,
+                hasMarkedText: true, menuOpen: false, isControlListOpen: false, hasWidgets: true),
+            "IME composition blocks widget shortcuts")
+        expect(
+            !PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
+                surface: .launcher, query: "", isCompactBar: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: true, isControlListOpen: false, hasWidgets: true),
+            "open menu blocks widget shortcuts")
+        expect(
+            !PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
+                surface: .launcher, query: "", isCompactBar: false, isRepeat: false,
+                hasMarkedText: false, menuOpen: false, isControlListOpen: true, hasWidgets: true),
+            "open control list blocks widget shortcuts")
     }
 }

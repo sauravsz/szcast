@@ -14,7 +14,9 @@ private func commandEscapeTapCallback(
     }
     guard type == .keyDown,
         CommandEscapeTap.isChord(
-            keyCode: event.getIntegerValueField(.keyboardEventKeycode), flags: event.flags),
+            keyCode: event.getIntegerValueField(.keyboardEventKeycode),
+            flags: event.flags,
+            isRepeat: event.getIntegerValueField(.keyboardEventAutorepeat)),
         session.claimChord()
     else { return Unmanaged.passUnretained(event) }
     return nil
@@ -33,8 +35,11 @@ final class CommandEscapeTap {
         session?.stop()
     }
 
-    nonisolated static func isChord(keyCode: Int64, flags: CGEventFlags) -> Bool {
-        keyCode == Int64(kVK_Escape)
+    nonisolated static func isChord(
+        keyCode: Int64, flags: CGEventFlags, isRepeat: Int64 = 0
+    ) -> Bool {
+        isRepeat == 0
+            && keyCode == Int64(kVK_Escape)
             && flags.intersection([.maskCommand, .maskAlternate, .maskControl, .maskShift])
                 == .maskCommand
     }
