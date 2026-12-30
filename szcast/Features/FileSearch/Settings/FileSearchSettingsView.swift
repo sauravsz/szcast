@@ -36,7 +36,7 @@ private struct FileSearchAccessSection: View {
     @Environment(AppSettings.self) private var settings
     @State private var granted = Permissions.hasFullDiskAccess()
     /// Nothing announces a grant made in System Settings, so the pane asks while it is open.
-    private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let refreshTimer = Timer.publish(every: 1, tolerance: 0.25, on: .main, in: .common).autoconnect()
 
     var body: some View {
         DashboardSettingsCard(

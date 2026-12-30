@@ -109,7 +109,7 @@ final class FocusTimerCoordinator {
         targetEndDate = target
         tickTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(150))
                 guard let self, !Task.isCancelled, self.status == .running else { break }
 
                 let remaining = max(0, Int(ceil(target.timeIntervalSinceNow)))

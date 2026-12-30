@@ -14,6 +14,7 @@ final class AIChatWindowChrome: NSObject, WindowChrome, NSToolbarDelegate, NSSea
     private let find: ChatFindState
     private weak var window: NSWindow?
     private var keyMonitor: Any?
+    private var titleObservation: ObservationSubscription<String?>?
     private let searchItem: NSSearchToolbarItem
     private let actionsButton: NSButton
 
@@ -42,6 +43,7 @@ final class AIChatWindowChrome: NSObject, WindowChrome, NSToolbarDelegate, NSSea
     }
 
     isolated deinit {
+        titleObservation?.stop()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
     }
 
@@ -172,13 +174,20 @@ final class AIChatWindowChrome: NSObject, WindowChrome, NSToolbarDelegate, NSSea
 
     // MARK: - Private
 
-    /// Re-armed after every read; the hop is because `onChange` fires before the write lands.
     private func observeTitle() {
-        withObservationTracking {
-            window?.title = coordinator.title(of: chat)
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.observeTitle() }
-        }
+        titleObservation?.stop()
+        window?.title = coordinator.title(of: chat)
+        let sub = ObservationSubscription(
+            read: { [weak self] () -> String? in
+                guard let self else { return nil }
+                return self.coordinator.title(of: self.chat)
+            },
+            onChange: { [weak self] title in
+                guard let self, let title else { return }
+                self.window?.title = title
+            })
+        sub.start()
+        titleObservation = sub
     }
 
     /// The Actions menu's chords work with it closed too, so the window claims them before AppKit.

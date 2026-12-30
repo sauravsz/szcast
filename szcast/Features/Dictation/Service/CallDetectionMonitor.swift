@@ -38,25 +38,78 @@ final class CallDetectionMonitor {
     private(set) var activeCall: DetectedCall?
     private var monitorTask: Task<Void, Never>?
     private var emptyPolls = 0
+    private var isMonitoringRequested = false
+    private var pauseReasons: Set<PauseReason> = []
+    private var observers: [NSObjectProtocol] = []
+
+    private enum PauseReason: Hashable {
+        case systemSleep
+        case screenSleep
+        case sessionInactive
+    }
 
     var onCallDetected: ((DetectedCall) -> Void)?
     var onCallEnded: (() -> Void)?
 
+    isolated deinit {
+        for observer in observers {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+    }
+
     func startMonitoring() {
-        guard monitorTask == nil else { return }
-        monitorTask = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
-                self?.pollOnce()
-                try? await Task.sleep(for: .seconds(3))
+        isMonitoringRequested = true
+        installPowerObserversIfNeeded()
+        resumeMonitoringIfEligible()
+    }
+
+    func stopMonitoring() {
+        isMonitoringRequested = false
+        pauseMonitoring()
+        activeCall = nil
+        emptyPolls = 0
+    }
+
+    private func installPowerObserversIfNeeded() {
+        guard observers.isEmpty else { return }
+        let ws = NSWorkspace.shared.notificationCenter
+        let pairs: [(Notification.Name, PauseReason, Bool)] = [
+            (NSWorkspace.willSleepNotification, .systemSleep, true),
+            (NSWorkspace.didWakeNotification, .systemSleep, false),
+            (NSWorkspace.screensDidSleepNotification, .screenSleep, true),
+            (NSWorkspace.screensDidWakeNotification, .screenSleep, false),
+            (NSWorkspace.sessionDidResignActiveNotification, .sessionInactive, true),
+            (NSWorkspace.sessionDidBecomeActiveNotification, .sessionInactive, false)
+        ]
+        observers = pairs.map { name, reason, shouldPause in
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if shouldPause {
+                        self.pauseReasons.insert(reason)
+                        self.pauseMonitoring()
+                    } else {
+                        self.pauseReasons.remove(reason)
+                        self.resumeMonitoringIfEligible()
+                    }
+                }
             }
         }
     }
 
-    func stopMonitoring() {
+    private func pauseMonitoring() {
         monitorTask?.cancel()
         monitorTask = nil
-        activeCall = nil
-        emptyPolls = 0
+    }
+
+    private func resumeMonitoringIfEligible() {
+        guard isMonitoringRequested, pauseReasons.isEmpty, monitorTask == nil else { return }
+        monitorTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                self?.pollOnce()
+                try? await Task.sleep(for: .seconds(3), tolerance: .seconds(1))
+            }
+        }
     }
 
     func pollOnce() {

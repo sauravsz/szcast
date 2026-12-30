@@ -24,7 +24,7 @@ final class BackupScheduler {
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 self?.runIfDue()
-                do { try await Task.sleep(for: .seconds(900)) } catch { return }
+                do { try await Task.sleep(for: .seconds(900), tolerance: .seconds(60)) } catch { return }
             }
         }
     }

@@ -11,7 +11,7 @@ struct OnboardingView: View {
     @Environment(HotKeyManager.self) private var hotKeys
 
     @State private var accessibilityTrusted = Permissions.isAccessibilityTrusted()
-    private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let refreshTimer = Timer.publish(every: 1, tolerance: 0.25, on: .main, in: .common).autoconnect()
 
     private static let lastStep = 3
     static let width: CGFloat = 520

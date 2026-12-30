@@ -14,7 +14,7 @@ nonisolated enum FileIndexHelper {
         let eventID = FSEventsGetCurrentEventId()
         let crawl = FileIndexCrawler.Crawl(policy: policy)
         let reporter = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-        reporter.schedule(deadline: .now(), repeating: .milliseconds(100))
+        reporter.schedule(deadline: .now(), repeating: .milliseconds(100), leeway: .milliseconds(25))
         reporter.setEventHandler { @Sendable in report(crawl.listed) }
         reporter.resume()
         let result = crawl.run(workers: min(ProcessInfo.processInfo.activeProcessorCount, 8))

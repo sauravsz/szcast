@@ -20,7 +20,7 @@ final class MeetingClock {
         tick = Task { [weak self] in
             while !Task.isCancelled {
                 // Recomputed every pass, so a sleeping Mac re-aligns on wake instead of drifting.
-                try? await Task.sleep(for: .seconds(Self.secondsToNextMinute()))
+                try? await Task.sleep(for: .seconds(Self.secondsToNextMinute()), tolerance: .seconds(1))
                 guard !Task.isCancelled, let self else { return }
                 self.now = Date()
                 self.onTick?()

@@ -23,6 +23,7 @@ final class ClipboardManager {
     private var lastChangeCount = 0
     private var isCapturing = false
     private var isCapturePaused = false
+    private var pauseReasons: Set<PauseReason> = []
 
     init(store: ClipboardStore, settings: AppSettings) {
         self.store = store
@@ -41,37 +42,70 @@ final class ClipboardManager {
         startPolling()
     }
 
+    private enum PauseReason: Hashable {
+        case systemSleep
+        case screenSleep
+        case sessionInactive
+        case screenLocked
+    }
+
     func stop() {
         isCapturing = false
+        pauseReasons.removeAll()
         sessionTokens = []
         stopPolling()
     }
 
-    // Fast user switching: another session's clipboard isn't ours, so stop waking up for it.
+    // Fast user switching, sleep, and lock: stop waking 2x/s when our session can't copy.
     private func installSessionObservers() {
         guard sessionTokens.isEmpty else { return }
-        let center = NSWorkspace.shared.notificationCenter
-        sessionTokens = [
-            NotificationToken(
-                center.addObserver(
-                    forName: NSWorkspace.sessionDidResignActiveNotification, object: nil,
-                    queue: .main
-                ) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.stopPolling() }
-                }, center: center),
-            NotificationToken(
-                center.addObserver(
-                    forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil,
-                    queue: .main
-                ) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.startPolling() }
-                }, center: center)
+        let ws = NSWorkspace.shared.notificationCenter
+        let dist = DistributedNotificationCenter.default()
+        let wsEvents: [(Notification.Name, PauseReason, Bool)] = [
+            (NSWorkspace.sessionDidResignActiveNotification, .sessionInactive, true),
+            (NSWorkspace.sessionDidBecomeActiveNotification, .sessionInactive, false),
+            (NSWorkspace.willSleepNotification, .systemSleep, true),
+            (NSWorkspace.didWakeNotification, .systemSleep, false),
+            (NSWorkspace.screensDidSleepNotification, .screenSleep, true),
+            (NSWorkspace.screensDidWakeNotification, .screenSleep, false)
         ]
+        var tokens = wsEvents.map { name, reason, shouldPause in
+            NotificationToken(
+                ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.setPauseReason(reason, active: shouldPause, drainFirst: reason != .sessionInactive)
+                    }
+                }, center: ws)
+        }
+        let lockEvents: [(String, Bool)] = [
+            ("com.apple.screenIsLocked", true),
+            ("com.apple.screenIsUnlocked", false)
+        ]
+        tokens.append(contentsOf: lockEvents.map { name, shouldPause in
+            NotificationToken(
+                dist.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        self?.setPauseReason(.screenLocked, active: shouldPause, drainFirst: true)
+                    }
+                }, center: dist)
+        })
+        sessionTokens = tokens
+    }
+
+    private func setPauseReason(_ reason: PauseReason, active: Bool, drainFirst: Bool) {
+        if active {
+            if pauseReasons.isEmpty, drainFirst, isCapturing { poll() }
+            pauseReasons.insert(reason)
+            stopPolling()
+        } else {
+            pauseReasons.remove(reason)
+            if pauseReasons.isEmpty { startPolling() }
+        }
     }
 
     // Re-baselining first is what stops a clip made in another session reading as new on resume.
     private func startPolling() {
-        guard isCapturing, timer == nil else { return }
+        guard isCapturing, pauseReasons.isEmpty, timer == nil else { return }
         lastChangeCount = NSPasteboard.general.changeCount
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }

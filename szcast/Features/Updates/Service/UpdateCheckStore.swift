@@ -63,11 +63,13 @@ final class UpdateCheckStore {
         // Replace rather than bail: an exited loop leaves a non-nil task that would block restart.
         stop()
         pump = Task { [weak self] in
-            try? await Task.sleep(for: delay)
+            try? await Task.sleep(for: delay, tolerance: delay * 0.1)
             while !Task.isCancelled {
                 // Optional-chained: the sleep must not retain the store, or nothing can release it.
                 guard let wait = await self?.advance() else { return }
-                try? await Task.sleep(for: .seconds(wait))
+                try? await Task.sleep(
+                    for: .seconds(wait),
+                    tolerance: .seconds(min(300, max(1, wait * 0.1))))
             }
         }
     }

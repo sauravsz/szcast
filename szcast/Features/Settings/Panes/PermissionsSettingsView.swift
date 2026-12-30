@@ -11,7 +11,7 @@ struct PermissionsSectionContent: View {
     @State private var microphoneAccess = Permissions.microphoneAccess()
     @State private var isVisible = false
     @State private var isRefreshing = false
-    private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let refreshTimer = Timer.publish(every: 1, tolerance: 0.25, on: .main, in: .common).autoconnect()
 
     private let columns = [
         GridItem(.flexible(), spacing: 14),

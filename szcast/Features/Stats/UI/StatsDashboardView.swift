@@ -115,14 +115,13 @@ private struct CPUMetricCard: View {
             if !cpu.coreBreakdown.isEmpty {
                 HStack(alignment: .bottom, spacing: 2) {
                     ForEach(cpu.coreBreakdown) { core in
-                        GeometryReader { g in
-                            VStack {
-                                Spacer()
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(DashboardPalette.rausch.opacity(0.85))
-                                    .frame(height: max(2, g.size.height * CGFloat(core.usagePercentage / 100.0)))
-                            }
+                        VStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(DashboardPalette.rausch.opacity(0.85))
+                                .frame(height: max(2, 18 * CGFloat(core.usagePercentage / 100.0)))
                         }
+                        .frame(maxWidth: .infinity)
                         .frame(height: 18)
                     }
                 }

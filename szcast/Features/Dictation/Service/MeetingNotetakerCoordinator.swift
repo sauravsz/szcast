@@ -515,13 +515,13 @@ final class MeetingNotetakerCoordinator {
                     self.stopRecording()
                     break
                 }
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(1), tolerance: .milliseconds(150))
             }
         }
 
         liveLoopTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(7))
+                try? await Task.sleep(for: .seconds(7), tolerance: .seconds(1))
                 guard let self, self.isRecording else { break }
                 await self.transcribeLiveSlice()
             }

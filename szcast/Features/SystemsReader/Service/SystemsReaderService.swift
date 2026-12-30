@@ -158,8 +158,10 @@ final class SystemsReaderService {
             if let cleaned = newValue?.trimmingCharacters(in: .whitespacesAndNewlines),
                !cleaned.isEmpty {
                 try? keychain.setSecret(cleaned, for: Self.keychainAccount)
+                startBackgroundTranscriptSync()
             } else {
                 try? keychain.removeSecret(for: Self.keychainAccount)
+                backgroundSyncBox.cancel()
             }
         }
     }
@@ -614,17 +616,21 @@ final class SystemsReaderService {
     // MARK: - Background YouTube Transcript Sync
 
     func startBackgroundTranscriptSync() {
+        guard hasAPIKey else {
+            backgroundSyncBox.cancel()
+            return
+        }
         let task = Task { [weak self] in
             do {
-                try await Task.sleep(for: .seconds(4))
+                try await Task.sleep(for: .seconds(4), tolerance: .seconds(1))
             } catch {
                 return
             }
             while !Task.isCancelled {
-                guard let self else { return }
+                guard let self, self.hasAPIKey else { return }
                 _ = await self.syncMissingYouTubeTranscripts()
                 do {
-                    try await Task.sleep(for: .seconds(12 * 60))
+                    try await Task.sleep(for: .seconds(12 * 60), tolerance: .seconds(60))
                 } catch {
                     return
                 }

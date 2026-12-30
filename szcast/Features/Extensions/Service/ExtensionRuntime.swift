@@ -29,6 +29,7 @@ final class ExtensionExecutionQueue: @unchecked Sendable {
     private let lock = NSLock()
     private var runLoop: CFRunLoop?
     private var thread: Thread?
+    private var readySemaphore: DispatchSemaphore?
     private var started = false
     private var stopped = false
 
@@ -48,11 +49,23 @@ final class ExtensionExecutionQueue: @unchecked Sendable {
             lock.unlock()
             return nil
         }
-        if started, let loop = runLoop {
-            lock.unlock()
-            return loop
+        if started {
+            if let loop = runLoop {
+                lock.unlock()
+                return loop
+            }
+            if let pending = readySemaphore {
+                lock.unlock()
+                pending.wait()
+                // Wake any sibling callers parked on the same startup semaphore.
+                pending.signal()
+                lock.lock()
+                defer { lock.unlock() }
+                return stopped ? nil : runLoop
+            }
         }
         let ready = DispatchSemaphore(value: 0)
+        readySemaphore = ready
         started = true
         let worker = Thread { [weak self] in
             let currentLoop = CFRunLoopGetCurrent()
@@ -88,6 +101,7 @@ final class ExtensionExecutionQueue: @unchecked Sendable {
         lock.unlock()
         worker.start()
         ready.wait()
+        ready.signal()
         lock.lock()
         defer { lock.unlock() }
         return stopped ? nil : runLoop
@@ -639,10 +653,14 @@ final class ExtensionRuntime: @unchecked Sendable {
         let timerGeneration = self.timerGeneration
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue.global(qos: priority.qosClass))
         let interval = max(milliseconds, 0) / 1000
+        let leeway: DispatchTimeInterval = .milliseconds(max(1, min(100, Int(interval * 100))))
         if repeats {
-            timer.schedule(deadline: .now() + interval, repeating: max(interval, 0.001))
+            timer.schedule(
+                deadline: .now() + interval,
+                repeating: max(interval, 0.001),
+                leeway: leeway)
         } else {
-            timer.schedule(deadline: .now() + interval)
+            timer.schedule(deadline: .now() + interval, leeway: leeway)
         }
         timer.setEventHandler { [weak self] in
             guard let self else { return }

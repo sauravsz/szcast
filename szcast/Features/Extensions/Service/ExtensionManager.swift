@@ -1076,7 +1076,10 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
                 backgroundTask = nil
                 return
             }
-            try? await Task.sleep(for: .seconds(nextBackgroundDelay()))
+            let delay = nextBackgroundDelay()
+            try? await Task.sleep(
+                for: .seconds(delay),
+                tolerance: .seconds(min(30, max(1, delay * 0.1))))
         }
     }
 

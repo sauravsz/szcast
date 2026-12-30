@@ -9,6 +9,7 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
     private var panel: NotesPanel?
     private weak var editor: NoteTextView?
     private var editorObservers: [NotificationToken] = []
+    private var titleObservation: ObservationSubscription<String?>?
     private var fitTask: Task<Void, Never>?
     private var liveResizeStartHeight: CGFloat?
     private var previousApp: NSRunningApplication?
@@ -284,17 +285,20 @@ final class NotesWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// Re-armed after every read, so a rename reaches the title without waiting for the next show.
     private func observeTitle() {
-        withObservationTracking {
-            panel?.title = coordinator.activeTitle
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self else { return }
-                self.observeTitle()
-                if let panel = self.panel { self.seatTrafficLights(in: panel) }
-            }
-        }
+        titleObservation?.stop()
+        panel?.title = coordinator.activeTitle
+        let sub = ObservationSubscription(
+            read: { [weak self] () -> String? in
+                self?.coordinator.activeTitle
+            },
+            onChange: { [weak self] title in
+                guard let self, let title, let panel = self.panel else { return }
+                panel.title = title
+                self.seatTrafficLights(in: panel)
+            })
+        sub.start()
+        titleObservation = sub
     }
 
     private var userMovedOn: Bool {

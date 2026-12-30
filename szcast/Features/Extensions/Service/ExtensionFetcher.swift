@@ -371,7 +371,7 @@ enum ExtensionAsyncProcess {
             let pid = task.processIdentifier
             let task = self.task
             let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
-            timer.schedule(deadline: .now() + seconds)
+            timer.schedule(deadline: .now() + seconds, leeway: .milliseconds(100))
             timer.setEventHandler {
                 ExtensionAsyncProcess.terminateProcess(task, expectedPID: pid)
             }

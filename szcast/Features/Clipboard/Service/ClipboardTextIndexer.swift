@@ -64,19 +64,20 @@ final class ClipboardTextIndexer {
                 if Task.isCancelled, self?.isEnabled == true { self?.schedule() }
             }
             while !Task.isCancelled {
-                do { try await Task.sleep(for: delay) } catch { return }
+                do { try await Task.sleep(for: delay, tolerance: delay * 0.2) } catch { return }
                 guard let self, self.isEnabled else { return }
                 guard let item = self.store.nextExtractionItem() else {
                     guard let retry = self.store.nextExtractionRetry else { return }
                     self.waitingForRetry = true
-                    do { try await Task.sleep(for: .seconds(max(0, retry.timeIntervalSinceNow))) } catch {
+                    let wait = max(0, retry.timeIntervalSinceNow)
+                    do { try await Task.sleep(for: .seconds(wait), tolerance: .seconds(min(10, wait * 0.1))) } catch {
                         return
                     }
                     self.waitingForRetry = false
                     continue
                 }
                 guard self.canRun() else {
-                    do { try await Task.sleep(for: .seconds(Self.idleWindow)) } catch { return }
+                    do { try await Task.sleep(for: .seconds(Self.idleWindow), tolerance: .seconds(min(5, Self.idleWindow * 0.1))) } catch { return }
                     continue
                 }
                 let generation = self.store.extractionGeneration

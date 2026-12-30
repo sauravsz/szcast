@@ -82,7 +82,12 @@ final class ExtensionNodeShims: @unchecked Sendable {
             guard let milliseconds = (arguments.first as? NSNumber)?.doubleValue,
                 milliseconds.isFinite, milliseconds >= 0
             else { throw ShimError.failed("Atomics.wait needs a finite timeout.", "EINVAL") }
-            Thread.sleep(forTimeInterval: milliseconds / 1_000)
+            var remaining = min(milliseconds, 5_000) / 1_000
+            while remaining > 0, !Thread.current.isCancelled {
+                let slice = min(remaining, 0.02)
+                Thread.sleep(forTimeInterval: slice)
+                remaining -= slice
+            }
             return nil
         default: throw ShimError.failed("Unknown host module '\(api)'.", "ENOSYS")
         }

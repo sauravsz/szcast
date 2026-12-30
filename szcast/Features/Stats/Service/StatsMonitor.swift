@@ -115,7 +115,14 @@ final class StatsMonitor {
     @ObservationIgnored private var netProcessTask: Task<Void, Never>?
     @ObservationIgnored private var pingTask: Task<Void, Never>?
     @ObservationIgnored private var publicIPTask: Task<Void, Never>?
-    @ObservationIgnored nonisolated(unsafe) private var wakeObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var wakeObservers: [any NSObjectProtocol] = []
+    @ObservationIgnored private var pauseReasons: Set<PauseReason> = []
+
+    private enum PauseReason: Hashable {
+        case systemSleep
+        case screenSleep
+        case sessionInactive
+    }
 
     @ObservationIgnored private var pollStates: [StatsPollSource: StatsPollState] = [:]
     @ObservationIgnored private(set) var pollCounts: [StatsPollSource: Int] = [:]
@@ -152,22 +159,46 @@ final class StatsMonitor {
         self.now = now
         self.usesTimer = usesTimer
         if observeSystemWake {
-            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didWakeNotification,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.handleWake()
+            let ws = NSWorkspace.shared.notificationCenter
+            let events: [(Notification.Name, PauseReason, Bool)] = [
+                (NSWorkspace.willSleepNotification, .systemSleep, true),
+                (NSWorkspace.didWakeNotification, .systemSleep, false),
+                (NSWorkspace.screensDidSleepNotification, .screenSleep, true),
+                (NSWorkspace.screensDidWakeNotification, .screenSleep, false),
+                (NSWorkspace.sessionDidResignActiveNotification, .sessionInactive, true),
+                (NSWorkspace.sessionDidBecomeActiveNotification, .sessionInactive, false)
+            ]
+            wakeObservers = events.map { name, reason, shouldPause in
+                ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if shouldPause {
+                            self.pauseReasons.insert(reason)
+                            self.invalidateTimer()
+                        } else {
+                            self.pauseReasons.remove(reason)
+                            if self.pauseReasons.isEmpty {
+                                if reason == .systemSleep {
+                                    self.handleWake()
+                                } else if self.isRunning, self.hasAnyDemand {
+                                    if self.usesTimer, self.timer == nil {
+                                        self.armTimer(interval: self.lastInterval)
+                                    }
+                                    self.update()
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    deinit {
+    isolated deinit {
         timer?.invalidate()
-        if let wakeObserver {
-            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+        let ws = NSWorkspace.shared.notificationCenter
+        for observer in wakeObservers {
+            ws.removeObserver(observer)
         }
     }
 
@@ -223,7 +254,7 @@ final class StatsMonitor {
         guard !isRunning else {
             if clampedInterval != lastInterval {
                 lastInterval = clampedInterval
-                if usesTimer, hasAnyDemand {
+                if usesTimer, hasAnyDemand, pauseReasons.isEmpty {
                     armTimer(interval: clampedInterval)
                 }
             }
@@ -233,7 +264,7 @@ final class StatsMonitor {
         lastInterval = clampedInterval
         isRunning = true
 
-        if hasAnyDemand {
+        if hasAnyDemand, pauseReasons.isEmpty {
             update()
             if usesTimer {
                 armTimer(interval: clampedInterval)
@@ -320,6 +351,7 @@ final class StatsMonitor {
                 self.update()
             }
         }
+        newTimer.tolerance = min(0.5, interval * 0.2)
         timer = newTimer
         RunLoop.main.add(newTimer, forMode: .common)
     }

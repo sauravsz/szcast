@@ -131,6 +131,7 @@ final class CleanKeyboardService {
                 }
             }
         }
+        timer.tolerance = 0.2
         RunLoop.main.add(timer, forMode: .common)
         countdownTimer = timer
     }
@@ -224,6 +225,7 @@ final class CleanKeyboardService {
                             self?.stopCleaning()
                         }
                     }
+                    timer.tolerance = 0.25
                     RunLoop.main.add(timer, forMode: .common)
                     escapeHoldTimer = timer
                 }

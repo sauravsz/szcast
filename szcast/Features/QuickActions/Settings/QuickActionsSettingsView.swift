@@ -14,7 +14,7 @@ struct QuickActionsSettingsView: View {
     @State private var isTrusted = Permissions.isAccessibilityTrusted()
     @State private var editingAction: BuiltInQuickAction?
     @State private var customEditing: CustomQuickActionEditRequest?
-    private let refreshTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    private let refreshTimer = Timer.publish(every: 1, tolerance: 0.25, on: .main, in: .common).autoconnect()
 
     var body: some View {
         DashboardSettingsPage(tab: .quickActions) {
