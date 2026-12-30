@@ -429,6 +429,7 @@ final class AppSettings {
     var quicklinkConfirmsBeforeDelete = false
     var quicklinkAutoFetchFavicons = true
     var interfaceSize = InterfaceSize()
+    var paletteMetrics: Int { 0 }
 }
 
 struct InterfaceSize { var metrics: Int { 0 } }

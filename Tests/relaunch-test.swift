@@ -193,6 +193,8 @@ final class AppCore {
         record("drain")
     }
 
+    func flushStoresForTermination() async {}
+
     func cancelTextInjectionTerminationDrain() {
         record("drain-cancel")
     }
