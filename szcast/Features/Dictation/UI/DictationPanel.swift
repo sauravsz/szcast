@@ -56,6 +56,8 @@ private struct DictationProcessingWave: View {
 
 private struct DictationPanelView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.themeTokens) private var tokens
     let state: DictationDisplayState
     @State private var isHovering = false
 
@@ -186,10 +188,13 @@ private struct DictationPanelView: View {
         .padding(.vertical, 8)
         .frame(width: 360)
         .frame(minHeight: 52)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .glassSurface(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Theme.Colors.border.opacity(0.35), lineWidth: 0.5)
+                .stroke(
+                    contrast == .increased ? tokens.hairlineHover : Theme.Colors.border.opacity(0.35),
+                    lineWidth: contrast == .increased ? 1.5 : 0.5
+                )
         )
     }
 
@@ -245,10 +250,13 @@ private struct DictationPanelView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(minWidth: 74, maxWidth: (state.isLockedHandsFree || isHovering) ? 120 : 88, minHeight: 34)
-        .glassEffect(.regular, in: .capsule)
+        .glassSurface(in: .capsule)
         .overlay(
             Capsule()
-                .stroke(Theme.Colors.border.opacity(0.3), lineWidth: 0.5)
+                .stroke(
+                    contrast == .increased ? tokens.hairlineHover : Theme.Colors.border.opacity(0.3),
+                    lineWidth: contrast == .increased ? 1.5 : 0.5
+                )
         )
     }
 
@@ -412,15 +420,31 @@ private struct DictationPanelView: View {
                 : (state.previewText.isEmpty ? (state.isLockedHandsFree ? 250 : 192) : 360),
             minHeight: 36
         )
-        .glassEffect(.regular, in: .capsule)
+        .glassSurface(in: .capsule)
         .overlay(
             Capsule()
-                .stroke(Theme.Colors.border.opacity(0.3), lineWidth: 0.5)
+                .stroke(
+                    contrast == .increased ? tokens.hairlineHover : Theme.Colors.border.opacity(0.3),
+                    lineWidth: contrast == .increased ? 1.5 : 0.5
+                )
         )
     }
 }
 
-private final class DictationPanel: NSPanel, AnimatedPanel {
+private struct DictationPanelRootView: View {
+    let state: DictationDisplayState
+    let preset: PaletteThemePreset
+
+    var body: some View {
+        DictationPanelView(state: state)
+            .motionScope()
+            .environment(\.paletteThemePreset, preset)
+            .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+            .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+    }
+}
+
+private final class DictationPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
     init(content: NSView) {
         super.init(
             contentRect: NSRect(origin: .zero, size: CGSize(width: 192, height: 36)),
@@ -433,6 +457,7 @@ private final class DictationPanel: NSPanel, AnimatedPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
+        applyThemeAppearance(Theme.activePreset)
         followMotion()
     }
 
@@ -502,6 +527,20 @@ final class DictationPanelController {
         return NSRect(origin: origin, size: size)
     }
 
+    private func ensurePanel() -> DictationPanel {
+        let preset = Theme.activePreset
+        let rootView = DictationPanelRootView(state: state, preset: preset)
+        if let panel {
+            panel.applyThemeAppearance(preset)
+            (panel.contentView as? NSHostingView<DictationPanelRootView>)?.rootView = rootView
+            return panel
+        }
+        let panel = DictationPanel(content: NSHostingView(rootView: rootView))
+        panel.applyThemeAppearance(preset)
+        self.panel = panel
+        return panel
+    }
+
     private func measuredHeight(in panel: DictationPanel, minHeight: CGFloat, maxHeight: CGFloat) -> CGFloat {
         panel.contentView?.layoutSubtreeIfNeeded()
         let fitted = ceil(panel.contentView?.fittingSize.height ?? minHeight)
@@ -520,11 +559,7 @@ final class DictationPanelController {
         guard let screen else { return }
         activePosition = position
         activeCaretRect = caretRect
-        let panel =
-            self.panel
-            ?? DictationPanel(
-                content: NSHostingView(rootView: DictationPanelView(state: state).motionScope()))
-        self.panel = panel
+        let panel = ensurePanel()
         state.isCompact = compact
         state.activeLanguageCode = DictationLanguage.isoCode(for: activeLanguage)?.uppercased()
         clearFallback()
@@ -625,11 +660,7 @@ final class DictationPanelController {
         }
         let token = UUID()
         fallbackToken = token
-        let panel =
-            self.panel
-            ?? DictationPanel(
-                content: NSHostingView(rootView: DictationPanelView(state: state).motionScope()))
-        self.panel = panel
+        let panel = ensurePanel()
         state.fallbackText = text
         state.fallbackSubtitle = subtitle
         state.isFallbackRedacted = isSecureInput

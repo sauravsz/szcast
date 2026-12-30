@@ -132,7 +132,7 @@ struct CompactBar: View {
             ZStack(alignment: .topLeading) {
                 capsule.fill(.clear)
                     .frame(width: geometry.capsuleWidth(revealed: revealed), height: geometry.height)
-                    .glassEffect(.regular, in: capsule)
+                    .glassSurface(in: capsule)
                     .animation(
                         reduceMotion ? nil : BarMotion.capsule.delay(BarMotion.revealDelay),
                         value: revealed)
@@ -160,9 +160,10 @@ struct CompactBar: View {
         .accessibilityLabel(command.name)
         .accessibilityAddTraits(selection == command ? [.isSelected] : [])
         .accessibilityHidden(!revealed)
-        .glassEffect(
-            .regular.tint(selection == command ? Theme.Colors.compactShortcutSelectionTint : nil)
-                .interactive(), in: .circle
+        .glassSurface(
+            in: .circle,
+            tint: selection == command ? Theme.Colors.compactShortcutSelectionTint : nil,
+            interactive: true
         )
         .scaleEffect(revealed ? 1 : BarMotion.parkedScale)
         .position(revealed ? geometry.center(of: index) : geometry.parked)

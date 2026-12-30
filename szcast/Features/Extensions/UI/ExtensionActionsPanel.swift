@@ -90,7 +90,7 @@ struct ExtensionActionsPanel: View {
             return .handled
         }
         .frame(width: panel.width)
-        .glassEffect(.regular, in: shape)
+        .glassSurface(in: shape)
         .clipShape(shape)
     }
 
@@ -206,7 +206,7 @@ private struct ExtensionActionRow: View {
                     resolved: item.icon, size: metrics.size.menuIcon, usesMenuSymbolStyle: true)
                 Text(item.title)
                     .font(metrics.typography.menuRow)
-                    .foregroundStyle(item.isDestructive ? Color.red : Color.primary)
+                    .foregroundStyle(item.isDestructive ? DashboardPalette.errorText : Color.primary)
                     .lineLimit(1)
                 Spacer(minLength: metrics.spacing.sm)
                 HStack(spacing: metrics.spacing.xxs) {

@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+private final class CleanKeyboardPanel: NSPanel, ThemeAppearancePanel {}
+
 @MainActor
 final class CleanKeyboardWindowController: NSWindowController, CleanKeyboardPresenter {
     private let service: CleanKeyboardService
@@ -9,7 +11,7 @@ final class CleanKeyboardWindowController: NSWindowController, CleanKeyboardPres
     init(service: CleanKeyboardService) {
         self.service = service
 
-        let panel = NSPanel(
+        let panel = CleanKeyboardPanel(
             contentRect: NSRect(x: 0, y: 0, width: 380, height: 280),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
@@ -23,6 +25,7 @@ final class CleanKeyboardWindowController: NSWindowController, CleanKeyboardPres
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
+        panel.applyThemeAppearance(Theme.activePreset)
 
         super.init(window: panel)
         service.presenter = self
@@ -34,12 +37,17 @@ final class CleanKeyboardWindowController: NSWindowController, CleanKeyboardPres
 
     func show(duration: Int) {
         currentSeconds = duration
-        guard let panel = window as? NSPanel else { return }
+        guard let panel = window as? CleanKeyboardPanel else { return }
 
+        let preset = Theme.activePreset
+        panel.applyThemeAppearance(preset)
         let rootView = CleanKeyboardOverlayView(
             service: service,
             initialSeconds: duration
         )
+        .environment(\.paletteThemePreset, preset)
+        .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
+        .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
         let hostingView = NSHostingView(rootView: rootView)
         panel.contentView = hostingView
         panel.center()
@@ -57,6 +65,9 @@ final class CleanKeyboardWindowController: NSWindowController, CleanKeyboardPres
 }
 
 struct CleanKeyboardOverlayView: View {
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.themeTokens) private var tokens
     let service: CleanKeyboardService
     @State private var remainingSeconds: Int
 
@@ -76,7 +87,7 @@ struct CleanKeyboardOverlayView: View {
             HStack(spacing: 8) {
                 Image(systemName: "lock.shield.fill")
                     .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(Color.orange)
+                    .foregroundStyle(DashboardPalette.rawAmber)
                 Text(String(localized: "Clean Keyboard Mode"))
                     .font(.title3.weight(.bold))
                     .foregroundStyle(.primary)
@@ -124,12 +135,21 @@ struct CleanKeyboardOverlayView: View {
         .padding(24)
         .frame(width: 380, height: 270)
         .background {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .stroke(Color.primary.opacity(0.12), lineWidth: 1)
+            let increased = contrast == .increased
+            let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+            Group {
+                if reduceTransparency {
+                    shape.fill(Theme.Colors.panelOpaqueBackground)
+                } else {
+                    shape.fill(.ultraThinMaterial)
                 }
+            }
+            .overlay {
+                shape.stroke(
+                    increased ? tokens.hairlineHover : Color.primary.opacity(0.12),
+                    lineWidth: increased ? 1.5 : 1
+                )
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .cleanKeyboardCountdownChanged)) { notification in
             if let secs = notification.userInfo?["seconds"] as? Int {

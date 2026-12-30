@@ -91,7 +91,7 @@ struct ExtensionFailureView: View {
             VStack(alignment: .leading, spacing: metrics.spacing.md) {
                 HStack(alignment: .firstTextBaseline, spacing: metrics.spacing.sm) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(DashboardPalette.rawAmber)
                         .accessibilityHidden(true)
                     Text(headline)
                         .font(metrics.typography.rowTitle)
@@ -283,7 +283,9 @@ enum ExtensionActionsMenu {
                 icon: ExtensionImage.actionIcon(
                     action.iconValue, assetsPath: assetsPath,
                     // Read rather than injected: a panel is rebuilt each time it opens.
-                    isDark: NSApp.effectiveAppearance.isDark,
+                    isDark: ThemeAppearancePolicy.isDarkSurface(
+                        preset: Theme.activePreset,
+                        appEffectiveIsDark: NSApp.effectiveAppearance.isDark),
                     isDestructive: action.isDestructive),
                 shortcutCaps: action.shortcutCaps ?? [],
                 isDestructive: action.isDestructive,

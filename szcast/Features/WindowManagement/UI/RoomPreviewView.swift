@@ -9,6 +9,7 @@ struct RoomPreviewView: View {
     let size: CGSize
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var bounds: CGRect { CGRect(origin: origin, size: size) }
 
@@ -26,7 +27,13 @@ struct RoomPreviewView: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .background(DeskBlur())
+        .background {
+            if reduceTransparency {
+                Theme.Colors.panelOpaqueBackground
+            } else {
+                DeskBlur()
+            }
+        }
         .accessibilityHidden(true)
     }
 

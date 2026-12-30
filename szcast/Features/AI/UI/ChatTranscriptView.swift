@@ -163,16 +163,31 @@ private struct TranscriptScrollChrome: ViewModifier {
 /// A fast reply outruns a reader scrolling toward it, so this asks for the tail, not chases it.
 private struct ResumeFollowingButton: View {
     @Environment(\.metrics) private var metrics
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.themeTokens) private var tokens
     let action: () -> Void
 
     var body: some View {
+        let increased = contrast == .increased
         Button(action: action) {
             Image(systemName: "arrow.down")
                 .font(metrics.typography.rowTrailing)
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .frame(width: metrics.size.chatJumpToLatest, height: metrics.size.chatJumpToLatest)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.Colors.border))
+                .background {
+                    if reduceTransparency {
+                        Circle().fill(Theme.Colors.panelOpaqueBackground)
+                    } else {
+                        Circle().fill(.ultraThinMaterial)
+                    }
+                }
+                .overlay(
+                    Circle().strokeBorder(
+                        increased ? tokens.hairlineHover : Theme.Colors.border,
+                        lineWidth: increased ? 1.5 : 1
+                    )
+                )
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

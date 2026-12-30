@@ -7,7 +7,9 @@ final class EyeBreakOverlayController {
     typealias Finish = @MainActor @Sendable (Action) -> Void
 
     private var panels: [NSPanel] = []
+    private var backdrops: [NSVisualEffectView] = []
     private var screenObserver: NotificationToken?
+    private var displayOptionsObserver: NotificationToken?
 
     func show(rest: EyeBreakSchedule.Rest, snoozeAllowed: Bool, finish: @escaping Finish) {
         hide()
@@ -20,18 +22,31 @@ final class EyeBreakOverlayController {
             }
         }
         screenObserver = NotificationToken(observer, center: center)
+        let displayObserver = AccessibilitySurface.observeDisplayOptions { [weak self] in
+            self?.updateBackdropVisibility()
+        }
+        displayOptionsObserver = NotificationToken(
+            displayObserver, center: NSWorkspace.shared.notificationCenter)
         rebuild(rest: rest, snoozeAllowed: snoozeAllowed, finish: finish)
     }
 
     func hide() {
         screenObserver = nil
+        displayOptionsObserver = nil
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
+        backdrops.removeAll()
+    }
+
+    private func updateBackdropVisibility() {
+        let hidden = AccessibilitySurface.prefersOpaque
+        for backdrop in backdrops { backdrop.isHidden = hidden }
     }
 
     private func rebuild(rest: EyeBreakSchedule.Rest, snoozeAllowed: Bool, finish: @escaping Finish) {
         for panel in panels { panel.orderOut(nil) }
         panels.removeAll()
+        backdrops.removeAll()
         let pointer = NSEvent.mouseLocation
         for screen in NSScreen.screens {
             let panel = EyeBreakPanel(
@@ -43,23 +58,30 @@ final class EyeBreakOverlayController {
             panel.isOpaque = false
             panel.hasShadow = false
             panel.backgroundColor = .clear
+            panel.appearance = NSAppearance(named: .darkAqua)
             panel.level = .screenSaver
             panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
             panel.isExcludedFromWindowsMenu = true
             panel.setFrame(screen.frame, display: false)
-            let backdrop = NSVisualEffectView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            let container = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))
+            container.autoresizingMask = [.width, .height]
+            let backdrop = NSVisualEffectView(frame: container.bounds)
             backdrop.material = .fullScreenUI
             backdrop.blendingMode = .behindWindow
             backdrop.state = .active
+            backdrop.autoresizingMask = [.width, .height]
+            backdrop.isHidden = AccessibilitySurface.prefersOpaque
             let view = EyeBreakOverlay(rest: rest, snoozeAllowed: snoozeAllowed, finish: finish)
             let hosting = NSHostingView(rootView: view)
             hosting.sizingOptions = []
-            hosting.frame = backdrop.bounds
+            hosting.frame = container.bounds
             hosting.autoresizingMask = [.width, .height]
-            backdrop.addSubview(hosting)
-            panel.contentView = backdrop
+            container.addSubview(backdrop)
+            container.addSubview(hosting)
+            panel.contentView = container
             panel.orderFrontRegardless()
             panels.append(panel)
+            backdrops.append(backdrop)
         }
         (panels.first { $0.frame.contains(pointer) } ?? panels.first)?.makeKey()
     }
