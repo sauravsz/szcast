@@ -111,7 +111,7 @@ struct CompactBar: View {
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
-                .help(command.name)
+                .tooltip(command.name, edge: .bottom)
                 .accessibilityLabel(command.name)
                 .accessibilityAddTraits(isSelected ? [.isSelected] : [])
                 .accessibilityHidden(!revealed)
@@ -156,7 +156,7 @@ struct CompactBar: View {
         }
         .buttonStyle(.plain)
         .focusable(false)
-        .help(command.name)
+        .tooltip(command.name, edge: .bottom)
         .accessibilityLabel(command.name)
         .accessibilityAddTraits(selection == command ? [.isSelected] : [])
         .accessibilityHidden(!revealed)

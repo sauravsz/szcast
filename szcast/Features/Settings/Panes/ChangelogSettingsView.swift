@@ -728,6 +728,10 @@ struct ChangelogSettingsView: View {
 
     private let filterOptions = ["All", "v2.0", "v1.1", "v1.0"]
 
+    private func filterTitle(_ option: String) -> String {
+        option == "All" ? String(localized: "All") : option
+    }
+
     private var currentAppVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ChangelogData.releases.first?.version ?? "2.0.2"
     }
@@ -857,6 +861,7 @@ struct ChangelogSettingsView: View {
                             .foregroundStyle(DashboardPalette.muted)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, 10)
@@ -868,14 +873,15 @@ struct ChangelogSettingsView: View {
                     .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
             )
 
-            Picker("", selection: $selectedFilter) {
+            Picker("Filter by version", selection: $selectedFilter) {
                 ForEach(filterOptions, id: \.self) { opt in
-                    Text(opt).tag(opt)
+                    Text(filterTitle(opt)).tag(opt)
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 220)
+            .frame(minWidth: 220)
             .labelsHidden()
+            .accessibilityLabel("Filter by version")
         }
     }
 

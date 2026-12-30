@@ -19,7 +19,8 @@ struct SectionHeader: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(configureHelp)
+                .accessibilityLabel(configureHelp)
+                .tooltip(configureHelp)
             }
             Spacer(minLength: 0)
         }

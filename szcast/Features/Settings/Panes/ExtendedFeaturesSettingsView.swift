@@ -201,6 +201,7 @@ struct ExtendedFeaturesSettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                         .tint(DashboardPalette.switchTint)
+                        .accessibilityLabel(title)
                 }
 
                 HStack {

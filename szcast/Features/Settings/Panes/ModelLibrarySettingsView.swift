@@ -516,9 +516,9 @@ struct ModelLibrarySettingsView: View {
                             .lineLimit(1)
 
                         if isActive {
-                            DashboardStatusBadge(text: "Active", style: .rausch)
+                            DashboardStatusBadge(text: String(localized: "Active"), style: .rausch)
                         } else if !hasKey {
-                            DashboardStatusBadge(text: "Needs Key", style: .amberSoft)
+                            DashboardStatusBadge(text: String(localized: "Needs Key"), style: .amberSoft)
                         }
                     }
 
@@ -571,9 +571,9 @@ struct ModelLibrarySettingsView: View {
                             .lineLimit(1)
 
                         if isSelected {
-                            DashboardStatusBadge(text: "Active", style: .rausch)
+                            DashboardStatusBadge(text: String(localized: "Active"), style: .rausch)
                         } else if isRecommended {
-                            DashboardStatusBadge(text: "Recommended", style: .rauschSoft)
+                            DashboardStatusBadge(text: String(localized: "Recommended"), style: .rauschSoft)
                         }
                     }
 
@@ -765,9 +765,9 @@ struct ModelLibrarySettingsView: View {
                             .truncationMode(.middle)
 
                         if isSelected {
-                            DashboardStatusBadge(text: "Active", style: .rausch)
+                            DashboardStatusBadge(text: String(localized: "Active"), style: .rausch)
                         } else if !isReady {
-                            DashboardStatusBadge(text: "Needs Key", style: .amberSoft)
+                            DashboardStatusBadge(text: String(localized: "Needs Key"), style: .amberSoft)
                         }
                     }
 
@@ -838,7 +838,7 @@ struct ModelLibrarySettingsView: View {
                                 .lineLimit(1)
 
                             if isSelected {
-                                DashboardStatusBadge(text: "Active", style: .rausch)
+                                DashboardStatusBadge(text: String(localized: "Active"), style: .rausch)
                             }
                         }
 
@@ -1187,7 +1187,7 @@ struct ModelLibrarySettingsView: View {
     private var textModelsTrailingSummary: String {
         let byokCount = filteredBYOKTextModels.count
         if filteredTextModels.isEmpty {
-            return byokCount == 1 ? "1 BYOK model" : "\(byokCount) BYOK models"
+            return String(localized: "\(byokCount) BYOK models")
         }
         if byokCount == 0 {
             return DictationTextModel.s1Mini.title
@@ -1196,7 +1196,7 @@ struct ModelLibrarySettingsView: View {
     }
 
     private var modelsBentoStatus: String {
-        let voiceScope = activeVoiceIsCloud ? "Cloud · BYOK" : "On-Device"
+        let voiceScope = activeVoiceIsCloud ? String(localized: "Cloud · BYOK") : String(localized: "On-Device")
         return "\(voiceScope) · \(activeCleanupSummary)"
     }
 
@@ -1295,7 +1295,7 @@ struct ModelLibrarySettingsView: View {
     private var byokBentoTitle: String {
         let count = readyBYOKCount
         if count == 0 { return String(localized: "Add API Key") }
-        return count == 1 ? String(localized: "1 Key Ready") : String(localized: "\(count) Keys Ready")
+        return String(localized: "\(count) Keys Ready")
     }
 
     @ViewBuilder

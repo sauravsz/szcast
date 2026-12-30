@@ -76,6 +76,29 @@ private struct TooltipModifier: ViewModifier {
     }
 }
 
+private struct AdaptiveHelpModifier: ViewModifier {
+    let text: String?
+    let alignment: HorizontalAlignment
+    let edge: VerticalEdge
+    @Environment(\.usesPaletteTooltips) private var usesPaletteTooltips
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if let text, !text.isEmpty {
+            if usesPaletteTooltips {
+                content.tooltip(text, alignment: alignment, edge: edge)
+            } else {
+                content.help(text)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var usesPaletteTooltips = false
+}
+
 extension View {
     /// Align it against a side edge, and hang it `.bottom` from a control at the window's top.
     func tooltip(
@@ -92,5 +115,11 @@ extension View {
         modifier(
             TooltipModifier(
                 label: keyCaps.isEmpty ? nil : .keyCaps(keyCaps), alignment: .center, edge: .top))
+    }
+
+    func adaptiveHelp(
+        _ text: String?, alignment: HorizontalAlignment = .center, edge: VerticalEdge = .top
+    ) -> some View {
+        modifier(AdaptiveHelpModifier(text: text, alignment: alignment, edge: edge))
     }
 }

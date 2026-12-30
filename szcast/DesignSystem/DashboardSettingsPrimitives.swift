@@ -216,6 +216,7 @@ struct DashboardFeatureSwitchCard: View {
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(DashboardPalette.switchTint)
+                            .accessibilityLabel("Show in launcher")
                     }
                     .settingsEnabled(isEnabled)
                 }

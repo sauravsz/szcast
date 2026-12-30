@@ -245,6 +245,7 @@ struct SettingsEditorHeader: View {
 
 struct SettingsEditorField<Content: View>: View {
     @Environment(\.settingsFontFamily) private var settingsFontFamily
+    @Namespace private var labelNamespace
     let title: LocalizedStringResource
     var labelFont: Font?
     @ViewBuilder var content: Content
@@ -272,10 +273,12 @@ struct SettingsEditorField<Content: View>: View {
                 .foregroundStyle(DashboardPalette.ink)
                 .frame(width: 122, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabeledPair(role: .label, id: "field", in: labelNamespace)
             content
                 .labelsHidden()
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityLabeledPair(role: .content, id: "field", in: labelNamespace)
         }
     }
 }

@@ -56,6 +56,6 @@ struct VaultFilterRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(name)
+        .adaptiveHelp(name)
     }
 }

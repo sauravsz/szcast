@@ -129,7 +129,7 @@ struct HeaderMenuButton: View {
             }
             .foregroundStyle(Theme.Colors.textSecondary)
         }
-        .help(help)
+        .tooltip(help, edge: .bottom)
         .accessibilityValue(isOpen ? String(localized: "Expanded") : String(localized: "Collapsed"))
     }
 }

@@ -26,7 +26,7 @@ final class VolumeHUDController {
         if presenter.isShowing {
             presenter.extend()
         } else {
-            let metrics = settings.interfaceSize.metrics
+            let metrics = settings.paletteMetrics
             presenter.show(
                 VolumeHUDView(state: state).environment(\.metrics, metrics),
                 size: CGSize(width: metrics.size.hudWidth, height: metrics.size.hudHeight))

@@ -424,6 +424,15 @@ final class AppSettings {
         }
     }
 
+    var paletteMetrics: InterfaceMetrics {
+        InterfaceMetrics(
+            scale: interfaceSize.scale,
+            rowTitleSize: launcherRowTitleFontSize,
+            rowSubtitleSize: launcherRowSubtitleFontSize,
+            fontFamily: launcherFontFamily
+        )
+    }
+
     /// Font size for search result titles in the launcher palette (default: 14pt).
     var launcherRowTitleFontSize: CGFloat {
         didSet { defaults.set(Double(launcherRowTitleFontSize), forKey: Key.launcherRowTitleFontSize.rawValue) }

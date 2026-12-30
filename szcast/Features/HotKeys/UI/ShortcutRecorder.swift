@@ -12,6 +12,7 @@ struct ShortcutRecorder: View {
     /// Observed so a modifier-only binding surfaces its warning when the grant changes.
     private var modifierTapMonitor: ModifierTapMonitor { hotKeys.modifierTapMonitor }
     @State private var hovered = false
+    @FocusState private var clearFocused: Bool
 
     private var isRecording: Bool { hotKeys.recordingAction == action }
 
@@ -38,6 +39,23 @@ struct ShortcutRecorder: View {
             .contentShape(shape)
             .onTapGesture { hotKeys.recordingAction = isRecording ? nil : action }
             .onHover { hovered = $0 }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(localized: "Record Hotkey"))
+            .accessibilityValue(recorderAccessibilityValue)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { hotKeys.recordingAction = isRecording ? nil : action }
+            .accessibilityActions {
+                if let binding = hotKeys.binding(for: action) {
+                    Button(String(localized: "Clear shortcut")) {
+                        hotKeys.setBinding(nil, for: action)
+                    }
+                    if binding.usesModifierTapMonitor, modifierTapMonitor.needsAccessibility {
+                        Button(String(localized: "Open “\(Permissions.appControlName)” settings")) {
+                            Permissions.openAccessibilitySettings()
+                        }
+                    }
+                }
+            }
             .anchorPreference(key: ShortcutRecorderAnchorKey.self, value: .bounds) {
                 isRecording ? $0 : nil
             }
@@ -53,6 +71,19 @@ struct ShortcutRecorder: View {
                     Button("Copy Deeplink", systemImage: "link") { deepLink.copy(url) }
                 }
             }
+    }
+
+    private var recorderAccessibilityValue: String {
+        if isRecording { return String(localized: "Waiting for a shortcut…") }
+        guard let binding = hotKeys.binding(for: action) else { return "" }
+        let chord = binding.keycaps.joined(separator: " ")
+        if binding.usesModifierTapMonitor, modifierTapMonitor.needsAccessibility {
+            return "\(chord) — \(String(localized: "Check “\(Permissions.appControlName)” for modifier-only shortcuts."))"
+        }
+        if hotKeys.failedRegistrations[action] != nil {
+            return String(localized: "Shortcut unavailable (\(binding.keycaps.joined()))")
+        }
+        return chord
     }
 
     @ViewBuilder
@@ -122,8 +153,10 @@ struct ShortcutRecorder: View {
                     .foregroundStyle(.tertiary)
             }
             .buttonStyle(.plain)
-            .opacity(hovered ? 1 : 0)
-            .allowsHitTesting(hovered)
+            .accessibilityLabel(String(localized: "Clear shortcut"))
+            .focused($clearFocused)
+            .opacity(hovered || clearFocused ? 1 : 0.001)
+            .allowsHitTesting(hovered || clearFocused)
         }
     }
 }

@@ -1607,12 +1607,14 @@ struct RootPaletteView: View {
         HStack(spacing: metrics.spacing.xs) {
             HStack(spacing: 0) {
                 appMenuButton
+                    .layoutPriority(1)
                 if let provider = core.autofillCoordinator.compactProvider {
                     Text(verbatim: provider.displayName)
                         .font(metrics.typography.bar)
                         .foregroundStyle(Theme.Colors.textSecondary)
                         .padding(.leading, metrics.spacing.sm)
                         .lineLimit(1)
+                        .truncationMode(.tail)
                 } else {
                     UpdatePill()
                 }
@@ -1625,7 +1627,6 @@ struct RootPaletteView: View {
                     primaryActionEnabled: primaryActionEnabled,
                     showActions: showActions
                 )
-                .fixedSize()
             }
         }
         .padding(.horizontal, metrics.spacing.md)
@@ -1648,14 +1649,18 @@ struct RootPaletteView: View {
                     Text(pillLabel)
                         .font(metrics.typography.bar)
                         .foregroundStyle(pillTint)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     if formPrimaryShortcut {
                         HStack(spacing: metrics.spacing.xxs) {
                             KeyCapChip(text: "⌘", style: .outline)
                             KeyCapChip(text: "↵", style: .outline)
                         }
+                        .fixedSize()
                         .accessibilityHidden(true)
                     } else {
                         KeyCapChip(text: "↵", style: .outline)
+                            .fixedSize()
                             .accessibilityHidden(true)
                     }
                 }
@@ -1667,10 +1672,13 @@ struct RootPaletteView: View {
                         Text("Actions")
                             .font(metrics.typography.bar)
                             .foregroundStyle(Theme.Colors.textSecondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                         HStack(spacing: metrics.spacing.xxs) {
                             KeyCapChip(text: "⌘", style: .outline)
                             KeyCapChip(text: "K", style: .outline)
                         }
+                        .fixedSize()
                         .accessibilityHidden(true)
                     }
                 }

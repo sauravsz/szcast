@@ -5,12 +5,7 @@ private struct InterfaceMetricsScope: ViewModifier {
     let settings: AppSettings
 
     func body(content: Content) -> some View {
-        let metrics = InterfaceMetrics(
-            scale: settings.interfaceSize.scale,
-            rowTitleSize: settings.launcherRowTitleFontSize,
-            rowSubtitleSize: settings.launcherRowSubtitleFontSize,
-            fontFamily: settings.launcherFontFamily
-        )
+        let metrics = settings.paletteMetrics
         content
             .environment(\.metrics, metrics)
             .environment(\.paletteThemePreset, settings.appThemePreset)
@@ -24,6 +19,7 @@ extension View {
     func paletteEnvironment(_ core: AppCore) -> some View {
         self
             .modifier(InterfaceMetricsScope(settings: core.settings))
+            .environment(\.usesPaletteTooltips, true)
             .environment(core)
             .environment(core.settings)
             .environment(core.palette)

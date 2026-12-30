@@ -42,6 +42,7 @@ struct MCPServerEditor: View {
     @State private var command: String
     @State private var argumentText: String
     @State private var environmentText: String
+    @State private var environmentRevealed: Bool
     @State private var isEnabled: Bool
     @State private var trust: MCPTrust
     @State private var probe: Probe = .idle
@@ -68,6 +69,7 @@ struct MCPServerEditor: View {
         _environmentText = State(
             initialValue: secrets.environment.sorted { $0.key < $1.key }
                 .map { "\($0.key)=\($0.value)" }.joined(separator: "\n"))
+        _environmentRevealed = State(initialValue: secrets.environment.isEmpty)
         switch server.transport {
         case .http(let url, let headerName):
             _kind = State(initialValue: .http)
@@ -156,13 +158,7 @@ struct MCPServerEditor: View {
                                 .settingsEditorTextField()
                             }
                             field("Environment") {
-                                TextField(
-                                    "Environment", text: $environmentText,
-                                    prompt: Text(verbatim: "GITHUB_TOKEN=…"), axis: .vertical
-                                )
-                                .textFieldStyle(.plain)
-                                .lineLimit(2...5)
-                                .settingsEditorTextArea(height: Theme.Size.editorTextHeight)
+                                environmentField
                             }
                         }
                     }
@@ -230,6 +226,59 @@ struct MCPServerEditor: View {
         .onChange(of: kind) { cancelOperation() }
         .onChange(of: clientID) { cancelOperation() }
         .onChange(of: clientSecret) { cancelOperation() }
+    }
+
+    private var environmentField: some View {
+        HStack(alignment: .top, spacing: Theme.Spacing.sm) {
+            if environmentRevealed || environmentText.isEmpty {
+                TextField(
+                    "Environment", text: $environmentText,
+                    prompt: Text(verbatim: "GITHUB_TOKEN=…"), axis: .vertical
+                )
+                .textFieldStyle(.plain)
+                .lineLimit(2...5)
+                .autocorrectionDisabled()
+                .writingToolsBehavior(.disabled)
+                .settingsEditorTextArea(height: Theme.Size.editorTextHeight)
+            } else {
+                ScrollView(.vertical) {
+                    Text(verbatim: maskedEnvironmentText)
+                        .font(.system(size: 13).monospaced())
+                        .foregroundStyle(DashboardPalette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .settingsEditorTextArea(height: Theme.Size.editorTextHeight)
+                .accessibilityLabel(String(localized: "Environment variables hidden"))
+            }
+            Button {
+                environmentRevealed.toggle()
+            } label: {
+                Image(systemName: environmentRevealed ? "eye.slash" : "eye")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 10)
+            .disabled(environmentText.isEmpty)
+            .adaptiveHelp(environmentRevealed ? String(localized: "Hide") : String(localized: "Show"))
+            .accessibilityLabel(
+                environmentRevealed
+                    ? String(localized: "Hide Environment")
+                    : String(localized: "Show Environment")
+            )
+        }
+        .privacySensitive()
+        .onChange(of: environmentText.isEmpty) { _, isEmpty in
+            if isEmpty, !environmentRevealed { environmentRevealed = true }
+        }
+    }
+
+    private var maskedEnvironmentText: String {
+        environmentText.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            if let separator = line.firstIndex(of: "=") {
+                return "\(line[...separator])••••••••"
+            }
+            return line.trimmingCharacters(in: .whitespaces).isEmpty ? "" : "••••••••"
+        }.joined(separator: "\n")
     }
 
     private var connectionFooter: LocalizedStringResource {

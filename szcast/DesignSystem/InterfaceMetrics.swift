@@ -207,6 +207,7 @@ struct InterfaceMetrics: Equatable, Sendable {
         var panelTitle: Font { resolveFont(size: rowTitleSize, weight: .bold) }
         var calcResult: Font { font(Theme.Typography.calcResult, .title1) }
         var keyCap: Font { font(Theme.Typography.keyCap, .caption1) }
+        var metaLabel: Font { font(Theme.Typography.metaLabel, .caption1) }
         var compactKeyCap: Font { font(Theme.Typography.compactKeyCap, .caption2) }
         var heroKeyCap: Font { font(Theme.Typography.heroKeyCap, .body) }
         var code: Font {

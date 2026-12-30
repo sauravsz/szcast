@@ -158,6 +158,7 @@ struct OnboardingView: View {
                 ) {
                     Toggle("", isOn: $settings.launchAtLogin)
                         .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        .accessibilityLabel(String(localized: "Launch at login"))
                 }
             }
             caption(String(localized: "You can change these anytime in Settings."))

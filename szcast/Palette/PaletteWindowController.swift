@@ -1136,7 +1136,7 @@ final class PaletteWindowController: NSObject, NSWindowDelegate {
         return false
     }
 
-    private var metrics: InterfaceMetrics { core.settings.interfaceSize.metrics }
+    private var metrics: InterfaceMetrics { core.settings.paletteMetrics }
 }
 
 extension NSScreen {

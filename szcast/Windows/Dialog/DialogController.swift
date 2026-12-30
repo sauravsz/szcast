@@ -333,7 +333,7 @@ final class DialogController: NSObject, NSWindowDelegate {
                     metrics.size.dialogCompactWidth
                 case .snippetArguments, .clipboardText: metrics.size.dialogWidth
                 case .aliasInput, .hotKeyRecord, .emojiKeywords, .snippetFolderConfig:
-                    max(metrics.size.dialogCompactWidth, 340)
+                    max(metrics.size.dialogCompactWidth, metrics.scaled(340))
                 }
             let content = hostingView(
                 DialogView(
@@ -393,13 +393,14 @@ final class DialogController: NSObject, NSWindowDelegate {
         continuation.resume(returning: index)
     }
 
-    private var metrics: InterfaceMetrics { settings.interfaceSize.metrics }
+    private var metrics: InterfaceMetrics { settings.paletteMetrics }
 
     private func hostingView(_ view: some View, width: CGFloat, minHeight: CGFloat) -> NSView {
         let hosting = NSHostingView(
             rootView: AnyView(
                 view
                     .environment(\.metrics, metrics)
+                    .environment(\.usesPaletteTooltips, true)
                     .modifier(DialogThemeScope(settings: settings))
                     .motionScope()))
         // Measure at the fixed width first: the message wraps, so height follows width.

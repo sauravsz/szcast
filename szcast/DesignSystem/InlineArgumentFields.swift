@@ -96,7 +96,7 @@ private struct ArgumentFieldChrome: ViewModifier {
                     .strokeBorder(stroke, lineWidth: 1)
             )
             .onHover { hovered = $0 }
-            .help(help)
+            .tooltip(help, edge: .bottom)
     }
 
     private var help: String {
