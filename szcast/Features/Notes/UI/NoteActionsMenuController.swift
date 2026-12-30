@@ -143,6 +143,7 @@ final class NoteActionsMenuWindowController: NSObject, NSWindowDelegate {
         .environment(\.paletteThemePreset, preset)
         .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
         .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+        .motionScope()
         let hosting = NSHostingView(rootView: root)
         let panel = NoteActionsMenuPanel(contentRect: NSRect(origin: .zero, size: CGSize(width: 316, height: 390)))
         panel.applyThemeAppearance(preset)

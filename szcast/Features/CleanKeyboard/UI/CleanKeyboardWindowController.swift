@@ -48,6 +48,7 @@ final class CleanKeyboardWindowController: NSWindowController, CleanKeyboardPres
         .environment(\.paletteThemePreset, preset)
         .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
         .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+        .motionScope()
         let hostingView = NSHostingView(rootView: rootView)
         panel.contentView = hostingView
         panel.center()

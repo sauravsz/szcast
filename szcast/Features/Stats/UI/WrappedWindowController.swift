@@ -22,6 +22,7 @@ final class WrappedWindowController: NSObject, NSWindowDelegate {
                 guard let self, let core else { return }
                 self.setDesktopWallpaper(report: report, style: style, core: core)
             })
+            .motionScope()
 
         if let window {
             window.appearance = NSAppearance(named: .darkAqua)

@@ -1731,6 +1731,7 @@ final class AppCore {
     /// Single shared display-options observer; additional accessibility reactions belong here.
     private func observeDisplayOptions() {
         let token = AccessibilitySurface.observeDisplayOptions { [weak self] in
+            Motion.refreshDisplayOptions()
             self?.applyMotion()
         }
         displayOptionsObserver = NotificationToken(token, center: NSWorkspace.shared.notificationCenter)

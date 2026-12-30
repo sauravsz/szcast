@@ -42,7 +42,6 @@ private struct SearchPill: ViewModifier {
             .padding(.horizontal, -Theme.Spacing.sm)
             .padding(.vertical, -Theme.Spacing.xxs)
             .id(target)
-            .animation(.easeInOut(duration: 0.3), value: isFlashing)
     }
 }
 
@@ -109,10 +108,10 @@ private struct SettingsScrollTarget: ViewModifier {
         ]
         await Task.yield()
         guard !Task.isCancelled, navigation.scrollRequest == request else { return }
-        withAnimation(.easeOut(duration: Theme.Duration.settingsReveal)) {
+        withAnimation(Motion.isEnabled ? .easeOut(duration: Theme.Duration.settingsReveal) : nil) {
             proxy.scrollTo(request.target, anchor: .center)
+            navigation.beginFlash(request.target)
         }
-        navigation.beginFlash(request.target)
         for delay in retryDelays {
             do {
                 try await Task.sleep(for: delay)
@@ -120,7 +119,7 @@ private struct SettingsScrollTarget: ViewModifier {
                 return
             }
             guard !Task.isCancelled, navigation.scrollRequest == request else { return }
-            withAnimation(.easeOut(duration: Theme.Duration.settingsReveal)) {
+            withAnimation(Motion.isEnabled ? .easeOut(duration: Theme.Duration.settingsReveal) : nil) {
                 proxy.scrollTo(request.target, anchor: .center)
             }
         }
@@ -130,7 +129,7 @@ private struct SettingsScrollTarget: ViewModifier {
         } catch {
             return
         }
-        withAnimation(.easeOut(duration: Theme.Duration.settingsFlashOut)) {
+        withAnimation(Motion.isEnabled ? .easeOut(duration: Theme.Duration.settingsFlashOut) : nil) {
             navigation.endFlash(request.target)
         }
         // Released last: it keys this task, so clearing it earlier would cancel the reveal itself.

@@ -152,6 +152,7 @@ final class NoteCompletionController {
         .environment(\.paletteThemePreset, preset)
         .environment(\.themeTokens, ThemeTokens.tokens(for: preset))
         .preferredColorScheme(ThemeAppearancePolicy.colorScheme(for: preset))
+        .motionScope()
         let hosting = NSHostingView(rootView: root)
         let panel = NotesPanel(
             content: hosting, size: CGSize(width: 248, height: 180),

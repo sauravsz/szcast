@@ -72,6 +72,7 @@ final class EyeBreakOverlayController {
             backdrop.autoresizingMask = [.width, .height]
             backdrop.isHidden = AccessibilitySurface.prefersOpaque
             let view = EyeBreakOverlay(rest: rest, snoozeAllowed: snoozeAllowed, finish: finish)
+                .motionScope()
             let hosting = NSHostingView(rootView: view)
             hosting.sizingOptions = []
             hosting.frame = container.bounds
