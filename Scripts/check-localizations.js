@@ -36,7 +36,8 @@ function specifiers(text, substitutions = {}) {
     const sub = substitutions[name];
     return sub ? `%${sub.argNum}$${sub.formatSpecifier}` : token;
   });
-  for (const m of text.replaceAll("%%", "").matchAll(SPECIFIER)) {
+  // Strip prose percentages ("100% computed") so the space flag isn't misread as printf `% c`.
+  for (const m of text.replaceAll("%%", "").replaceAll(/(?<=\d)%(?=\s)/g, "").matchAll(SPECIFIER)) {
     const index = m[1] ? Number(m[1]) - 1 : next++;
     const type = (m[2] ?? "") + m[3];
     types[index] = types[index] && types[index] !== type ? `${types[index]}/${type}` : type;

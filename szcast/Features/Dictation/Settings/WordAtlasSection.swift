@@ -609,7 +609,7 @@ private struct WordRepositoryFoldersCard: View {
                             .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                             .foregroundStyle(DashboardPalette.ink)
                         if directVaultHasObsidianMarker {
-                            DashboardStatusBadge(text: "Obsidian vault", style: .neutral)
+                            DashboardStatusBadge(text: String(localized: "Obsidian vault"), style: .neutral)
                         }
                     }
                     Text("Read-only. Skips .obsidian/, dotfiles, symlinks, credentials, and large or binary files.")
