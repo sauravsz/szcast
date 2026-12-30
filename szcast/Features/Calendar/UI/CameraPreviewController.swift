@@ -9,12 +9,17 @@ final class CameraPreviewController {
     private var continuation: CheckedContinuation<Bool, Never>?
     /// Held across the camera warm-up too, so a chord repeating into it cannot stack previews.
     private var presenting = false
+    private var presentationID: UInt64 = 0
 
     /// The camera settles first: a panel over a starting session shows a black stage.
     func present(meeting: MeetingEvent, now: Date) async -> Bool {
         guard !presenting else { return false }
         presenting = true
-        defer { presenting = false }
+        presentationID &+= 1
+        let id = presentationID
+        defer {
+            if self.presentationID == id { presenting = false }
+        }
         let feed = await session.start()
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
@@ -50,12 +55,18 @@ final class CameraPreviewController {
         self.continuation = nil
         let closing = panel
         panel = nil
+        let closingID = presentationID
         closing?.onAction = nil
+        presenting = false
         continuation.resume(returning: taken)
         // The camera goes with the panel, not before it: tearing it down mid-close blanks the feed.
-        closing?.orderOutAnimated { [weak self] in
+        guard let closing else {
+            if self.presentationID == closingID { session.stop() }
+            return
+        }
+        closing.orderOutAnimated { [weak self] in
             // Unless a preview raised inside the close already owns the camera.
-            guard let self, !presenting else { return }
+            guard let self, self.presentationID == closingID else { return }
             session.stop()
         }
     }

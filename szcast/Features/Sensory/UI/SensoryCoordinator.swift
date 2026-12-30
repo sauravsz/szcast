@@ -22,7 +22,7 @@ final class SensoryCoordinator {
     }
 
     func burstConfetti(screen: NSScreen? = nil) {
-        guard settings.confettiEnabled else { return }
+        guard settings.confettiEnabled, Motion.isEnabled else { return }
         ConfettiWindowController.shared.burst(screen: screen)
     }
 

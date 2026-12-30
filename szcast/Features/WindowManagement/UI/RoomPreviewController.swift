@@ -26,6 +26,8 @@ final class RoomPreviewModel {
 final class RoomPreviewController {
     private let model = RoomPreviewModel()
     private var panels: [RoomPreviewPanel] = []
+    private var closingPanels: [RoomPreviewPanel] = []
+    private var closingGeneration: UInt64 = 0
 
     private(set) var roomID: UUID?
     var isShowing: Bool { !panels.isEmpty }
@@ -40,7 +42,7 @@ final class RoomPreviewController {
             open(geometry: geometry)
             return
         }
-        let glide = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : Theme.RoomMotion.glide
+        let glide = Motion.isEnabled ? Theme.RoomMotion.glide : nil
         withAnimation(glide) { model.cards = cards }
     }
 
@@ -51,25 +53,38 @@ final class RoomPreviewController {
     /// `settling` is the hold after ↵: the windows move in under the preview, then it fades.
     func hide(settling: Bool = false) {
         roomID = nil
-        guard isShowing else { return }
-        let closing = panels
-        panels = []
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
-            closing.forEach { $0.orderOut(nil) }
+        discardClosingPanels()
+        guard isShowing else {
             model.cards = []
             return
         }
+        let closing = panels
+        panels = []
+        guard Motion.isEnabled else {
+            for panel in closing {
+                panel.cancelFade()
+                panel.orderOut(nil)
+            }
+            model.cards = []
+            return
+        }
+        closingPanels = closing
+        let gen = closingGeneration
+        var remaining = closing.count
         let duration = settling ? Theme.Duration.roomSettle : Theme.Duration.exit
         for panel in closing {
             panel.fadeOut(duration: duration) { [weak self] in
-                // A show that began during the fade owns the cards now.
-                guard let self, !self.isShowing else { return }
-                self.model.cards = []
+                guard let self, self.closingGeneration == gen else { return }
+                remaining -= 1
+                guard remaining == 0 else { return }
+                self.closingPanels = []
+                if !self.isShowing { self.model.cards = [] }
             }
         }
     }
 
     private func open(geometry: AXGeometry) {
+        discardClosingPanels()
         panels = NSScreen.screens.map { screen in
             let frame = geometry.flip(screen.frame)
             let host = NSHostingView(
@@ -83,14 +98,23 @@ final class RoomPreviewController {
             panel.setFrame(screen.frame, display: false)
             return panel
         }
-        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let animate = Motion.isEnabled
         for panel in panels {
-            if reduceMotion {
-                panel.orderFrontRegardless()
-            } else {
+            if animate {
                 panel.fadeIn(duration: Theme.Duration.roomCardEnter) { panel.orderFrontRegardless() }
+            } else {
+                panel.orderFrontRegardless()
             }
         }
+    }
+
+    private func discardClosingPanels() {
+        closingGeneration &+= 1
+        for panel in closingPanels {
+            panel.cancelFade()
+            panel.orderOut(nil)
+        }
+        closingPanels = []
     }
 }
 

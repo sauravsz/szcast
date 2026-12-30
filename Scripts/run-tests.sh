@@ -1246,6 +1246,12 @@ run dialog-panel-test      Szcast/Platform/Appearance.swift \
                            Szcast/DesignSystem/Interaction/Motion.swift \
                            Szcast/DesignSystem/Interaction/AnimatedPanel.swift \
                            Szcast/Windows/Dialog/DialogPanel.swift
+run motion-test            Szcast/Platform/Appearance.swift \
+                           Szcast/DesignSystem/PaletteThemePreset.swift \
+                           Szcast/DesignSystem/Theme.swift \
+                           Szcast/Platform/NotificationToken.swift \
+                           Szcast/DesignSystem/Interaction/Motion.swift \
+                           Szcast/DesignSystem/Interaction/PanelTransition.swift
 run -O index notes-editor-performance \
                            Szcast/Platform/Signposts.swift \
                            Szcast/Platform/Appearance.swift \

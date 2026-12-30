@@ -8,7 +8,6 @@ struct RoomPreviewView: View {
     let origin: CGPoint
     let size: CGSize
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var bounds: CGRect { CGRect(origin: origin, size: size) }
@@ -38,7 +37,7 @@ struct RoomPreviewView: View {
     }
 
     private var cardTransition: AnyTransition {
-        guard !reduceMotion else { return .identity }
+        guard Motion.isEnabled else { return .identity }
         return .asymmetric(
             insertion: .opacity.animation(.easeOut(duration: Theme.Duration.roomCardEnter)),
             removal: .opacity.animation(.easeIn(duration: Theme.Duration.roomCardExit)))

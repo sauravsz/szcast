@@ -6,6 +6,10 @@ import SwiftUI
 extension NSWindow {
     /// Fades the whole window, shadow included; `order` runs while still invisible.
     func fadeIn(duration: TimeInterval, order: () -> Void) {
+        let state = transitionState(for: self)
+        state.activeOrderOut?.cancel()
+        state.fadeGeneration &+= 1
+        let token = state.fadeGeneration
         alphaValue = 0
         order()
         NSAnimationContext.runAnimationGroup { context in
@@ -15,21 +19,38 @@ extension NSWindow {
         } completionHandler: { [weak self] in
             // AppKit runs the handler on the main thread; the parameter just isn't typed for it.
             MainActor.assumeIsolated {
+                guard let self,
+                    transitionStates.object(forKey: self)?.fadeGeneration == token
+                else { return }
                 // The shadow is cached from the frame it was first drawn at, scaled down.
-                self?.invalidateShadow()
+                self.invalidateShadow()
             }
         }
     }
 
-    /// Safe to interrupt — the handler checks opacity — and `done` runs once it is off screen.
+    /// Safe to interrupt — the handler checks generation and opacity — and `done` runs off screen.
     func fadeOut(duration: TimeInterval, done: (@MainActor () -> Void)? = nil) {
+        let state = transitionState(for: self)
+        state.activeOrderOut?.cancel()
+        state.fadeGeneration &+= 1
+        let token = state.fadeGeneration
+        let effectiveDuration = Motion.duration(duration)
+        guard effectiveDuration > 0 else {
+            alphaValue = 0
+            orderOut(nil)
+            done?()
+            return
+        }
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = Motion.duration(duration)
+            context.duration = effectiveDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animator().alphaValue = 0
         } completionHandler: { [weak self] in
             MainActor.assumeIsolated {
-                guard let self, self.alphaValue == 0 else { return }
+                guard let self,
+                    transitionStates.object(forKey: self)?.fadeGeneration == token,
+                    self.alphaValue == 0
+                else { return }
                 self.orderOut(nil)
                 done?()
             }
@@ -37,6 +58,9 @@ extension NSWindow {
     }
 
     func cancelFade() {
+        let state = transitionState(for: self)
+        state.activeOrderOut?.cancel()
+        state.fadeGeneration &+= 1
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0
             animator().alphaValue = 1
@@ -45,14 +69,38 @@ extension NSWindow {
 
     /// AppKit's close animation keeps drawing the window after `orderOut`; `done` runs once it ends.
     func orderOutAnimated(then done: @escaping @MainActor () -> Void) {
+        let state = transitionState(for: self)
+        state.activeOrderOut?.cancel()
+        state.fadeGeneration &+= 1
         let animates = animationBehavior != .none && occlusionState.contains(.visible)
         orderOut(nil)
         guard animates else {
             done()
             return
         }
-        OrderOutCompletion(done: done).arm(for: self)
+        let completion = OrderOutCompletion(state: state, done: done)
+        state.activeOrderOut = completion
+        completion.arm(for: self)
     }
+}
+
+@MainActor
+private final class WindowTransitionState {
+    var fadeGeneration: UInt64 = 0
+    var activeOrderOut: OrderOutCompletion?
+}
+
+@MainActor
+private let transitionStates = NSMapTable<NSWindow, WindowTransitionState>.weakToStrongObjects()
+
+@MainActor
+private func transitionState(for window: NSWindow) -> WindowTransitionState {
+    if let existing = transitionStates.object(forKey: window) {
+        return existing
+    }
+    let state = WindowTransitionState()
+    transitionStates.setObject(state, forKey: window)
+    return state
 }
 
 @MainActor
@@ -60,11 +108,13 @@ private final class OrderOutCompletion {
     /// Longer than any close animation AppKit runs, so a missed notification still finishes.
     private static let bound = Duration.seconds(1)
 
+    private weak var state: WindowTransitionState?
     private var done: (@MainActor () -> Void)?
     private var observer: NotificationToken?
     private var timeout: Task<Void, Never>?
 
-    init(done: @escaping @MainActor () -> Void) {
+    init(state: WindowTransitionState, done: @escaping @MainActor () -> Void) {
+        self.state = state
         self.done = done
     }
 
@@ -80,17 +130,31 @@ private final class OrderOutCompletion {
         observer = NotificationToken(token, center: .default)
         timeout = Task { [self] in
             try? await Task.sleep(for: Self.bound)
+            guard !Task.isCancelled else { return }
             finish()
         }
     }
 
+    func cancel() {
+        clear()
+    }
+
     private func finish() {
-        guard let done else { return }
-        self.done = nil
+        guard let done = clear() else { return }
+        done()
+    }
+
+    @discardableResult
+    private func clear() -> (@MainActor () -> Void)? {
+        let pending = done
+        done = nil
         observer = nil
         timeout?.cancel()
         timeout = nil
-        done()
+        if state?.activeOrderOut === self {
+            state?.activeOrderOut = nil
+        }
+        return pending
     }
 }
 
@@ -108,7 +172,11 @@ private struct PanelEntrance: ViewModifier {
         content
             .scaleEffect(appeared ? 1 : Self.entryScale)
             .onAppear {
-                withAnimation(.easeOut(duration: Theme.Duration.enter)) { appeared = true }
+                if Motion.isEnabled {
+                    withAnimation(.easeOut(duration: Theme.Duration.enter)) { appeared = true }
+                } else {
+                    appeared = true
+                }
             }
     }
 

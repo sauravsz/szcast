@@ -29,6 +29,7 @@ final class ConfettiWindowController {
     func burst(screen: NSScreen? = nil) {
         dismissTask?.cancel()
         close()
+        guard Motion.isEnabled else { return }
 
         guard let targetScreen = screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
         let frame = targetScreen.frame
@@ -59,14 +60,9 @@ final class ConfettiWindowController {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             guard !Task.isCancelled, let overlayWindow else { return }
 
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.35
-                overlayWindow.animator().alphaValue = 0.0
-            } completionHandler: { [weak self, weak overlayWindow] in
-                Task { @MainActor [weak self, weak overlayWindow] in
-                    guard let self, let overlayWindow, self.window === overlayWindow else { return }
-                    self.close()
-                }
+            overlayWindow.fadeOut(duration: 0.35) { [weak self, weak overlayWindow] in
+                guard let self, let overlayWindow, self.window === overlayWindow else { return }
+                self.close()
             }
         }
     }
