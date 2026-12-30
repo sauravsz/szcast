@@ -349,10 +349,12 @@ enum SystemsReaderYouTubeExtractor: Sendable {
             let clean = cleanWhitespace(decodeHTMLEntities(rawText))
             guard !clean.isEmpty else { continue }
 
-            if let offsetMs = numericDouble(entry["offset"]), offsetMs >= 0 {
-                cues.append(RawCue(startSec: max(0, Int((offsetMs / 1000.0).rounded())), text: clean))
-            } else if let startSec = numericDouble(entry["start"]), startSec >= 0 {
-                cues.append(RawCue(startSec: max(0, Int(startSec.rounded())), text: clean))
+            if let offsetMs = numericDouble(entry["offset"]) {
+                guard let sec = safeTimestampSeconds(offsetMs / 1000.0) else { continue }
+                cues.append(RawCue(startSec: sec, text: clean))
+            } else if let startSec = numericDouble(entry["start"]) {
+                guard let sec = safeTimestampSeconds(startSec) else { continue }
+                cues.append(RawCue(startSec: sec, text: clean))
             }
         }
         return groupCaptionCues(cues, chapters: chapters)
@@ -372,14 +374,14 @@ enum SystemsReaderYouTubeExtractor: Sendable {
             for ch in rawChapters.prefix(200) {
                 guard let titleRaw = ch["title"] as? String,
                       let startRaw = numericDouble(ch["start_time"]),
-                      startRaw >= 0 else {
+                      let startSec = safeTimestampSeconds(startRaw) else {
                     continue
                 }
                 let title = cleanWhitespace(titleRaw)
                 if !title.isEmpty {
                     let chapter = SystemsReaderYouTubeChapter(
                         title: String(title.prefix(140)),
-                        startSec: Int(startRaw.rounded())
+                        startSec: startSec
                     )
                     parsed.append(chapter)
                 }
@@ -474,8 +476,8 @@ enum SystemsReaderYouTubeExtractor: Sendable {
             }
             let joined = segs.compactMap { $0["utf8"] as? String }.joined()
             let clean = cleanWhitespace(decodeHTMLEntities(joined))
-            if !clean.isEmpty {
-                cues.append(RawCue(startSec: max(0, Int((startMs / 1000.0).rounded())), text: clean))
+            if !clean.isEmpty, let sec = safeTimestampSeconds(startMs / 1000.0) {
+                cues.append(RawCue(startSec: sec, text: clean))
             }
         }
         return cues
@@ -527,8 +529,8 @@ enum SystemsReaderYouTubeExtractor: Sendable {
                     collected = stripHTMLTags(inner)
                 }
                 let clean = cleanWhitespace(decodeHTMLEntities(collected))
-                if !clean.isEmpty {
-                    cues.append(RawCue(startSec: max(0, Int((startMs / 1000.0).rounded())), text: clean))
+                if !clean.isEmpty, let sec = safeTimestampSeconds(startMs / 1000.0) {
+                    cues.append(RawCue(startSec: sec, text: clean))
                 }
             }
         }
@@ -541,8 +543,8 @@ enum SystemsReaderYouTubeExtractor: Sendable {
                     continue
                 }
                 let clean = cleanWhitespace(decodeHTMLEntities(stripHTMLTags(String(raw[bodyRange]))))
-                if !clean.isEmpty {
-                    cues.append(RawCue(startSec: max(0, Int(startSec.rounded())), text: clean))
+                if !clean.isEmpty, let sec = safeTimestampSeconds(startSec) {
+                    cues.append(RawCue(startSec: sec, text: clean))
                 }
             }
         }
@@ -673,19 +675,26 @@ enum SystemsReaderYouTubeExtractor: Sendable {
         }
     }
 
+    private static let maxTimestampSeconds: Double = 86_400 * 365
+
+    private static func safeTimestampSeconds(_ raw: Double) -> Int? {
+        guard raw.isFinite, raw >= 0, raw <= maxTimestampSeconds else { return nil }
+        return Int(raw.rounded())
+    }
+
     private static func parseTTMLTimestampSeconds(_ token: String) -> Int? {
         if let colonParsed = parseTimestampSeconds(token) {
             return colonParsed
         }
         let clean = token.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if clean.hasSuffix("ms"), let ms = Double(clean.dropLast(2)) {
-            return max(0, Int((ms / 1000.0).rounded()))
+            return safeTimestampSeconds(ms / 1000.0)
         }
         if clean.hasSuffix("s"), let sec = Double(clean.dropLast()) {
-            return max(0, Int(sec.rounded()))
+            return safeTimestampSeconds(sec)
         }
         if let sec = Double(clean) {
-            return max(0, Int(sec.rounded()))
+            return safeTimestampSeconds(sec)
         }
         return nil
     }
@@ -696,10 +705,10 @@ enum SystemsReaderYouTubeExtractor: Sendable {
             .components(separatedBy: " ").first ?? ""
         let parts = clean.split(separator: ":").compactMap { Double($0) }
         if parts.count == 2 {
-            return max(0, Int((parts[0] * 60 + parts[1]).rounded()))
+            return safeTimestampSeconds(parts[0] * 60 + parts[1])
         }
         if parts.count == 3 {
-            return max(0, Int((parts[0] * 3600 + parts[1] * 60 + parts[2]).rounded()))
+            return safeTimestampSeconds(parts[0] * 3600 + parts[1] * 60 + parts[2])
         }
         return nil
     }

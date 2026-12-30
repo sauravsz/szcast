@@ -54,7 +54,9 @@ struct DialogView: View {
                 case .clipboardText(let state): ClipboardEditField(state: state)
                 case .emojiKeywords(let state): EmojiKeywordEditField(state: state)
                 case .snippetFolderConfig(let state): SnippetFolderConfigField(state: state)
-                case .aliasInput, .hotKeyRecord, nil: EmptyView()
+                case .aliasInput(let state): AliasDialogField(state: state)
+                case .hotKeyRecord(let state): HotKeyRecordDialogField(state: state)
+                case nil: EmptyView()
                 }
             }
             .padding(.horizontal, metrics.spacing.xs)
@@ -176,5 +178,136 @@ private struct DialogButton: View {
         case .destructive: .destructive
         case .cancel: .cancel
         }
+    }
+}
+
+private struct AliasDialogField: View {
+    @Environment(\.metrics) private var metrics
+    @Bindable var state: AliasInputState
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: metrics.spacing.sm) {
+            TextField(
+                "",
+                text: $state.text,
+                prompt: Text(state.placeholder).foregroundStyle(Theme.Colors.textTertiary)
+            )
+            .textFieldStyle(.plain)
+            .font(metrics.typography.rowTitle)
+            .foregroundStyle(Theme.Colors.textPrimary)
+            .focused($isFocused)
+            .lineLimit(1)
+            .accessibilityLabel("Alias for \(state.entryName)")
+            .onAppear { isFocused = true }
+
+            if !state.text.isEmpty {
+                Button {
+                    state.text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(metrics.typography.rowTrailing)
+                        .foregroundStyle(Theme.Colors.textTertiary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear alias")
+            }
+        }
+        .padding(.horizontal, metrics.spacing.md)
+        .frame(height: metrics.size.menuRowHeight)
+        .background(
+            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+                .fill(Theme.Colors.controlSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+                .strokeBorder(Theme.Colors.cardStroke, lineWidth: 1)
+        )
+    }
+}
+
+private struct HotKeyRecordDialogField: View {
+    @Environment(\.metrics) private var metrics
+    let state: HotKeyRecordState
+
+    private struct Readout {
+        let caps: [String]
+        let label: String
+        var prefix: String?
+        var tint: Color?
+    }
+
+    var body: some View {
+        let readout = currentReadout
+        VStack(spacing: metrics.spacing.sm) {
+            if !readout.caps.isEmpty {
+                HStack(spacing: metrics.spacing.xs) {
+                    ForEach(Array(readout.caps.enumerated()), id: \.offset) { _, cap in
+                        KeyCapChip(text: cap, scale: .hero, prefix: readout.prefix)
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(KeyCapChip.inlineText(readout.caps, separator: " "))
+            }
+            Text(readout.label)
+                .font(metrics.typography.rowTrailing)
+                .foregroundStyle(readout.tint ?? Theme.Colors.textSecondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, minHeight: metrics.size.menuRowHeight)
+        .padding(.horizontal, metrics.spacing.md)
+        .padding(.vertical, metrics.spacing.sm)
+        .background(
+            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+                .fill(Theme.Colors.controlSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+                .strokeBorder(Theme.Colors.cardStroke, lineWidth: 1)
+        )
+    }
+
+    private var currentReadout: Readout {
+        if let capture = state.capture {
+            if let conflict = capture.conflict {
+                return Readout(
+                    caps: conflict.binding.recorderKeycaps,
+                    label: conflict.owner,
+                    prefix: conflict.binding.recorderPrefix,
+                    tint: Theme.Colors.warning)
+            }
+            if let key = capture.awaitingSecondModifier {
+                let secondPress = capture.heldModifier == key
+                let binding = secondPress ? key.doubleBinding : key.singleBinding
+                return Readout(
+                    caps: binding.recorderKeycaps,
+                    label: secondPress
+                        ? String(localized: "Release to record")
+                        : String(localized: "Press again for a double press"),
+                    prefix: binding.recorderPrefix)
+            }
+            if let key = capture.heldModifier {
+                let binding = key.singleBinding
+                return Readout(
+                    caps: binding.recorderKeycaps,
+                    label: String(localized: "Release or complete the shortcut"),
+                    prefix: binding.recorderPrefix)
+            }
+            let flags = capture.heldGlobe
+                ? capture.heldModifiers.union(.function) : capture.heldModifiers
+            let held = KeyShortcut.collapsedModifierSymbols(
+                from: flags, hyperChord: KeyShortcut.displayedHyperChord())
+            if !held.isEmpty {
+                return Readout(caps: held, label: String(localized: "Press another key"))
+            }
+        }
+        if let binding = state.initialBinding {
+            return Readout(
+                caps: binding.recorderKeycaps,
+                label: String(localized: "Current shortcut — press new keys to replace"),
+                prefix: binding.recorderPrefix)
+        }
+        return Readout(caps: [], label: String(localized: "Waiting for a shortcut…"))
     }
 }

@@ -1434,13 +1434,15 @@ final class AppSettings {
             defaults.object(forKey: Key.statsNetworkMenuBar.rawValue) == nil
             || defaults.bool(forKey: Key.statsNetworkMenuBar.rawValue)
         if defaults.object(forKey: Key.statsMenuBarSpacing.rawValue) != nil {
-            statsMenuBarSpacing = min(max(defaults.double(forKey: Key.statsMenuBarSpacing.rawValue).rounded(), 0), 12)
+            statsMenuBarSpacing = StoredDefaults.clampedDouble(
+                forKey: Key.statsMenuBarSpacing.rawValue, in: defaults, range: 0...12, fallback: 4
+            ).rounded()
         } else {
             statsMenuBarSpacing = 4
         }
-        statsRefreshInterval =
-            defaults.double(forKey: Key.statsRefreshInterval.rawValue) > 0
-            ? defaults.double(forKey: Key.statsRefreshInterval.rawValue) : 1.0
+        statsRefreshInterval = StoredDefaults.clampedDouble(
+            forKey: Key.statsRefreshInterval.rawValue, in: defaults,
+            range: 0.25...60.0, fallback: 1.0, requirePositive: true)
 
         // Every feature switch defaults on, so absence has to outrank a stored `false`.
         // `defaults.object(forKey:) == nil` is how each one tells "never set" from "set to off".
@@ -1527,14 +1529,18 @@ final class AppSettings {
         interfaceSize =
             defaults.string(forKey: Key.interfaceSize.rawValue).flatMap(InterfaceSize.init)
             ?? .standard
-        let storedRowTitleSize = defaults.double(forKey: Key.launcherRowTitleFontSize.rawValue)
-        launcherRowTitleFontSize = storedRowTitleSize > 0 ? CGFloat(storedRowTitleSize) : 14.0
-        let storedRowSubtitleSize = defaults.double(forKey: Key.launcherRowSubtitleFontSize.rawValue)
-        launcherRowSubtitleFontSize = storedRowSubtitleSize > 0 ? CGFloat(storedRowSubtitleSize) : 12.0
-        let storedSettingsRowTitleSize = defaults.double(forKey: Key.settingsRowTitleFontSize.rawValue)
-        settingsRowTitleFontSize = storedSettingsRowTitleSize > 0 ? CGFloat(storedSettingsRowTitleSize) : 13.0
-        let storedSettingsRowSubtitleSize = defaults.double(forKey: Key.settingsRowSubtitleFontSize.rawValue)
-        settingsRowSubtitleFontSize = storedSettingsRowSubtitleSize > 0 ? CGFloat(storedSettingsRowSubtitleSize) : 11.0
+        launcherRowTitleFontSize = CGFloat(StoredDefaults.clampedDouble(
+            forKey: Key.launcherRowTitleFontSize.rawValue, in: defaults,
+            range: 8...32, fallback: 14.0, requirePositive: true))
+        launcherRowSubtitleFontSize = CGFloat(StoredDefaults.clampedDouble(
+            forKey: Key.launcherRowSubtitleFontSize.rawValue, in: defaults,
+            range: 8...28, fallback: 12.0, requirePositive: true))
+        settingsRowTitleFontSize = CGFloat(StoredDefaults.clampedDouble(
+            forKey: Key.settingsRowTitleFontSize.rawValue, in: defaults,
+            range: 8...32, fallback: 13.0, requirePositive: true))
+        settingsRowSubtitleFontSize = CGFloat(StoredDefaults.clampedDouble(
+            forKey: Key.settingsRowSubtitleFontSize.rawValue, in: defaults,
+            range: 8...28, fallback: 11.0, requirePositive: true))
         launcherFontFamily = defaults.string(forKey: Key.launcherFontFamily.rawValue)
         let storedSettingsFontFamily = defaults.string(forKey: Key.settingsFontFamily.rawValue)
         settingsFontFamily = storedSettingsFontFamily
@@ -1758,10 +1764,9 @@ final class AppSettings {
         dictationMeetingCapturesSystemAudio = defaults.object(forKey: Key.dictationMeetingCapturesSystemAudio.rawValue) == nil
             || defaults.bool(forKey: Key.dictationMeetingCapturesSystemAudio.rawValue)
         dictationMeetingStartMuted = defaults.bool(forKey: Key.dictationMeetingStartMuted.rawValue)
-        dictationAutoStopSilenceSeconds =
-            defaults.object(forKey: Key.dictationAutoStopSilenceSeconds.rawValue) == nil
-            ? 60.0
-            : defaults.double(forKey: Key.dictationAutoStopSilenceSeconds.rawValue)
+        dictationAutoStopSilenceSeconds = StoredDefaults.clampedDouble(
+            forKey: Key.dictationAutoStopSilenceSeconds.rawValue, in: defaults,
+            range: 0...3600, fallback: 60.0)
         calendarSuggestsMeetingRecording = defaults.bool(forKey: Key.calendarSuggestsMeetingRecording.rawValue)
         notetakerEnabled = defaults.object(forKey: Key.notetakerEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.notetakerEnabled.rawValue)
@@ -1780,33 +1785,27 @@ final class AppSettings {
 
         let isTweaksEnabled = defaults.bool(forKey: Key.displayTweaksEnabled.rawValue)
         displayTweaksEnabled = isTweaksEnabled
-        displayTweaksDisplayID = UInt32(defaults.integer(forKey: Key.displayTweaksDisplayID.rawValue))
+        displayTweaksDisplayID =
+            StoredDefaults.uint32(forKey: Key.displayTweaksDisplayID.rawValue, in: defaults) ?? 0
         let hasMigratedDisplayTweaks = defaults.bool(forKey: Key.displayTweaksV1Migrated.rawValue)
-        let rawRed =
-            defaults.object(forKey: Key.displayTweaksRed.rawValue) == nil
-            ? 50.0 : defaults.double(forKey: Key.displayTweaksRed.rawValue)
-        let rawGreen =
-            defaults.object(forKey: Key.displayTweaksGreen.rawValue) == nil
-            ? 50.0 : defaults.double(forKey: Key.displayTweaksGreen.rawValue)
-        let rawBlue =
-            defaults.object(forKey: Key.displayTweaksBlue.rawValue) == nil
-            ? 50.0 : defaults.double(forKey: Key.displayTweaksBlue.rawValue)
-        let rawBlacks = defaults.double(forKey: Key.displayTweaksBlacks.rawValue)
-        let rawShadows =
-            defaults.object(forKey: Key.displayTweaksShadows.rawValue) == nil
-            ? 50.0 : defaults.double(forKey: Key.displayTweaksShadows.rawValue)
-        let rawHighlights =
-            defaults.object(forKey: Key.displayTweaksHighlights.rawValue) == nil
-            ? 50.0 : defaults.double(forKey: Key.displayTweaksHighlights.rawValue)
-        let rawWhites =
-            defaults.object(forKey: Key.displayTweaksWhites.rawValue) == nil
-            ? 100.0 : defaults.double(forKey: Key.displayTweaksWhites.rawValue)
-        let rawContrast =
-            defaults.object(forKey: Key.displayTweaksContrast.rawValue) == nil
-            ? 50.0 : defaults.double(forKey: Key.displayTweaksContrast.rawValue)
-        let rawBrightness =
-            defaults.object(forKey: Key.displayTweaksBrightness.rawValue) == nil
-            ? 50.0 : defaults.double(forKey: Key.displayTweaksBrightness.rawValue)
+        let rawRed = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksRed.rawValue, in: defaults, range: -100...200, fallback: 50.0)
+        let rawGreen = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksGreen.rawValue, in: defaults, range: -100...200, fallback: 50.0)
+        let rawBlue = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksBlue.rawValue, in: defaults, range: -100...200, fallback: 50.0)
+        let rawBlacks = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksBlacks.rawValue, in: defaults, range: -100...200, fallback: 0.0)
+        let rawShadows = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksShadows.rawValue, in: defaults, range: -100...200, fallback: 50.0)
+        let rawHighlights = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksHighlights.rawValue, in: defaults, range: -100...200, fallback: 50.0)
+        let rawWhites = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksWhites.rawValue, in: defaults, range: -100...200, fallback: 100.0)
+        let rawContrast = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksContrast.rawValue, in: defaults, range: -100...200, fallback: 50.0)
+        let rawBrightness = StoredDefaults.clampedDouble(
+            forKey: Key.displayTweaksBrightness.rawValue, in: defaults, range: -100...200, fallback: 50.0)
         if hasMigratedDisplayTweaks {
             displayTweaksRed = rawRed
             displayTweaksGreen = rawGreen
@@ -1860,10 +1859,10 @@ final class AppSettings {
         notesRendersMarkdown =
             defaults.object(forKey: Key.notesRendersMarkdown.rawValue) == nil
             || defaults.bool(forKey: Key.notesRendersMarkdown.rawValue)
-        let storedNotesFontSize = defaults.double(forKey: Key.notesFontSize.rawValue)
-        notesFontSize = storedNotesFontSize > 0
-            ? min(max(CGFloat(storedNotesFontSize), 11), 28)
-            : 15.0
+        let storedNotesFontSize = StoredDefaults.clampedDouble(
+            forKey: Key.notesFontSize.rawValue, in: defaults,
+            range: 11...28, fallback: 15.0, requirePositive: true)
+        notesFontSize = CGFloat(storedNotesFontSize)
         notesShowsFormattingBar =
             defaults.object(forKey: Key.notesShowsFormattingBar.rawValue) == nil
             || defaults.bool(forKey: Key.notesShowsFormattingBar.rawValue)
@@ -1949,7 +1948,8 @@ final class AppSettings {
             defaults.object(forKey: Key.windowManagementShowInLauncher.rawValue) == nil
             || defaults.bool(forKey: Key.windowManagementShowInLauncher.rawValue)
         // Unset reads as 0, which is the intended default anyway — no gap.
-        windowGap = defaults.integer(forKey: Key.windowGap.rawValue)
+        windowGap = StoredDefaults.clampedInt(
+            forKey: Key.windowGap.rawValue, in: defaults, range: 0...64, fallback: 0)
         windowCycle =
             defaults.string(forKey: Key.windowCycle.rawValue).flatMap(WindowCycle.init) ?? .off
         windowWrapsDisplays =
@@ -1989,12 +1989,12 @@ final class AppSettings {
         confettiEnabled =
             defaults.object(forKey: Key.confettiEnabled.rawValue) == nil
             || defaults.bool(forKey: Key.confettiEnabled.rawValue)
-        let workDuration = defaults.integer(forKey: Key.focusTimerWorkDuration.rawValue)
-        focusTimerWorkDuration = workDuration > 0 ? workDuration : 25
-        let shortBreak = defaults.integer(forKey: Key.focusTimerShortBreak.rawValue)
-        focusTimerShortBreak = shortBreak > 0 ? shortBreak : 5
-        let longBreak = defaults.integer(forKey: Key.focusTimerLongBreak.rawValue)
-        focusTimerLongBreak = longBreak > 0 ? longBreak : 15
+        let workDuration = StoredDefaults.int(forKey: Key.focusTimerWorkDuration.rawValue, in: defaults) ?? 0
+        focusTimerWorkDuration = workDuration > 0 ? min(workDuration, 240) : 25
+        let shortBreak = StoredDefaults.int(forKey: Key.focusTimerShortBreak.rawValue, in: defaults) ?? 0
+        focusTimerShortBreak = shortBreak > 0 ? min(shortBreak, 120) : 5
+        let longBreak = StoredDefaults.int(forKey: Key.focusTimerLongBreak.rawValue, in: defaults) ?? 0
+        focusTimerLongBreak = longBreak > 0 ? min(longBreak, 180) : 15
         focusTimerShowsInMenuBar =
             defaults.object(forKey: Key.focusTimerShowsInMenuBar.rawValue) == nil
             || defaults.bool(forKey: Key.focusTimerShowsInMenuBar.rawValue)

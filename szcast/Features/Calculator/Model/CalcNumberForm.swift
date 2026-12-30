@@ -47,24 +47,25 @@ enum CalcNumberForm {
                 degrees = value.amount * unit.factor / degree.factor
             default: return nil
             }
-            let text = sexagesimal(degrees, marks: ("° ", "′ ", "″"))
+            guard let text = sexagesimal(degrees, marks: ("° ", "′ ", "″")) else { return nil }
             return .phrase(
                 query, .value(display: text, copyText: text),
                 target: String(localized: "Degrees, Minutes, Seconds"),
                 canChain: false)
         case .hoursMinutesSeconds:
-            guard case .unit(let unit) = value.kind, unit.category == .time, let hour = CalcUnits.byName["hr"]
+            guard case .unit(let unit) = value.kind, unit.category == .time, let hour = CalcUnits.byName["hr"],
+                let text = sexagesimal(value.amount * unit.factor / hour.factor, marks: ("h ", "m ", "s"))
             else { return nil }
-            let text = sexagesimal(value.amount * unit.factor / hour.factor, marks: ("h ", "m ", "s"))
             return .phrase(
                 query, .value(display: text, copyText: text),
                 target: String(localized: "Hours, Minutes, Seconds"),
                 canChain: false)
         case .lapTime:
-            guard case .unit(let unit) = value.kind, unit.category == .time, value.amount >= 0 else {
+            guard case .unit(let unit) = value.kind, unit.category == .time, value.amount >= 0,
+                let text = lapTime(value.amount * unit.factor)
+            else {
                 return nil
             }
-            let text = lapTime(value.amount * unit.factor)
             return .phrase(
                 query, .value(display: text, copyText: text), target: String(localized: "Lap Time"),
                 canChain: false)
@@ -90,9 +91,14 @@ enum CalcNumberForm {
         return "\(mantissa)e\(exponent)"
     }
 
-    private static func lapTime(_ seconds: Double) -> String {
+    private static func lapTime(_ seconds: Double) -> String? {
+        guard seconds.isFinite, seconds >= 0 else { return nil }
         let milliseconds = (seconds * 1000).rounded()
-        let whole = Int(milliseconds / 1000)
+        let wholeSeconds = milliseconds / 1000
+        guard wholeSeconds.isFinite, wholeSeconds >= 0, wholeSeconds <= Double(Int.max / 2) else {
+            return nil
+        }
+        let whole = Int(wholeSeconds)
         let fraction = milliseconds.truncatingRemainder(dividingBy: 1000)
         var text = String(format: "%02ld:%02ld:%02ld", whole / 3600, whole / 60 % 60, whole % 60)
         if fraction > 0 {
@@ -104,12 +110,17 @@ enum CalcNumberForm {
     }
 
     /// A whole unit, then sixtieths and their sixtieths, the last kept to two decimals.
-    private static func sexagesimal(_ value: Double, marks: (String, String, String)) -> String {
+    private static func sexagesimal(_ value: Double, marks: (String, String, String)) -> String? {
+        let magnitude = abs(value)
+        guard magnitude.isFinite, magnitude * 360_000 < 9e15 else { return nil }
         let sign = value < 0 ? "-" : ""
-        let hundredths = (abs(value) * 360_000).rounded()
+        let hundredths = (magnitude * 360_000).rounded()
         let whole = (hundredths / 360_000).rounded(.down)
         let minutes = ((hundredths - whole * 360_000) / 6_000).rounded(.down)
         let seconds = (hundredths - whole * 360_000 - minutes * 6_000) / 100
+        guard whole.isFinite, minutes.isFinite, minutes >= 0, minutes < 60, seconds.isFinite else {
+            return nil
+        }
         return "\(sign)\(CalcFormatter.display(whole))\(marks.0)\(Int(minutes))\(marks.1)"
             + "\(CalcFormatter.display(seconds))\(marks.2)"
     }

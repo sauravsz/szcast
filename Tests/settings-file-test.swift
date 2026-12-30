@@ -18,6 +18,7 @@ struct SettingsFileTest {
         try testSymlink()
         try testContentFolders()
         testPaths()
+        testStoredDefaultsGuards()
 
         print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
         exit(failures == 0 ? 0 : 1)
@@ -387,6 +388,36 @@ struct SettingsFileTest {
     }
 
     // MARK: - Helpers
+
+    private static func testStoredDefaultsGuards() {
+        let suiteName = "test.szcast.storeddefaults.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set(-1, forKey: "neg")
+        defaults.set(Int64(UInt32.max) + 1, forKey: "hugeU32")
+        defaults.set(42, forKey: "validU32")
+        defaults.set(Double.nan, forKey: "nan")
+        defaults.set(Double.infinity, forKey: "inf")
+        defaults.set(1e-9, forKey: "tiny")
+        defaults.set(0.0, forKey: "zero")
+        defaults.set(Int.max, forKey: "intMax")
+        defaults.set(true, forKey: "bool")
+        defaults.set("12.5", forKey: "strNum")
+
+        check("uint32 rejects negative", StoredDefaults.uint32(forKey: "neg", in: defaults) == nil)
+        check("uint32 rejects overflow", StoredDefaults.uint32(forKey: "hugeU32", in: defaults) == nil)
+        check("uint32 accepts valid", StoredDefaults.uint32(forKey: "validU32", in: defaults) == 42)
+        check("uint32 rejects bool", StoredDefaults.uint32(forKey: "bool", in: defaults) == nil)
+        check("clampedDouble rejects NaN", StoredDefaults.clampedDouble(forKey: "nan", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0)
+        check("clampedDouble rejects Inf", StoredDefaults.clampedDouble(forKey: "inf", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0)
+        check("clampedDouble rejects bool", StoredDefaults.clampedDouble(forKey: "bool", in: defaults, range: 0.25...60, fallback: 1.0) == 1.0)
+        check("clampedDouble clamps tiny", StoredDefaults.clampedDouble(forKey: "tiny", in: defaults, range: 0.25...60, fallback: 1.0, requirePositive: true) == 0.25)
+        check("clampedDouble zero falls back when requirePositive", StoredDefaults.clampedDouble(forKey: "zero", in: defaults, range: 0.25...60, fallback: 1.0, requirePositive: true) == 1.0)
+        check("clampedDouble parses string", StoredDefaults.clampedDouble(forKey: "strNum", in: defaults, range: 0.25...60, fallback: 1.0) == 12.5)
+        check("clampedInt clamps Int.max", StoredDefaults.clampedInt(forKey: "intMax", in: defaults, range: 0...64, fallback: 0) == 64)
+        check("clampedInt clamps negative", StoredDefaults.clampedInt(forKey: "neg", in: defaults, range: 0...64, fallback: 0) == 0)
+    }
 
     private static func scratchFolder() -> URL {
         FileManager.default.temporaryDirectory.appending(

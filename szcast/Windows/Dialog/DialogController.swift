@@ -9,6 +9,8 @@ final class DialogController: NSObject, NSWindowDelegate {
     private var panel: DialogPanel?
     private var accessory: DialogAccessory?
     private var continuation: CheckedContinuation<Int, Never>?
+    private var recordingToken: UUID?
+    private var recordingCleanup: (() -> Void)?
 
     init(settings: AppSettings, onPresentationChanged: @escaping (Bool) -> Void) {
         self.settings = settings
@@ -246,8 +248,14 @@ final class DialogController: NSObject, NSWindowDelegate {
     }
 
     func recordHotKey(entry: AppEntry, action: HotKeyAction, hotKeys: HotKeyManager) async {
+        guard continuation == nil else { return }
         let initialBinding = hotKeys.binding(for: action)
-        let state = HotKeyRecordState(entry: entry, action: action, initialBinding: initialBinding)
+        let state = HotKeyRecordState(
+            entry: entry,
+            action: action,
+            initialBinding: initialBinding,
+            capture: hotKeys.capture
+        )
         var actions: [DialogAction] = []
         if initialBinding != nil {
             actions.append(DialogAction(title: String(localized: "Clear Hotkey"), role: .destructive))
@@ -265,8 +273,29 @@ final class DialogController: NSObject, NSWindowDelegate {
             accessory: .hotKeyRecord(state)
         )
 
-        hotKeys.recordingAction = action
-        let chosen = await present(request)
+        let token = UUID()
+        recordingToken = token
+        let chosen = await present(request) { [weak self] presentedPanel in
+            guard let self, self.recordingToken == token else { return }
+            hotKeys.recordingAction = action
+            if let contentView = presentedPanel.contentView {
+                hotKeys.capture.setActiveRecorderView(contentView)
+                self.recordingCleanup = {
+                    hotKeys.capture.clearActiveRecorderView(contentView)
+                    if hotKeys.recordingAction == action {
+                        hotKeys.recordingAction = nil
+                    }
+                }
+            } else {
+                self.recordingCleanup = {
+                    if hotKeys.recordingAction == action {
+                        hotKeys.recordingAction = nil
+                    }
+                }
+            }
+            self.observeRecordingEnd(
+                action: action, hotKeys: hotKeys, cancelIndex: request.cancelIndex, token: token)
+        }
         if initialBinding != nil && chosen == 0 {
             hotKeys.setBinding(nil, for: action)
         }
@@ -275,7 +304,27 @@ final class DialogController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func present(_ request: DialogRequest) async -> Int {
+    private func observeRecordingEnd(
+        action: HotKeyAction, hotKeys: HotKeyManager, cancelIndex: Int, token: UUID
+    ) {
+        withObservationTracking {
+            _ = hotKeys.recordingAction
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.recordingToken == token, self.continuation != nil else { return }
+                if hotKeys.recordingAction == action {
+                    self.observeRecordingEnd(
+                        action: action, hotKeys: hotKeys, cancelIndex: cancelIndex, token: token)
+                } else {
+                    self.finish(cancelIndex)
+                }
+            }
+        }
+    }
+
+    private func present(
+        _ request: DialogRequest, onPresented: ((DialogPanel) -> Void)? = nil
+    ) async -> Int {
         guard continuation == nil else { return request.cancelIndex }
         return await withCheckedContinuation { continuation in
             self.continuation = continuation
@@ -323,18 +372,23 @@ final class DialogController: NSObject, NSWindowDelegate {
             // Non-activating like the palette: key focus without pulling the user out.
             panel.makeKeyAndOrderFront(nil)
             panel.orderFrontRegardless()
+            onPresented?(panel)
         }
     }
 
     private func finish(_ index: Int) {
         guard let continuation else { return }
         self.continuation = nil
+        recordingToken = nil
+        let cleanup = recordingCleanup
+        recordingCleanup = nil
         onPresentationChanged(false)
         let closing = panel
         panel = nil
         accessory = nil
         closing?.delegate = nil
         closing?.onKey = nil
+        cleanup?()
         continuation.resume(returning: index)
         closing?.orderOut(nil)
     }

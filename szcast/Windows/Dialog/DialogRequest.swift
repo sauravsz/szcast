@@ -83,11 +83,18 @@ final class HotKeyRecordState {
     let entry: AppEntry
     let action: HotKeyAction
     let initialBinding: HotKeyBinding?
+    let capture: ShortcutCaptureSession?
 
-    init(entry: AppEntry, action: HotKeyAction, initialBinding: HotKeyBinding?) {
+    init(
+        entry: AppEntry,
+        action: HotKeyAction,
+        initialBinding: HotKeyBinding?,
+        capture: ShortcutCaptureSession? = nil
+    ) {
         self.entry = entry
         self.action = action
         self.initialBinding = initialBinding
+        self.capture = capture
     }
 }
 

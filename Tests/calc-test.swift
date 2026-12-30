@@ -1961,9 +1961,22 @@ struct CalcTests {
         chainTests()
         phraseTests()
         wordingTests()
+        nonFiniteGuardTests()
 
         print("\n\(passes) passed, \(failures) failed")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    static func nonFiniteGuardTests() {
+        expectNil("5:00 min/km for 1e19 km")
+        expectNil("5:00 min/km for inf km")
+        expectNil("inf:00 min/km for 1 km")
+        expectNil("1e308 km at 5:00 min/km")
+        expectNil("1e20 s to lap time")
+        expectNil("1e303 to dms")
+        expectNil("1e303 hr to hms")
+        expectDisplay("5:00 min/km for 10 km", "50 min")
+        expectDisplay("3661 s to lap time", "01:01:01")
     }
 
     // MARK: - Fractions, spoken forms and natural-language phrases

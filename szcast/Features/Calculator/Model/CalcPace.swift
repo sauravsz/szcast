@@ -71,9 +71,9 @@ enum CalcPace {
                 let leftStr = String(query[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
                 let rightStr = String(query[range.upperBound...]).trimmingCharacters(in: .whitespaces)
 
-                if let pace = parsePace(leftStr), let dist = parseDistance(rightStr) {
-                    let durationSeconds = pace.secondsPerMeter * dist.meters
-                    let timeText = formatDuration(seconds: durationSeconds)
+                if let pace = parsePace(leftStr), let dist = parseDistance(rightStr),
+                    let timeText = formatDuration(seconds: pace.secondsPerMeter * dist.meters)
+                {
                     return CalcResult(
                         expression: query,
                         sourceBadge: String(localized: "Pace"),
@@ -82,9 +82,9 @@ enum CalcPace {
                         canChain: true
                     )
                 }
-                if let dist = parseDistance(leftStr), let pace = parsePace(rightStr) {
-                    let durationSeconds = pace.secondsPerMeter * dist.meters
-                    let timeText = formatDuration(seconds: durationSeconds)
+                if let dist = parseDistance(leftStr), let pace = parsePace(rightStr),
+                    let timeText = formatDuration(seconds: pace.secondsPerMeter * dist.meters)
+                {
                     return CalcResult(
                         expression: query,
                         sourceBadge: String(localized: "Distance"),
@@ -162,10 +162,10 @@ enum CalcPace {
         str = str.trimmingCharacters(in: .whitespaces)
 
         // Parse time: "5:00", "13:24", "5.5", "5"
-        guard let totalMinutes = parseMinutes(str) else { return nil }
-        guard totalMinutes > 0 else { return nil }
+        guard let totalMinutes = parseMinutes(str), totalMinutes.isFinite, totalMinutes > 0 else { return nil }
 
         let totalSeconds = totalMinutes * 60.0
+        guard totalSeconds.isFinite else { return nil }
         let meters: Double = unit == .perKm ? 1000.0 : 1609.344
         return ParsedPace(secondsPerMeter: totalSeconds / meters)
     }
@@ -184,7 +184,7 @@ enum CalcPace {
 
         for (unitStr, factor) in speedUnits where str.hasSuffix(unitStr) {
             let numStr = String(str.dropLast(unitStr.count)).trimmingCharacters(in: .whitespaces)
-            if let val = Double(numStr), val > 0 {
+            if let val = Double(numStr), val.isFinite, val > 0 {
                 return ParsedSpeed(metersPerSecond: val * factor)
             }
         }
@@ -235,7 +235,7 @@ enum CalcPace {
 
         for (unitStr, factor) in units where lower.hasSuffix(unitStr) {
             let numStr = String(lower.dropLast(unitStr.count)).trimmingCharacters(in: .whitespaces)
-            if let val = Double(numStr), val > 0 {
+            if let val = Double(numStr), val.isFinite, val > 0 {
                 return ParsedDistance(meters: val * factor)
             }
         }
@@ -255,14 +255,16 @@ enum CalcPace {
         return nil
     }
 
-    private static func formatPace(seconds: Double) -> String {
+    private static func formatPace(seconds: Double) -> String? {
+        guard seconds.isFinite, seconds >= 0, seconds <= Double(Int.max / 2) else { return nil }
         let totalSec = Int(seconds.rounded())
         let m = totalSec / 60
         let s = totalSec % 60
         return String(format: "%d:%02d", m, s)
     }
 
-    private static func formatDuration(seconds: Double) -> String {
+    private static func formatDuration(seconds: Double) -> String? {
+        guard seconds.isFinite, seconds >= 0, seconds <= Double(Int.max / 2) else { return nil }
         let totalSec = Int(seconds.rounded())
         let hrs = totalSec / 3600
         let mins = (totalSec % 3600) / 60
