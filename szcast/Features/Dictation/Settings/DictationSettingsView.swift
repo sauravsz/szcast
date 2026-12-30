@@ -349,10 +349,10 @@ struct DictationSettingsView: View {
             DashboardDivider()
 
             DashboardLabeledRow {
-                SettingsRowTitle(.dictationCommands, "Add Selected Word to Dictionary")
+                SettingsRowTitle(.dictationCommands, "Add to Dictionary")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)
-                Text("Copies the selected word (default Hyper + Q) without overwriting the clipboard.")
+                Text("Copies the selected word (default Hyper + X) without overwriting the clipboard.")
                     .dashboardFont(size: settings.settingsRowSubtitleFontSize)
                     .foregroundStyle(DashboardPalette.muted)
             } control: {

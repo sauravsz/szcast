@@ -47,10 +47,11 @@ struct HotKeyDispatchTest {
 
     static func dictationAddWordDefaults() {
         let action = HotKeyAction.dictationAddWord
-        let expected = DefaultHotKeys.combo(kVK_ANSI_Q)
+        let expected = DefaultHotKeys.combo(kVK_ANSI_X)
+        let oldDefault = DefaultHotKeys.combo(kVK_ANSI_Q)
         let defaultsList = DefaultHotKeys.bindings
         check(
-            "DefaultHotKeys includes dictationAddWord as Hyper + Q",
+            "DefaultHotKeys includes dictationAddWord as Hyper + X",
             defaultsList.contains { $0.0 == action && $0.1 == expected })
         var hasDefaultConflict = false
         for i in 0..<defaultsList.count {
@@ -64,7 +65,7 @@ struct HotKeyDispatchTest {
         }
         check("DefaultHotKeys has unique actions and non-conflicting bindings", !hasDefaultConflict)
 
-        // Already-seeded store gets Hyper + Q once, and clearing it stays cleared.
+        // Already-seeded store gets Hyper + X once, and clearing it stays cleared.
         let seededDomain = "szcast.dictation-add-word.seeded.\(UUID())"
         let seededDefaults = UserDefaults(suiteName: seededDomain)!
         defer { seededDefaults.removePersistentDomain(forName: seededDomain) }
@@ -72,13 +73,31 @@ struct HotKeyDispatchTest {
         let seededManager = HotKeyManager(defaults: seededDefaults)
         seededManager.seedDefaultsIfNeeded()
         check(
-            "already-seeded store receives Hyper + Q",
+            "already-seeded store receives Hyper + X",
             seededManager.binding(for: action) == expected)
         seededManager.setBinding(nil, for: action)
         seededManager.seedDefaultsIfNeeded()
         check(
             "clearing dictationAddWord persists across reseeds",
             seededManager.binding(for: action) == nil)
+
+        // Prior default Hyper + Q migrates once to Hyper + X without overwriting custom bindings.
+        let migrateDomain = "szcast.dictation-add-word.migrate.\(UUID())"
+        let migrateDefaults = UserDefaults(suiteName: migrateDomain)!
+        defer { migrateDefaults.removePersistentDomain(forName: migrateDomain) }
+        migrateDefaults.set(true, forKey: "szcastHotKeyDefaultsSeeded")
+        migrateDefaults.set(true, forKey: "szcastDictationAddWordHotKeySeeded")
+        let migrateManager = HotKeyManager(defaults: migrateDefaults)
+        migrateManager.setBinding(oldDefault, for: action)
+        migrateManager.seedDefaultsIfNeeded()
+        check(
+            "prior default Hyper + Q migrates to Hyper + X",
+            migrateManager.binding(for: action) == expected)
+        migrateManager.setBinding(oldDefault, for: action)
+        migrateManager.seedDefaultsIfNeeded()
+        check(
+            "migration from Hyper + Q runs only once",
+            migrateManager.binding(for: action) == oldDefault)
 
         // Already-seeded store with an existing binding keeps it untouched.
         let customDomain = "szcast.dictation-add-word.custom.\(UUID())"
@@ -94,7 +113,7 @@ struct HotKeyDispatchTest {
             "existing dictationAddWord binding is preserved",
             customManager.binding(for: action) == customBinding)
 
-        // Already-seeded store with Hyper + Q occupied skips seeding without clobbering.
+        // Already-seeded store with Hyper + X occupied skips seeding without clobbering.
         let conflictDomain = "szcast.dictation-add-word.conflict.\(UUID())"
         let conflictDefaults = UserDefaults(suiteName: conflictDomain)!
         defer { conflictDefaults.removePersistentDomain(forName: conflictDomain) }
@@ -103,7 +122,7 @@ struct HotKeyDispatchTest {
         conflictManager.setBinding(expected, for: .togglePalette)
         conflictManager.seedDefaultsIfNeeded()
         check(
-            "conflicting Hyper + Q skips seeding dictationAddWord",
+            "conflicting Hyper + X skips seeding dictationAddWord",
             conflictManager.binding(for: action) == nil
                 && conflictManager.binding(for: .togglePalette) == expected)
 

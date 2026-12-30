@@ -470,8 +470,8 @@ enum SettingsSearchCatalog {
         .init(.dictationDictation, "Enable Dictation"),
         .init(.dictationCommands, "Recording mode"),
         .init(.dictationCommands, "Shortcut"),
-        .init(.dictationCommands, "Add Selected Word to Dictionary", keywords: [
-            "dictionary", "word", "vocabulary", "hotkey", "shortcut"
+        .init(.dictationCommands, "Add to Dictionary", keywords: [
+            "dictionary", "word", "vocabulary", "hotkey", "shortcut", "add"
         ]),
         .init(.dictationCommands, "Play sounds", keywords: ["sound", "chime", "beep", "audio", "feedback"]),
         .init(.dictationOutput, "Input device", keywords: ["microphone", "audio", "input"]),

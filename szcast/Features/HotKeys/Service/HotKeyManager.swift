@@ -283,18 +283,28 @@ final class HotKeyManager {
     }
 
     private func seedDictationAddWordHotKeyIfNeeded() {
-        guard !defaults.bool(forKey: Self.seededDictationAddWordKey) else { return }
         let action = HotKeyAction.dictationAddWord
-        let binding = DefaultHotKeys.bindings.first { $0.0 == action }?.1
-        if bindings[action] == nil, let binding, conflictOwner(of: binding, excluding: action) == nil {
-            setBinding(binding, for: action)
+        let target = DefaultHotKeys.bindings.first { $0.0 == action }?.1
+        if !defaults.bool(forKey: Self.seededDictationAddWordKey) {
+            if bindings[action] == nil, let target, conflictOwner(of: target, excluding: action) == nil {
+                setBinding(target, for: action)
+            }
+            defaults.set(true, forKey: Self.seededDictationAddWordKey)
+            defaults.set(true, forKey: Self.seededDictationAddWordHyperXKey)
+            return
         }
-        defaults.set(true, forKey: Self.seededDictationAddWordKey)
+        guard !defaults.bool(forKey: Self.seededDictationAddWordHyperXKey) else { return }
+        if bindings[action] == DefaultHotKeys.combo(kVK_ANSI_Q),
+           let target, conflictOwner(of: target, excluding: action) == nil {
+            setBinding(target, for: action)
+        }
+        defaults.set(true, forKey: Self.seededDictationAddWordHyperXKey)
     }
 
     private static let seededDefaultsKey = "szcastHotKeyDefaultsSeeded"
     private static let seededSwitchModelKey = "szcastSwitchModelHotKeySeeded"
     private static let seededDictationAddWordKey = "szcastDictationAddWordHotKeySeeded"
+    private static let seededDictationAddWordHyperXKey = "szcastDictationAddWordHyperXSeeded"
 
     private func storedBinding(for action: HotKeyAction) -> HotKeyBinding? {
         guard
@@ -521,7 +531,7 @@ final class HotKeyManager {
         case .dictationSecondary:
             return String(localized: "Dictation (Raw Mode)")
         case .dictationAddWord:
-            return String(localized: "Add Selected Word to Dictionary")
+            return String(localized: "Add to Dictionary")
         case .dictationPasteLast:
             return String(localized: "Paste Last Dictation")
         case .dictationCopyLast:
