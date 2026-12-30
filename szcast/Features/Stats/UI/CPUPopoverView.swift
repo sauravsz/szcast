@@ -65,9 +65,9 @@ struct CPUPopoverView: View {
             StatsSectionDivider(title: "Top processes")
 
             HStack {
-                Text(verbatim: "Process")
+                Text("Process")
                 Spacer()
-                Text(verbatim: "Usage")
+                Text("Usage")
             }
             .font(.system(size: 11, weight: .regular))
             .foregroundStyle(Theme.Colors.textTertiary)

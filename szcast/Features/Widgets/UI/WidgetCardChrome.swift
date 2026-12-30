@@ -147,7 +147,7 @@ struct WidgetCardChrome<Content: View>: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: metrics.scaled(10)))
                     .foregroundStyle(DashboardPalette.errorText)
-                    .help(errorMessage)
+                    .tooltip(errorMessage, alignment: .trailing, edge: .bottom)
             }
             if showPageControls && pageCount > 1, let onSelectPage {
                 WidgetPageControls(
@@ -158,6 +158,12 @@ struct WidgetCardChrome<Content: View>: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
+            onHeaderTap?()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(onHeaderTap != nil ? .isButton : [])
+        .accessibilityAction {
             onHeaderTap?()
         }
     }
@@ -227,7 +233,7 @@ struct WidgetPlaceholder: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(status.helpText)
+        .tooltip(status.helpText)
     }
 }
 
@@ -239,7 +245,7 @@ struct WidgetPageControls: View {
     let onSelectPage: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: metrics.scaled(3)) {
+        HStack(spacing: 0) {
             Button {
                 let prev = currentPage > 0 ? currentPage - 1 : pageCount - 1
                 onSelectPage(prev)
@@ -247,9 +253,12 @@ struct WidgetPageControls: View {
                 Image(systemName: "chevron.left")
                     .font(.system(size: metrics.scaled(8), weight: .semibold))
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(width: metrics.scaled(12), height: metrics.scaled(12))
+                    .frame(minWidth: 22, minHeight: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.vertical, -4)
+            .accessibilityLabel("Previous page")
 
             HStack(spacing: metrics.scaled(2.5)) {
                 ForEach(0..<min(pageCount, 5), id: \.self) { index in
@@ -269,9 +278,12 @@ struct WidgetPageControls: View {
                 Image(systemName: "chevron.right")
                     .font(.system(size: metrics.scaled(8), weight: .semibold))
                     .foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(width: metrics.scaled(12), height: metrics.scaled(12))
+                    .frame(minWidth: 22, minHeight: 22)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .padding(.vertical, -4)
+            .accessibilityLabel("Next page")
         }
     }
 }

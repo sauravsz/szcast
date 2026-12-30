@@ -25,7 +25,7 @@ struct FlightCardView: View {
 
                 Spacer()
 
-                Text(flight.statusDetail ?? flight.status.rawValue)
+                Text(flight.statusDetail ?? flight.status.title)
                     .font(metrics.typography.compactKeyCap.weight(.medium))
                     .foregroundStyle(statusColor)
                     .padding(.horizontal, metrics.spacing.sm)

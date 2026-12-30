@@ -64,9 +64,9 @@ struct RAMPopoverView: View {
             StatsSectionDivider(title: "Top processes")
 
             HStack {
-                Text(verbatim: "Process")
+                Text("Process")
                 Spacer()
-                Text(verbatim: "Usage")
+                Text("Usage")
             }
             .font(.system(size: 11, weight: .regular))
             .foregroundStyle(Theme.Colors.textTertiary)
@@ -147,7 +147,7 @@ private struct RAMPressureGauge: View {
             }
             .frame(width: 64, height: 34)
 
-            Text(verbatim: level.label)
+            Text(level.label)
                 .font(.system(size: 10.5, weight: .semibold))
                 .foregroundStyle(Theme.Colors.textPrimary)
         }

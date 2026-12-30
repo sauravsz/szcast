@@ -47,10 +47,10 @@ enum StatsFormatting {
         let hours = (totalMinutes % 1440) / 60
         let minutes = totalMinutes % 60
         var parts: [String] = []
-        if days > 0 { parts.append(days == 1 ? "1 day" : "\(days) days") }
-        if hours > 0 { parts.append(hours == 1 ? "1 hour" : "\(hours) hours") }
+        if days > 0 { parts.append(String(localized: "\(days) days")) }
+        if hours > 0 { parts.append(String(localized: "\(hours) hours")) }
         if minutes > 0 || parts.isEmpty {
-            parts.append(minutes == 1 ? "1 minute" : "\(minutes) minutes")
+            parts.append(String(localized: "\(minutes) minutes"))
         }
         return parts.joined(separator: ", ")
     }

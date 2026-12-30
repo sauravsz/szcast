@@ -27,7 +27,7 @@ struct NetworkPopoverView: View {
             StatsSectionDivider(title: "Top processes")
 
             HStack(spacing: 6) {
-                Text(verbatim: "Process")
+                Text("Process")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Colors.textTertiary)
                     .padding(.leading, 22)
@@ -87,7 +87,7 @@ struct NetworkPopoverView: View {
         .padding(.vertical, 4)
     }
 
-    private func speedColumn(value: String, unit: String, color: Color, label: String) -> some View {
+    private func speedColumn(value: String, unit: String, color: Color, label: LocalizedStringKey) -> some View {
         VStack(spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 3) {
                 Text(verbatim: value)
@@ -100,7 +100,7 @@ struct NetworkPopoverView: View {
             }
             HStack(spacing: 5) {
                 StatsColorSquare(color: color)
-                Text(verbatim: label)
+                Text(label)
                     .font(.system(size: 11.5, weight: .regular))
                     .foregroundStyle(Theme.Colors.textSecondary)
             }

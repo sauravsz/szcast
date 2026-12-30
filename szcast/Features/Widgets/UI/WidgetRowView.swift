@@ -190,12 +190,8 @@ private struct WidgetDividerHandle: View {
         .contentShape(Rectangle())
         .onHover { hovering in
             isHovering = hovering
-            if hovering {
-                NSCursor.resizeLeftRight.push()
-            } else {
-                NSCursor.pop()
-            }
         }
+        .pointerStyle(.frameResize(position: .leading))
         .gesture(
             DragGesture(minimumDistance: 2, coordinateSpace: .named("widgetRow"))
                 .onChanged { value in

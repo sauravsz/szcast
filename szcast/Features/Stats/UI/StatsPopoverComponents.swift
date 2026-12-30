@@ -27,7 +27,7 @@ enum StatsPopoverStyle {
 }
 
 struct StatsPopoverHeader: View {
-    let title: String
+    let title: LocalizedStringKey
     let onOpenMonitor: () -> Void
     let onOpenSettings: () -> Void
 
@@ -41,12 +41,12 @@ struct StatsPopoverHeader: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Open Activity Monitor")
+            .tooltip(String(localized: "Open Activity Monitor"), alignment: .leading, edge: .bottom)
             .accessibilityLabel("Open Activity Monitor")
 
             Spacer()
 
-            Text(verbatim: title)
+            Text(title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.Colors.textPrimary)
 
@@ -60,7 +60,7 @@ struct StatsPopoverHeader: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("System Stats Settings")
+            .tooltip(String(localized: "System Stats Settings"), alignment: .trailing, edge: .bottom)
             .accessibilityLabel("System Stats Settings")
         }
         .padding(.bottom, 6)
@@ -68,7 +68,7 @@ struct StatsPopoverHeader: View {
 }
 
 struct StatsSectionDivider: View {
-    let title: String
+    let title: LocalizedStringKey
     var accessorySymbol: String?
     var accessoryHelp: String?
     var onAccessory: (() -> Void)?
@@ -76,22 +76,30 @@ struct StatsSectionDivider: View {
     var body: some View {
         HStack(spacing: 8) {
             dividerLine
-            Text(verbatim: title.uppercased())
+            Text(title)
+                .textCase(.uppercase)
                 .font(.system(size: 10, weight: .semibold))
                 .tracking(0.6)
                 .foregroundStyle(Theme.Colors.textTertiary)
                 .fixedSize()
             dividerLine
             if let accessorySymbol, let onAccessory {
-                Button(action: onAccessory) {
+                let tooltipText = accessoryHelp.flatMap { $0.isEmpty ? nil : $0 }
+                let button = Button(action: onAccessory) {
                     Image(systemName: accessorySymbol)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Theme.Colors.textSecondary)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(accessoryHelp ?? "")
+                .tooltip(tooltipText, alignment: .trailing, edge: .bottom)
+
+                if let tooltipText {
+                    button.accessibilityLabel(tooltipText)
+                } else {
+                    button
+                }
             }
         }
         .padding(.top, 8)
@@ -117,7 +125,7 @@ struct StatsColorSquare: View {
 
 struct StatsKeyValueRow: View {
     var dotColor: Color?
-    let label: String
+    let label: LocalizedStringKey
     let value: String
 
     var body: some View {
@@ -125,7 +133,7 @@ struct StatsKeyValueRow: View {
             if let dotColor {
                 StatsColorSquare(color: dotColor)
             }
-            Text(verbatim: label)
+            Text(label)
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(Theme.Colors.textSecondary)
                 .lineLimit(1)

@@ -119,34 +119,38 @@ struct ManageWidgetsPanel: View {
                         .foregroundStyle(Theme.Colors.textTertiary)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(String(localized: "Remove \(title(for: slot.descriptor))"))
             }
+
+            Text(WidgetRowLayoutEngine.spanLabel(for: slot.span))
+                .font(.caption2)
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .lineLimit(1)
 
             Spacer(minLength: 0)
 
-            HStack(spacing: Theme.Spacing.xs) {
-                Text(WidgetRowLayoutEngine.spanLabel(for: slot.span))
-                    .font(.caption2)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-                Spacer(minLength: 2)
-
-                HStack(spacing: 3) {
-                    slotMiniButton("chevron.left", enabled: index > 0) {
-                        store.reorder(id: slot.id, delta: -1)
-                    }
-                    slotMiniButton("chevron.right", enabled: index + 1 < store.slots.count) {
-                        store.reorder(id: slot.id, delta: 1)
-                    }
-                    slotMiniButton("minus", enabled: store.canShrink(id: slot.id)) {
-                        store.resize(id: slot.id, delta: -1)
-                    }
-                    slotMiniButton("plus", enabled: store.canGrow(id: slot.id)) {
-                        store.resize(id: slot.id, delta: 1)
-                    }
-                    slotMiniButton("slider.horizontal.3", enabled: true) {
-                        configuringID = slot.id
-                    }
+            HStack(spacing: 3) {
+                slotMiniButton("chevron.left", label: String(localized: "Move left"), enabled: index > 0) {
+                    store.reorder(id: slot.id, delta: -1)
+                }
+                slotMiniButton(
+                    "chevron.right",
+                    label: String(localized: "Move right"),
+                    enabled: index + 1 < store.slots.count
+                ) {
+                    store.reorder(id: slot.id, delta: 1)
+                }
+                slotMiniButton("minus", label: String(localized: "Shrink widget"), enabled: store.canShrink(id: slot.id)) {
+                    store.resize(id: slot.id, delta: -1)
+                }
+                slotMiniButton("plus", label: String(localized: "Grow widget"), enabled: store.canGrow(id: slot.id)) {
+                    store.resize(id: slot.id, delta: 1)
+                }
+                slotMiniButton("slider.horizontal.3", label: String(localized: "Configure widget"), enabled: true) {
+                    configuringID = slot.id
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(Theme.Spacing.sm)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -163,10 +167,15 @@ struct ManageWidgetsPanel: View {
         .onTapGesture {
             configuringID = slot.id
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: String(localized: "Configure widget")) {
+            configuringID = slot.id
+        }
     }
 
     private func slotMiniButton(
         _ symbol: String,
+        label: String,
         enabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
@@ -174,7 +183,8 @@ struct ManageWidgetsPanel: View {
             Image(systemName: symbol)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(enabled ? Theme.Colors.textPrimary : Theme.Colors.textTertiary)
-                .frame(width: 18, height: 18)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .fill(Theme.Colors.controlSurface)
@@ -182,6 +192,7 @@ struct ManageWidgetsPanel: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+        .accessibilityLabel(label)
     }
 
     // MARK: - Catalog Body
@@ -324,6 +335,7 @@ struct ManageWidgetsPanel: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .accessibilityLabel(String(localized: "Configure \(entry.title)"))
             }
 
             Button(isAdded ? String(localized: "Added") : String(localized: "Add")) {

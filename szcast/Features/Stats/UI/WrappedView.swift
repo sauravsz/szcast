@@ -6,6 +6,13 @@ enum WrappedWallpaperStyle: String, CaseIterable, Identifiable {
     case light = "Light"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .dark: return String(localized: "Dark")
+        case .light: return String(localized: "Light")
+        }
+    }
 }
 
 private enum WrappedTab: String, CaseIterable, Identifiable {
@@ -15,6 +22,15 @@ private enum WrappedTab: String, CaseIterable, Identifiable {
     case wallpaper = "Wallpaper"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overview: return String(localized: "Overview")
+        case .dictation: return String(localized: "Dictation")
+        case .launcher: return String(localized: "Launcher")
+        case .wallpaper: return String(localized: "Wallpaper")
+        }
+    }
 }
 
 struct WrappedView: View {
@@ -52,11 +68,11 @@ struct WrappedView: View {
         HStack(alignment: .center, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("WRAPPED \(String(report.year))")
-                    .font(.system(size: 11, weight: .bold))
+                    .dashboardFont(size: 11, weight: .bold)
                     .tracking(1.6)
                     .foregroundStyle(accent)
                 Text(report.personaTitle)
-                    .font(.system(size: 22, weight: .semibold))
+                    .dashboardFont(size: 22, weight: .semibold)
                     .foregroundStyle(.white)
             }
             Spacer()
@@ -65,8 +81,8 @@ struct WrappedView: View {
                     Button {
                         tab = item
                     } label: {
-                        Text(item.rawValue)
-                            .font(.system(size: 12, weight: .medium))
+                        Text(item.title)
+                            .dashboardFont(size: 12, weight: .medium)
                             .foregroundStyle(tab == item ? .black : Color.white.opacity(0.72))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -87,7 +103,7 @@ struct WrappedView: View {
     private var overviewTab: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text(report.personaTagline)
-                .font(.system(size: 14))
+                .dashboardFont(size: 14)
                 .foregroundStyle(Color.white.opacity(0.68))
 
             HStack(spacing: 14) {
@@ -117,14 +133,14 @@ struct WrappedView: View {
 
             HStack {
                 Text("100% computed locally on this Mac.")
-                    .font(.system(size: 11.5))
+                    .dashboardFont(size: 11.5)
                     .foregroundStyle(Color.white.opacity(0.45))
                 Spacer()
                 Button("Create Wallpaper") {
                     tab = .wallpaper
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .semibold))
+                .dashboardFont(size: 12.5, weight: .semibold)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
@@ -177,7 +193,7 @@ struct WrappedView: View {
             HStack {
                 Picker("Theme", selection: $wallpaperStyle) {
                     ForEach(WrappedWallpaperStyle.allCases) { style in
-                        Text(style.rawValue).tag(style)
+                        Text(style.title).tag(style)
                     }
                 }
                 .pickerStyle(.segmented)
@@ -187,7 +203,7 @@ struct WrappedView: View {
                     onSaveWallpaper(wallpaperStyle)
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .medium))
+                .dashboardFont(size: 12.5, weight: .medium)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
@@ -197,7 +213,7 @@ struct WrappedView: View {
                     onSetDesktop(wallpaperStyle)
                 }
                 .buttonStyle(.plain)
-                .font(.system(size: 12.5, weight: .semibold))
+                .dashboardFont(size: 12.5, weight: .semibold)
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
@@ -219,7 +235,7 @@ struct WrappedView: View {
         let maxWords = max(1, report.monthlyWords.map(\.words).max() ?? 1)
         return VStack(alignment: .leading, spacing: 10) {
             Text("WORDS BY MONTH")
-                .font(.system(size: 10, weight: .bold))
+                .dashboardFont(size: 10, weight: .bold)
                 .tracking(1.1)
                 .foregroundStyle(Color.white.opacity(0.5))
             HStack(alignment: .bottom, spacing: 8) {
@@ -232,7 +248,7 @@ struct WrappedView: View {
                                 minHeight: 4,
                                 maxHeight: max(4, CGFloat(entry.words) / CGFloat(maxWords) * 90))
                         Text(entry.label)
-                            .font(.system(size: 9.5))
+                            .dashboardFont(size: 9.5)
                             .foregroundStyle(Color.white.opacity(0.5))
                     }
                     .frame(maxWidth: .infinity)
@@ -254,17 +270,17 @@ struct WrappedView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(eyebrow)
-                .font(.system(size: 10, weight: .bold))
+                .dashboardFont(size: 10, weight: .bold)
                 .tracking(1.1)
                 .foregroundStyle(highlighted ? accent : Color.white.opacity(0.5))
             Text(value)
-                .font(.system(size: 34, weight: .bold))
+                .dashboardFont(size: 34, weight: .bold)
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Text(detail)
-                .font(.system(size: 12))
+                .dashboardFont(size: 12)
                 .foregroundStyle(Color.white.opacity(0.58))
         }
         .padding(18)
@@ -282,11 +298,11 @@ struct WrappedView: View {
     private func compactMetric(label: String, value: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(label)
-                .font(.system(size: 9.5, weight: .bold))
+                .dashboardFont(size: 9.5, weight: .bold)
                 .tracking(0.9)
                 .foregroundStyle(Color.white.opacity(0.48))
             Text(value)
-                .font(.system(size: 18, weight: .semibold))
+                .dashboardFont(size: 18, weight: .semibold)
                 .monospacedDigit()
                 .foregroundStyle(.white)
                 .lineLimit(1)
@@ -304,19 +320,19 @@ struct WrappedView: View {
     private func topListCard(title: String, items: [WrappedTopItem]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(title)
-                .font(.system(size: 10, weight: .bold))
+                .dashboardFont(size: 10, weight: .bold)
                 .tracking(1.1)
                 .foregroundStyle(Color.white.opacity(0.5))
             ForEach(items) { item in
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(item.title)
-                            .font(.system(size: 13, weight: .medium))
+                            .dashboardFont(size: 13, weight: .medium)
                             .foregroundStyle(.white)
                             .lineLimit(1)
                         Spacer()
                         Text(item.metric)
-                            .font(.system(size: 12))
+                            .dashboardFont(size: 12)
                             .monospacedDigit()
                             .foregroundStyle(Color.white.opacity(0.6))
                     }
@@ -343,7 +359,7 @@ struct WrappedView: View {
 
     private func emptyRow(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 13))
+            .dashboardFont(size: 13)
             .foregroundStyle(Color.white.opacity(0.5))
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(28)

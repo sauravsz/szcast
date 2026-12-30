@@ -24,6 +24,8 @@ struct RoomsList: View {
                         .selectionFrame(row.id == selectedID)
                         .contentShape(Rectangle())
                         .onTapGesture { onActivate(row) }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { onActivate(row) }
                     }
                 }
                 .padding(.horizontal, metrics.spacing.md)

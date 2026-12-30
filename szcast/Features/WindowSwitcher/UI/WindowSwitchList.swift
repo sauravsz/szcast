@@ -21,6 +21,8 @@ struct WindowSwitchList: View {
                             .selectionFrame(entry.id == selectedID)
                             .contentShape(Rectangle())
                             .onTapGesture { onActivate(entry) }
+                            .accessibilityAddTraits(.isButton)
+                            .accessibilityAction { onActivate(entry) }
                     }
                 }
                 .padding(.horizontal, metrics.spacing.md)

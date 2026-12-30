@@ -7,6 +7,17 @@ public enum FlightStatus: String, Equatable, Sendable {
     case delayed = "Delayed"
     case cancelled = "Cancelled"
     case unknown = "Active"
+
+    public var title: String {
+        switch self {
+        case .scheduled: return String(localized: "Scheduled")
+        case .active: return String(localized: "En Route")
+        case .landed: return String(localized: "Landed")
+        case .delayed: return String(localized: "Delayed")
+        case .cancelled: return String(localized: "Cancelled")
+        case .unknown: return String(localized: "Active")
+        }
+    }
 }
 
 public struct FlightResult: Equatable, Sendable {

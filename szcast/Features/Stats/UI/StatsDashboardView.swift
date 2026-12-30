@@ -2,15 +2,16 @@ import SwiftUI
 
 struct StatsDashboardView: View {
     @Environment(AppSettings.self) private var settings
+    @Environment(\.metrics) private var metrics
     var monitor: StatsMonitor = .shared
 
     var body: some View {
         _ = settings.appThemePreset
         let snap = monitor.snapshot
         return ScrollView {
-            VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
+            VStack(alignment: .leading, spacing: metrics.spacing.lg) {
                 // Top Row: CPU & Memory
-                HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                HStack(alignment: .top, spacing: metrics.spacing.md) {
                     if settings.statsCPUEnabled {
                         CPUMetricCard(cpu: snap.cpu, history: monitor.cpuHistory)
                     }
@@ -20,7 +21,7 @@ struct StatsDashboardView: View {
                 }
 
                 // Middle Row: Disk, Battery & Network
-                HStack(alignment: .top, spacing: Theme.Spacing.md) {
+                HStack(alignment: .top, spacing: metrics.spacing.md) {
                     if settings.statsDiskEnabled {
                         DiskMetricCard(disk: snap.disk)
                     }
@@ -42,7 +43,7 @@ struct StatsDashboardView: View {
                     byRAM: snap.topProcessesByRAM
                 )
             }
-            .padding(Theme.Spacing.lg)
+            .padding(metrics.spacing.lg)
         }
         .onAppear {
             monitor.isDashboardActive = true
@@ -84,18 +85,19 @@ struct StatsDashboardView: View {
 // MARK: - CPU Card
 
 private struct CPUMetricCard: View {
+    @Environment(\.metrics) private var metrics
     let cpu: CPUStats
     let history: [Double]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             HStack {
                 Label("CPU", systemImage: "cpu")
-                    .font(Theme.Typography.compactKeyCap)
+                    .font(metrics.typography.compactKeyCap)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text("\(Int(cpu.totalUsage.rounded()))%")
-                    .font(Theme.Typography.panelTitle)
+                    .font(metrics.typography.panelTitle)
                     .fontWeight(.semibold)
                     .foregroundStyle(DashboardPalette.ink)
             }
@@ -117,16 +119,16 @@ private struct CPUMetricCard: View {
             .frame(height: 6)
 
             // User / System Breakdown
-            HStack(spacing: Theme.Spacing.md) {
+            HStack(spacing: metrics.spacing.md) {
                 Text("User: \(Int(cpu.userPercentage.rounded()))%")
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
                 Text("System: \(Int(cpu.systemPercentage.rounded()))%")
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text("\(cpu.logicalCores) Cores")
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
             }
 
@@ -158,18 +160,19 @@ private struct CPUMetricCard: View {
 // MARK: - RAM Card
 
 private struct RAMMetricCard: View {
+    @Environment(\.metrics) private var metrics
     let ram: RAMStats
     let history: [Double]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             HStack {
                 Label("Memory", systemImage: "memorychip")
-                    .font(Theme.Typography.compactKeyCap)
+                    .font(metrics.typography.compactKeyCap)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text(String(format: "%.1f / %.1f GB", ram.usedGB, ram.totalGB))
-                    .font(Theme.Typography.rowTitle)
+                    .font(metrics.typography.rowTitle)
                     .fontWeight(.semibold)
                     .foregroundStyle(DashboardPalette.ink)
             }
@@ -205,19 +208,19 @@ private struct RAMMetricCard: View {
                 .frame(height: 28)
 
             // Legend / breakdown
-            HStack(spacing: Theme.Spacing.sm) {
+            HStack(spacing: metrics.spacing.sm) {
                 Text("App: \(String(format: "%.1f", Double(ram.appBytes) / 1_073_741_824.0))G")
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.rausch)
                 Text("Wired: \(String(format: "%.1f", Double(ram.wiredBytes) / 1_073_741_824.0))G")
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.rawAmber)
                 Text("Comp: \(String(format: "%.1f", Double(ram.compressedBytes) / 1_073_741_824.0))G")
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.body)
                 Spacer()
                 Text("Free: \(String(format: "%.1f", ram.freeGB))G")
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
             }
         }
@@ -228,19 +231,20 @@ private struct RAMMetricCard: View {
 // MARK: - Disk Card
 
 private struct DiskMetricCard: View {
+    @Environment(\.metrics) private var metrics
     let disk: DiskStats
 
     var body: some View {
         let root = disk.rootVolume
         let usagePct = root?.usagePercentage ?? 0
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             HStack {
                 Label("Disk", systemImage: "internaldrive")
-                    .font(Theme.Typography.compactKeyCap)
+                    .font(metrics.typography.compactKeyCap)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text(String(format: "%.0f%%", usagePct))
-                    .font(Theme.Typography.rowTitle)
+                    .font(metrics.typography.rowTitle)
                     .fontWeight(.semibold)
                     .foregroundStyle(DashboardPalette.ink)
             }
@@ -262,11 +266,11 @@ private struct DiskMetricCard: View {
 
             HStack {
                 Text(String(format: "Free: %.0f GB", Double(root?.freeBytes ?? 0) / 1e9))
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text(String(format: "Total: %.0f GB", Double(root?.totalBytes ?? 0) / 1e9))
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
             }
         }
@@ -277,17 +281,18 @@ private struct DiskMetricCard: View {
 // MARK: - Battery Card
 
 private struct BatteryMetricCard: View {
+    @Environment(\.metrics) private var metrics
     let battery: BatteryStats
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             HStack {
                 Label("Battery", systemImage: battery.isCharging ? "bolt.batteryblock" : "battery.100")
-                    .font(Theme.Typography.compactKeyCap)
+                    .font(metrics.typography.compactKeyCap)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text("\(battery.percentage)%")
-                    .font(Theme.Typography.rowTitle)
+                    .font(metrics.typography.rowTitle)
                     .fontWeight(.semibold)
                     .foregroundStyle(DashboardPalette.ink)
             }
@@ -309,11 +314,11 @@ private struct BatteryMetricCard: View {
 
             HStack {
                 Text(battery.isCharging ? "Charging" : (battery.isACConnected ? "Power Adapter" : "On Battery"))
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text(battery.health)
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
             }
         }
@@ -324,46 +329,47 @@ private struct BatteryMetricCard: View {
 // MARK: - Network Card
 
 private struct NetworkMetricCard: View {
+    @Environment(\.metrics) private var metrics
     let network: NetworkStats
     let downloadHistory: [Double]
     let uploadHistory: [Double]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+        VStack(alignment: .leading, spacing: metrics.spacing.sm) {
             HStack {
                 Label("Network", systemImage: "network")
-                    .font(Theme.Typography.compactKeyCap)
+                    .font(metrics.typography.compactKeyCap)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
                 Text(network.interfaceName)
-                    .font(Theme.Typography.compactKeyCap)
+                    .font(metrics.typography.compactKeyCap)
                     .foregroundStyle(DashboardPalette.muted)
             }
 
-            HStack(spacing: Theme.Spacing.md) {
+            HStack(spacing: metrics.spacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("↓ \(formatRate(network.downloadBytesPerSecond))")
-                        .font(Theme.Typography.rowTitle)
+                        .font(metrics.typography.rowTitle)
                         .fontWeight(.semibold)
                         .foregroundStyle(DashboardPalette.liveGreen)
                     Text("Download")
-                        .font(Theme.Typography.metaLabel)
+                        .font(metrics.typography.metaLabel)
                         .foregroundStyle(DashboardPalette.muted)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("↑ \(formatRate(network.uploadBytesPerSecond))")
-                        .font(Theme.Typography.rowTitle)
+                        .font(metrics.typography.rowTitle)
                         .fontWeight(.semibold)
                         .foregroundStyle(DashboardPalette.rausch)
                     Text("Upload")
-                        .font(Theme.Typography.metaLabel)
+                        .font(metrics.typography.metaLabel)
                         .foregroundStyle(DashboardPalette.muted)
                 }
             }
 
             // Dual Download / Upload Sparklines
-            HStack(spacing: Theme.Spacing.sm) {
+            HStack(spacing: metrics.spacing.sm) {
                 SparklineGraphView(data: downloadHistory, strokeColor: DashboardPalette.liveGreen)
                     .frame(height: 22)
                 SparklineGraphView(data: uploadHistory, strokeColor: DashboardPalette.rausch)
@@ -372,7 +378,7 @@ private struct NetworkMetricCard: View {
 
             HStack {
                 Text(network.localIP)
-                    .font(Theme.Typography.metaLabel)
+                    .font(metrics.typography.metaLabel)
                     .foregroundStyle(DashboardPalette.muted)
                 Spacer()
             }
@@ -394,32 +400,33 @@ private struct NetworkMetricCard: View {
 // MARK: - Top Processes Card
 
 private struct TopProcessesCard: View {
+    @Environment(\.metrics) private var metrics
     let byCPU: [SystemProcessInfo]
     let byRAM: [SystemProcessInfo]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.Spacing.md) {
+        VStack(alignment: .leading, spacing: metrics.spacing.md) {
             Text("Top Active Processes")
-                .font(Theme.Typography.sectionHeader)
+                .font(metrics.typography.sectionHeader)
                 .foregroundStyle(DashboardPalette.ink)
 
-            HStack(alignment: .top, spacing: Theme.Spacing.xl) {
+            HStack(alignment: .top, spacing: metrics.spacing.xl) {
                 // By CPU
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                VStack(alignment: .leading, spacing: metrics.spacing.xs) {
                     Text("By CPU")
-                        .font(Theme.Typography.metaLabel)
+                        .font(metrics.typography.metaLabel)
                         .foregroundStyle(DashboardPalette.muted)
                         .padding(.bottom, 2)
 
                     ForEach(byCPU) { proc in
                         HStack {
                             Text(proc.name)
-                                .font(Theme.Typography.rowTitle)
+                                .font(metrics.typography.rowTitle)
                                 .foregroundStyle(DashboardPalette.body)
                                 .lineLimit(1)
                             Spacer()
                             Text(String(format: "%.1f%%", proc.cpuPercentage))
-                                .font(Theme.Typography.compactKeyCap)
+                                .font(metrics.typography.compactKeyCap)
                                 .foregroundStyle(DashboardPalette.rausch)
                         }
                         .padding(.vertical, 2)
@@ -432,21 +439,21 @@ private struct TopProcessesCard: View {
                     .frame(width: 1)
 
                 // By RAM
-                VStack(alignment: .leading, spacing: Theme.Spacing.xs) {
+                VStack(alignment: .leading, spacing: metrics.spacing.xs) {
                     Text("By Memory")
-                        .font(Theme.Typography.metaLabel)
+                        .font(metrics.typography.metaLabel)
                         .foregroundStyle(DashboardPalette.muted)
                         .padding(.bottom, 2)
 
                     ForEach(byRAM) { proc in
                         HStack {
                             Text(proc.name)
-                                .font(Theme.Typography.rowTitle)
+                                .font(metrics.typography.rowTitle)
                                 .foregroundStyle(DashboardPalette.body)
                                 .lineLimit(1)
                             Spacer()
                             Text(String(format: "%.0f MB", proc.memoryMB))
-                                .font(Theme.Typography.compactKeyCap)
+                                .font(metrics.typography.compactKeyCap)
                                 .foregroundStyle(DashboardPalette.ink)
                         }
                         .padding(.vertical, 2)

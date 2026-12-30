@@ -137,6 +137,11 @@ struct ExtensionWidgetCardView: View {
                 .onTapGesture {
                     dispatchFirstHandler(in: item) ?? dispatchFirstHandler(in: root)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction {
+                    dispatchFirstHandler(in: item) ?? dispatchFirstHandler(in: root)
+                }
             }
         }
     }
@@ -176,7 +181,7 @@ struct ExtensionWidgetCardView: View {
                     .overlay(alignment: .topTrailing) {
                         if showItemBadges { WidgetKeyBadge(label: "\(index + 1)") }
                     }
-                    .help(item.string("tooltip") ?? "")
+                    .tooltip(item.string("tooltip").flatMap { $0.isEmpty ? nil : $0 })
                 }
                 .buttonStyle(.plain)
             }
@@ -286,6 +291,7 @@ struct ExtensionWidgetCardView: View {
                             Image(systemName: "backward.fill").font(.system(size: metrics.scaled(11)))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Previous track")
                     }
                     if let toggle = root.handler("onTogglePlayback") {
                         Button { widgetManager.dispatchAction(widgetID: slot.id, handlerID: toggle) } label: {
@@ -295,12 +301,14 @@ struct ExtensionWidgetCardView: View {
                                 .background(Circle().fill(Theme.Colors.controlSurface))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(isPlaying ? String(localized: "Pause") : String(localized: "Play"))
                     }
                     if let next = root.handler("onNext") {
                         Button { widgetManager.dispatchAction(widgetID: slot.id, handlerID: next) } label: {
                             Image(systemName: "forward.fill").font(.system(size: metrics.scaled(11)))
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel("Next track")
                     }
                 }
             }
@@ -347,7 +355,7 @@ struct ExtensionWidgetCardView: View {
                     .overlay(alignment: .topTrailing) {
                         if showItemBadges { WidgetKeyBadge(label: "\(index + 1)") }
                     }
-                    .help(item.string("tooltip") ?? "")
+                    .tooltip(item.string("tooltip").flatMap { $0.isEmpty ? nil : $0 })
                 }
                 .buttonStyle(.plain)
             }
@@ -376,6 +384,11 @@ struct ExtensionWidgetCardView: View {
         .onTapGesture {
             dispatchFirstHandler(in: root)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction {
+            dispatchFirstHandler(in: root)
+        }
     }
 
     // MARK: - 7. Timer
@@ -392,6 +405,11 @@ struct ExtensionWidgetCardView: View {
             tint: tint)
             .contentShape(Rectangle())
             .onTapGesture {
+                dispatchFirstHandler(in: root)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
                 dispatchFirstHandler(in: root)
             }
     }

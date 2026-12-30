@@ -6,6 +6,14 @@ public enum TravelMode: String, CaseIterable, Equatable, Sendable {
     case transit = "Transit"
     case walking = "Walking"
 
+    public var title: String {
+        switch self {
+        case .driving: return String(localized: "Driving")
+        case .transit: return String(localized: "Transit")
+        case .walking: return String(localized: "Walking")
+        }
+    }
+
     public var icon: String {
         switch self {
         case .driving: return "car.fill"

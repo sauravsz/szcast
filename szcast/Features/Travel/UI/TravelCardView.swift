@@ -64,7 +64,7 @@ struct TravelCardView: View {
                             }
 
                             HStack(spacing: metrics.spacing.xs) {
-                                Text(option.mode.rawValue)
+                                Text(option.mode.title)
                                     .font(metrics.typography.compactKeyCap)
                                     .foregroundStyle(.secondary)
                                 if let route = option.routeName {

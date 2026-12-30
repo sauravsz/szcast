@@ -29,7 +29,7 @@ struct BatteryPopoverView: View {
                     fontSize: 15
                 )
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: statusText)
+                    Text(statusText)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(Theme.Colors.textPrimary)
                     if let watts = battery.powerWatts {
@@ -107,9 +107,9 @@ struct BatteryPopoverView: View {
             if !topProcesses.isEmpty {
                 StatsSectionDivider(title: "Top processes")
                 HStack {
-                    Text(verbatim: "Process")
+                    Text("Process")
                     Spacer()
-                    Text(verbatim: "CPU")
+                    Text("CPU")
                 }
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Colors.textTertiary)
@@ -136,11 +136,13 @@ struct BatteryPopoverView: View {
     }
 
     private var statusText: String {
-        if !battery.hasBattery { return "Power Adapter" }
-        if battery.isCharging { return "Charging" }
-        if battery.isCharged || (battery.isACConnected && battery.percentage >= 99) { return "Charged" }
-        if battery.isACConnected { return "Not Charging" }
-        return "Discharging"
+        if !battery.hasBattery { return String(localized: "Power Adapter") }
+        if battery.isCharging { return String(localized: "Charging") }
+        if battery.isCharged || (battery.isACConnected && battery.percentage >= 99) {
+            return String(localized: "Charged")
+        }
+        if battery.isACConnected { return String(localized: "Not Charging") }
+        return String(localized: "Discharging")
     }
 
     private var detailStatusValue: String {
@@ -154,7 +156,7 @@ struct BatteryPopoverView: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: "Max capacity")
+                    Text("Max capacity")
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.Colors.textTertiary)
                     Text(verbatim: "\(maxCap) mAh")
@@ -164,7 +166,7 @@ struct BatteryPopoverView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 1) {
-                    Text(verbatim: "Designed capacity")
+                    Text("Designed capacity")
                         .font(.system(size: 10))
                         .foregroundStyle(Theme.Colors.textTertiary)
                     Text(verbatim: "\(designCap) mAh")

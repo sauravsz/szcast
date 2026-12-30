@@ -117,6 +117,9 @@ struct BuiltInWidgetCardView: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onActivateBuiltIn)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onActivateBuiltIn() }
             } else {
                 WidgetPlaceholder(
                     status: .loading(String(localized: "Weather")),
@@ -260,6 +263,11 @@ struct BuiltInWidgetCardView: View {
                 .onTapGesture {
                     core.calendarCoordinator.activateMeeting(id: event.id)
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction {
+                    core.calendarCoordinator.activateMeeting(id: event.id)
+                }
             } else {
                 WidgetPlaceholder(
                     status: .noEvents,
@@ -309,6 +317,7 @@ struct BuiltInWidgetCardView: View {
                                     .font(.system(size: metrics.scaled(11)))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Previous track")
 
                             Button {
                                 nowPlaying.togglePlayPause()
@@ -319,6 +328,7 @@ struct BuiltInWidgetCardView: View {
                                     .background(Circle().fill(Theme.Colors.controlSurface))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(track.isPlaying ? String(localized: "Pause") : String(localized: "Play"))
 
                             Button {
                                 nowPlaying.nextTrack()
@@ -327,6 +337,7 @@ struct BuiltInWidgetCardView: View {
                                     .font(.system(size: metrics.scaled(11)))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Next track")
                         }
                     }
 
@@ -420,6 +431,7 @@ struct BuiltInWidgetCardView: View {
                                     .background(Circle().fill(Theme.Colors.controlSurface))
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Reset")
                         }
                     }
                 }
@@ -478,7 +490,7 @@ struct BuiltInWidgetCardView: View {
                             .font(.system(size: metrics.scaled(15), weight: .semibold))
                             .foregroundStyle(Theme.Colors.textPrimary)
                         Spacer(minLength: 4)
-                        Text(flight.status.rawValue)
+                        Text(flight.status.title)
                             .font(.system(size: metrics.scaled(10.5), weight: .medium))
                             .foregroundStyle(flightStatusColor(flight.status))
                             .padding(.horizontal, metrics.scaled(5))
@@ -504,6 +516,9 @@ struct BuiltInWidgetCardView: View {
                 }
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onActivateBuiltIn)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { onActivateBuiltIn() }
             } else {
                 WidgetPlaceholder(
                     status: .loading(String(localized: "Looking up flight…"), detail: code),

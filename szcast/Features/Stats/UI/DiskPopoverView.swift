@@ -32,14 +32,14 @@ struct DiskPopoverView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 5) {
                         StatsColorSquare(color: StatsPopoverStyle.blue)
-                        Text(verbatim: "Read: \(StatsFormatting.speed(disk.readBytesPerSecond))")
+                        Text("Read: \(StatsFormatting.speed(disk.readBytesPerSecond))")
                             .font(.system(size: 11.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(Theme.Colors.textPrimary)
                     }
                     HStack(spacing: 5) {
                         StatsColorSquare(color: StatsPopoverStyle.red)
-                        Text(verbatim: "Write: \(StatsFormatting.speed(disk.writeBytesPerSecond))")
+                        Text("Write: \(StatsFormatting.speed(disk.writeBytesPerSecond))")
                             .font(.system(size: 11.5, weight: .medium))
                             .monospacedDigit()
                             .foregroundStyle(Theme.Colors.textPrimary)
@@ -98,9 +98,9 @@ struct DiskPopoverView: View {
                     .frame(height: 6)
 
                     HStack {
-                        Text(verbatim: "\(StatsFormatting.bytes(UInt64(max(0, vol.freeBytes)))) free")
+                        Text("\(StatsFormatting.bytes(UInt64(max(0, vol.freeBytes)))) free")
                         Spacer()
-                        Text(verbatim: "\(StatsFormatting.bytes(UInt64(max(0, vol.totalBytes)))) total")
+                        Text("\(StatsFormatting.bytes(UInt64(max(0, vol.totalBytes)))) total")
                     }
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.Colors.textTertiary)

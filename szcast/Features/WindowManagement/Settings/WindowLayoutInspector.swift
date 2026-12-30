@@ -160,6 +160,7 @@ struct WindowLayoutInspector: View {
                 .toggleStyle(.switch)
                 .tint(DashboardPalette.switchTint)
                 .controlSize(.small)
+                .accessibilityLabel(Text(title))
         }
         .accessibilityElement(children: .combine)
     }

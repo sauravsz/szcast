@@ -22,22 +22,39 @@ struct StatsSettingsView: View {
             if settings.statsEnabled {
                 DashboardSettingsCard(anchor: .statsModules, spacing: 12) {
                     LazyVGrid(columns: moduleColumns, spacing: 12) {
-                        sensorTile(systemImage: "cpu", isOn: $settings.statsCPUEnabled) {
+                        sensorTile(
+                            systemImage: "cpu",
+                            accessibilityTitle: "CPU Monitoring",
+                            isOn: $settings.statsCPUEnabled
+                        ) {
                             SettingsRowTitle(.statsModules, "CPU Monitoring")
                         }
-                        sensorTile(systemImage: "memorychip", isOn: $settings.statsRAMEnabled) {
+                        sensorTile(
+                            systemImage: "memorychip",
+                            accessibilityTitle: "Memory Monitoring",
+                            isOn: $settings.statsRAMEnabled
+                        ) {
                             SettingsRowTitle(.statsModules, "Memory Monitoring")
                         }
-                        sensorTile(systemImage: "internaldrive", isOn: $settings.statsDiskEnabled) {
+                        sensorTile(
+                            systemImage: "internaldrive",
+                            accessibilityTitle: "Disk Monitoring",
+                            isOn: $settings.statsDiskEnabled
+                        ) {
                             SettingsRowTitle(.statsModules, "Disk Monitoring")
                         }
                         sensorTile(
                             systemImage: "battery.100percent",
+                            accessibilityTitle: "Battery & Power",
                             isOn: $settings.statsBatteryEnabled
                         ) {
                             SettingsRowTitle(.statsModules, "Battery & Power")
                         }
-                        sensorTile(systemImage: "network", isOn: $settings.statsNetworkEnabled) {
+                        sensorTile(
+                            systemImage: "network",
+                            accessibilityTitle: "Network Monitoring",
+                            isOn: $settings.statsNetworkEnabled
+                        ) {
                             SettingsRowTitle(.statsModules, "Network Monitoring")
                         }
                     }
@@ -78,6 +95,7 @@ struct StatsSettingsView: View {
                         Spacer()
                         Slider(value: $settings.statsMenuBarSpacing, in: 0...12, step: 1)
                             .frame(width: 110)
+                            .accessibilityLabel("Menu bar spacing")
                         Stepper(
                             value: $settings.statsMenuBarSpacing,
                             in: 0...12,
@@ -88,6 +106,7 @@ struct StatsSettingsView: View {
                                 .foregroundStyle(DashboardPalette.ink)
                                 .frame(minWidth: 36, alignment: .trailing)
                         }
+                        .accessibilityLabel("Menu bar spacing")
                     }
                 }
 
@@ -132,6 +151,7 @@ struct StatsSettingsView: View {
     @ViewBuilder
     private func sensorTile<Title: View>(
         systemImage: String,
+        accessibilityTitle: LocalizedStringKey,
         isOn: Binding<Bool>,
         @ViewBuilder title: () -> Title
     ) -> some View {
@@ -150,6 +170,7 @@ struct StatsSettingsView: View {
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .tint(DashboardPalette.switchTint)
+                    .accessibilityLabel(accessibilityTitle)
             }
         }
     }
