@@ -234,9 +234,10 @@ final class DictationHistoryStore {
     }
 
     func flushPendingWrites() async {
-        let tasks = Array(pendingWrites.values)
-        for task in tasks {
+        let entries = Array(pendingWrites)
+        for (id, task) in entries {
             await task.value
+            pendingWrites.removeValue(forKey: id)
         }
     }
 

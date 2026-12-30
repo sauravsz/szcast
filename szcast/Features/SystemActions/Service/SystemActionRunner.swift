@@ -224,7 +224,7 @@ enum SystemActionRunner {
         case .cleanKeyboard:
             guard AppCore.shared.settings.cleanKeyboardEnabled else { return nil }
             let stored = UserDefaults.standard.integer(forKey: "cleanKeyboard.defaultDuration")
-            CleanKeyboardService.shared.startCleaning(duration: stored > 0 ? stored : 60)
+            AppCore.shared.cleanKeyboardService.startCleaning(duration: stored > 0 ? stored : 60)
             return .message(String(localized: "Clean Keyboard Activated"))
         }
         return nil

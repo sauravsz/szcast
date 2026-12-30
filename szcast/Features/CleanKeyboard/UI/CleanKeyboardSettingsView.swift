@@ -2,7 +2,6 @@ import SwiftUI
 
 struct CleanKeyboardSettingsView: View {
     @Environment(AppSettings.self) private var settings
-    @State private var cleanService = CleanKeyboardService.shared
     @AppStorage("cleanKeyboard.defaultDuration") private var defaultDuration: Int = 60
 
     var body: some View {
@@ -24,7 +23,7 @@ struct CleanKeyboardSettingsView: View {
                     )
                 } trailing: {
                     Button("Start Cleaning Mode") {
-                        cleanService.startCleaning(duration: defaultDuration)
+                        AppCore.shared.cleanKeyboardService.startCleaning(duration: defaultDuration)
                     }
                     .buttonStyle(.brandPrimary)
                 }

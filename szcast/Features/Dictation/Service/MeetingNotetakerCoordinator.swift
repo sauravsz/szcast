@@ -145,7 +145,56 @@ final class MeetingNotetakerCoordinator {
             callDetector.startMonitoring()
         } else {
             callDetector.stopMonitoring()
+            if !settings.notetakerEnabled && isRecording {
+                cancelRecording()
+            }
         }
+    }
+
+    func handleWillSleep() {
+        if isStartingRecording {
+            cancelRecording()
+        } else if isRecording {
+            stopRecording()
+        }
+    }
+
+    func prepareForTerminationSync() {
+        callDetector.stopMonitoring()
+        let pendingStart = startTask
+        startTask = nil
+        isStartingRecording = false
+        sessionToken = UUID()
+        pendingStart?.cancel()
+        stopLiveLoops()
+        capture.onSamples = nil
+        systemAudioCapture.onSamples = nil
+        _ = systemAudioCapture.stop()
+        liveBuffer.clear()
+        isMuted = false
+        phase = .idle
+    }
+
+    func prepareForTermination() async {
+        callDetector.stopMonitoring()
+        let pendingStart = startTask
+        startTask = nil
+        isStartingRecording = false
+        sessionToken = UUID()
+        pendingStart?.cancel()
+        let inFlightLiveLoop = liveLoopTask
+        stopLiveLoops()
+        capture.onSamples = nil
+        systemAudioCapture.onSamples = nil
+        await pendingStart?.value
+        _ = await capture.stop()
+        _ = systemAudioCapture.stop()
+        await systemAudioCapture.waitForTeardown()
+        await inFlightLiveLoop?.value
+        liveBuffer.clear()
+        isMuted = false
+        recordingElapsed = 0
+        phase = .idle
     }
 
     func toggleMute() {

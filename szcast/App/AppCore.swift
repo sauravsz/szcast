@@ -271,15 +271,19 @@ final class AppCore {
             }
         )
     }
-    @ObservationIgnored private(set) lazy var meetingNotetaker = MeetingNotetakerCoordinator(
-        settings: settings,
-        aiSettings: aiSettings,
-        chatGPTSubscription: chatGPTSubscription,
-        installedAI: installedAI,
-        models: dictationModels,
-        store: dictationCoordinator.historyStore.store,
-        dictionaryStore: dictationCoordinator.dictionaryStore,
-        showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
+    @ObservationIgnored private var didCreateMeetingNotetaker = false
+    @ObservationIgnored private(set) lazy var meetingNotetaker: MeetingNotetakerCoordinator = {
+        didCreateMeetingNotetaker = true
+        return MeetingNotetakerCoordinator(
+            settings: settings,
+            aiSettings: aiSettings,
+            chatGPTSubscription: chatGPTSubscription,
+            installedAI: installedAI,
+            models: dictationModels,
+            store: dictationCoordinator.historyStore.store,
+            dictionaryStore: dictationCoordinator.dictionaryStore,
+            showMessage: { [unowned self] in self.showMessage($0, tone: $1) })
+    }()
     @ObservationIgnored private(set) lazy var transcriptStudio = TranscriptStudioCoordinator(
         store: dictationCoordinator.historyStore.store,
         models: dictationModels,
@@ -433,7 +437,7 @@ final class AppCore {
     @ObservationIgnored private(set) lazy var eyeBreakCoordinator = EyeBreakCoordinator(
         settings: settings, focus: focusTimerCoordinator,
         meetingInProgress: { [weak self] in
-            guard let self, self.settings.notetakerEnabled else { return false }
+            guard let self, self.settings.notetakerEnabled, self.didCreateMeetingNotetaker else { return false }
             return self.meetingNotetaker.isRecording || self.meetingNotetaker.callDetector.activeCall != nil
         },
         notify: { [weak self] in self?.showMessage($0) })
@@ -684,7 +688,9 @@ final class AppCore {
             menuSearchCoordinator.applyEnabled()
             fileSearchCoordinator.applyPolicy()
             notesCoordinator.applyEnabled()
-            meetingNotetaker.syncCallDetection()
+            if settings.notetakerEnabled && settings.notetakerDetectCalls {
+                meetingNotetaker.syncCallDetection()
+            }
             installedAI.launchSettings = { [aiSettings] in aiSettings.launch(for: $0) }
             chatGPTSubscription.launchSettings = { [aiSettings] in aiSettings.launch(for: .codex) }
             aiChatCoordinator.applyEnabled()
@@ -1113,13 +1119,24 @@ final class AppCore {
     }
 
     func stopDictationForTermination() async {
-        if didCreateDictationCoordinator || settings.dictationEnabled {
+        if didCreateMeetingNotetaker {
+            await meetingNotetaker.prepareForTermination()
+        }
+        if didCreateDictationCoordinator {
             dictationCoordinator.prepareForTermination()
+            await dictationCoordinator.historyStore.flushPendingWrites()
         }
         DictationLlamaServerManager.shared.stop()
         dictationAudioDucker.restoreImmediately()
         await dictationAudioDucker.waitForTransition()
-        await dictationModels.stop()
+        if didCreateDictationModels {
+            await dictationModels.stop()
+        }
+    }
+
+    func flushStoresForTermination() async {
+        await launcherRanking.flush()
+        learningStore.flush()
     }
 
     func drainTextInjectionForTermination() async {
@@ -1173,11 +1190,15 @@ final class AppCore {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
         sleepWakeObservers.removeAll()
-        if didCreateDictationCoordinator || settings.dictationEnabled {
+        if didCreateMeetingNotetaker {
+            meetingNotetaker.prepareForTerminationSync()
+        }
+        if didCreateDictationCoordinator {
             dictationCoordinator.prepareForTermination()
         } else if didCreateDictationModels {
             dictationModels.prepareForTermination()
         }
+        learningStore.flush()
         DictationLlamaServerManager.shared.stop()
         fileIndexer.prepareForTermination()
         settingsFile?.flush()
@@ -1221,8 +1242,13 @@ final class AppCore {
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                guard let self, self.didCreateDictationModels else { return }
-                self.dictationModels.handleWillSleep()
+                guard let self else { return }
+                if self.didCreateDictationModels {
+                    self.dictationModels.handleWillSleep()
+                }
+                if self.didCreateMeetingNotetaker {
+                    self.meetingNotetaker.handleWillSleep()
+                }
             }
         }
         let wakeObserver = center.addObserver(
@@ -1356,7 +1382,9 @@ final class AppCore {
         track(
             { _ = $0.dictationIdleRelease },
             reproject: {
-                $0.dictationModels.setIdleRelease($0.settings.dictationIdleRelease)
+                if $0.didCreateDictationModels {
+                    $0.dictationModels.setIdleRelease($0.settings.dictationIdleRelease)
+                }
             })
         track(
             { _ = $0.dictationS1IdleRelease },
@@ -1375,8 +1403,10 @@ final class AppCore {
                     $0.dictationCoordinator.prewarm()
                 } else {
                     DictationLlamaServerManager.shared.stop()
-                    let models = $0.dictationModels
-                    Task { await models.release() }
+                    if $0.didCreateDictationModels {
+                        let models = $0.dictationModels
+                        Task { await models.release() }
+                    }
                 }
             })
         track(
@@ -1397,13 +1427,21 @@ final class AppCore {
                 _ = $0.dictationWordRepoIncludeObsidianVaults
                 _ = $0.dictationWordRepoMarkdownFolders
             },
-            reproject: { $0.dictationCoordinator.wordRepository.withdrawWorkspace() })
+            reproject: {
+                if $0.didCreateDictationCoordinator {
+                    $0.dictationCoordinator.wordRepository.withdrawWorkspace()
+                }
+            })
         track(
             {
                 _ = $0.notetakerEnabled
                 _ = $0.notetakerDetectCalls
             },
-            reproject: { $0.meetingNotetaker.syncCallDetection() })
+            reproject: {
+                if $0.settings.notetakerEnabled || $0.didCreateMeetingNotetaker {
+                    $0.meetingNotetaker.syncCallDetection()
+                }
+            })
         track(
             {
                 _ = $0.aiEnabled

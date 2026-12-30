@@ -18,6 +18,19 @@ final class SystemAudioTapCapture {
         var phase: Double = 0
         var lastSample: Float = 0
 
+        deinit {
+            if let procID, aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
+                AudioDeviceStop(aggregateDeviceID, procID)
+                AudioDeviceDestroyIOProcID(aggregateDeviceID, procID)
+            }
+            if aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
+                AudioHardwareDestroyAggregateDevice(aggregateDeviceID)
+            }
+            if tapID != AudioObjectID(kAudioObjectUnknown) {
+                AudioHardwareDestroyProcessTap(tapID)
+            }
+        }
+
         func installIOProc(on aggregateID: AudioObjectID) -> OSStatus {
             var newProcID: AudioDeviceIOProcID?
             let status = AudioDeviceCreateIOProcIDWithBlock(
@@ -214,21 +227,34 @@ final class SystemAudioTapCapture {
         return collected
     }
 
+    func waitForTeardown() async {
+        await teardownTask?.value
+        teardownTask = nil
+    }
+
     nonisolated private static func retireStateOffMain(
         _ s: State,
         prior: Task<Void, Never>?
     ) -> Task<Void, Never> {
         Task.detached(priority: .userInitiated) {
             await prior?.value
-            if let procID = s.procID, s.aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
-                AudioDeviceStop(s.aggregateDeviceID, procID)
-                AudioDeviceDestroyIOProcID(s.aggregateDeviceID, procID)
+            let handles = s.queue.sync { () -> (AudioDeviceIOProcID?, AudioObjectID, AudioObjectID) in
+                let out = (s.procID, s.aggregateDeviceID, s.tapID)
+                s.procID = nil
+                s.aggregateDeviceID = AudioObjectID(kAudioObjectUnknown)
+                s.tapID = AudioObjectID(kAudioObjectUnknown)
+                s.isActive = false
+                return out
             }
-            if s.aggregateDeviceID != AudioObjectID(kAudioObjectUnknown) {
-                AudioHardwareDestroyAggregateDevice(s.aggregateDeviceID)
+            if let procID = handles.0, handles.1 != AudioObjectID(kAudioObjectUnknown) {
+                AudioDeviceStop(handles.1, procID)
+                AudioDeviceDestroyIOProcID(handles.1, procID)
             }
-            if s.tapID != AudioObjectID(kAudioObjectUnknown) {
-                AudioHardwareDestroyProcessTap(s.tapID)
+            if handles.1 != AudioObjectID(kAudioObjectUnknown) {
+                AudioHardwareDestroyAggregateDevice(handles.1)
+            }
+            if handles.2 != AudioObjectID(kAudioObjectUnknown) {
+                AudioHardwareDestroyProcessTap(handles.2)
             }
         }
     }

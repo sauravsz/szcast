@@ -194,6 +194,11 @@ final class CleanKeyboardService {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             escapeHoldTimer?.invalidate()
             escapeHoldTimer = nil
+            guard AXIsProcessTrusted() else {
+                Self.logger.warning("Accessibility permission revoked during Clean Keyboard mode; stopping.")
+                stopCleaning()
+                return true
+            }
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }

@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             await AppCore.shared.stopDictationForTermination()
             await AppCore.shared.drainTextInjectionForTermination()
+            await AppCore.shared.flushStoresForTermination()
             // An edit can arrive while audio or the model worker is shutting down.
             let saved = await AppCore.shared.flushNotesForTermination()
             if !saved { AppCore.shared.cancelTextInjectionTerminationDrain() }
