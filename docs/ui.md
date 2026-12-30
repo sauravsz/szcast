@@ -688,7 +688,7 @@ SwiftUI has built the field, so `DialogPanel.focusFirstTextField` lays the conte
 
 ## Settings
 
-Source: `DesignSystem/SettingsComponents.swift`.
+Source: `DesignSystem/SettingsComponents.swift`, `DesignSystem/DashboardControls.swift`, `DesignSystem/DashboardSettingsPrimitives.swift`.
 
 Settings runs in its own resizable `NSWindow` (the SwiftUI `Settings` scene is unreliable for accessory
 apps) with real traffic lights and a lifecycle wholly its own. It does not share the palette's look: **every pane is a stock
@@ -756,7 +756,10 @@ system-drawn and a pane reads exactly as macOS System Settings does.
   **`SettingsFeatureToggleLabel`** (the icon, title and subtitle of a feature's master switch),
   **`FeatureSwitchSection`** (a feature's master switch plus its launcher-visibility companion),
   **`SettingsFilterField`** (the filter row above a long list), **`launcherVisibilityHelp()`**, and the
-  Settings editor header, fields and surface. `ModalActionButtonStyle.swift` keeps every borderless surface's actions on one
+  Settings editor header, fields and surface. `DashboardControls.swift` holds the shared dashboard
+  cards, tabs, search pill, pill buttons, status badges and toggle/labeled rows;
+  `DashboardSettingsPrimitives.swift` holds the Settings page/card/header/switch containers,
+  `DashboardActionButtonStyle`, `DashboardFonts` and `BundledFontPickerOptions`. `ModalActionButtonStyle.swift` keeps every borderless surface's actions on one
   implementation — dialogs, Settings editors, the camera footers and the Quick Action panel. `Onboarding/OnboardingCard.swift` keeps the older hand-drawn card,
   which that window still uses.
 - **A Settings editor borrows the dialog language, not its job.** `SettingsEditorPresenter` hosts the
