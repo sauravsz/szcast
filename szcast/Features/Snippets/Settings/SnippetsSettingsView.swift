@@ -520,7 +520,7 @@ private struct SnippetsLibraryBrowser: View {
             HStack(spacing: Theme.Spacing.xs) {
                 Image(systemName: "magnifyingglass")
                     .dashboardFont(size: 11)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
                 TextField(String(localized: "Filter collection…"), text: $filterText)
                     .textFieldStyle(.plain)
                     .dashboardFont(size: 12)
@@ -530,9 +530,10 @@ private struct SnippetsLibraryBrowser: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .dashboardFont(size: 11)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DashboardPalette.muted)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
                 }
             }
             .padding(.horizontal, 10)
@@ -564,14 +565,14 @@ private struct SnippetsLibraryBrowser: View {
             Spacer()
             Image(systemName: filterText.isEmpty ? "curlybraces" : "magnifyingglass")
                 .dashboardFont(size: 22)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DashboardPalette.muted)
             Text(
                 filterText.isEmpty
                     ? String(localized: "No snippets in this collection.")
                     : String(localized: "No matching snippets.")
             )
             .dashboardFont(size: 12)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(DashboardPalette.muted)
             if filterText.isEmpty {
                 Button(String(localized: "New Snippet")) {
                     coordinator.editSnippet(nil, initialFolder: selection.folderPath)
@@ -588,7 +589,7 @@ private struct SnippetsLibraryBrowser: View {
         return HStack(spacing: Theme.Spacing.md) {
             Text(String(localized: "\(displayedSnippets.count) snippets"))
                 .dashboardFont(size: 11)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(DashboardPalette.muted)
 
             Spacer()
 
@@ -597,15 +598,15 @@ private struct SnippetsLibraryBrowser: View {
                 if !prefix.isEmpty {
                     Text(verbatim: prefix)
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(DashboardPalette.muted)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1)
                         .background(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.recorderKeyCap, style: .continuous)
                                 .fill(DashboardPalette.surfaceSoft)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.Radius.recorderKeyCap, style: .continuous)
                                 .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
                         )
                 }
@@ -722,11 +723,11 @@ private struct SnippetCollectionRow: View {
             .padding(.vertical, 5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.menu, style: .continuous)
                     .fill(backgroundColor)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.Radius.menu, style: .continuous)
                     .strokeBorder(
                         isDropTargeted
                             ? DashboardPalette.rausch
@@ -787,15 +788,15 @@ private struct SnippetBrowserItemRow: View {
                     if showsFolderBadge, let folder = record.snippet.folder {
                         Text(verbatim: folder)
                             .dashboardFont(size: 10)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(DashboardPalette.muted)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.Radius.recorderKeyCap, style: .continuous)
                                     .fill(DashboardPalette.surfaceSoft)
                             )
                             .overlay(
-                                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.Radius.recorderKeyCap, style: .continuous)
                                     .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
                             )
                             .lineLimit(1)
@@ -804,7 +805,7 @@ private struct SnippetBrowserItemRow: View {
 
                 Text(verbatim: metadataSubtitle)
                     .dashboardFont(size: 11)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(DashboardPalette.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }

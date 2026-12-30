@@ -17,6 +17,7 @@ struct AIConnectionEditorPanel: View {
     @State private var key = ""
     @State private var headers: [HeaderDraft]
     @FocusState private var focusedHeader: UUID?
+    @State private var focusedHeaderValueID: UUID?
     @State private var modelQuery = ""
     @State private var discovery: ModelDiscoveryState = .waitingForKey
     @State private var discoveryRevision = 0
@@ -202,11 +203,18 @@ struct AIConnectionEditorPanel: View {
                         .focused($focusedHeader, equals: header.id)
                     RevealableSecureField(
                         title: String(localized: "Value of \(header.name)"), text: $header.value,
-                        prompt: Text("Value")
+                        prompt: Text("Value"),
+                        onFocusChange: { isFocused in
+                            if isFocused {
+                                focusedHeaderValueID = header.id
+                            } else if focusedHeaderValueID == header.id {
+                                focusedHeaderValueID = nil
+                            }
+                        }
                     )
                     .labelsHidden()
                     .font(.callout.monospaced())
-                    .dashboardTextInput(compact: true)
+                    .dashboardTextInput(isFocused: focusedHeaderValueID == header.id, compact: true)
                     Button {
                         headers.removeAll { $0.id == header.id }
                     } label: {

@@ -67,7 +67,7 @@ struct NotetakerSettingsView: View {
             syncSectionForScrollRequest(request)
         }
         .sheet(isPresented: $coordinator.isURLSheetPresented) {
-            urlAndPodcastSheet
+            URLAndPodcastSheet(coordinator: coordinator, urlInput: $urlInput)
         }
         .sheet(isPresented: $showingTutorialSheet) {
             NotetakerTutorialSheet(
@@ -91,7 +91,15 @@ struct NotetakerSettingsView: View {
             set: { if !$0 { renamingSpeaker = nil } }
         )) {
             if let old = renamingSpeaker, let record = coordinator.selectedRecord {
-                renameSpeakerSheet(oldName: old, record: record)
+                RenameSpeakerSheet(
+                    oldName: old,
+                    speakerNewName: $speakerNewName,
+                    onCancel: { renamingSpeaker = nil },
+                    onRename: {
+                        coordinator.renameSpeaker(oldName: old, to: speakerNewName, in: record)
+                        renamingSpeaker = nil
+                    }
+                )
             }
         }
         .sheet(isPresented: $showingNewTemplateSheet) {
@@ -329,17 +337,26 @@ struct NotetakerSettingsView: View {
         coordinator.closeDetail()
         coordinator.activeSection = .settings
     }
+}
 
-    // MARK: - Sheets
+private struct URLAndPodcastSheet: View {
+    @Bindable var coordinator: TranscriptStudioCoordinator
+    @Binding var urlInput: String
+    @FocusState private var focusedField: FocusField?
 
-    private var urlAndPodcastSheet: some View {
-        @Bindable var coordinator = coordinator
-        return VStack(alignment: .leading, spacing: 16) {
+    private enum FocusField: Hashable {
+        case url
+        case podcastQuery
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
             SettingsEditorHeader(title: "Transcribe URL or Apple Podcast")
 
             HStack(spacing: Theme.Spacing.md) {
                 TextField("https://youtube.com/... or https://podcasts.apple.com/...", text: $urlInput)
-                    .dashboardTextInput(compact: true)
+                    .dashboardTextInput(isFocused: focusedField == .url, compact: true)
+                    .focused($focusedField, equals: .url)
                     .accessibilityLabel("https://youtube.com/... or https://podcasts.apple.com/...")
                     .onSubmit {
                         coordinator.ingestURLString(urlInput)
@@ -361,7 +378,8 @@ struct NotetakerSettingsView: View {
 
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Search shows or episodes…", text: $coordinator.podcastQuery)
-                    .dashboardTextInput(compact: true)
+                    .dashboardTextInput(isFocused: focusedField == .podcastQuery, compact: true)
+                    .focused($focusedField, equals: .podcastQuery)
                     .accessibilityLabel("Search shows or episodes…")
                     .onSubmit { coordinator.runPodcastSearch() }
                 Button("Search") { coordinator.runPodcastSearch() }
@@ -400,23 +418,29 @@ struct NotetakerSettingsView: View {
         .frame(width: 540)
         .background(DashboardPalette.surfaceCard)
     }
+}
 
-    private func renameSpeakerSheet(oldName: String, record: TranscriptRecord) -> some View {
+private struct RenameSpeakerSheet: View {
+    let oldName: String
+    @Binding var speakerNewName: String
+    let onCancel: () -> Void
+    let onRename: () -> Void
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsEditorHeader(title: "Rename Speaker \"\(oldName)\"")
             TextField("Speaker name", text: $speakerNewName)
-                .dashboardTextInput(compact: true)
+                .dashboardTextInput(isFocused: nameFocused, compact: true)
+                .focused($nameFocused)
                 .accessibilityLabel("Speaker name")
             DashboardDivider()
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { renamingSpeaker = nil }
+                Button("Cancel", role: .cancel, action: onCancel)
                     .buttonStyle(.brandSecondary)
-                Button("Rename") {
-                    coordinator.renameSpeaker(oldName: oldName, to: speakerNewName, in: record)
-                    renamingSpeaker = nil
-                }
-                .buttonStyle(.brandPrimary)
+                Button("Rename", action: onRename)
+                    .buttonStyle(.brandPrimary)
             }
         }
         .padding(24)

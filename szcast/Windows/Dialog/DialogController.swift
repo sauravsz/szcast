@@ -345,7 +345,7 @@ final class DialogController: NSObject, NSWindowDelegate {
                         self?.finish(index)
                     }),
                 width: width, minHeight: 0)
-            let panel = DialogPanel(content: content, cornerRadius: metrics.radius.panel)
+            let panel = DialogPanel(content: content, cornerRadius: metrics.radius.dialog)
             panel.applyThemeAppearance(settings.appThemePreset)
             panel.handlesArrowKeys = request.accessory?.claimsArrowKeys ?? false
             panel.handlesTabKey = request.accessory?.claimsTabKey ?? false

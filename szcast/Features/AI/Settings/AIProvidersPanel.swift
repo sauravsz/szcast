@@ -147,6 +147,7 @@ struct AIProvidersPanel: View {
     @State private var editor: AIConnectionEditorTarget?
     @State private var pendingRemoval: AIConnection?
     @State private var modelQuery = ""
+    @State private var modelQueryFocused = false
     /// Kept across providers, as Mail keeps its tab across accounts; one without it shows Overview.
     @State private var tab = AIProviderTab.overview
 
@@ -905,8 +906,10 @@ struct AIProvidersPanel: View {
                 }
                 if models.count > Self.filterThreshold {
                     DashboardDivider()
-                    SettingsFilterField(prompt: "Filter models", query: $modelQuery)
-                        .dashboardTextInput(compact: true)
+                    SettingsFilterField(prompt: "Filter models", query: $modelQuery) {
+                        modelQueryFocused = $0
+                    }
+                    .dashboardTextInput(isFocused: modelQueryFocused, compact: true)
                 }
                 if matches.isEmpty {
                     DashboardDivider()

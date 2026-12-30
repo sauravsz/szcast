@@ -194,39 +194,16 @@ struct DisplayTweaksSettingsView: View {
                     }
                 }
 
-                // Neutral Matte Lab Stage enclosing optical calibration checker targets
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("OPTICAL REFERENCE STAGE")
-                        .dashboardFont(size: 10, weight: .bold)
-                        .tracking(0.4)
-                        .foregroundStyle(Color.white.opacity(0.65))
+                DisplayLabStage(title: "OPTICAL REFERENCE STAGE") {
                     GammaControlReferenceBar()
                 }
-                .padding(14)
-                .background(DashboardPalette.labStage)
-                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous)
-                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                )
             }
 
             // MARK: - Curve Preview & Presets
             DashboardSettingsCard(anchor: .displayTweaksCurve) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("HARDWARE TRANSFER CURVE")
-                        .dashboardFont(size: 10, weight: .bold)
-                        .tracking(0.4)
-                        .foregroundStyle(Color.white.opacity(0.65))
+                DisplayLabStage(title: "HARDWARE TRANSFER CURVE") {
                     GammaCurveCanvas(redTable: tables.r, greenTable: tables.g, blueTable: tables.b)
                 }
-                .padding(14)
-                .background(DashboardPalette.labStage)
-                .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous)
-                        .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
-                )
 
                 DashboardDivider()
 
@@ -350,6 +327,28 @@ struct DisplayTweaksSettingsView: View {
                 }
             }
         }
+    }
+}
+
+private struct DisplayLabStage<Content: View>: View {
+    let title: LocalizedStringKey
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .dashboardFont(size: 10, weight: .bold)
+                .tracking(0.4)
+                .foregroundStyle(Color.white.opacity(0.65))
+            content()
+        }
+        .padding(14)
+        .background(DashboardPalette.labStage)
+        .clipShape(RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: DashboardPalette.cardCornerRadius, style: .continuous)
+                .strokeBorder(DashboardPalette.hairline, lineWidth: 1)
+        )
     }
 }
 

@@ -28,7 +28,7 @@ struct DialogView: View {
     @State private var tookFirstFocus = false
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: metrics.radius.panel, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: metrics.radius.dialog, style: .continuous)
         VStack(alignment: .leading, spacing: metrics.spacing.xxl) {
             VStack(alignment: .leading, spacing: metrics.spacing.xxl) {
                 if let symbol = request.symbol {
@@ -216,11 +216,11 @@ private struct AliasDialogField: View {
         .padding(.horizontal, metrics.spacing.md)
         .frame(height: metrics.size.menuRowHeight)
         .background(
-            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(Theme.Colors.controlSurface)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .strokeBorder(Theme.Colors.cardStroke, lineWidth: 1)
         )
     }
@@ -259,11 +259,11 @@ private struct HotKeyRecordDialogField: View {
         .padding(.horizontal, metrics.spacing.md)
         .padding(.vertical, metrics.spacing.sm)
         .background(
-            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .fill(Theme.Colors.controlSurface)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: metrics.radius.menu, style: .continuous)
+            RoundedRectangle(cornerRadius: metrics.radius.row, style: .continuous)
                 .strokeBorder(Theme.Colors.cardStroke, lineWidth: 1)
         )
     }

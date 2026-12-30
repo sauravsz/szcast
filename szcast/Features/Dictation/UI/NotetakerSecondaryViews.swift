@@ -6,6 +6,7 @@ struct NoAIProvidersBanner: View {
     @Binding var useFallbacks: Bool
     @Environment(AppSettings.self) private var settings
     @State private var groqKeyDraft = ""
+    @FocusState private var groqKeyFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.md) {
@@ -39,7 +40,8 @@ struct NoAIProvidersBanner: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(DashboardPalette.ink)
                 SecureField("gsk_...", text: $groqKeyDraft)
-                    .dashboardTextInput(compact: true)
+                    .dashboardTextInput(isFocused: groqKeyFocused, compact: true)
+                    .focused($groqKeyFocused)
                     .frame(maxWidth: 240)
                     .onSubmit { saveGroqKey() }
                 Button("Save Key") {
@@ -102,8 +104,10 @@ struct NotetakerAskAllView: View {
     let onManageProviders: () -> Void
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
+    @FocusState private var groqKeyFocused: Bool
 
     @State private var query = ""
+    @FocusState private var queryFocused: Bool
 
     var body: some View {
         VStack(spacing: 0) {
@@ -196,7 +200,8 @@ struct NotetakerAskAllView: View {
 
             HStack(spacing: Theme.Spacing.md) {
                 TextField("Ask anything across your meeting history…", text: $query)
-                    .dashboardTextInput()
+                    .dashboardTextInput(isFocused: queryFocused)
+                    .focused($queryFocused)
                     .accessibilityLabel("Ask anything across your meeting history…")
                     .onSubmit {
                         let q = query
@@ -333,6 +338,14 @@ struct CustomTemplateEditorSheet: View {
     @State private var summary = ""
     @State private var sectionsText = "Overview, Key Takeaways, Action Items, Decisions"
     @State private var guidance = ""
+    @FocusState private var focusedField: FocusField?
+
+    private enum FocusField: Hashable {
+        case name
+        case summary
+        case sections
+        case guidance
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
@@ -341,16 +354,20 @@ struct CustomTemplateEditorSheet: View {
                 .foregroundStyle(DashboardPalette.ink)
 
             TextField("Template name (e.g. Weekly Product Sync)", text: $name)
-                .dashboardTextInput()
+                .dashboardTextInput(isFocused: focusedField == .name)
+                .focused($focusedField, equals: .name)
                 .accessibilityLabel("Template name (e.g. Weekly Product Sync)")
             TextField("Short description", text: $summary)
-                .dashboardTextInput()
+                .dashboardTextInput(isFocused: focusedField == .summary)
+                .focused($focusedField, equals: .summary)
                 .accessibilityLabel("Short description")
             TextField("Sections (comma-separated)", text: $sectionsText)
-                .dashboardTextInput()
+                .dashboardTextInput(isFocused: focusedField == .sections)
+                .focused($focusedField, equals: .sections)
                 .accessibilityLabel("Sections (comma-separated)")
             TextField("AI formatting instructions", text: $guidance)
-                .dashboardTextInput()
+                .dashboardTextInput(isFocused: focusedField == .guidance)
+                .focused($focusedField, equals: .guidance)
                 .accessibilityLabel("AI formatting instructions")
 
             HStack {
@@ -392,6 +409,7 @@ struct NotetakerPreferencesForm: View {
     let onManageProviders: () -> Void
     @Environment(AppSettings.self) private var settings
     @Environment(SettingsNavigationState.self) private var navigation
+    @FocusState private var groqKeyFocused: Bool
 
     var body: some View {
         @Bindable var bSettings = settings
@@ -443,7 +461,8 @@ struct NotetakerPreferencesForm: View {
                             .help("Stored securely in macOS Keychain.")
                         Spacer()
                         SecureField("gsk_...", text: $bSettings.groqAPIKey)
-                            .dashboardTextInput(compact: true)
+                            .dashboardTextInput(isFocused: groqKeyFocused, compact: true)
+                            .focused($groqKeyFocused)
                             .frame(maxWidth: 220)
                     }
                 }

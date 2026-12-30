@@ -6,6 +6,7 @@ struct ExtensionStorePanel: View {
     @Environment(AppCore.self) private var core
 
     @State private var query = ""
+    @State private var queryFocused = false
     @State private var results: [ExtensionListing] = []
     @State private var searchFailure: String?
     @State private var searching = false
@@ -29,8 +30,10 @@ struct ExtensionStorePanel: View {
             )
             // The same borderless field the panes use, rather than a bordered capsule of its own.
             if storeInstall == nil {
-                SettingsFilterField(prompt: "Search extensions…", query: $query)
-                    .dashboardTextInput(compact: true)
+                SettingsFilterField(prompt: "Search extensions…", query: $query) {
+                    queryFocused = $0
+                }
+                .dashboardTextInput(isFocused: queryFocused, compact: true)
             }
             content
             // The list scrolls right up to the footer without it, cutting the last row.

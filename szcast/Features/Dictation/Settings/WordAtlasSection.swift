@@ -13,6 +13,12 @@ struct WordAtlasSection: View {
     @State private var repoSearchQuery = ""
     @State private var autoLearnedSearchQuery = ""
     @State private var repositoryDisplayLimit = 100
+    @FocusState private var focusedField: FocusField?
+
+    private enum FocusField: Hashable {
+        case autoLearnedSearch
+        case repoSearch
+    }
 
     private var autoLearnedWords: [CustomWord] {
         coordinator.dictionaryStore.words.filter(\.isAutoLearned)
@@ -199,7 +205,8 @@ struct WordAtlasSection: View {
                 if learned.count > 6 {
                     TextField("Filter auto-learned words…", text: $autoLearnedSearchQuery)
                         .accessibilityLabel("Filter auto-learned words…")
-                        .dashboardTextInput()
+                        .dashboardTextInput(isFocused: focusedField == .autoLearnedSearch)
+                        .focused($focusedField, equals: .autoLearnedSearch)
                 }
 
                 ScrollView {
@@ -313,7 +320,8 @@ struct WordAtlasSection: View {
                 }
 
                 TextField("Filter discovered words…", text: $repoSearchQuery)
-                    .dashboardTextInput()
+                    .dashboardTextInput(isFocused: focusedField == .repoSearch)
+                    .focused($focusedField, equals: .repoSearch)
                     .accessibilityLabel("Filter discovered words…")
                     .onChange(of: repoSearchQuery) { _, _ in
                         repositoryDisplayLimit = 100
@@ -617,8 +625,7 @@ private struct WordRepositoryFoldersCard: View {
                 }
             }
         }
-        .disabled(!settings.dictationMacWordRepoEnabled)
-        .opacity(settings.dictationMacWordRepoEnabled ? 1 : 0.6)
+        .settingsEnabled(settings.dictationMacWordRepoEnabled)
         .onAppear {
             refreshMissing()
         }
