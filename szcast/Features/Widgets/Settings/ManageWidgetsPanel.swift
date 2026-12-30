@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Interactive widget management modal opened from `Settings -> Widgets` or Root Search `Manage Widgets`.
@@ -63,17 +64,15 @@ struct ManageWidgetsPanel: View {
     private var previewSection: some View {
         VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
             HStack {
-                ExtensionSettingsEditorHeader(
-                    title: String(localized: "Manage Widgets"),
-                    subtitle: String(
-                        localized: "\(store.slots.count) of \(WidgetRowLayoutEngine.maxSlots) slots"
-                    )
+                SettingsEditorHeader(
+                    title: "Manage Widgets",
+                    subtitle: "\(store.slots.count) of \(WidgetRowLayoutEngine.maxSlots) slots"
                 )
                 Spacer()
                 Button(String(localized: "Done")) {
                     onClose()
                 }
-                .buttonStyle(ExtensionSettingsEditorButtonStyle(role: .primary, fillsWidth: false))
+                .buttonStyle(.brandPrimary(fillsWidth: false))
                 .keyboardShortcut(.defaultAction)
             }
 
@@ -286,9 +285,7 @@ struct ManageWidgetsPanel: View {
         return HStack(spacing: Theme.Spacing.md) {
             Group {
                 if let iconPath = entry.extensionIconPath {
-                    ExtensionIconView(
-                        resolved: ExtensionImage.Resolved(source: .file(iconPath)),
-                        size: 22)
+                    WidgetCatalogIconView(iconPath: iconPath, size: 22)
                 } else {
                     Image(systemName: entry.symbolName)
                         .font(.title3)
@@ -509,52 +506,29 @@ struct ManageWidgetsPanel: View {
         widgetName: String,
         slot: WidgetSlot
     ) -> some View {
-        if let owner = extensions.extensionNamed(extensionName),
-            let widget = owner.widget(named: widgetName)
-        {
-            let schemas = widget.mergedPreferences(extensionPreferences: owner.manifest.preferences)
-            if schemas.isEmpty {
-                Text(String(localized: "This widget has no configurable preferences."))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            } else {
-                DashboardSettingsCard {
-                    Grid(alignment: .leading, verticalSpacing: Theme.Spacing.md) {
-                        ForEach(Array(schemas.enumerated()), id: \.element.name) { idx, schema in
-                            if idx > 0 {
-                                DashboardDivider()
-                                    .gridCellUnsizedAxes(.horizontal)
-                            }
-                            ExtensionPreferenceRow(
-                                extensionName: owner.manifest.name,
-                                schema: schema,
-                                onSave: {
-                                    widgetManager.refresh(widgetID: slot.id, forceRestart: true)
-                                })
-                        }
-                    }
-                }
-            }
+        ExtensionWidgetPreferencesView(
+            extensionName: extensionName,
+            widgetName: widgetName,
+            onSave: {
+                widgetManager.refresh(widgetID: slot.id, forceRestart: true)
+            })
 
-            if case .failed(let error) = widgetManager.status(for: slot.id) {
-                DashboardSettingsCard {
-                    DashboardLabeledRow {
-                        Text(String(localized: "Last Error"))
-                            .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
-                            .foregroundStyle(DashboardPalette.ink)
-                        Text(error)
-                            .dashboardFont(size: settings.settingsRowSubtitleFontSize)
-                            .foregroundStyle(DashboardPalette.muted)
-                    } control: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(DashboardPalette.errorText)
-                    }
+        if extensions.extensionNamed(extensionName)?.widget(named: widgetName) != nil,
+            case .failed(let error) = widgetManager.status(for: slot.id)
+        {
+            DashboardSettingsCard {
+                DashboardLabeledRow {
+                    Text(String(localized: "Last Error"))
+                        .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                        .foregroundStyle(DashboardPalette.ink)
+                    Text(error)
+                        .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                        .foregroundStyle(DashboardPalette.muted)
+                } control: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(DashboardPalette.errorText)
                 }
             }
-        } else {
-            Text(String(localized: "Extension is not currently installed."))
-                .font(.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
         }
     }
 
@@ -619,6 +593,65 @@ struct ManageWidgetsPanel: View {
         switch descriptor {
         case .builtIn(let kind): return kind.symbolName
         case .extensionWidget: return "puzzlepiece.extension"
+        }
+    }
+}
+
+private struct WidgetCatalogIconView: View {
+    private struct DecodedImage: @unchecked Sendable {
+        let image: NSImage?
+    }
+
+    @MainActor
+    private enum Cache {
+        static let images: NSCache<NSString, NSImage> = {
+            let cache = NSCache<NSString, NSImage>()
+            cache.countLimit = 64
+            cache.totalCostLimit = 8 * 1024 * 1024
+            return cache
+        }()
+    }
+
+    let iconPath: String
+    let size: CGFloat
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "square.grid.2x2")
+                    .font(.system(size: size * 0.72))
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.thumbnail, style: .continuous))
+        .task(id: iconPath) {
+            let key = iconPath as NSString
+            if let cached = Cache.images.object(forKey: key) {
+                image = cached
+                return
+            }
+            image = nil
+            let path = iconPath
+            let decoded = await Task.detached(priority: .userInitiated) {
+                DecodedImage(image: NSImage(contentsOfFile: path))
+            }.value
+            guard !Task.isCancelled else { return }
+            if let loaded = decoded.image {
+                let cost = loaded.representations.reduce(0) { sum, rep in
+                    if let bitmap = rep as? NSBitmapImageRep {
+                        return sum + max(0, bitmap.bytesPerRow * bitmap.pixelsHigh)
+                    }
+                    return sum
+                }
+                Cache.images.setObject(loaded, forKey: key, cost: max(1, cost))
+                image = loaded
+            }
         }
     }
 }

@@ -918,8 +918,48 @@ private struct ExtensionIconRow: View {
     }
 }
 
+/// Opaque preferences editor for an extension widget, owned by Extensions settings.
+struct ExtensionWidgetPreferencesView: View {
+    let extensionName: String
+    let widgetName: String
+    let onSave: () -> Void
+    @Environment(ExtensionManager.self) private var extensions
+
+    var body: some View {
+        if let owner = extensions.extensionNamed(extensionName),
+            let widget = owner.widget(named: widgetName)
+        {
+            let schemas = widget.mergedPreferences(extensionPreferences: owner.manifest.preferences)
+            if schemas.isEmpty {
+                Text(String(localized: "This widget has no configurable preferences."))
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.Colors.textSecondary)
+            } else {
+                DashboardSettingsCard {
+                    Grid(alignment: .leading, verticalSpacing: Theme.Spacing.md) {
+                        ForEach(Array(schemas.enumerated()), id: \.element.name) { idx, schema in
+                            if idx > 0 {
+                                DashboardDivider()
+                                    .gridCellUnsizedAxes(.horizontal)
+                            }
+                            ExtensionPreferenceRow(
+                                extensionName: owner.manifest.name,
+                                schema: schema,
+                                onSave: onSave)
+                        }
+                    }
+                }
+            }
+        } else {
+            Text(String(localized: "Extension is not currently installed."))
+                .font(.subheadline)
+                .foregroundStyle(Theme.Colors.textSecondary)
+        }
+    }
+}
+
 /// One preference control, stored so a command reads it through `getPreferenceValues()`.
-struct ExtensionPreferenceRow: View {
+private struct ExtensionPreferenceRow: View {
     let extensionName: String
     let schema: ExtensionPreferenceSchema
     var indent: CGFloat = 0
@@ -1042,6 +1082,7 @@ private struct ExtensionImportPanel: View {
     @State private var chosen: Set<String> = []
     @State private var seeded = false
     @State private var filter = ""
+    @State private var filterFocused = false
 
     private var fresh: [RaycastImportCandidate] { candidates.filter { !$0.isInstalled } }
 
@@ -1058,8 +1099,10 @@ private struct ExtensionImportPanel: View {
                 title: String(localized: "Import from Raycast"), subtitle: subtitle)
 
             if candidates.count > 6 {
-                SettingsFilterField(prompt: "Filter…", query: $filter)
-                    .dashboardTextInput(compact: true)
+                SettingsFilterField(prompt: "Filter…", query: $filter) {
+                    filterFocused = $0
+                }
+                .dashboardTextInput(isFocused: filterFocused, compact: true)
             }
 
             ScrollView {
