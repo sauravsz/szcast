@@ -257,6 +257,7 @@ final class HotKeyManager {
         }
         seedSwitchModelHotKeyIfNeeded()
         seedAutofillHotKeyIfNeeded()
+        seedDictationAddWordHotKeyIfNeeded()
     }
 
     private func seedAutofillHotKeyIfNeeded() {
@@ -281,8 +282,19 @@ final class HotKeyManager {
         defaults.set(true, forKey: Self.seededSwitchModelKey)
     }
 
+    private func seedDictationAddWordHotKeyIfNeeded() {
+        guard !defaults.bool(forKey: Self.seededDictationAddWordKey) else { return }
+        let action = HotKeyAction.dictationAddWord
+        let binding = DefaultHotKeys.bindings.first { $0.0 == action }?.1
+        if bindings[action] == nil, let binding, conflictOwner(of: binding, excluding: action) == nil {
+            setBinding(binding, for: action)
+        }
+        defaults.set(true, forKey: Self.seededDictationAddWordKey)
+    }
+
     private static let seededDefaultsKey = "szcastHotKeyDefaultsSeeded"
     private static let seededSwitchModelKey = "szcastSwitchModelHotKeySeeded"
+    private static let seededDictationAddWordKey = "szcastDictationAddWordHotKeySeeded"
 
     private func storedBinding(for action: HotKeyAction) -> HotKeyBinding? {
         guard

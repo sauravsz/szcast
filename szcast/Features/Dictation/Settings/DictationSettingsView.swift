@@ -349,6 +349,19 @@ struct DictationSettingsView: View {
             DashboardDivider()
 
             DashboardLabeledRow {
+                SettingsRowTitle(.dictationCommands, "Add Selected Word to Dictionary")
+                    .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
+                    .foregroundStyle(DashboardPalette.ink)
+                Text("Copies the selected word (default Hyper + Q) without overwriting the clipboard.")
+                    .dashboardFont(size: settings.settingsRowSubtitleFontSize)
+                    .foregroundStyle(DashboardPalette.muted)
+            } control: {
+                ShortcutRecorder(action: .dictationAddWord)
+            }
+
+            DashboardDivider()
+
+            DashboardLabeledRow {
                 SettingsRowTitle(.dictationCommands, "Recording mode")
                     .dashboardFont(size: settings.settingsRowTitleFontSize, weight: .medium)
                     .foregroundStyle(DashboardPalette.ink)

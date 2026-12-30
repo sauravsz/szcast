@@ -35,6 +35,7 @@ enum DefaultHotKeys {
             (.command(.totp), combo(kVK_ANSI_T)),
             (.command(.generateDuckAddress), combo(kVK_ANSI_D)),
             (.command(.switchTranscriptionModel), combo(kVK_ANSI_P)),
+            (.dictationAddWord, combo(kVK_ANSI_Q)),
             (.command(.searchSnippets), combo(kVK_ANSI_S)),
             (.windowCommand(id: .leftHalf), combo(kVK_ANSI_J)),
             (.windowCommand(id: .rightHalf), combo(kVK_ANSI_L)),

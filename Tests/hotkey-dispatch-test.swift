@@ -16,6 +16,7 @@ struct HotKeyDispatchTest {
         for includesShift in [false, true] { dispatch(includesShift: includesShift) }
         allowance()
         autofillDefaults()
+        dictationAddWordDefaults()
         registrationStatusTracking()
         print("\(checks) dispatch checks; \(failures) failures")
         if failures > 0 { exit(1) }
@@ -42,6 +43,89 @@ struct HotKeyDispatchTest {
                 check("Clearing the Autofill shortcut persists", manager.binding(for: action) == nil)
             }
         }
+    }
+
+    static func dictationAddWordDefaults() {
+        let action = HotKeyAction.dictationAddWord
+        let expected = DefaultHotKeys.combo(kVK_ANSI_Q)
+        let defaultsList = DefaultHotKeys.bindings
+        check(
+            "DefaultHotKeys includes dictationAddWord as Hyper + Q",
+            defaultsList.contains { $0.0 == action && $0.1 == expected })
+        var hasDefaultConflict = false
+        for i in 0..<defaultsList.count {
+            for j in (i + 1)..<defaultsList.count {
+                if defaultsList[i].0 == defaultsList[j].0
+                    || defaultsList[i].1.conflicts(with: defaultsList[j].1)
+                {
+                    hasDefaultConflict = true
+                }
+            }
+        }
+        check("DefaultHotKeys has unique actions and non-conflicting bindings", !hasDefaultConflict)
+
+        // Already-seeded store gets Hyper + Q once, and clearing it stays cleared.
+        let seededDomain = "szcast.dictation-add-word.seeded.\(UUID())"
+        let seededDefaults = UserDefaults(suiteName: seededDomain)!
+        defer { seededDefaults.removePersistentDomain(forName: seededDomain) }
+        seededDefaults.set(true, forKey: "szcastHotKeyDefaultsSeeded")
+        let seededManager = HotKeyManager(defaults: seededDefaults)
+        seededManager.seedDefaultsIfNeeded()
+        check(
+            "already-seeded store receives Hyper + Q",
+            seededManager.binding(for: action) == expected)
+        seededManager.setBinding(nil, for: action)
+        seededManager.seedDefaultsIfNeeded()
+        check(
+            "clearing dictationAddWord persists across reseeds",
+            seededManager.binding(for: action) == nil)
+
+        // Already-seeded store with an existing binding keeps it untouched.
+        let customDomain = "szcast.dictation-add-word.custom.\(UUID())"
+        let customDefaults = UserDefaults(suiteName: customDomain)!
+        defer { customDefaults.removePersistentDomain(forName: customDomain) }
+        customDefaults.set(true, forKey: "szcastHotKeyDefaultsSeeded")
+        let customBinding = HotKeyBinding.combo(
+            KeyShortcut(carbonKeyCode: kVK_ANSI_Q, carbonModifiers: cmdKey | shiftKey))
+        let customManager = HotKeyManager(defaults: customDefaults)
+        customManager.setBinding(customBinding, for: action)
+        customManager.seedDefaultsIfNeeded()
+        check(
+            "existing dictationAddWord binding is preserved",
+            customManager.binding(for: action) == customBinding)
+
+        // Already-seeded store with Hyper + Q occupied skips seeding without clobbering.
+        let conflictDomain = "szcast.dictation-add-word.conflict.\(UUID())"
+        let conflictDefaults = UserDefaults(suiteName: conflictDomain)!
+        defer { conflictDefaults.removePersistentDomain(forName: conflictDomain) }
+        conflictDefaults.set(true, forKey: "szcastHotKeyDefaultsSeeded")
+        let conflictManager = HotKeyManager(defaults: conflictDefaults)
+        conflictManager.setBinding(expected, for: .togglePalette)
+        conflictManager.seedDefaultsIfNeeded()
+        check(
+            "conflicting Hyper + Q skips seeding dictationAddWord",
+            conflictManager.binding(for: action) == nil
+                && conflictManager.binding(for: .togglePalette) == expected)
+
+        // Persisted binding reloads and registers across a new HotKeyManager.start(...).
+        let reloadDomain = "szcast.dictation-add-word.reload.\(UUID())"
+        let reloadDefaults = UserDefaults(suiteName: reloadDomain)!
+        defer { reloadDefaults.removePersistentDomain(forName: reloadDomain) }
+        let writer = HotKeyManager(defaults: reloadDefaults)
+        writer.setBinding(customBinding, for: action)
+        let reader = HotKeyManager(defaults: reloadDefaults)
+        let readerCenter = HotKeyCenter.current!
+        reader.start(
+            customCommandIDs: [], quicklinkIDs: [], windowLayoutIDs: [], windowRoomIDs: [],
+            customWindowSizeIDs: [], quickActionIDs: [])
+        check(
+            "persisted dictationAddWord binding reloads on start",
+            reader.binding(for: action) == customBinding
+                && readerCenter.entries[action.defaultsKey]?.shortcut == customBinding.shortcut)
+        var addWordCount = 0
+        reader.onDictationAddWord = { addWordCount += 1 }
+        readerCenter.entries[action.defaultsKey]?.onKeyDown(0)
+        check("reloaded dictationAddWord registration dispatches callback", addWordCount == 1)
     }
 
     static func dispatch(includesShift: Bool) {

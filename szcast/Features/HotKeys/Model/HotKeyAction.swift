@@ -53,5 +53,6 @@ enum HotKeyAction: Hashable, Sendable {
     }
 
     static let builtInActions: [HotKeyAction] =
-        [.togglePalette, .dictation] + CommandID.allCases.compactMap(\.hotKeyAction)
+        [.togglePalette, .dictation, .dictationAddWord]
+        + CommandID.allCases.compactMap(\.hotKeyAction)
 }

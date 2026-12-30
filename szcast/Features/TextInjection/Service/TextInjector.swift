@@ -377,8 +377,9 @@ final class TextInjector {
         }
         isBorrowingCopy = true
         clipboardManager.pauseCapture()
+        var expectedChangeCount = original.changeCount
         defer {
-            restore(original, to: pasteboard)
+            restore(original, to: pasteboard, expectedChangeCount: expectedChangeCount)
             clipboardManager.resumeCapture()
             isBorrowingCopy = false
         }
@@ -386,7 +387,9 @@ final class TextInjector {
         Paster.postCommandC(toPid: targetApp?.processIdentifier)
         for _ in 0..<attempts {
             guard await wait(for: Self.copyPollInterval) else { return nil }
-            guard pasteboard.changeCount != original.changeCount else { continue }
+            let observedChangeCount = pasteboard.changeCount
+            guard observedChangeCount != original.changeCount else { continue }
+            expectedChangeCount = observedChangeCount
             guard let copied = PasteboardSnapshot(pasteboard: pasteboard),
                 let data = copied.firstStringData
             else { return nil }
@@ -395,7 +398,12 @@ final class TextInjector {
         return nil
     }
 
-    private func restore(_ snapshot: PasteboardSnapshot, to pasteboard: any PasteboardAccess) {
+    private func restore(
+        _ snapshot: PasteboardSnapshot, to pasteboard: any PasteboardAccess,
+        expectedChangeCount: Int
+    ) {
+        // Leave the pasteboard alone if an external copy superseded our borrowed ⌘C.
+        guard pasteboard.changeCount == expectedChangeCount else { return }
         guard let items = snapshot.pasteboardItems() else { return }
         pasteboard.clearContents()
         guard pasteboard.writeObjects(items) else { return }
