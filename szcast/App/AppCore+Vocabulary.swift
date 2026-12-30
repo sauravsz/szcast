@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import os
 
 extension AppCore {
     func collectMacVocabularySnapshot(
@@ -57,34 +58,44 @@ extension AppCore {
         let vocabEntries = autoScan
             ? fileIndexer.index.vocabularyEntries()
             : (snapshot: nil, addedFolders: [String](), addedFiles: [String]())
-        let collection = Task.detached(priority: .utility) {
-            let fs = folderSnapshotProvider?() ?? Self.collectWholeMacFoldersAndFiles(
-                from: vocabEntries,
-                autoScan: autoScan,
-                folderScopes: folderScopes,
-                homeDirectory: homeDirectory
-            )
-            let md: (focused: [String], regular: [String])
-            if !Task.isCancelled, let markdownProvider {
-                md = markdownProvider()
-            } else if markdownEnabled && !Task.isCancelled {
-                md = Self.collectMarkdownNotes(
-                    folderScopes: folderScopes,
-                    markdownFolders: markdownFolders,
-                    includeObsidianVaults: includeObsidianVaults,
-                    homeDirectory: homeDirectory,
-                    workspaceURL: workspaceURL
-                )
-            } else {
-                md = (focused: [String](), regular: [String]())
+        let cancelFlag = OSAllocatedUnfairLock(initialState: false)
+        let vocabQueue = DispatchQueue(label: "com.sauravsz.szcast.vocabulary-scan", qos: .utility)
+        let collected: (
+            fs: (focusedFolders: [String], focusedFiles: [String], folders: [String], files: [String]),
+            md: (focused: [String], regular: [String])
+        ) =
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    vocabQueue.async {
+                        let cancelled = { cancelFlag.withLock { $0 } }
+                        let fs = folderSnapshotProvider?() ?? Self.collectWholeMacFoldersAndFiles(
+                            from: vocabEntries,
+                            autoScan: autoScan,
+                            folderScopes: folderScopes,
+                            homeDirectory: homeDirectory,
+                            isCancelled: cancelled
+                        )
+                        let md: (focused: [String], regular: [String])
+                        if !cancelled(), let markdownProvider {
+                            md = markdownProvider()
+                        } else if markdownEnabled && !cancelled() {
+                            md = Self.collectMarkdownNotes(
+                                folderScopes: folderScopes,
+                                markdownFolders: markdownFolders,
+                                includeObsidianVaults: includeObsidianVaults,
+                                homeDirectory: homeDirectory,
+                                workspaceURL: workspaceURL,
+                                isCancelled: cancelled
+                            )
+                        } else {
+                            md = (focused: [String](), regular: [String]())
+                        }
+                        continuation.resume(returning: (fs: fs, md: md))
+                    }
+                }
+            } onCancel: {
+                cancelFlag.withLock { $0 = true }
             }
-            return (fs: fs, md: md)
-        }
-        let collected = await withTaskCancellationHandler {
-            await collection.value
-        } onCancel: {
-            collection.cancel()
-        }
         guard !Task.isCancelled, autoScan == settings.dictationWordRepoAutoScan,
               folderScopes == settings.dictationWordRepoFolders, markdownEnabled == settings.dictationWordRepoMarkdownEnabled,
               includeObsidianVaults == settings.dictationWordRepoIncludeObsidianVaults,
@@ -162,7 +173,8 @@ extension AppCore {
         from vocabEntries: (snapshot: FileIndexSnapshot?, addedFolders: [String], addedFiles: [String]),
         autoScan: Bool,
         folderScopes: [DictationWordRepoFolderScope],
-        homeDirectory: URL? = nil
+        homeDirectory: URL? = nil,
+        isCancelled: () -> Bool = { Task.isCancelled }
     ) -> (focusedFolders: [String], focusedFiles: [String], folders: [String], files: [String]) {
         var focusedFolders: [String] = []
         var focusedFiles: [String] = []
@@ -216,7 +228,7 @@ extension AppCore {
         withoutDatalessMaterialization {
             for group in folderGroups where !group.scopes.isEmpty {
                 for scope in group.scopes {
-                    guard !Task.isCancelled else { break }
+                    guard !isCancelled() else { break }
                     let scopeDeadline = Date().addingTimeInterval(scope.mode == .focus ? 2.0 : 1.5)
                     let rawURL = DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL)
                     group.recordFolder(rawURL.lastPathComponent)
@@ -228,6 +240,7 @@ extension AppCore {
                         maxItems: group.budget,
                         deadline: scopeDeadline,
                         homePath: homePath,
+                        isCancelled: isCancelled,
                         appendFolder: group.recordFolder,
                         appendFile: group.recordFile
                     )
@@ -251,7 +264,7 @@ extension AppCore {
             var seenFolderIDs = Set<UInt32>()
             var seenFileIDs = Set<UInt32>()
             for idx in snapshot.rootCount..<snapshot.entryCount {
-                guard !Task.isCancelled else { break }
+                guard !isCancelled() else { break }
                 let entryPrior = snapshot.prior[idx]
                 guard entryPrior >= 1 else { continue }
                 let id = snapshot.nameID[idx]
@@ -293,7 +306,7 @@ extension AppCore {
             options: [.skipsHiddenFiles]
         ) {
             for volumeURL in mounted {
-                guard !Task.isCancelled else { break }
+                guard !isCancelled() else { break }
                 let volName = volumeURL.lastPathComponent
                 let resolvedPath = volumeURL.resolvingSymlinksInPath().path
                 if resolvedPath == "/" ||
@@ -312,7 +325,7 @@ extension AppCore {
             options: [.skipsHiddenFiles]
         ) {
             for userURL in users where userURL.standardizedFileURL.path != homePath && userURL.lastPathComponent != "Shared" {
-                guard !Task.isCancelled else { break }
+                guard !isCancelled() else { break }
                 crawlRoots.append((userURL, 3, 2_000))
             }
             let sharedURL = URL(fileURLWithPath: "/Users/Shared", isDirectory: true)
@@ -328,7 +341,7 @@ extension AppCore {
         let crawlDeadline = Date().addingTimeInterval(3.0)
         withoutDatalessMaterialization {
             for root in crawlRoots {
-                guard !Task.isCancelled else { break }
+                guard !isCancelled() else { break }
                 guard Date() < crawlDeadline else { break }
                 crawlDirectoryVocabulary(
                     rootURL: root.url,
@@ -336,14 +349,15 @@ extension AppCore {
                     maxItems: root.budget,
                     deadline: crawlDeadline,
                     homePath: homePath,
+                    isCancelled: isCancelled,
                     appendFolder: appendFolder,
                     appendFile: appendFile
                 )
             }
         }
 
-        if !Task.isCancelled, !hasSnapshot {
-            let spotlight = recentSpotlightEntries(limit: 4_000)
+        if !isCancelled(), !hasSnapshot {
+            let spotlight = recentSpotlightEntries(limit: 4_000, isCancelled: isCancelled)
             for name in spotlight.folders { appendFolder(name) }
             for name in spotlight.files { appendFile(name) }
         }
@@ -357,6 +371,7 @@ extension AppCore {
         maxItems: Int,
         deadline: Date,
         homePath: String,
+        isCancelled: () -> Bool = { Task.isCancelled },
         appendFolder: (String) -> Void,
         appendFile: (String) -> Void
     ) {
@@ -374,7 +389,7 @@ extension AppCore {
         let rootPath = rootURL.standardizedFileURL.path
         let libraryRoot = homePath + "/Library"
 
-        while !Task.isCancelled, let url = enumerator.nextObject() as? URL {
+        while !isCancelled(), let url = enumerator.nextObject() as? URL {
             if Date() >= deadline || count >= maxItems { break }
             let vals = try? url.resourceValues(forKeys: Set(keys))
             let isDir = vals?.isDirectory ?? false
@@ -414,8 +429,11 @@ extension AppCore {
         }
     }
 
-    private nonisolated static func recentSpotlightEntries(limit: Int) -> (folders: [String], files: [String]) {
-        guard !Task.isCancelled, limit > 0 else { return ([], []) }
+    private nonisolated static func recentSpotlightEntries(
+        limit: Int,
+        isCancelled: () -> Bool = { Task.isCancelled }
+    ) -> (folders: [String], files: [String]) {
+        guard !isCancelled(), limit > 0 else { return ([], []) }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/mdfind")
         process.arguments = [
@@ -424,13 +442,14 @@ extension AppCore {
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = FileHandle.nullDevice
-        guard let output = boundedOutput(process, pipe: pipe, limit: limit) else { return ([], []) }
+        guard let output = boundedOutput(process, pipe: pipe, limit: limit, isCancelled: isCancelled)
+        else { return ([], []) }
 
         let fm = FileManager.default
         var folders: [String] = []
         var files: [String] = []
         for rawPath in output.split(whereSeparator: \.isNewline).prefix(limit) {
-            guard !Task.isCancelled else { break }
+            guard !isCancelled() else { break }
             let path = String(rawPath)
             if path.contains("/Library/") && !path.contains("/Library/CloudStorage/") && !path.contains("/Mobile Documents/") {
                 continue
@@ -452,7 +471,8 @@ extension AppCore {
         markdownFolders: [String],
         includeObsidianVaults: Bool,
         homeDirectory: URL? = nil,
-        workspaceURL: URL? = nil
+        workspaceURL: URL? = nil,
+        isCancelled: () -> Bool = { Task.isCancelled }
     ) -> (focused: [String], regular: [String]) {
         let fm = FileManager.default
         let homeURL = (homeDirectory ?? fm.homeDirectoryForCurrentUser).standardizedFileURL
@@ -493,13 +513,13 @@ extension AppCore {
         }
 
         for scope in folderScopes {
-            guard !Task.isCancelled else { break }
+            guard !isCancelled() else { break }
             let expanded = DictationWordRepoFolderScope.expand(scope.path, homeDirectory: homeURL)
             markExplicitPath(expanded)
             addRoot(expanded, focused: scope.mode == .focus)
         }
         for rawPath in markdownFolders {
-            guard !Task.isCancelled else { break }
+            guard !isCancelled() else { break }
             let expanded = DictationWordRepoFolderScope.expand(rawPath, homeDirectory: homeURL)
             markExplicitPath(expanded)
             addRoot(expanded, focused: false)
@@ -565,7 +585,7 @@ extension AppCore {
                     ) else { return }
                     let baseComponents = root.pathComponents.count
 
-                    while !Task.isCancelled, let url = enumerator.nextObject() as? URL {
+                    while !isCancelled(), let url = enumerator.nextObject() as? URL {
                         if Date() >= discoveryDeadline || candidates.count >= maxDiscoveryCandidates { break }
                         let vals = try? url.resourceValues(forKeys: keySet)
                         let name = url.lastPathComponent
@@ -616,7 +636,7 @@ extension AppCore {
             var focusedTexts: [String] = []
             var regularTexts: [String] = []
             for item in candidates.prefix(maxReadFiles) {
-                guard !Task.isCancelled else { break }
+                guard !isCancelled() else { break }
                 guard Date() < overallDeadline else { break }
                 guard allowed(item.url), item.url.resolvingSymlinksInPath().standardizedFileURL.path == item.url.path,
                       let data = try? Data(contentsOf: item.url, options: [.uncached]),
@@ -655,7 +675,12 @@ extension AppCore {
     }
 
     // Drain while the child runs, but never retain unbounded Spotlight output or wait on a full pipe.
-    private nonisolated static func boundedOutput(_ process: Process, pipe: Pipe, limit: Int) -> String? {
+    private nonisolated static func boundedOutput(
+        _ process: Process,
+        pipe: Pipe,
+        limit: Int,
+        isCancelled: () -> Bool = { Task.isCancelled }
+    ) -> String? {
         let handle = pipe.fileHandleForReading
         let descriptor = handle.fileDescriptor
         let flags = fcntl(descriptor, F_GETFL)
@@ -682,7 +707,7 @@ extension AppCore {
         var bytes = Data()
         var buffer = [UInt8](repeating: 0, count: 16_384)
         var lines = 0
-        while !Task.isCancelled, ContinuousClock.now < deadline, bytes.count < capacity, lines < limit {
+        while !isCancelled(), ContinuousClock.now < deadline, bytes.count < capacity, lines < limit {
             let count = Darwin.read(descriptor, &buffer, min(buffer.count, capacity - bytes.count))
             if count == 0 { return String(data: bytes, encoding: .utf8) }
             if count < 0 {
@@ -694,7 +719,7 @@ extension AppCore {
             bytes.append(contentsOf: chunk)
             lines += chunk.count(where: { $0 == 10 })
         }
-        guard !Task.isCancelled, let end = bytes.lastIndex(of: 10) else { return nil }
+        guard !isCancelled(), let end = bytes.lastIndex(of: 10) else { return nil }
         return String(data: bytes[..<end], encoding: .utf8)
     }
 }

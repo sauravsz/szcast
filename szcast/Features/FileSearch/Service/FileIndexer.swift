@@ -315,7 +315,7 @@ enum FileIndexBuild {
         }
 
         // Wait briefly for any prior helper to exit so builds never contend or double-crawl.
-        terminatePreviousProcess()
+        await terminatePreviousProcess()
         guard !Task.isCancelled else { return .failed }
 
         let process = Process()
@@ -364,15 +364,20 @@ enum FileIndexBuild {
         }
     }
 
-    private static func terminatePreviousProcess() {
+    private static func terminatePreviousProcess() async {
         guard let prior = activeProcess.current() else { return }
-        terminate(prior)
-        let deadline = Date().addingTimeInterval(0.35)
-        while prior.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-        if prior.isRunning {
-            kill(prior.processIdentifier, SIGKILL)
+        await withCheckedContinuation { continuation in
+            queue.async {
+                terminate(prior)
+                let deadline = Date().addingTimeInterval(0.35)
+                while prior.isRunning && Date() < deadline {
+                    Thread.sleep(forTimeInterval: 0.02)
+                }
+                if prior.isRunning {
+                    kill(prior.processIdentifier, SIGKILL)
+                }
+                continuation.resume()
+            }
         }
     }
 

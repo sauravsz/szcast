@@ -326,6 +326,12 @@ enum MediaFetchService {
         return (raw?.isEmpty == false) ? raw : nil
     }
 
+    private static let ioQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.media-fetch",
+        qos: .utility,
+        attributes: .concurrent
+    )
+
     private static func runProcessDrainingPipes(
         executableURL: URL,
         arguments: [String],
@@ -333,15 +339,46 @@ enum MediaFetchService {
         captureStdout: Bool,
         captureStderr: Bool
     ) async throws -> (status: Int32, stdout: Data, stderr: Data) {
-        try await Task.detached(priority: .utility) {
-            try runProcessDrainingPipesSync(
-                executableURL: executableURL,
-                arguments: arguments,
-                environment: environment,
-                captureStdout: captureStdout,
-                captureStderr: captureStderr
-            )
-        }.value
+        let processBox = OSAllocatedUnfairLock<Process?>(initialState: nil)
+        let cancelled = OSAllocatedUnfairLock(initialState: false)
+        return try await withTaskCancellationHandler(
+            operation: {
+                try await withCheckedThrowingContinuation { continuation in
+                    ioQueue.async {
+                        if cancelled.withLock({ $0 }) {
+                            continuation.resume(throwing: CancellationError())
+                            return
+                        }
+                        do {
+                            let result = try runProcessDrainingPipesSync(
+                                executableURL: executableURL,
+                                arguments: arguments,
+                                environment: environment,
+                                captureStdout: captureStdout,
+                                captureStderr: captureStderr,
+                                onStart: { process in
+                                    let stop = cancelled.withLock { isCancelled -> Bool in
+                                        processBox.withLock { $0 = process }
+                                        return isCancelled
+                                    }
+                                    if stop, process.isRunning { process.terminate() }
+                                }
+                            )
+                            continuation.resume(returning: result)
+                        } catch {
+                            continuation.resume(throwing: error)
+                        }
+                    }
+                }
+            },
+            onCancel: {
+                let proc = cancelled.withLock { state -> Process? in
+                    state = true
+                    return processBox.withLock { $0 }
+                }
+                if let proc, proc.isRunning { proc.terminate() }
+            }
+        )
     }
 
     private static func runProcessDrainingPipesSync(
@@ -349,7 +386,8 @@ enum MediaFetchService {
         arguments: [String],
         environment: [String: String],
         captureStdout: Bool,
-        captureStderr: Bool
+        captureStderr: Bool,
+        onStart: ((Process) -> Void)? = nil
     ) throws -> (status: Int32, stdout: Data, stderr: Data) {
         let process = Process()
         process.executableURL = executableURL
@@ -362,6 +400,7 @@ enum MediaFetchService {
         process.standardError = errPipe ?? FileHandle.nullDevice
 
         let handle = try process.runObservingExit()
+        onStart?(process)
 
         let outDataLock = OSAllocatedUnfairLock(initialState: Data())
         let errDataLock = OSAllocatedUnfairLock(initialState: Data())
@@ -370,7 +409,7 @@ enum MediaFetchService {
         if let outPipe {
             let outReader = outPipe.fileHandleForReading
             group.enter()
-            DispatchQueue.global(qos: .utility).async {
+            ioQueue.async {
                 let data = outReader.readDataToEndOfFile()
                 outDataLock.withLock { $0 = data }
                 group.leave()
@@ -379,7 +418,7 @@ enum MediaFetchService {
         if let errPipe {
             let errReader = errPipe.fileHandleForReading
             group.enter()
-            DispatchQueue.global(qos: .utility).async {
+            ioQueue.async {
                 let data = errReader.readDataToEndOfFile()
                 errDataLock.withLock { $0 = data }
                 group.leave()
@@ -400,9 +439,11 @@ enum MediaFetchService {
         guard EphemeralHTTP.isPublicHTTPURL(url), let host = url.host else {
             throw EphemeralHTTP.Failure.blockedURL
         }
-        let isPublic = await Task.detached(priority: .utility) {
-            EphemeralHTTP.resolvesToPublicIP(host)
-        }.value
+        let isPublic = await withCheckedContinuation { continuation in
+            ioQueue.async {
+                continuation.resume(returning: EphemeralHTTP.resolvesToPublicIP(host))
+            }
+        }
         guard isPublic else { throw EphemeralHTTP.Failure.blockedURL }
         let session = EphemeralHTTP.makeSession(timeout: 30, resourceTimeout: 1_800)
         defer { session.invalidateAndCancel() }

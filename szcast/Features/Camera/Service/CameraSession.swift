@@ -26,13 +26,22 @@ final class CameraSession {
         ).devices
     }
 
+    private static let sessionQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.camera.session",
+        qos: .userInitiated
+    )
+    private static let encodeQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.camera.encode",
+        qos: .utility,
+        attributes: .concurrent
+    )
+
     private let purpose: Purpose
     private var capture: AVCaptureSession?
     private var photoOutput: AVCapturePhotoOutput?
     private var device: AVCaptureDevice?
     private var pendingPhoto: PhotoCapture?
-    private var stopTask: Task<Void, Never>?
-    private var stopGeneration = 0
+    private var pendingStops = 0
 
     init(_ purpose: Purpose = .preview) {
         self.purpose = purpose
@@ -40,26 +49,28 @@ final class CameraSession {
 
     /// Blocking on `startRunning` is the point: the first frame is video, not black.
     func start() async -> Feed {
-        while let pendingStop = stopTask {
-            await pendingStop.value
-        }
         var access = Permissions.cameraAccess()
         if access == .notDetermined {
             _ = await Permissions.requestCameraAccess()
             access = Permissions.cameraAccess()
         }
         guard access == .granted else { return .denied }
-        while let pendingStop = stopTask {
-            await pendingStop.value
-        }
         guard let capture = capture ?? configure() else { return .noCamera }
         self.capture = capture
-        guard !capture.isRunning else { return .live(capture) }
         let box = CaptureBox(session: capture)
-        await Task.detached { box.session.startRunning() }.value
+        await withCheckedContinuation { continuation in
+            // Serial queue guarantees every queued stop finishes before this start runs.
+            Self.sessionQueue.async {
+                if !box.session.isRunning { box.session.startRunning() }
+                continuation.resume()
+            }
+        }
         guard self.capture === capture else {
-            if capture.isRunning {
-                await Task.detached { box.session.stopRunning() }.value
+            await withCheckedContinuation { continuation in
+                Self.sessionQueue.async {
+                    if box.session.isRunning { box.session.stopRunning() }
+                    continuation.resume()
+                }
             }
             return .noCamera
         }
@@ -71,18 +82,14 @@ final class CameraSession {
         // A reused session without an output of its own feeds a new preview layer no frames.
         self.capture = nil
         photoOutput = nil
-        guard capture.isRunning else { return }
-        // The camera light must go out with the panel, so this is never left to deallocation.
         let box = CaptureBox(session: capture)
-        let previousStop = stopTask
-        stopGeneration += 1
-        let generation = stopGeneration
-        stopTask = Task.detached { [weak self] in
-            await previousStop?.value
-            box.session.stopRunning()
-            await MainActor.run {
-                guard let self, self.stopGeneration == generation else { return }
-                self.stopTask = nil
+        pendingStops += 1
+        // The camera light must go out with the panel, so this is never left to deallocation.
+        Self.sessionQueue.async { [weak self] in
+            if box.session.isRunning { box.session.stopRunning() }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.pendingStops = max(0, self.pendingStops - 1)
             }
         }
     }
@@ -98,14 +105,17 @@ final class CameraSession {
         let next = devices[(index + 1) % devices.count]
         guard let input = try? AVCaptureDeviceInput(device: next) else { return }
         let box = CaptureBox(session: capture, input: input)
-        await Task.detached {
-            box.session.beginConfiguration()
-            for existing in box.session.inputs { box.session.removeInput(existing) }
-            if let input = box.input, box.session.canAddInput(input) {
-                box.session.addInput(input)
+        await withCheckedContinuation { continuation in
+            Self.sessionQueue.async {
+                box.session.beginConfiguration()
+                for existing in box.session.inputs { box.session.removeInput(existing) }
+                if let input = box.input, box.session.canAddInput(input) {
+                    box.session.addInput(input)
+                }
+                box.session.commitConfiguration()
+                continuation.resume()
             }
-            box.session.commitConfiguration()
-        }.value
+        }
         self.device = next
     }
 
@@ -122,9 +132,12 @@ final class CameraSession {
         pendingPhoto = capture
         defer { pendingPhoto = nil }
         guard let encoded = await capture.take(from: photoOutput) else { return nil }
-        return await Task.detached {
-            NSBitmapImageRep(data: encoded)?.representation(using: .png, properties: [:])
-        }.value
+        return await withCheckedContinuation { continuation in
+            Self.encodeQueue.async {
+                let png = NSBitmapImageRep(data: encoded)?.representation(using: .png, properties: [:])
+                continuation.resume(returning: png)
+            }
+        }
     }
 
     /// Reopens on the camera last switched to, unless it has been unplugged since.

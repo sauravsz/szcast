@@ -65,16 +65,29 @@ struct DictationServerIdentity: Codable, Equatable, Sendable {
 
     static func ownsListener(pid: pid_t, port: Int) -> Bool {
         guard pid > 1, (1...65535).contains(port) else { return false }
-        let lsof = Process()
-        lsof.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        lsof.arguments = ["-nP", "-t", "-a", "-p", String(pid), "-iTCP@127.0.0.1:\(port)", "-sTCP:LISTEN"]
-        let pipe = Pipe()
-        lsof.standardOutput = pipe
-        lsof.standardError = FileHandle.nullDevice
-        guard (try? lsof.run()) != nil else { return false }
-        let result = pipe.fileHandleForReading.readDataToEndOfFile()
-        lsof.waitUntilExit()
-        return lsof.terminationStatus == 0
-            && String(data: result, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) == String(pid)
+        let listSize = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
+        guard listSize > 0 else { return false }
+        let fdSize = MemoryLayout<proc_fdinfo>.stride
+        let count = Int(listSize) / fdSize + 8
+        var fds = [proc_fdinfo](repeating: proc_fdinfo(), count: count)
+        let bytes = fds.withUnsafeMutableBytes { buf in
+            proc_pidinfo(pid, PROC_PIDLISTFDS, 0, buf.baseAddress, Int32(buf.count))
+        }
+        guard bytes > 0 else { return false }
+        let fdCount = Int(bytes) / fdSize
+        let loopback = inet_addr("127.0.0.1")
+        for index in 0..<fdCount where fds[index].proc_fdtype == UInt32(PROX_FDTYPE_SOCKET) {
+            var info = socket_fdinfo()
+            let infoSize = Int32(MemoryLayout<socket_fdinfo>.size)
+            let got = proc_pidfdinfo(pid, fds[index].proc_fd, PROC_PIDFDSOCKETINFO, &info, infoSize)
+            guard got == infoSize, info.psi.soi_kind == SOCKINFO_TCP else { continue }
+            let tcp = info.psi.soi_proto.pri_tcp
+            guard tcp.tcpsi_state == TSI_S_LISTEN else { continue }
+            let localPort = Int(UInt16(bigEndian: UInt16(truncatingIfNeeded: tcp.tcpsi_ini.insi_lport)))
+            guard localPort == port else { continue }
+            let addr = tcp.tcpsi_ini.insi_laddr.ina_46.i46a_addr4.s_addr
+            if addr == loopback { return true }
+        }
+        return false
     }
 }

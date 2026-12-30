@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import ImageIO
 import Observation
+import Synchronization
 
 struct NowPlayingTrack: Equatable, Sendable {
     let title: String
@@ -37,6 +38,17 @@ final class NowPlayingService {
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var activeConsumers = 0
 
+    @ObservationIgnored nonisolated private static let workerQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.now-playing",
+        qos: .utility,
+        attributes: .concurrent
+    )
+    @ObservationIgnored private static let commandQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.now-playing.cmd",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+
     func beginObserving() {
         activeConsumers += 1
         guard !isObserving else {
@@ -48,7 +60,7 @@ final class NowPlayingService {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
+                try? await Task.sleep(for: .seconds(2), tolerance: .milliseconds(400))
                 guard let self, !Task.isCancelled, self.isObserving else { break }
                 await self.performRefresh()
             }
@@ -82,7 +94,7 @@ final class NowPlayingService {
     func togglePlayPause() {
         let wasPlaying = currentTrack?.isPlaying ?? false
         let bundleID = currentTrack?.appBundleIdentifier
-        Task.detached(priority: .userInitiated) {
+        Self.commandQueue.async {
             if !Self.sendMediaRemoteCommand(2) { // kMRTogglePlayPause
                 Self.sendMediaRemoteCommand(wasPlaying ? 1 : 0)
             }
@@ -93,7 +105,7 @@ final class NowPlayingService {
 
     func nextTrack() {
         let bundleID = currentTrack?.appBundleIdentifier
-        Task.detached(priority: .userInitiated) {
+        Self.commandQueue.async {
             _ = Self.sendMediaRemoteCommand(4) // kMRNextTrack
             Self.sendAppPlaybackScript(bundleID: bundleID, action: "next track")
         }
@@ -102,7 +114,7 @@ final class NowPlayingService {
 
     func previousTrack() {
         let bundleID = currentTrack?.appBundleIdentifier
-        Task.detached(priority: .userInitiated) {
+        Self.commandQueue.async {
             _ = Self.sendMediaRemoteCommand(5) // kMRPreviousTrack
             Self.sendAppPlaybackScript(bundleID: bundleID, action: "previous track")
         }
@@ -129,9 +141,7 @@ final class NowPlayingService {
     }
 
     private func performRefresh() async {
-        let snapshot = await Task.detached(priority: .utility) {
-            Self.fetchSystemNowPlaying()
-        }.value
+        let snapshot = await Self.fetchSystemNowPlayingAsync()
         if snapshot != currentTrack {
             currentTrack = snapshot
         }
@@ -139,18 +149,22 @@ final class NowPlayingService {
 
     // MARK: - MediaRemote + Player Scripting Fallback
 
-    nonisolated private static func fetchSystemNowPlaying() -> NowPlayingTrack? {
-        if let mediaRemote = readFromMediaRemote() {
+    nonisolated private static func fetchSystemNowPlayingAsync() async -> NowPlayingTrack? {
+        if let mediaRemote = await readFromMediaRemoteAsync() {
             return mediaRemote
         }
-        return readFromRunningPlayers()
+        return await withCheckedContinuation { continuation in
+            workerQueue.async {
+                continuation.resume(returning: readFromRunningPlayers())
+            }
+        }
     }
 
     nonisolated private static func mediaRemoteHandle() -> UnsafeMutableRawPointer? {
         dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY)
     }
 
-    nonisolated private static func readFromMediaRemote() -> NowPlayingTrack? {
+    nonisolated private static func readFromMediaRemoteAsync() async -> NowPlayingTrack? {
         guard let handle = mediaRemoteHandle(),
             let infoSym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo")
         else { return nil }
@@ -160,88 +174,107 @@ final class NowPlayingService {
         ) -> Void
         let getInfo = unsafeBitCast(infoSym, to: GetInfoFn.self)
 
-        final class Box: @unchecked Sendable {
+        struct State: @unchecked Sendable {
+            var remaining: Int
             var info: [String: Any]?
             var isPlaying: Bool?
             var bundleID: String?
             var appName: String?
+            var resumed = false
         }
 
-        let box = Box()
-        let group = DispatchGroup()
-        let queue = DispatchQueue.global(qos: .utility)
+        let playingSym = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationIsPlaying")
+        let clientSym = dlsym(handle, "MRMediaRemoteGetNowPlayingClient")
+        let expected = 1 + (playingSym != nil ? 1 : 0) + (clientSym != nil ? 1 : 0)
+        let state = Mutex(State(remaining: expected))
 
-        group.enter()
-        getInfo(queue) { dict in
-            box.info = dict
-            group.leave()
-        }
-
-        if let playingSym = dlsym(handle, "MRMediaRemoteGetNowPlayingApplicationIsPlaying") {
-            typealias GetPlayingFn = @convention(c) (
-                DispatchQueue, @escaping @Sendable (Bool) -> Void
-            ) -> Void
-            let getPlaying = unsafeBitCast(playingSym, to: GetPlayingFn.self)
-            group.enter()
-            getPlaying(queue) { playing in
-                box.isPlaying = playing
-                group.leave()
-            }
-        }
-
-        if let clientSym = dlsym(handle, "MRMediaRemoteGetNowPlayingClient") {
-            typealias GetClientFn = @convention(c) (
-                DispatchQueue, @escaping @Sendable (AnyObject?) -> Void
-            ) -> Void
-            let getClient = unsafeBitCast(clientSym, to: GetClientFn.self)
-            group.enter()
-            getClient(queue) { client in
-                if let obj = client as? NSObject {
-                    let bundle = obj.value(forKey: "bundleIdentifier") as? String
-                    let name = obj.value(forKey: "displayName") as? String
-                    box.bundleID = bundle
-                    box.appName = name
+        return await withCheckedContinuation { continuation in
+            @Sendable func finish(_ snapshot: State?) {
+                guard let snapshot, let info = snapshot.info, !info.isEmpty,
+                    let rawTitle = (info["kMRMediaRemoteNowPlayingInfoTitle"] as? String)?
+                        .trimmingCharacters(in: .whitespacesAndNewlines),
+                    !rawTitle.isEmpty
+                else {
+                    continuation.resume(returning: nil)
+                    return
                 }
-                group.leave()
+                let artist = (info["kMRMediaRemoteNowPlayingInfoArtist"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let album = (info["kMRMediaRemoteNowPlayingInfoAlbum"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                let duration = info["kMRMediaRemoteNowPlayingInfoDuration"] as? TimeInterval
+                let elapsed = (info["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? TimeInterval) ?? 0
+                let playbackRate = (info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double) ?? 0
+                let timestamp = (info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date) ?? Date()
+                let isPlaying = snapshot.isPlaying ?? (playbackRate > 0.01)
+                let artworkData = (info["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data)
+                    .flatMap(downsampledArtwork)
+                continuation.resume(
+                    returning: NowPlayingTrack(
+                        title: rawTitle,
+                        artist: (artist?.isEmpty == false) ? artist : nil,
+                        album: (album?.isEmpty == false) ? album : nil,
+                        duration: (duration ?? 0) > 0 ? duration : nil,
+                        elapsedTime: max(0, elapsed),
+                        observedAt: timestamp,
+                        isPlaying: isPlaying,
+                        appBundleIdentifier: snapshot.bundleID,
+                        appName: snapshot.appName,
+                        artworkData: artworkData
+                    )
+                )
+            }
+
+            @Sendable func completeOne(_ update: (inout State) -> Void) {
+                let completed: State? = state.withLock { st in
+                    update(&st)
+                    st.remaining -= 1
+                    guard st.remaining == 0, !st.resumed else { return nil }
+                    st.resumed = true
+                    return st
+                }
+                if let completed { finish(completed) }
+            }
+
+            workerQueue.asyncAfter(deadline: .now() + 0.6) {
+                let timedOut = state.withLock { st -> Bool in
+                    guard !st.resumed else { return false }
+                    st.resumed = true
+                    return true
+                }
+                if timedOut { finish(nil) }
+            }
+
+            getInfo(workerQueue) { dict in
+                completeOne { $0.info = dict }
+            }
+
+            if let playingSym {
+                typealias GetPlayingFn = @convention(c) (
+                    DispatchQueue, @escaping @Sendable (Bool) -> Void
+                ) -> Void
+                let getPlaying = unsafeBitCast(playingSym, to: GetPlayingFn.self)
+                getPlaying(workerQueue) { playing in
+                    completeOne { $0.isPlaying = playing }
+                }
+            }
+
+            if let clientSym {
+                typealias GetClientFn = @convention(c) (
+                    DispatchQueue, @escaping @Sendable (AnyObject?) -> Void
+                ) -> Void
+                let getClient = unsafeBitCast(clientSym, to: GetClientFn.self)
+                getClient(workerQueue) { client in
+                    let obj = client as? NSObject
+                    let bundle = obj?.value(forKey: "bundleIdentifier") as? String
+                    let name = obj?.value(forKey: "displayName") as? String
+                    completeOne {
+                        $0.bundleID = bundle
+                        $0.appName = name
+                    }
+                }
             }
         }
-
-        let waited = group.wait(timeout: .now() + 0.6)
-        guard waited == .success, let info = box.info, !info.isEmpty else {
-            return nil
-        }
-
-        let rawTitle = (info["kMRMediaRemoteNowPlayingInfoTitle"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let title = rawTitle, !title.isEmpty else { return nil }
-
-        let artist = (info["kMRMediaRemoteNowPlayingInfoArtist"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let album = (info["kMRMediaRemoteNowPlayingInfoAlbum"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let duration = info["kMRMediaRemoteNowPlayingInfoDuration"] as? TimeInterval
-        let elapsed = (info["kMRMediaRemoteNowPlayingInfoElapsedTime"] as? TimeInterval) ?? 0
-        let playbackRate = (info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double) ?? 0
-        let timestamp = (info["kMRMediaRemoteNowPlayingInfoTimestamp"] as? Date) ?? Date()
-        let isPlaying = box.isPlaying ?? (playbackRate > 0.01)
-
-        var artworkData: Data?
-        if let rawData = info["kMRMediaRemoteNowPlayingInfoArtworkData"] as? Data {
-            artworkData = downsampledArtwork(rawData)
-        }
-
-        return NowPlayingTrack(
-            title: title,
-            artist: (artist?.isEmpty == false) ? artist : nil,
-            album: (album?.isEmpty == false) ? album : nil,
-            duration: (duration ?? 0) > 0 ? duration : nil,
-            elapsedTime: max(0, elapsed),
-            observedAt: timestamp,
-            isPlaying: isPlaying,
-            appBundleIdentifier: box.bundleID,
-            appName: box.appName,
-            artworkData: artworkData
-        )
     }
 
     nonisolated private static func readFromRunningPlayers() -> NowPlayingTrack? {

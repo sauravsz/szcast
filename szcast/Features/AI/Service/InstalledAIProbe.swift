@@ -10,6 +10,12 @@ enum InstalledAIProbe {
         let output: String
     }
 
+    private nonisolated static let probeQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.installed-ai-probe",
+        qos: .utility,
+        attributes: .concurrent
+    )
+
     private final class ProcessHandle: @unchecked Sendable {
         private let lock = NSLock()
         private var process: Process?
@@ -20,7 +26,7 @@ enum InstalledAIProbe {
             self.process = process
             let shouldTerminate = cancelled
             lock.unlock()
-            if shouldTerminate { process.terminate() }
+            if shouldTerminate, process.isRunning { process.terminate() }
         }
 
         func cancel() {
@@ -41,47 +47,50 @@ enum InstalledAIProbe {
         let handle = ProcessHandle()
         return await withTaskCancellationHandler(
             operation: {
-                // Detached because the read loop and the exit wait block: never a pool thread.
-                await Task.detached {
-                    try? FileManager.default.createDirectory(
-                        at: workspace, withIntermediateDirectories: true)
-                    let process = Process()
-                    let output = Pipe()
-                    process.executableURL = executable
-                    process.arguments = arguments
-                    process.currentDirectoryURL = workspace
-                    process.environment =
-                        environment ?? ExecutableLocator.environment(running: executable)
-                    let stdin = input.map { _ in Pipe() }
-                    process.standardInput = stdin ?? FileHandle.nullDevice
-                    process.standardOutput = output
-                    process.standardError = FileHandle.nullDevice
-                    guard let exit = try? process.runObservingExit() else {
-                        return Result(status: -1, output: "")
+                await withCheckedContinuation { continuation in
+                    probeQueue.async {
+                        try? FileManager.default.createDirectory(
+                            at: workspace, withIntermediateDirectories: true)
+                        let process = Process()
+                        let output = Pipe()
+                        process.executableURL = executable
+                        process.arguments = arguments
+                        process.currentDirectoryURL = workspace
+                        process.environment =
+                            environment ?? ExecutableLocator.environment(running: executable)
+                        let stdin = input.map { _ in Pipe() }
+                        process.standardInput = stdin ?? FileHandle.nullDevice
+                        process.standardOutput = output
+                        process.standardError = FileHandle.nullDevice
+                        guard let exit = try? process.runObservingExit() else {
+                            continuation.resume(returning: Result(status: -1, output: ""))
+                            return
+                        }
+                        handle.set(process)
+                        if let stdin, let input { Self.write(input, to: stdin, closing: true) }
+                        let watchdog = Task {
+                            try? await Task.sleep(for: timeout)
+                            if process.isRunning { process.terminate() }
+                        }
+                        var data = Data()
+                        while data.count < Self.maximumOutputBytes {
+                            let count = min(Self.readChunkBytes, Self.maximumOutputBytes - data.count)
+                            guard let chunk = try? output.fileHandleForReading.read(upToCount: count),
+                                !chunk.isEmpty
+                            else { break }
+                            data.append(chunk)
+                        }
+                        if data.count == Self.maximumOutputBytes, process.isRunning {
+                            process.terminate()
+                        }
+                        exit.wait()
+                        watchdog.cancel()
+                        continuation.resume(
+                            returning: Result(
+                                status: process.terminationStatus,
+                                output: String(bytes: data, encoding: .utf8) ?? ""))
                     }
-                    handle.set(process)
-                    if let stdin, let input { Self.write(input, to: stdin, closing: true) }
-                    let watchdog = Task {
-                        try? await Task.sleep(for: timeout)
-                        if process.isRunning { process.terminate() }
-                    }
-                    var data = Data()
-                    while data.count < Self.maximumOutputBytes {
-                        let count = min(Self.readChunkBytes, Self.maximumOutputBytes - data.count)
-                        guard let chunk = try? output.fileHandleForReading.read(upToCount: count),
-                            !chunk.isEmpty
-                        else { break }
-                        data.append(chunk)
-                    }
-                    if data.count == Self.maximumOutputBytes, process.isRunning {
-                        process.terminate()
-                    }
-                    exit.wait()
-                    watchdog.cancel()
-                    return Result(
-                        status: process.terminationStatus,
-                        output: String(bytes: data, encoding: .utf8) ?? "")
-                }.value
+                }
             },
             onCancel: {
                 handle.cancel()
@@ -97,41 +106,46 @@ enum InstalledAIProbe {
         let handle = ProcessHandle()
         return await withTaskCancellationHandler(
             operation: {
-                await Task.detached {
-                    try? FileManager.default.createDirectory(
-                        at: workspace, withIntermediateDirectories: true)
-                    let process = Process()
-                    let stdin = Pipe()
-                    let output = Pipe()
-                    process.executableURL = executable
-                    process.arguments = arguments
-                    process.currentDirectoryURL = workspace
-                    process.environment =
-                        environment ?? ExecutableLocator.environment(running: executable)
-                    process.standardInput = stdin
-                    process.standardOutput = output
-                    process.standardError = FileHandle.nullDevice
-                    guard let exit = try? process.runObservingExit() else { return "" }
-                    handle.set(process)
-                    Self.write(input, to: stdin, closing: false)
-                    let watchdog = Task {
-                        try? await Task.sleep(for: timeout)
+                await withCheckedContinuation { continuation in
+                    probeQueue.async {
+                        try? FileManager.default.createDirectory(
+                            at: workspace, withIntermediateDirectories: true)
+                        let process = Process()
+                        let stdin = Pipe()
+                        let output = Pipe()
+                        process.executableURL = executable
+                        process.arguments = arguments
+                        process.currentDirectoryURL = workspace
+                        process.environment =
+                            environment ?? ExecutableLocator.environment(running: executable)
+                        process.standardInput = stdin
+                        process.standardOutput = output
+                        process.standardError = FileHandle.nullDevice
+                        guard let exit = try? process.runObservingExit() else {
+                            continuation.resume(returning: "")
+                            return
+                        }
+                        handle.set(process)
+                        Self.write(input, to: stdin, closing: false)
+                        let watchdog = Task {
+                            try? await Task.sleep(for: timeout)
+                            if process.isRunning { process.terminate() }
+                        }
+                        var data = Data()
+                        // `read(upToCount:)` would wait for a full chunk or EOF, so for the watchdog.
+                        while data.count < Self.maximumOutputBytes {
+                            let chunk = output.fileHandleForReading.availableData
+                            guard !chunk.isEmpty else { break }
+                            data.append(chunk)
+                            if answered(String(bytes: data, encoding: .utf8) ?? "") { break }
+                        }
+                        try? stdin.fileHandleForWriting.close()
                         if process.isRunning { process.terminate() }
+                        exit.wait()
+                        watchdog.cancel()
+                        continuation.resume(returning: String(bytes: data, encoding: .utf8) ?? "")
                     }
-                    var data = Data()
-                    // `read(upToCount:)` would wait for a full chunk or EOF, so for the watchdog.
-                    while data.count < Self.maximumOutputBytes {
-                        let chunk = output.fileHandleForReading.availableData
-                        guard !chunk.isEmpty else { break }
-                        data.append(chunk)
-                        if answered(String(bytes: data, encoding: .utf8) ?? "") { break }
-                    }
-                    try? stdin.fileHandleForWriting.close()
-                    if process.isRunning { process.terminate() }
-                    exit.wait()
-                    watchdog.cancel()
-                    return String(bytes: data, encoding: .utf8) ?? ""
-                }.value
+                }
             },
             onCancel: {
                 handle.cancel()

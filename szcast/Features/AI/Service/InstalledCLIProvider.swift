@@ -70,8 +70,16 @@ private final class InstalledCLITurnRunner {
     private var outputClosed = false
     private var input: FileHandle?
     private var consents: [Task<Void, Never>] = []
-    /// Chained rather than concurrent: two writes racing the same pipe would interleave a line.
-    private var writes: Task<Void, Never> = Task {}
+    /// Serial queue preserves line order without pinning cooperative pool threads on full pipes.
+    private static let ioQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.installed-cli.io",
+        qos: .userInitiated
+    )
+    nonisolated private static let cleanupQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.installed-cli.cleanup",
+        qos: .utility,
+        attributes: .concurrent
+    )
 
     init(
         kind: InstalledAIKind, executable: URL?, model: String, effort: String?, workspace: URL,
@@ -324,9 +332,7 @@ private final class InstalledCLITurnRunner {
     private func write(_ data: Data, closing: Bool) {
         guard let input else { return }
         if closing { self.input = nil }
-        let previous = writes
-        writes = Task.detached {
-            await previous.value
+        Self.ioQueue.async {
             try? input.write(contentsOf: data)
             if closing { try? input.close() }
         }
@@ -334,18 +340,24 @@ private final class InstalledCLITurnRunner {
 
     /// Created `0600`: `createFile` writes a `0644` temporary first and restricts it after.
     nonisolated private static func writePrivateFile(_ data: Data, to url: URL) async throws {
-        try await Task.detached {
-            let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-            guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
-            let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            do {
-                try file.write(contentsOf: data)
-                try file.close()
-            } catch {
-                try? FileManager.default.removeItem(at: url)
-                throw error
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            cleanupQueue.async {
+                let descriptor = open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+                guard descriptor >= 0 else {
+                    continuation.resume(throwing: CocoaError(.fileWriteUnknown))
+                    return
+                }
+                let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+                do {
+                    try file.write(contentsOf: data)
+                    try file.close()
+                    continuation.resume()
+                } catch {
+                    try? FileManager.default.removeItem(at: url)
+                    continuation.resume(throwing: error)
+                }
             }
-        }.value
+        }
     }
 
     /// OpenCode reads an image's type from its file extension.
@@ -646,14 +658,14 @@ private final class InstalledCLITurnRunner {
                 : ["session", "delete", sessionID, "--standalone"]
             let workspace = workspace
             let environment = environment(for: executable)
-            Task.detached {
+            Self.cleanupQueue.async {
                 Self.deleteCLISession(
                     arguments: arguments, executable: executable, workspace: workspace,
                     environment: environment)
             }
         case .cursor:
             let root = Self.cursorChatsRoot()
-            Task.detached { Self.deleteCursorChat(sessionID, root: root) }
+            Self.cleanupQueue.async { Self.deleteCursorChat(sessionID, root: root) }
         case .claude, .codex:
             break
         }

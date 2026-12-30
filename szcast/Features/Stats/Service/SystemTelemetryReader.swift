@@ -253,14 +253,22 @@ final class SystemTelemetryReader {
         let sampledAt: Date
     }
 
+    nonisolated private static let telemetryQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.system-telemetry",
+        qos: .utility,
+        attributes: .concurrent
+    )
+
     func readDisk() -> DiskStats {
         assembleDiskStats(from: Self.sampleDiskRaw())
     }
 
     nonisolated static func sampleDiskAsync() async -> RawDiskSample {
-        await Task.detached(priority: .utility) {
-            sampleDiskRaw()
-        }.value
+        await withCheckedContinuation { continuation in
+            telemetryQueue.async {
+                continuation.resume(returning: sampleDiskRaw())
+            }
+        }
     }
 
     func assembleDiskStats(from raw: RawDiskSample) -> DiskStats {
@@ -690,7 +698,7 @@ final class SystemTelemetryReader {
 
         let pipe = Pipe()
         task.standardOutput = pipe
-        task.standardError = Pipe()
+        task.standardError = FileHandle.nullDevice
 
         do {
             let exit = try task.runObservingExit()
@@ -710,25 +718,30 @@ final class SystemTelemetryReader {
         limit: Int = 8
     ) async -> (byCPU: [SystemProcessInfo], byRAM: [SystemProcessInfo]) {
         guard limit > 0 else { return ([], []) }
-        return await Task.detached(priority: .utility) {
-            let task = Process()
-            task.executableURL = URL(fileURLWithPath: "/bin/ps")
-            task.arguments = ["-A", "-c", "-o", "pid=,pcpu=,rss=,comm=", "-r"]
+        return await withCheckedContinuation { continuation in
+            telemetryQueue.async {
+                let task = Process()
+                task.executableURL = URL(fileURLWithPath: "/bin/ps")
+                task.arguments = ["-A", "-c", "-o", "pid=,pcpu=,rss=,comm=", "-r"]
 
-            let pipe = Pipe()
-            task.standardOutput = pipe
-            task.standardError = Pipe()
+                let pipe = Pipe()
+                task.standardOutput = pipe
+                task.standardError = FileHandle.nullDevice
 
-            do {
-                let exit = try task.runObservingExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                exit.wait()
-                guard let output = String(data: data, encoding: .utf8) else { return ([], []) }
-                return parseTopProcesses(output: output, limit: limit)
-            } catch {
-                return ([], [])
+                do {
+                    let exit = try task.runObservingExit()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    exit.wait()
+                    guard let output = String(data: data, encoding: .utf8) else {
+                        continuation.resume(returning: ([], []))
+                        return
+                    }
+                    continuation.resume(returning: parseTopProcesses(output: output, limit: limit))
+                } catch {
+                    continuation.resume(returning: ([], []))
+                }
             }
-        }.value
+        }
     }
 
     nonisolated private static func parseTopProcesses(
@@ -811,15 +824,15 @@ final class SystemTelemetryReader {
     }
 
     private func extractMACAddress(_ sa: UnsafeMutablePointer<sockaddr>) -> String? {
-        sa.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { sdlPtr in
+        guard let dataOffset = MemoryLayout<sockaddr_dl>.offset(of: \.sdl_data) else { return nil }
+        let totalLen = Int(sa.pointee.sa_len)
+        return sa.withMemoryRebound(to: sockaddr_dl.self, capacity: 1) { sdlPtr in
             let nameLen = Int(sdlPtr.pointee.sdl_nlen)
             let addrLen = Int(sdlPtr.pointee.sdl_alen)
-            guard addrLen == 6 else { return nil }
-            return withUnsafePointer(to: &sdlPtr.pointee.sdl_data) { dataPtr in
-                let raw = UnsafeRawPointer(dataPtr).assumingMemoryBound(to: UInt8.self)
-                let bytes = (0..<addrLen).map { String(format: "%02x", raw[nameLen + $0]) }
-                return bytes.joined(separator: ":")
-            }
+            guard addrLen == 6, totalLen >= dataOffset + nameLen + addrLen else { return nil }
+            let raw = UnsafeRawPointer(sa).assumingMemoryBound(to: UInt8.self)
+            let base = dataOffset + nameLen
+            return (0..<addrLen).map { String(format: "%02x", raw[base + $0]) }.joined(separator: ":")
         }
     }
 

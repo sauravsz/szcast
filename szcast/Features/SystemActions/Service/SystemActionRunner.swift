@@ -677,31 +677,47 @@ enum SystemActionRunner {
     /// A cold Finder answers in seconds, so the send never happens on the main actor.
     @discardableResult
     private static func runAppleScript(_ source: String) async throws -> AppleScriptResult {
-        try await Task.detached(priority: .userInitiated) {
-            guard let script = NSAppleScript(source: source) else {
-                throw SystemActionFailure(String(localized: "The system automation could not be prepared."))
+        try await withCheckedThrowingContinuation { continuation in
+            actionQueue.async {
+                guard let script = NSAppleScript(source: source) else {
+                    continuation.resume(
+                        throwing: SystemActionFailure(
+                            String(localized: "The system automation could not be prepared.")))
+                    return
+                }
+                var errorInfo: NSDictionary?
+                let result = script.executeAndReturnError(&errorInfo)
+                guard let errorInfo else {
+                    continuation.resume(
+                        returning: AppleScriptResult(
+                            number: result.int32Value, flag: result.booleanValue))
+                    return
+                }
+                let number = errorInfo[NSAppleScript.errorNumber] as? Int
+                let detail =
+                    errorInfo[NSAppleScript.errorMessage] as? String
+                    ?? String(localized: "Unknown automation error.")
+                if number == -1743 {
+                    continuation.resume(
+                        throwing: SystemActionFailure(
+                            String(
+                                localized: """
+                                    Allow szcast to control the requested app in Automation settings, \
+                                    then try again.
+                                    """),
+                            settings: .automation))
+                    return
+                }
+                continuation.resume(throwing: SystemActionFailure(detail))
             }
-            var errorInfo: NSDictionary?
-            let result = script.executeAndReturnError(&errorInfo)
-            guard let errorInfo else {
-                return AppleScriptResult(number: result.int32Value, flag: result.booleanValue)
-            }
-            let number = errorInfo[NSAppleScript.errorNumber] as? Int
-            let detail =
-                errorInfo[NSAppleScript.errorMessage] as? String
-                ?? String(localized: "Unknown automation error.")
-            if number == -1743 {
-                throw SystemActionFailure(
-                    String(
-                        localized: """
-                            Allow szcast to control the requested app in Automation settings, \
-                            then try again.
-                            """),
-                    settings: .automation)
-            }
-            throw SystemActionFailure(detail)
-        }.value
+        }
     }
+
+    private nonisolated static let actionQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.system-action",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
 
     private static func runProcess(_ executable: String, arguments: [String]) async throws {
         let output = try await process(executable, arguments: arguments)
@@ -709,9 +725,15 @@ enum SystemActionRunner {
     }
 
     private static func process(_ executable: String, arguments: [String]) async throws -> ProcessOutput {
-        try await Task.detached(priority: .userInitiated) {
-            try processSync(executable, arguments: arguments)
-        }.value
+        try await withCheckedThrowingContinuation { continuation in
+            actionQueue.async {
+                do {
+                    continuation.resume(returning: try processSync(executable, arguments: arguments))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
     }
 
     private nonisolated static func processSync(_ executable: String, arguments: [String]) throws -> ProcessOutput {
@@ -733,13 +755,13 @@ enum SystemActionRunner {
         let outBox = Mutex(Data())
         let errBox = Mutex(Data())
         group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
+        actionQueue.async {
             let data = stdout.fileHandleForReading.readDataToEndOfFile()
             outBox.withLock { $0 = data }
             group.leave()
         }
         group.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
+        actionQueue.async {
             let data = stderr.fileHandleForReading.readDataToEndOfFile()
             errBox.withLock { $0 = data }
             group.leave()

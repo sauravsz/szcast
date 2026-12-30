@@ -187,7 +187,7 @@ final class DictationCapture {
             return true
         }
         guard shouldLaunch else { return }
-        Task.detached(priority: .utility) {
+        discoveryQueue.async {
             _ = isClamshellModeActive()
             _ = readAudioDeviceMapOffMain()
             _ = AVCaptureDevice.DiscoverySession(
@@ -197,7 +197,7 @@ final class DictationCapture {
                 $0.discoveryWarming = false
                 $0.discoveryWarmed = true
             }
-            await MainActor.run {
+            Task { @MainActor in
                 _ = microphones
             }
         }
@@ -350,6 +350,16 @@ final class DictationCapture {
     private var collector: AudioCollector?
     private var sessionStartTask: Task<Void, Never>?
     private var sessionStopTask: Task<Void, Never>?
+    nonisolated private static let lifecycleQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.dictation.lifecycle",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
+    nonisolated private static let discoveryQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.dictation.discovery",
+        qos: .utility,
+        attributes: .concurrent
+    )
     private var isCaptureActive = false
     private var captureGeneration: UInt64 = 0
     private var activeDeviceUID: String?
@@ -369,10 +379,15 @@ final class DictationCapture {
         priorStop: Task<Void, Never>?
     ) -> Task<Void, Never> {
         let box = AudioEngineBox(engine)
-        return Task.detached(priority: .userInitiated) {
+        return Task {
             _ = await priorStop?.value
-            box.engine.inputNode.removeTap(onBus: 0)
-            box.engine.stop()
+            await withCheckedContinuation { continuation in
+                lifecycleQueue.async {
+                    box.engine.inputNode.removeTap(onBus: 0)
+                    box.engine.stop()
+                    continuation.resume()
+                }
+            }
         }
     }
 
@@ -449,11 +464,18 @@ final class DictationCapture {
             onLimit: {}
         )
         let deviceID = Self.audioDeviceID(forUID: device.uniqueID)
-        let builtBox: AudioEngineBox = try await Task.detached(priority: .userInitiated) {
-            let engine = try Self.buildAudioEngine(
-                deviceID: deviceID, isBluetooth: isBT, voiceProcessing: voiceProcessing, collector: preCollector)
-            return AudioEngineBox(engine)
-        }.value
+        let builtBox: AudioEngineBox = try await withCheckedThrowingContinuation { continuation in
+            Self.lifecycleQueue.async {
+                do {
+                    let engine = try Self.buildAudioEngine(
+                        deviceID: deviceID, isBluetooth: isBT, voiceProcessing: voiceProcessing,
+                        collector: preCollector)
+                    continuation.resume(returning: AudioEngineBox(engine))
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
         guard !Task.isCancelled,
               warmPreRollActive,
               warmPreRollGeneration == generation,
@@ -464,7 +486,7 @@ final class DictationCapture {
             sessionStopTask = Self.retireAudioEngineOffMain(builtBox.engine, priorStop: sessionStopTask)
             return
         }
-        let started = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
+        let started = await Self.awaitOnLifecycleQueue(seconds: Self.sessionStartTimeoutSeconds) {
             try? builtBox.engine.start()
         }
         guard started,
@@ -631,36 +653,41 @@ final class DictationCapture {
         let engineStartLock = OSAllocatedUnfairLock<(box: AudioEngineBox?, started: Bool, abandoned: Bool)>(
             initialState: (box: nil, started: false, abandoned: false)
         )
-        let engineStartTask = Task.detached(priority: .userInitiated) {
-            do {
-                let deviceID = Self.audioDeviceID(forUID: deviceUID)
-                let engine = try Self.buildAudioEngine(
-                    deviceID: deviceID,
-                    isBluetooth: btFlag,
-                    voiceProcessing: vpFlag,
-                    collector: collector
-                )
-                let box = AudioEngineBox(engine)
-                let shouldAbort = engineStartLock.withLock { state -> Bool in
-                    if state.abandoned { return true }
-                    state.box = box
-                    return false
+        let engineStartTask = Task {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                Self.lifecycleQueue.async {
+                    defer { continuation.resume() }
+                    do {
+                        let deviceID = Self.audioDeviceID(forUID: deviceUID)
+                        let engine = try Self.buildAudioEngine(
+                            deviceID: deviceID,
+                            isBluetooth: btFlag,
+                            voiceProcessing: vpFlag,
+                            collector: collector
+                        )
+                        let box = AudioEngineBox(engine)
+                        let shouldAbort = engineStartLock.withLock { state -> Bool in
+                            if state.abandoned { return true }
+                            state.box = box
+                            return false
+                        }
+                        guard !shouldAbort else {
+                            engine.inputNode.removeTap(onBus: 0)
+                            return
+                        }
+                        try engine.start()
+                        let stopLate = engineStartLock.withLock { state -> Bool in
+                            if state.abandoned { return true }
+                            state.started = true
+                            return false
+                        }
+                        if stopLate {
+                            engine.inputNode.removeTap(onBus: 0)
+                            engine.stop()
+                        }
+                    } catch {}
                 }
-                guard !shouldAbort else {
-                    engine.inputNode.removeTap(onBus: 0)
-                    return
-                }
-                try engine.start()
-                let stopLate = engineStartLock.withLock { state -> Bool in
-                    if state.abandoned { return true }
-                    state.started = true
-                    return false
-                }
-                if stopLate {
-                    engine.inputNode.removeTap(onBus: 0)
-                    engine.stop()
-                }
-            } catch {}
+            }
         }
         sessionStartTask = engineStartTask
         let completedInTime = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
@@ -737,7 +764,14 @@ final class DictationCapture {
         self.activeVoiceProcessing = voiceProcessing
 
         let box = CaptureSessionBox(capture)
-        let startTask = Task.detached { box.session.startRunning() }
+        let startTask = Task {
+            await withCheckedContinuation { continuation in
+                Self.lifecycleQueue.async {
+                    box.session.startRunning()
+                    continuation.resume()
+                }
+            }
+        }
         sessionStartTask = startTask
         let started = await Self.awaitWithin(seconds: Self.sessionStartTimeoutSeconds) {
             await startTask.value
@@ -871,11 +905,16 @@ final class DictationCapture {
             sessionStartTask = nil
             let previousStop = sessionStopTask
             let box = AudioEngineBox(engine)
-            sessionStopTask = Task.detached(priority: .userInitiated) {
+            sessionStopTask = Task {
                 await previousStop?.value
                 await previousStart?.value
-                box.engine.inputNode.removeTap(onBus: 0)
-                box.engine.stop()
+                await withCheckedContinuation { continuation in
+                    Self.lifecycleQueue.async {
+                        box.engine.inputNode.removeTap(onBus: 0)
+                        box.engine.stop()
+                        continuation.resume()
+                    }
+                }
             }
             return samples
         }
@@ -892,12 +931,37 @@ final class DictationCapture {
         let previousStart = sessionStartTask
         sessionStartTask = nil
         let previousStop = sessionStopTask
-        sessionStopTask = Task.detached(priority: .userInitiated) {
+        sessionStopTask = Task {
             await previousStop?.value
             await previousStart?.value
-            box.session.stopRunning()
+            await withCheckedContinuation { continuation in
+                Self.lifecycleQueue.async {
+                    box.session.stopRunning()
+                    continuation.resume()
+                }
+            }
         }
         return samples
+    }
+
+    private static func awaitOnLifecycleQueue(
+        seconds: Double,
+        operation: @escaping @Sendable () -> Void
+    ) async -> Bool {
+        let settled = OSAllocatedUnfairLock(initialState: false)
+        return await withCheckedContinuation { continuation in
+            lifecycleQueue.asyncAfter(deadline: .now() + seconds) {
+                if settled.withLock({ let was = $0; $0 = true; return !was }) {
+                    continuation.resume(returning: false)
+                }
+            }
+            lifecycleQueue.async {
+                operation()
+                if settled.withLock({ let was = $0; $0 = true; return !was }) {
+                    continuation.resume(returning: true)
+                }
+            }
+        }
     }
 
     private static func awaitWithin(
@@ -906,17 +970,15 @@ final class DictationCapture {
     ) async -> Bool {
         let settled = OSAllocatedUnfairLock(initialState: false)
         return await withCheckedContinuation { continuation in
-            var timeoutTask: Task<Void, Never>?
-            let timeout = Task.detached {
+            let timeout = Task {
                 try? await Task.sleep(for: .seconds(seconds))
                 if settled.withLock({ let was = $0; $0 = true; return !was }) {
                     continuation.resume(returning: false)
                 }
             }
-            timeoutTask = timeout
-            Task.detached {
+            Task {
                 await operation()
-                timeoutTask?.cancel()
+                timeout.cancel()
                 if settled.withLock({ let was = $0; $0 = true; return !was }) {
                     continuation.resume(returning: true)
                 }

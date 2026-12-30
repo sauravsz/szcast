@@ -65,39 +65,110 @@ enum ExecutableLocator {
         FileManager.default.isExecutableFile(atPath: url.path)
     }
 
+    private nonisolated static let lookupQueue = DispatchQueue(
+        label: "com.sauravsz.szcast.executable-locator",
+        qos: .utility,
+        attributes: .concurrent
+    )
+
     /// `-i` reads the rc file that puts a version manager on PATH; a watchdog bounds a hang.
     nonisolated static func shellLookup(_ command: String, shell: URL) async -> String? {
-        await Task.detached {
-            let process = Process()
-            let (executable, arguments) = lookup(command, in: shell)
-            process.executableURL = executable
-            process.arguments = arguments
-            process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
-            process.environment = ProcessInfo.processInfo.environment.merging(["SZCAST": "1"]) { _, new in
-                new
+        let state = NSLock()
+        let box = LookupProcessBox()
+        return await withTaskCancellationHandler(
+            operation: {
+                await withCheckedContinuation { continuation in
+                    lookupQueue.async {
+                        if box.isCancelled(using: state) {
+                            continuation.resume(returning: nil)
+                            return
+                        }
+                        let process = Process()
+                        let (executable, arguments) = lookup(command, in: shell)
+                        process.executableURL = executable
+                        process.arguments = arguments
+                        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+                        process.environment = ProcessInfo.processInfo.environment.merging(["SZCAST": "1"]) {
+                            _, new in new
+                        }
+                        process.standardInput = FileHandle.nullDevice
+                        process.standardError = FileHandle.nullDevice
+                        let stdout = Pipe()
+                        process.standardOutput = stdout
+                        guard let exit = try? process.runObservingExit() else {
+                            continuation.resume(returning: nil)
+                            return
+                        }
+                        if box.attach(process, using: state), process.isRunning {
+                            process.terminate()
+                        }
+                        let done = LookupDoneBox()
+                        lookupQueue.asyncAfter(deadline: .now() + 5) {
+                            guard !done.isFinished(using: state), process.isRunning else { return }
+                            process.terminate()
+                            let pid = process.processIdentifier
+                            lookupQueue.asyncAfter(deadline: .now() + 1) {
+                                guard !done.isFinished(using: state), process.isRunning else { return }
+                                _ = kill(pid, SIGKILL)
+                            }
+                        }
+                        let data = stdout.fileHandleForReading.readDataToEndOfFile()
+                        exit.wait()
+                        done.finish(using: state)
+                        guard process.terminationStatus == 0 else {
+                            continuation.resume(returning: nil)
+                            return
+                        }
+                        // Startup and logout files can print on either side of the lookup's answer.
+                        let path =
+                            (String(bytes: data, encoding: .utf8) ?? "")
+                            .split(whereSeparator: \.isNewline)
+                            .last { $0.hasPrefix(answerMarker) }?
+                            .dropFirst(answerMarker.count)
+                            .trimmingCharacters(in: .whitespaces) ?? ""
+                        continuation.resume(returning: path.hasPrefix("/") ? path : nil)
+                    }
+                }
+            },
+            onCancel: {
+                if let proc = box.cancel(using: state), proc.isRunning { proc.terminate() }
             }
-            process.standardInput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            let stdout = Pipe()
-            process.standardOutput = stdout
-            guard let exit = try? process.runObservingExit() else { return nil }
-            let watchdog = Task {
-                try await Task.sleep(for: .seconds(5))
-                if process.isRunning { process.terminate() }
+        )
+    }
+
+    private final class LookupProcessBox: @unchecked Sendable {
+        private var process: Process?
+        private var cancelled = false
+
+        func isCancelled(using lock: NSLock) -> Bool {
+            lock.withLock { cancelled }
+        }
+
+        func attach(_ process: Process, using lock: NSLock) -> Bool {
+            lock.withLock {
+                self.process = process
+                return cancelled
             }
-            let data = stdout.fileHandleForReading.readDataToEndOfFile()
-            exit.wait()
-            watchdog.cancel()
-            guard process.terminationStatus == 0 else { return nil }
-            // Startup and logout files can print on either side of the lookup's answer.
-            let path =
-                (String(bytes: data, encoding: .utf8) ?? "")
-                .split(whereSeparator: \.isNewline)
-                .last { $0.hasPrefix(answerMarker) }?
-                .dropFirst(answerMarker.count)
-                .trimmingCharacters(in: .whitespaces) ?? ""
-            return path.hasPrefix("/") ? path : nil
-        }.value
+        }
+
+        func cancel(using lock: NSLock) -> Process? {
+            lock.withLock {
+                cancelled = true
+                return process
+            }
+        }
+    }
+
+    private final class LookupDoneBox: @unchecked Sendable {
+        private var finished = false
+
+        func isFinished(using lock: NSLock) -> Bool {
+            lock.withLock { finished }
+        }
+
+        func finish(using lock: NSLock) {
+            lock.withLock { finished = true }
+        }
     }
 
     nonisolated private static let answerMarker = "szcast-locator:"
