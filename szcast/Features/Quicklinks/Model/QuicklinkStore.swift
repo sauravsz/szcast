@@ -41,6 +41,7 @@ final class QuicklinkStore {
         dbURL = base.appendingPathComponent("quicklinks.sqlite3")
         try? FileManager.default.createDirectory(
             at: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: base.path)
         isAvailable = openDatabase()
         // A failed open leaves the file alone: this is authored data, so report, never delete.
         if !isAvailable { closeDatabase() }
@@ -397,31 +398,47 @@ final class QuicklinkStore {
     }
 
     private func openDatabase() -> Bool {
+        let existed = FileManager.default.fileExists(atPath: dbURL.path)
+        var handle: OpaquePointer?
         guard
-            sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+            sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
                 == SQLITE_OK,
-            let db
-        else { return false }
-        sqlite3_busy_timeout(db, 5_000)
+            let handle
+        else {
+            if let handle { sqlite3_close_v2(handle) }
+            return false
+        }
+        if !existed {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dbURL.path)
+        }
+        sqlite3_busy_timeout(handle, 5_000)
         // Refuse newer schemas before touching journal mode or tables.
-        guard Self.isCompatibleSchema(in: db),
-            sqlite3_exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
+        guard Self.isCompatibleSchema(in: handle),
+            sqlite3_exec(handle, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
                 == SQLITE_OK,
-            sqlite3_exec(db, Self.schema, nil, nil, nil) == SQLITE_OK
-        else { return false }
+            sqlite3_exec(handle, Self.schema, nil, nil, nil) == SQLITE_OK
+        else {
+            sqlite3_close_v2(handle)
+            return false
+        }
+        self.db = handle
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dbURL.path)
         ensureColumn("is_enabled", definition: "INTEGER NOT NULL DEFAULT 1")
         ensureColumn("icon_path", definition: "TEXT")
         // After the schema, so a column added later can be indexed the same way.
         sqlite3_exec(
-            db,
+            handle,
             "CREATE INDEX IF NOT EXISTS quicklinks_pinned_at ON quicklinks(pinned_at) WHERE pinned_at IS NOT NULL",
             nil, nil, nil)
         guard sqlite3_exec(
-            db,
+            handle,
             "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);",
             nil, nil, nil) == SQLITE_OK
-        else { return false }
+        else {
+            sqlite3_close_v2(handle)
+            self.db = nil
+            return false
+        }
         upsertStmt = prepare(
             """
             INSERT INTO quicklinks(id, name, link, open_with, icon, is_enabled, in_root_search, pinned_at, created_at, icon_path)

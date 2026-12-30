@@ -320,9 +320,11 @@ final class ClipboardStore {
         try? FileManager.default.createDirectory(
             at: base, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: base.path)
         try? FileManager.default.createDirectory(
             at: imagesDir, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: imagesDir.path)
         open()
     }
 
@@ -1185,21 +1187,37 @@ final class ClipboardStore {
     }
 
     private func openDatabase() -> Bool {
+        let existed = FileManager.default.fileExists(atPath: dbURL.path)
+        var handle: OpaquePointer?
         guard
-            sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+            sqlite3_open_v2(dbURL.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
                 == SQLITE_OK,
-            let db
-        else { return false }
-        sqlite3_busy_timeout(db, 5_000)
-        guard Self.isCompatibleSchema(in: db),
-            sqlite3_exec(db, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
+            let handle
+        else {
+            if let handle { sqlite3_close_v2(handle) }
+            return false
+        }
+        if !existed {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dbURL.path)
+        }
+        sqlite3_busy_timeout(handle, 5_000)
+        guard Self.isCompatibleSchema(in: handle) else {
+            sqlite3_close_v2(handle)
+            return false
+        }
+        self.db = handle
+        guard sqlite3_exec(handle, "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;", nil, nil, nil)
                 == SQLITE_OK,
             ensureSearchSchema(),
             sqlite3_exec(
-                db,
+                handle,
                 "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);",
                 nil, nil, nil) == SQLITE_OK
-        else { return false }
+        else {
+            sqlite3_close_v2(handle)
+            self.db = nil
+            return false
+        }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: dbURL.path)
         if let maxStmt = prepare("SELECT COALESCE(MAX(rowid), 0) FROM items") {
             if sqlite3_step(maxStmt) == SQLITE_ROW {

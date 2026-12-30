@@ -1,7 +1,7 @@
 import Foundation
 import OSLog
 
-actor DictationS1Polisher {
+final class DictationS1Polisher: Sendable {
     private static let logger = Logger(subsystem: "com.sauravsz.szcast", category: "DictationS1Polish")
 
     private static let session: URLSession = {

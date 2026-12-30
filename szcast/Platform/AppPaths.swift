@@ -66,7 +66,9 @@ enum AppPaths {
         let url = FileManager.default
             .urls(for: directory, in: .userDomainMask)[0]
             .appendingPathComponent(bundleID, isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         return url
     }
 }

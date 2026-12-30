@@ -460,7 +460,9 @@ final class BehaviorLearningStore: @unchecked Sendable {
 
     private func openDatabase(allowRecovery: Bool) -> OpaquePointer? {
         let folder = dbURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         let openRC = sqlite3_open_v2(dbURL.path, &handle, flags, nil)

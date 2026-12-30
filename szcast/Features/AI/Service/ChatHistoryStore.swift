@@ -117,7 +117,7 @@ final class ChatHistoryStore {
     }
 
     isolated deinit {
-        sqlite3_close(database)
+        sqlite3_close_v2(database)
     }
 
     func load() {
@@ -149,7 +149,7 @@ final class ChatHistoryStore {
 
     /// Off means fully off: the handle and the resident summaries go, the file on disk stays.
     func close() {
-        sqlite3_close(database)
+        sqlite3_close_v2(database)
         database = nil
         conversations = []
     }
@@ -478,25 +478,31 @@ final class ChatHistoryStore {
 
     private func ensureDatabase() -> Bool {
         if database != nil { return true }
+        let folder = databaseURL.deletingLastPathComponent()
         do {
             try FileManager.default.createDirectory(
-                at: databaseURL.deletingLastPathComponent(),
+                at: folder,
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         } catch {
             isAvailable = false
             return false
         }
+        let existed = FileManager.default.fileExists(atPath: databaseURL.path)
+        var handle: OpaquePointer?
         guard
             sqlite3_open_v2(
-                databaseURL.path, &database,
+                databaseURL.path, &handle,
                 SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK,
-            let db = database
+            let db = handle
         else {
-            sqlite3_close_v2(database)
-            database = nil
+            if let handle { sqlite3_close_v2(handle) }
             isAvailable = false
             return false
+        }
+        if !existed {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
         }
         sqlite3_busy_timeout(db, 5_000)
         guard
@@ -509,11 +515,11 @@ final class ChatHistoryStore {
                 "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);",
                 nil, nil, nil) == SQLITE_OK
         else {
-            sqlite3_close_v2(database)
-            database = nil
+            sqlite3_close_v2(db)
             isAvailable = false
             return false
         }
+        database = db
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
         backfillFTSIfNeeded(in: db)
         isAvailable = true
