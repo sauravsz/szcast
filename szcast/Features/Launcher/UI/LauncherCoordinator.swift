@@ -488,7 +488,7 @@ final class LauncherCoordinator {
             paletteCoordinator.togglePalette(mode: .systemStats)
         case .wrapped2026:
             dismissPalette()
-            WrappedWindowController.shared.show(core: core)
+            WrappedWindowController.shared.show(core: core, activationPolicy: core.activationPolicy)
         case .dictationInsights:
             dismissPalette()
             core.dictationCoordinator.revealInsightsSection()
@@ -570,7 +570,7 @@ final class LauncherCoordinator {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK, let appURL = panel.url else { return }
             NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())

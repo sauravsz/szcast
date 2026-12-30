@@ -573,6 +573,7 @@
 		76F1002069386EAE8A4F2F14 /* UninstallRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB16C62A1DF536AD11460B8B /* UninstallRunner.swift */; };
 		76FA08E768A2BB4BAE7C74F4 /* ExtensionSearchState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3623CA6B3BFBC29C93C8131F /* ExtensionSearchState.swift */; };
 		770DC7A8DDF17D21D2CEF5FB /* AIChatState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981EF889339B6805B264150C /* AIChatState.swift */; };
+		77106222CD239AEAA29CAF25 /* InheritedKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B115EA51B5EBEC97B8C8C296 /* InheritedKey.swift */; };
 		772C92255FC8BCE58FA2D85F /* Scrypt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E9278CA9C6411BC0D33D26A /* Scrypt.swift */; };
 		77979A40924D08BFF163E5F7 /* HotKeyManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6348BCADBBC716014B41AD5 /* HotKeyManager.swift */; };
 		77C083EAEFF223EC1E6F459E /* GeneralSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35F8FAB0CFDC1F455B72CBE6 /* GeneralSettingsView.swift */; };
@@ -598,6 +599,7 @@
 		7ADCB7C67865786E6742E290 /* MathSymbolCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 251C7781B1FF775B0BB18C3C /* MathSymbolCatalog.swift */; };
 		7AE1EF8E004AD62A9921D477 /* ChatToolScope.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD4AC494783C27E00E2600F4 /* ChatToolScope.swift */; };
 		7B225514530C8481461999AD /* CalcZoneSchedule.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A9C7D1C76FD06739CEA307C /* CalcZoneSchedule.swift */; };
+		7B5088042F346C101B4193A4 /* PaletteShortcutRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 147D41C323C50D5FBCEF73DF /* PaletteShortcutRouter.swift */; };
 		7B6F3BE52E6DFB5D293DAC3C /* AppCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A4C69DC1E2AB0B8B2B5E7C8 /* AppCore.swift */; };
 		7B700997DA07741326E1FF64 /* TOTPScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 731507883F3CD928A04F6D37 /* TOTPScreen.swift */; };
 		7B87A37B963AA3F41D2777A2 /* MenuSearchList.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A0039D74EFA6FF4F14838D /* MenuSearchList.swift */; };
@@ -1398,6 +1400,7 @@
 		144777DF8A9E554D8A3FEE32 /* SnippetsScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SnippetsScreen.swift; sourceTree = "<group>"; };
 		146E6E5B48D4871AC0B66E58 /* HTTPAIProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPAIProvider.swift; sourceTree = "<group>"; };
 		14782FAA264E61A4E2E75675 /* CommandsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandsSettingsView.swift; sourceTree = "<group>"; };
+		147D41C323C50D5FBCEF73DF /* PaletteShortcutRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaletteShortcutRouter.swift; sourceTree = "<group>"; };
 		149CAE857FABA20BAF707AC4 /* MCPOAuthListener.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPOAuthListener.swift; sourceTree = "<group>"; };
 		1545B7A23B27D51090327317 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fonts; path = Szcast/Resources/Fonts; sourceTree = SOURCE_ROOT; };
 		15621514999A3719B112437E /* ExtensionRefreshPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionRefreshPolicy.swift; sourceTree = "<group>"; };
@@ -2129,6 +2132,7 @@
 		B027F3E00D23B2E6676A51EE /* EncryptedBackupCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptedBackupCard.swift; sourceTree = "<group>"; };
 		B04D8C0FD0A096A096FD7D1D /* CalculatorCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalculatorCardView.swift; sourceTree = "<group>"; };
 		B0E7499BFF1DCF604DE0C44E /* ExtensionRefreshIndicator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionRefreshIndicator.swift; sourceTree = "<group>"; };
+		B115EA51B5EBEC97B8C8C296 /* InheritedKey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InheritedKey.swift; sourceTree = "<group>"; };
 		B19D373452716AB1628AECD6 /* ScheduleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduleView.swift; sourceTree = "<group>"; };
 		B2033CCF5637340155A100C7 /* EmojiCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmojiCatalog.swift; sourceTree = "<group>"; };
 		B20894642BF07989182943B8 /* ExtensionStoreClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtensionStoreClient.swift; sourceTree = "<group>"; };
@@ -2853,6 +2857,7 @@
 				E6283A6846C7410ADEFF9408 /* FrontmostApp.swift */,
 				F2A1F1C74300D7C5011B4D8C /* HealthTicker.swift */,
 				D837306FF11C359294377308 /* HIDEventSystem.swift */,
+				B115EA51B5EBEC97B8C8C296 /* InheritedKey.swift */,
 				12204953FE53013E0A6CAFD0 /* InputSourceSwitcher.swift */,
 				12449A6C5434F49A18841854 /* KeychainSecretStore.swift */,
 				B4B8F8A038080E761F8B2C78 /* LaunchAtLogin.swift */,
@@ -4684,6 +4689,7 @@
 				865DE0DAA979A381F2F848BA /* PaletteScreen.swift */,
 				568135BC53E22422225D225C /* PaletteSearchField.swift */,
 				F6E776A05F29599CE1955A99 /* PaletteShortcut.swift */,
+				147D41C323C50D5FBCEF73DF /* PaletteShortcutRouter.swift */,
 				D0962DAF6C2A553600051912 /* PaletteState.swift */,
 				3ADC64766B9FDEC2BAF1C459 /* PaletteTabAction.swift */,
 				EF68C03823CD1FD64989C5F5 /* PaletteWidgetActions.swift */,
@@ -6456,6 +6462,7 @@
 				044E46493AE97C07E793B24C /* ImageDerivative.swift in Sources */,
 				4DA96E04FD7D4E8D3CB8E065 /* ImageThumbnail.swift in Sources */,
 				2D65FC93867182A5ACC1B958 /* InProcessInjection.swift in Sources */,
+				77106222CD239AEAA29CAF25 /* InheritedKey.swift in Sources */,
 				CD4A62F608A7C8A8FC06C32B /* InjectableTextView.swift in Sources */,
 				7F3EA969F05831A6467F117C /* InjectionTarget.swift in Sources */,
 				45EDE3779BF4D4D5680D752B /* InlineArgumentFields.swift in Sources */,
@@ -6660,6 +6667,7 @@
 				2B449EE92723F20BE126129D /* PaletteScreen.swift in Sources */,
 				4F74F52FF667EFB2E1B01E07 /* PaletteSearchField.swift in Sources */,
 				AA3412AE9B28E7C97F7741B4 /* PaletteShortcut.swift in Sources */,
+				7B5088042F346C101B4193A4 /* PaletteShortcutRouter.swift in Sources */,
 				0B98DA13F3F770F04A089473 /* PaletteState.swift in Sources */,
 				13B8A0E56784F6E5798D234E /* PaletteTabAction.swift in Sources */,
 				358BD18A50BD177BACBDF1A5 /* PaletteThemePreset.swift in Sources */,

@@ -3,12 +3,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-final class WrappedWindowController {
+final class WrappedWindowController: NSObject, NSWindowDelegate {
     static let shared = WrappedWindowController()
 
     private var window: NSWindow?
+    private weak var activationPolicy: ActivationPolicy?
 
-    func show(core: AppCore) {
+    func show(core: AppCore, activationPolicy: ActivationPolicy) {
+        self.activationPolicy = activationPolicy
         let report = buildReport(core: core)
         let root = WrappedView(
             report: report,
@@ -24,11 +26,13 @@ final class WrappedWindowController {
         if let window {
             window.appearance = NSAppearance(named: .darkAqua)
             window.contentView = NSHostingView(rootView: root)
-            NSApp.activate(ignoringOtherApps: true)
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            NSApp.activate()
             window.makeKeyAndOrderFront(nil)
             return
         }
 
+        activationPolicy.windowWillOpen()
         let created = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 780, height: 560),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -39,11 +43,19 @@ final class WrappedWindowController {
         created.titlebarAppearsTransparent = true
         created.appearance = NSAppearance(named: .darkAqua)
         created.backgroundColor = NSColor(srgbRed: 0.078, green: 0.078, blue: 0.086, alpha: 1.0)
+        created.delegate = self
         created.contentView = NSHostingView(rootView: root)
         created.center()
         self.window = created
-        NSApp.activate(ignoringOtherApps: true)
+        activationPolicy.windowDidOpen(created)
+        NSApp.activate()
         created.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? NSWindow, closing === window else { return }
+        window = nil
+        activationPolicy?.windowDidClose(closing)
     }
 
     private func buildReport(core: AppCore) -> WrappedReport {
@@ -87,7 +99,7 @@ final class WrappedWindowController {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = "szcast-wrapped-\(report.year)-\(style.rawValue.lowercased()).png"
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             do {

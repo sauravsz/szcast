@@ -311,7 +311,7 @@ struct DisplayTweaksSettingsView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: "gammaset") ?? .data]
         panel.prompt = "Import"
         panel.message = "Choose a Gamma Control .gammaset file to import"
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in

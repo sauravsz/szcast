@@ -1433,7 +1433,7 @@ struct ModelLibrarySettingsView: View {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK, let folder = panel.url else { return }
             Task { @MainActor in
@@ -1486,7 +1486,7 @@ struct ModelLibrarySettingsView: View {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.message = "Select \(model.fileName)"
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             Task { @MainActor in

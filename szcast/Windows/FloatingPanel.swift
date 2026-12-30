@@ -26,6 +26,6 @@ class FloatingPanel: NSPanel, AnimatedPanel, ThemeAppearancePanel {
         contentView = content
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !InheritedKey.isRefused }
     override var canBecomeMain: Bool { false }
 }

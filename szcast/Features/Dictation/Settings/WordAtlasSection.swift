@@ -677,7 +677,7 @@ private struct WordRepositoryFoldersCard: View {
         let workspace = FileManager.default.homeDirectoryForCurrentUser.appending(path: "AIOS", directoryHint: .isDirectory)
         panel.directoryURL = workspace
         panel.message = String(localized: "Choose a Markdown folder inside AIOS.")
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK else { return }
             let paths = panel.urls.filter {
@@ -707,7 +707,7 @@ private struct WordRepositoryFoldersCard: View {
         panel.allowsMultipleSelection = true
         panel.prompt = String(localized: "Add")
         panel.message = String(localized: "Choose folders to include or focus on most in your Word Repository.")
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK else { return }
             let urls = panel.urls

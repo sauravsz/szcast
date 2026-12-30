@@ -36,7 +36,7 @@ private final class StatsPopoverPanel: NSPanel, AnimatedPanel, ThemeAppearancePa
         super.sendEvent(event)
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !InheritedKey.isRefused }
     override var canBecomeMain: Bool { false }
 }
 

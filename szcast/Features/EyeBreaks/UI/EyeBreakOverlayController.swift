@@ -88,7 +88,7 @@ final class EyeBreakOverlayController {
 }
 
 private final class EyeBreakPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !InheritedKey.isRefused }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 

@@ -250,7 +250,7 @@ final class CustomCommandCoordinator {
         panel.allowsMultipleSelection = false
         panel.prompt = String(localized: "Import")
         panel.message = String(localized: "Choose a folder of Raycast script commands.")
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         return await withCheckedContinuation { continuation in
             panel.begin { response in
                 continuation.resume(returning: response == .OK ? panel.url : nil)

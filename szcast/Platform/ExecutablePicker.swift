@@ -15,7 +15,7 @@ enum ExecutablePicker {
         panel.message = message
         panel.directoryURL = directory
         // szcast is an accessory app, so the panel opens behind the frontmost app without this.
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         return await withCheckedContinuation { continuation in
             panel.begin { response in
                 continuation.resume(returning: response == .OK ? panel.url : nil)

@@ -59,7 +59,7 @@ struct SearchScopesSection: View {
         panel.prompt = String(localized: "Add")
         panel.message = String(localized: "Choose folders or applications to include in the launcher.")
         // szcast is an accessory app, so the panel opens behind the frontmost app without this.
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.activate()
         panel.begin { response in
             guard response == .OK else { return }
             let urls = panel.urls
