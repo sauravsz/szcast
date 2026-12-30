@@ -18,8 +18,10 @@ private func hotKeyCarbonEventHandler(
     guard error == noErr else { return error }
     let center = Unmanaged<HotKeyCenter>.fromOpaque(userData).takeUnretainedValue()
     let kind = GetEventKind(event)
-    let flagsRaw = CopyEventCGEvent(event)?.takeRetainedValue().flags.rawValue ?? 0
-    return center.handle(hotKeyID, kind: kind, flagsRaw: flagsRaw)
+    let cgEvent = CopyEventCGEvent(event)?.takeRetainedValue()
+    let flagsRaw = cgEvent?.flags.rawValue ?? 0
+    let isFreshKeyDown = cgEvent.map { $0.getIntegerValueField(.keyboardEventAutorepeat) == 0 } ?? false
+    return center.handle(hotKeyID, kind: kind, flagsRaw: flagsRaw, isFreshKeyDown: isFreshKeyDown)
 }
 
 /// The Carbon layer only; which shortcuts exist is `HotKeyManager`'s business.
@@ -127,7 +129,9 @@ final class HotKeyCenter {
         )
     }
 
-    fileprivate func handle(_ hotKeyID: EventHotKeyID, kind: UInt32, flagsRaw: UInt64) -> OSStatus {
+    fileprivate func handle(
+        _ hotKeyID: EventHotKeyID, kind: UInt32, flagsRaw: UInt64, isFreshKeyDown: Bool = false
+    ) -> OSStatus {
         guard
             hotKeyID.signature == signature,
             let key = idToKey[hotKeyID.id],
@@ -135,7 +139,13 @@ final class HotKeyCenter {
         else { return OSStatus(eventNotHandledErr) }
         if kind == kEventHotKeyPressed {
             if entry.onKeyUp != nil {
-                guard pressedKeys.insert(hotKeyID.id).inserted else { return noErr }
+                if pressedKeys.contains(hotKeyID.id) {
+                    // Under Secure Input a key-up can be dropped; a fresh non-autorepeat press clears the stale latch.
+                    guard isFreshKeyDown else { return noErr }
+                    pressedKeys.remove(hotKeyID.id)
+                    entry.onKeyUp?()
+                }
+                pressedKeys.insert(hotKeyID.id)
             }
             entry.onKeyDown(flagsRaw)
         } else if kind == kEventHotKeyReleased {

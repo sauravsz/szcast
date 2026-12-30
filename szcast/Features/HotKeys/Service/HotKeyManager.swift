@@ -404,20 +404,17 @@ final class HotKeyManager {
                 secureInputReplacedActions.append(original)
             }
             let id = "secureInputEquivalent." + action.defaultsKey
-            var isPressed = false
             center.register(
                 id: id, shortcut: equivalent,
                 onKeyDown: { [weak self] flags in
                     guard let self else { return }
-                    if !isPressed {
-                        isPressed = true
-                        secureInputPressedActions[id] =
+                    if self.secureInputPressedActions[id] == nil {
+                        self.secureInputPressedActions[id] =
                             ModifierKey.rightControl.isHeld(in: flags) ? action : original
                     }
-                    if let selected = secureInputPressedActions[id] { perform(selected) }
+                    if let selected = self.secureInputPressedActions[id] { perform(selected) }
                 },
                 onKeyUp: { [weak self] in
-                    isPressed = false
                     if self?.secureInputPressedActions.removeValue(forKey: id) == .dictation {
                         self?.onDictationReleased?()
                     }

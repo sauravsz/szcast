@@ -33,6 +33,10 @@ final class DictationPatternStore {
     private var pendingWriteObserver: Task<Void, Never>?
     private var pendingInputs: [DictationPatternInput] = []
     private var pendingEdits: [(pasted: String, edited: String, bundleID: String?, appName: String?, date: Date)] = []
+    private var inFlightInputs: [DictationPatternInput] = []
+    private var inFlightEdits: [(pasted: String, edited: String, bundleID: String?, appName: String?, date: Date)] = []
+    private var stateEpoch: UInt64 = 0
+    private var isTerminating = false
     private var saveGeneration: UInt64 = 0
     private(set) var hasDirtyState = false
     private(set) var canWrite = true
@@ -180,23 +184,27 @@ final class DictationPatternStore {
 
     /// Synchronously drains pending in-memory updates during graceful app exit (unused in steady state).
     func prepareForTermination() {
+        isTerminating = true
+        stateEpoch &+= 1
         workTask?.cancel()
         workTask = nil
         saveTask?.cancel()
         saveTask = nil
 
         var changed = false
-        if !pendingInputs.isEmpty {
-            let batch = pendingInputs
-            pendingInputs.removeAll()
-            if DictationPatternAnalyzer.ingestHistoryBatch(batch, into: &state) {
-                changed = true
-            }
+        let combinedInputs = inFlightInputs + pendingInputs
+        inFlightInputs.removeAll()
+        pendingInputs.removeAll()
+        if !combinedInputs.isEmpty,
+           DictationPatternAnalyzer.ingestHistoryBatch(combinedInputs, into: &state)
+        {
+            changed = true
         }
-        if !pendingEdits.isEmpty {
-            let edits = pendingEdits
-            pendingEdits.removeAll()
-            for item in edits where DictationPatternAnalyzer.ingestPostPasteEdit(
+        let combinedEdits = inFlightEdits + pendingEdits
+        inFlightEdits.removeAll()
+        pendingEdits.removeAll()
+        if !combinedEdits.isEmpty {
+            for item in combinedEdits where DictationPatternAnalyzer.ingestPostPasteEdit(
                 pasted: item.pasted,
                 edited: item.edited,
                 appBundleID: item.bundleID,
@@ -228,6 +236,7 @@ final class DictationPatternStore {
 
     /// Awaits pending background processing in tests without waiting for debounce timers.
     func flushForTesting() async {
+        guard !isTerminating else { return }
         workTask?.cancel()
         workTask = nil
         saveTask?.cancel()
@@ -241,23 +250,28 @@ final class DictationPatternStore {
     }
 
     private func enqueueInputs(_ inputs: [DictationPatternInput]) {
+        guard !isTerminating else { return }
         pendingInputs.append(contentsOf: inputs)
         scheduleProcessing(delayMs: 350)
     }
 
     private func scheduleProcessing(delayMs: Int) {
+        guard !isTerminating else { return }
         workTask?.cancel()
         workTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(delayMs))
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, !self.isTerminating else { return }
             await self.processPendingOffMain(writeImmediately: false)
         }
     }
 
     private func processPendingOffMain(writeImmediately: Bool) async {
-        guard !pendingInputs.isEmpty || !pendingEdits.isEmpty else { return }
+        guard !isTerminating, !pendingInputs.isEmpty || !pendingEdits.isEmpty else { return }
+        let startEpoch = stateEpoch
         let inputsBatch = pendingInputs
         let editsBatch = pendingEdits
+        inFlightInputs.append(contentsOf: inputsBatch)
+        inFlightEdits.append(contentsOf: editsBatch)
         pendingInputs.removeAll(keepingCapacity: true)
         pendingEdits.removeAll(keepingCapacity: true)
         let currentState = state
@@ -284,12 +298,17 @@ final class DictationPatternStore {
             ) {
                 changed = true
             }
-            guard changed else { return (working, .empty, false) }
+            guard changed, !Task.isCancelled else { return (working, .empty, false) }
             let rebuilt = DictationPatternAnalyzer.buildRuntimeSnapshot(from: working)
             return (working, rebuilt, true)
         }.value
 
+        // Drop stale detached results if termination or a newer flush/commit bumped the epoch.
+        guard !Task.isCancelled, !isTerminating, stateEpoch == startEpoch else { return }
+        inFlightInputs.removeAll(keepingCapacity: true)
+        inFlightEdits.removeAll(keepingCapacity: true)
         guard result.changed else { return }
+        stateEpoch &+= 1
         state = result.updated
         runtimeSnapshot = result.snapshot
         saveGeneration &+= 1
@@ -303,17 +322,17 @@ final class DictationPatternStore {
     }
 
     private func scheduleSave() {
-        guard canWrite else { return }
+        guard canWrite, !isTerminating else { return }
         saveTask?.cancel()
         saveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(900))
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, !self.isTerminating else { return }
             self.enqueueWrite(snapshot: self.state, generation: self.saveGeneration)
         }
     }
 
     private func enqueueWrite(snapshot: DictationPatternState, generation: UInt64) {
-        guard canWrite else { return }
+        guard canWrite, !isTerminating else { return }
         let destination = fileURL
         let result = AsyncStream<Bool>.makeStream()
         writeQueue.async {
@@ -331,7 +350,7 @@ final class DictationPatternStore {
     }
 
     private func writeNow(snapshot: DictationPatternState, generation: UInt64) async {
-        guard canWrite else { return }
+        guard canWrite, !isTerminating else { return }
         let destination = fileURL
         let saved = await withCheckedContinuation { continuation in
             writeQueue.async {

@@ -73,6 +73,8 @@ final class AIChatCoordinator {
             selectionCaptureTask?.cancel()
             selectionCaptureTask = nil
             selectionCaptureGeneration += 1
+            for entry in pendingSendTasks.values { entry.task.cancel() }
+            pendingSendTasks.removeAll()
             for request in naming.values { request.cancel() }
             naming = [:]
             // Before the handle closes: cancelling an open reply saves the conversation it ends.
@@ -758,9 +760,14 @@ final class AIChatCoordinator {
         return (bounded, target.localizedName)
     }
 
+    @ObservationIgnored private var pendingSendTasks: [ObjectIdentifier: (token: UUID, task: Task<Void, Never>)] = [:]
+
     @discardableResult
     func send(_ rawInput: String, in chat: AIChatState) -> Bool {
         guard settings.aiEnabled else { return false }
+        let chatKey = ObjectIdentifier(chat)
+        pendingSendTasks[chatKey]?.task.cancel()
+        pendingSendTasks[chatKey] = nil
         let trimmed = rawInput.trimmingCharacters(in: .whitespacesAndNewlines)
         var input = rawInput
         if trimmed.hasPrefix("/"), !trimmed.hasPrefix("//") {
@@ -779,16 +786,36 @@ final class AIChatCoordinator {
                 } else {
                     let targetVar = vars.first(where: \.isMultiline) ?? vars[0]
                     if let url = ChatPromptTemplateEngine.urlCandidate(in: remainder) {
-                        Task { @MainActor [weak self] in
-                            guard let self, !chat.isStreaming else { return }
+                        let expectedSessionID = chat.session.id
+                        let expectedInput = rawInput
+                        let wasWindow = (chat === chats.window)
+                        let wasQuickAI = (chat === chats.quickAI)
+                        let sendToken = UUID()
+                        let task = Task { @MainActor [weak self, weak chat] in
+                            defer {
+                                if self?.pendingSendTasks[chatKey]?.token == sendToken {
+                                    self?.pendingSendTasks[chatKey] = nil
+                                }
+                            }
+                            guard let self, let chat, !Task.isCancelled, self.settings.aiEnabled, !chat.isStreaming else { return }
                             let fetched = (try? await ChatPromptURLFetcher.fetchReadableText(from: url)) ?? ""
+                            guard !Task.isCancelled,
+                                  self.settings.aiEnabled,
+                                  !chat.isStreaming,
+                                  chat.session.id == expectedSessionID,
+                                  (!wasWindow || chat === self.chats.window),
+                                  (!wasQuickAI || chat === self.chats.quickAI)
+                            else { return }
                             let value = fetched.isEmpty ? remainder : "Source: \(url.absoluteString)\n\n\(fetched)"
                             let expanded = ChatPromptTemplateEngine.resolve(prompt.body, values: [targetVar.name: value])
                             if self.dispatchSend(expanded, in: chat) {
-                                if chat === self.chats.window { chat.draft = "" }
-                                if chat === self.chats.quickAI { self.core.palette.query = "" }
+                                if chat === self.chats.window, chat.draft == expectedInput { chat.draft = "" }
+                                if chat === self.chats.quickAI, self.core.palette.query == expectedInput {
+                                    self.core.palette.query = ""
+                                }
                             }
                         }
+                        pendingSendTasks[chatKey] = (token: sendToken, task: task)
                         return false
                     }
                     input = ChatPromptTemplateEngine.resolve(prompt.body, values: [targetVar.name: remainder])
@@ -814,17 +841,38 @@ final class AIChatCoordinator {
             if let target, Permissions.isAccessibilityTrusted(), !chat.isStreaming {
                 let restoreWindow = chat === chats.window ? NSApp.keyWindow : nil
                 let returnToQuickAI = chat === chats.quickAI && paletteCoordinator.isShowing(.ai)
-                Task { @MainActor [weak self] in
-                    guard let self, !chat.isStreaming else { return }
+                let expectedSessionID = chat.session.id
+                let expectedInput = rawInput
+                let wasWindow = (chat === chats.window)
+                let wasQuickAI = (chat === chats.quickAI)
+                let capturedInput = input
+                let sendToken = UUID()
+                let task = Task { @MainActor [weak self, weak chat] in
+                    defer {
+                        if self?.pendingSendTasks[chatKey]?.token == sendToken {
+                            self?.pendingSendTasks[chatKey] = nil
+                        }
+                    }
+                    guard let self, let chat, !Task.isCancelled, self.settings.aiEnabled, !chat.isStreaming else { return }
                     let captured = await self.readSelectionWithFallback(
                         from: target, restoreWindow: restoreWindow, returnToQuickAI: returnToQuickAI)
+                    guard !Task.isCancelled,
+                          self.settings.aiEnabled,
+                          !chat.isStreaming,
+                          chat.session.id == expectedSessionID,
+                          (!wasWindow || chat === self.chats.window),
+                          (!wasQuickAI || chat === self.chats.quickAI)
+                    else { return }
                     let replacement = captured?.text ?? "(no selection)"
-                    let resolvedInput = input.replacingOccurrences(of: "@selection", with: replacement)
+                    let resolvedInput = capturedInput.replacingOccurrences(of: "@selection", with: replacement)
                     if self.dispatchSend(resolvedInput, in: chat, consumeSelection: true) {
-                        if chat === self.chats.window { chat.draft = "" }
-                        if chat === self.chats.quickAI { self.core.palette.query = "" }
+                        if chat === self.chats.window, chat.draft == expectedInput { chat.draft = "" }
+                        if chat === self.chats.quickAI, self.core.palette.query == expectedInput {
+                            self.core.palette.query = ""
+                        }
                     }
                 }
+                pendingSendTasks[chatKey] = (token: sendToken, task: task)
                 return false
             }
             return dispatchSend(
@@ -951,16 +999,18 @@ final class AIChatCoordinator {
             : []
         guard !tools.isEmpty else { return try provider(for: chat) }
         let chatID = chat.session.id
+        let confirmSystem: @Sendable (AIToolCall) async -> Bool = { [weak self, weak chat] toolCall in
+            await self?.confirmSystemTool(toolCall, in: chat) ?? false
+        }
         let session = AIToolSession(
             tools: tools, maxCalls: core.aiSettings.toolRounds.limit
-        ) { [weak self, weak chat, mcp = core.mcpCoordinator, history = core.chatHistory] call in
+        ) { [mcp = core.mcpCoordinator, history = core.chatHistory] call in
             if let agentContext, AgentWorkspaceToolService.isAgentTool(call.name) {
                 return await AgentWorkspaceToolService.invoke(call, context: agentContext)
             }
             if AgenticToolService.shared.isAgenticTool(call.name) {
-                return await AgenticToolService.shared.invoke(call, historyStore: history) { toolCall in
-                    await self?.confirmSystemTool(toolCall, in: chat) ?? false
-                }
+                return await AgenticToolService.shared.invoke(
+                    call, historyStore: history, approval: confirmSystem)
             }
             return await mcp.invoke(call, in: chatID)
         }
