@@ -687,9 +687,6 @@ final class AppSettings {
     var dictationLocalTextModel: DictationTextModel {
         didSet {
             defaults.set(dictationLocalTextModel.rawValue, forKey: Key.dictationLocalTextModel.rawValue)
-            if oldValue != dictationLocalTextModel {
-                DictationLlamaServerManager.shared.stop()
-            }
         }
     }
 

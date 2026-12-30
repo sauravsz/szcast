@@ -88,6 +88,7 @@ enum SettingsFileSchema {
         case .quicklinkOpensNewWindow: return bind(settings, \.quicklinkOpensNewWindow)
         case .quicklinkPassesSelectedText: return bind(settings, \.quicklinkPassesSelectedText)
         case .quicklinkConfirmsBeforeDelete: return bind(settings, \.quicklinkConfirmsBeforeDelete)
+        case .quicklinkAutoFetchFavicons: return bind(settings, \.quicklinkAutoFetchFavicons)
         case .quicklinkCommands: return launcher.commandsBinding(for: key, owner: .quicklinks)
         case .appleShortcutsEnabled: return bind(settings, \.appleShortcutsEnabled)
         case .aiEnabled: return bind(settings, \.aiEnabled)
@@ -163,12 +164,15 @@ enum SettingsFileSchema {
         case .windowManagementCommands:
             return launcher.commandsBinding(for: key, owner: .windowManagement)
         case .clipboardEnabled: return bind(settings, \.clipboardEnabled)
+        case .clipboardFetchLinkPreviews: return bind(settings, \.clipboardFetchLinkPreviews)
         case .clipboardRetention: return bind(settings, \.clipboardRetention)
         case .clipboardDefaultAction: return bind(settings, \.clipboardDefaultAction)
         case .clipboardDisabledApps: return bind(settings, \.clipboardDisabledApps)
         case .clipboardCommands: return launcher.commandsBinding(for: key, owner: .clipboard)
         case .emojiSkinTone: return bind(settings, \.emojiSkinTone)
         case .emojiGridColumns: return bind(settings, \.emojiGridColumns)
+        case .emojiPrimaryAction: return bind(settings, \.emojiPrimaryAction)
+        case .emojiSaveAIKeywords: return bind(settings, \.emojiSaveAIKeywords)
         case .emojiCommands: return launcher.commandsBinding(for: key, owner: .emoji)
         case .calendarShowInLauncher: return bind(settings, \.calendarShowInLauncher)
         case .calendarLauncherLimit: return bind(settings, \.calendarLauncherLimit)
@@ -184,6 +188,10 @@ enum SettingsFileSchema {
         case .hideCurrentEvent: return bind(settings, \.hideCurrentEvent)
         case .calendarCommands: return launcher.commandsBinding(for: key, owner: .calendar)
         case .extensionsShowInLauncher: return bind(settings, \.extensionsShowInLauncher)
+        case .widgetsEnabled: return bind(settings, \.widgetsEnabled)
+        case .flightTrackerEnabled: return bind(settings, \.flightTrackerEnabled)
+        case .weatherUseFahrenheit: return bind(settings, \.weatherUseFahrenheit)
+        case .weatherDefaultCity: return bind(settings, \.weatherDefaultCity)
         }
     }
 
@@ -197,6 +205,7 @@ enum SettingsFileSchema {
 extension PopToRootTimeout: SettingsFileRawValue {}
 extension EscapeKeyBehavior: SettingsFileRawValue {}
 extension CommandID: SettingsFileRawValue {}
+extension EmojiPrimaryAction: SettingsFileRawValue {}
 extension AppAppearance: SettingsFileRawValue {}
 extension IconStyle: SettingsFileRawValue {}
 extension AppLanguage: SettingsFileRawValue {}

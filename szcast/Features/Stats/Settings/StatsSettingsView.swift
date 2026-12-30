@@ -127,37 +127,6 @@ struct StatsSettingsView: View {
                 }
             }
         }
-        .onChange(of: settings.statsEnabled) { _, isEnabled in
-            if isEnabled {
-                StatsMonitor.shared.start(interval: settings.statsRefreshInterval)
-                StatsMenuBarManager.shared.syncWithSettings()
-            } else {
-                StatsMonitor.shared.stop()
-                StatsMenuBarManager.shared.removeAll()
-            }
-        }
-        .onChange(of: settings.statsCPUMenuBar) { _, _ in
-            StatsMenuBarManager.shared.syncWithSettings()
-        }
-        .onChange(of: settings.statsRAMMenuBar) { _, _ in
-            StatsMenuBarManager.shared.syncWithSettings()
-        }
-        .onChange(of: settings.statsDiskMenuBar) { _, _ in
-            StatsMenuBarManager.shared.syncWithSettings()
-        }
-        .onChange(of: settings.statsBatteryMenuBar) { _, _ in
-            StatsMenuBarManager.shared.syncWithSettings()
-        }
-        .onChange(of: settings.statsNetworkMenuBar) { _, _ in
-            StatsMenuBarManager.shared.syncWithSettings()
-        }
-        .onChange(of: settings.statsMenuBarSpacing) { _, _ in
-            StatsMenuBarManager.shared.syncWithSettings()
-        }
-        .onChange(of: settings.statsRefreshInterval) { _, newInterval in
-            guard settings.statsEnabled else { return }
-            StatsMonitor.shared.start(interval: newInterval)
-        }
     }
 
     @ViewBuilder

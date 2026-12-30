@@ -15,7 +15,6 @@ struct BitwardenSettingsView: View {
                     HStack(spacing: 8) {
                         statusBadge
                         Toggle("", isOn: $settings.bitwardenEnabled)
-                            .onChange(of: settings.bitwardenEnabled) { core.applyExtendedFeaturesPresence() }
                             .labelsHidden()
                             .toggleStyle(.switch)
                             .tint(DashboardPalette.switchTint)

@@ -1218,6 +1218,8 @@ final class AppCore {
         CleanKeyboardService.shared.stopCleaning()
         DisplayTweaksService.shared.restoreGamma()
         chatRouteObservation?.stop()
+        observationStops.forEach { $0() }
+        observationStops.removeAll()
         aiChats.reset()
         chatGPTSubscription.stop()
         mcpOAuth.stop()
@@ -1504,6 +1506,35 @@ final class AppCore {
         track(
             { _ = $0.extensionsShowInLauncher },
             reproject: { $0.extensionCoordinator.applyExtensionsLauncherPresence() })
+        observeValue(
+            { [weak self] in self?.settings.dictationLocalTextModel },
+            onChange: { _ in DictationLlamaServerManager.shared.stop() })
+        observeValue(
+            { [weak self] in self?.settings.extensionsEnabled },
+            onChange: { [weak self] _ in self?.extensionCoordinator.applyEnabled() })
+        observeValue(
+            { [weak self] in self?.settings.displayTweaksEnabled },
+            onChange: { [weak self] enabled in
+                guard let self, let enabled else { return }
+                if enabled {
+                    DisplayTweaksService.shared.applyGammaSet(
+                        self.settings.displayTweaksGammaSet,
+                        displayID: self.settings.displayTweaksDisplayID
+                    )
+                } else {
+                    DisplayTweaksService.shared.restoreGamma()
+                }
+            })
+        track(
+            {
+                _ = $0.totpEnabled
+                _ = $0.keeszEnabled
+                _ = $0.bitwardenEnabled
+                _ = $0.duckDuckGoEmailEnabled
+                _ = $0.systemsReaderEnabled
+                _ = $0.cleanKeyboardEnabled
+            },
+            reproject: { $0.applyExtendedCommandVisibility() })
         track(
             { _ = $0.weatherUseFahrenheit },
             reproject: { WeatherService.shared.useFahrenheit = $0.settings.weatherUseFahrenheit })
@@ -1586,7 +1617,19 @@ final class AppCore {
         }
     }
 
+    @ObservationIgnored private var observationStops: [() -> Void] = []
+
+    private func observeValue<Value: Equatable>(
+        _ read: @escaping @MainActor () -> Value,
+        onChange: @escaping @MainActor (Value) -> Void
+    ) {
+        let subscription = ObservationSubscription(read: read, onChange: onChange)
+        subscription.start()
+        observationStops.append { [weak subscription] in subscription?.stop() }
+    }
+
     private func applyStatsSettings() {
+        appIndex.setCommandsVisible([.systemStats], settings.statsEnabled)
         if settings.statsEnabled {
             StatsMonitor.shared.start(interval: settings.statsRefreshInterval)
             StatsMenuBarManager.shared.syncWithSettings()
@@ -1718,7 +1761,7 @@ final class AppCore {
         }
     }
 
-    func applyExtendedFeaturesPresence() {
+    func applyExtendedCommandVisibility() {
         appIndex.setCommandsVisible([.totp], settings.totpEnabled)
         appIndex.setCommandsVisible([.keesz], settings.keeszEnabled)
         appIndex.setCommandsVisible([.bitwarden], settings.bitwardenEnabled)
@@ -1735,6 +1778,10 @@ final class AppCore {
         )
         appIndex.setCommandsVisible([.cleanKeyboard], settings.cleanKeyboardEnabled)
         appIndex.setCommandsVisible([.systemStats], settings.statsEnabled)
+    }
+
+    func applyExtendedFeaturesPresence() {
+        applyExtendedCommandVisibility()
         calendarCoordinator.applyEnabled()
         appleShortcutCoordinator.refresh()
     }

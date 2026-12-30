@@ -33,10 +33,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "square.2.layers.3d",
                     isOn: Binding(
                         get: { settings.appleShortcutsEnabled },
-                        set: {
-                            settings.appleShortcutsEnabled = $0
-                            core.appleShortcutCoordinator.refresh()
-                        }
+                        set: { settings.appleShortcutsEnabled = $0 }
                     ),
                     targetTab: .appleShortcuts
                 )
@@ -48,10 +45,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "calendar",
                     isOn: Binding(
                         get: { settings.calendarEnabled },
-                        set: {
-                            settings.calendarEnabled = $0
-                            core.calendarCoordinator.applyEnabled()
-                        }
+                        set: { settings.calendarEnabled = $0 }
                     ),
                     targetTab: .calendar
                 )
@@ -63,10 +57,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "keyboard",
                     isOn: Binding(
                         get: { settings.cleanKeyboardEnabled },
-                        set: {
-                            settings.cleanKeyboardEnabled = $0
-                            core.applyExtendedFeaturesPresence()
-                        }
+                        set: { settings.cleanKeyboardEnabled = $0 }
                     ),
                     targetTab: .cleanKeyboard
                 )
@@ -78,17 +69,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "sun.max",
                     isOn: Binding(
                         get: { settings.displayTweaksEnabled },
-                        set: {
-                            settings.displayTweaksEnabled = $0
-                            if $0 {
-                                DisplayTweaksService.shared.applyGammaSet(
-                                    settings.displayTweaksGammaSet,
-                                    displayID: settings.displayTweaksDisplayID
-                                )
-                            } else {
-                                DisplayTweaksService.shared.restoreGamma()
-                            }
-                        }
+                        set: { settings.displayTweaksEnabled = $0 }
                     ),
                     targetTab: .displayTweaks
                 )
@@ -112,10 +93,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "envelope.badge.shield.half.filled",
                     isOn: Binding(
                         get: { settings.duckDuckGoEmailEnabled },
-                        set: {
-                            settings.duckDuckGoEmailEnabled = $0
-                            core.applyExtendedFeaturesPresence()
-                        }
+                        set: { settings.duckDuckGoEmailEnabled = $0 }
                     ),
                     targetTab: .duckDuckGoEmail
                 )
@@ -127,10 +105,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "key.fill",
                     isOn: Binding(
                         get: { settings.totpEnabled },
-                        set: {
-                            settings.totpEnabled = $0
-                            core.applyExtendedFeaturesPresence()
-                        }
+                        set: { settings.totpEnabled = $0 }
                     ),
                     targetTab: .totp
                 )
@@ -142,10 +117,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "lock.fill",
                     isOn: Binding(
                         get: { settings.keeszEnabled },
-                        set: {
-                            settings.keeszEnabled = $0
-                            core.applyExtendedFeaturesPresence()
-                        }
+                        set: { settings.keeszEnabled = $0 }
                     ),
                     targetTab: .keesz
                 )
@@ -157,10 +129,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "shield.lefthalf.filled",
                     isOn: Binding(
                         get: { settings.bitwardenEnabled },
-                        set: {
-                            settings.bitwardenEnabled = $0
-                            core.applyExtendedFeaturesPresence()
-                        }
+                        set: { settings.bitwardenEnabled = $0 }
                     ),
                     targetTab: .bitwarden
                 )
@@ -172,16 +141,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "gauge.with.needle",
                     isOn: Binding(
                         get: { settings.statsEnabled },
-                        set: {
-                            settings.statsEnabled = $0
-                            if $0 {
-                                StatsMonitor.shared.start(interval: settings.statsRefreshInterval)
-                            } else {
-                                StatsMonitor.shared.stop()
-                            }
-                            StatsMenuBarManager.shared.syncWithSettings()
-                            core.applyExtendedFeaturesPresence()
-                        }
+                        set: { settings.statsEnabled = $0 }
                     ),
                     targetTab: .stats
                 )
@@ -193,10 +153,7 @@ struct ExtendedFeaturesSettingsView: View {
                     systemImage: "bookmark.fill",
                     isOn: Binding(
                         get: { settings.systemsReaderEnabled },
-                        set: {
-                            settings.systemsReaderEnabled = $0
-                            core.applyExtendedFeaturesPresence()
-                        }
+                        set: { settings.systemsReaderEnabled = $0 }
                     ),
                     targetTab: .systemsReader
                 )

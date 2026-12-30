@@ -1,8 +1,8 @@
 import Foundation
 
 /// What portable `.szcast` backups carry in `SettingsBackup.SettingsData`, written out so a new setting has to be considered.
-/// Note: `deliberatelyExcluded` governs portable `.szcast` archives only — 21 machine-local keys remain bound in `SettingsFileSchema`
-/// (`settings.json`), while 8 `mirrored` keys are not yet bound there (unified into `SettingsPolicy.swift` in batch `09C`).
+/// Note: `deliberatelyExcluded` governs portable `.szcast` archives only — 23 `bind(settings)` + 12 `bind(ai/quickActions)` = 35
+/// machine-local/excluded keys remain bound in `SettingsFileSchema` (`settings.json`). All 79 `mirrored` keys are now bound there.
 enum SettingsBackupCoverage {
     static let mirrored: [String: AppSettingsKey] = [
         "clipboardEnabled": .clipboardEnabled,
