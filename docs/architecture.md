@@ -174,10 +174,14 @@ driven imperatively from AppKit. Extension menu extras are dynamic `NSStatusItem
   one-at-a-time, auto-dismiss and fade policy. See [ui.md](ui.md#dialogs--hud).
 
 `NSAlert` is never used, and that is load-bearing. Appearance is a setting: `AppCore.applyAppearance()`
-assigns `NSApp.appearance` from `AppSettings.appearance`, and `.system` assigns `nil` so AppKit follows
-macOS by itself. Nothing else in the app sets an appearance. Animations take the same shape:
-`AppCore.applyMotion()` projects `AppSettings.animationsEnabled` into `Motion.isEnabled` and re-points
-every live `AnimatedPanel` (see [ui.md](ui.md#non-negotiable-invariants)).
+assigns `NSApp.appearance` from `AppSettings.appearance` (`.system` assigns `nil` so AppKit follows
+macOS by itself), then applies `ThemeAppearancePolicy` via `ThemeAppearancePanel` to participating
+windows/panels while views consume preset tokens through `ThemeTokens` (`@Entry var themeTokens`).
+Animations take the same shape: `AppCore.applyMotion()` updates `MotionState.animationsEnabled` and
+re-points every live `AnimatedPanel`, `AppCore.observeDisplayOptions()` refreshes
+`MotionState.systemReduceMotion` via `Motion.refreshDisplayOptions()`, and `motionScope()` strips
+animations and applies `.symbolEffectsRemoved` when animations are off or Reduce Motion is on (see
+[ui.md](ui.md#non-negotiable-invariants)).
 
 ## Observation
 
