@@ -46,7 +46,7 @@ jobs:
 
   macos:
     name: Lint & Core Swift Harnesses
-    runs-on: macos-26
+    runs-on: xcode-27
     env:
       SZCAST_TEST_JOBS: "4"
       SZCAST_TEST_TIMEOUT: "300"
@@ -59,10 +59,18 @@ jobs:
         run: |
           XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_27(\.[0-9]+)*\.app' | sort -V | tail -n1)"
           if [ -z "$XCODE_PATH" ]; then
-            echo "Xcode 27 not found on runner" >&2
+            if xcodebuild -version | grep -qE '^Xcode 27\.'; then
+              echo "Using default Xcode: $(xcode-select -p)"
+              xcodebuild -version
+              exit 0
+            fi
+            echo "Xcode 27 not found on runner. Installed Xcodes:" >&2
+            ls /Applications | grep -i xcode >&2 || true
             exit 1
           fi
+          echo "Using $XCODE_PATH"
           echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+          "$XCODE_PATH/Contents/Developer/usr/bin/xcodebuild" -version
       - name: Install SwiftLint if missing
         run: command -v swiftlint >/dev/null || brew install swiftlint
       - name: Run lint script
