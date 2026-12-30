@@ -27,14 +27,13 @@ struct ChatTranscriptView: View {
     var find: ChatFindHighlight?
     /// Cleared when the reader scrolls up, so a streaming reply stops dragging them back down.
     @State private var followsTail = true
-
-    /// Below this a backward move is momentum settling, not the reader asking for the wheel.
-    private static let deliberateScroll: CGFloat = 2
+    @State private var userIsScrolling = false
 
     /// Where the reader sits and whether that is the end; a growing reply moves the end on its own.
     private struct ScrollMark: Equatable {
         var offset: CGFloat
         var container: CGFloat
+        var contentHeight: CGFloat
         var atEnd: Bool
     }
 
@@ -82,23 +81,29 @@ struct ChatTranscriptView: View {
             .modifier(TranscriptScrollChrome(surface: surface))
             // Reopened chats start at the latest message; other anchor roles fight the reader.
             .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .onScrollPhaseChange { _, phase in
+                userIsScrolling = phase == .interacting || phase == .tracking || phase == .decelerating
+            }
             .onScrollGeometryChange(for: ScrollMark.self) { geometry in
                 ScrollMark(
                     offset: geometry.contentOffset.y,
                     container: geometry.containerSize.height,
+                    contentHeight: geometry.contentSize.height,
                     // The offset rests at `-insetTop`, so the end is that far past offset plus band
                     atEnd: geometry.contentOffset.y + geometry.containerSize.height
                         + geometry.contentInsets.top
                         >= geometry.contentSize.height - metrics.spacing.chatFollowTailSlack)
             } action: { old, new in
-                // The offset is the only signal every device gives; the end wins, tested first
-                if new.atEnd {
-                    followsTail = true
-                } else if new.container != old.container || new.offset >= old.offset {
-                    // A scroll asked inside this geometry pass is lost, so the re-pin waits a turn
-                    if followsTail { Task { follow(proxy, always: false) } }
-                } else if new.offset < old.offset - Self.deliberateScroll {
+                if userIsScrolling && new.offset < old.offset {
                     followsTail = false
+                } else if new.atEnd && (!userIsScrolling || new.offset >= old.offset) {
+                    followsTail = true
+                }
+                if followsTail && !userIsScrolling
+                    && (new.container != old.container || new.contentHeight != old.contentHeight)
+                {
+                    // A scroll asked inside this geometry pass is lost, so the re-pin waits a turn
+                    Task { follow(proxy, always: false) }
                 }
             }
             .onChange(of: messages.count) {
@@ -143,7 +148,7 @@ struct ChatTranscriptView: View {
 
     /// A sent message always comes into view; a growing reply only while the reader is at the end.
     private func follow(_ proxy: ScrollViewProxy, always: Bool) {
-        guard always || followsTail else { return }
+        guard always || (followsTail && !userIsScrolling) else { return }
         proxy.scrollTo("ai-transcript-tail", anchor: .bottom)
     }
 }

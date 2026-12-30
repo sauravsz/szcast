@@ -138,10 +138,12 @@ struct ChatHistoryPreview: View {
                 ChatTranscriptView(
                     messages: chat.session.messages, status: chat.liveStatus, usage: chat.usage,
                     surface: .palette)
-            } else if let session {
+                    .id(conversationID)
+            } else if let session, session.id == conversationID {
                 ChatTranscriptView(
                     messages: session.messages, status: nil, usage: nil,
                     surface: .palette)
+                    .id(conversationID)
             } else if conversationID != nil {
                 ProgressView().controlSize(.small)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

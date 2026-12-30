@@ -19,6 +19,7 @@ struct AIConnectionEditorPanel: View {
     @FocusState private var focusedHeader: UUID?
     @State private var focusedHeaderValueID: UUID?
     @State private var modelQuery = ""
+    @State private var modelScrollPosition = ScrollPosition(edge: .top)
     @State private var discovery: ModelDiscoveryState = .waitingForKey
     @State private var discoveryRevision = 0
     @State private var error: String?
@@ -327,7 +328,9 @@ struct AIConnectionEditorPanel: View {
             }
             .frame(height: CGFloat(visibleRows) * Self.modelRowHeight)
             .scrollBounceBehavior(.basedOnSize)
-            .id(query)
+            .scrollPosition($modelScrollPosition)
+            .onChange(of: query) { modelScrollPosition.scrollTo(edge: .top) }
+            .onDisappear { modelScrollPosition = ScrollPosition(edge: .top) }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Available models")
         }

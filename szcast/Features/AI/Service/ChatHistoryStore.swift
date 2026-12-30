@@ -157,18 +157,12 @@ final class ChatHistoryStore {
     func search(_ query: String) -> [ChatConversation] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return conversations }
-        let titleHits = conversations.filter {
+        let bodyHits = searchSnippets(trimmed)
+        return conversations.filter {
             $0.displayTitle.localizedCaseInsensitiveContains(trimmed)
                 || $0.preview.localizedCaseInsensitiveContains(trimmed)
+                || bodyHits[$0.id] != nil
         }
-        let bodyHits = searchSnippets(trimmed)
-        guard !bodyHits.isEmpty else { return titleHits }
-        var seen = Set(titleHits.map(\.id))
-        var combined = titleHits
-        for conversation in conversations where bodyHits[conversation.id] != nil && seen.insert(conversation.id).inserted {
-            combined.append(conversation)
-        }
-        return combined
     }
 
     /// Returns one matched message excerpt per conversation from FTS5 full-text message indexing.
@@ -432,12 +426,13 @@ final class ChatHistoryStore {
     func remove(id: UUID) {
         guard ensureDatabase(), let database else { return }
         let committed = withImmediateTransaction(in: database) {
-            if let ftsDelete = prepare("DELETE FROM messages_fts WHERE conversation_id = ?;", in: database) {
-                bind(id.uuidString, to: ftsDelete, at: 1)
-                let ok = sqlite3_step(ftsDelete) == SQLITE_DONE
-                sqlite3_finalize(ftsDelete)
-                guard ok else { return false }
+            guard let ftsDelete = prepare("DELETE FROM messages_fts WHERE conversation_id = ?;", in: database) else {
+                return false
             }
+            bind(id.uuidString, to: ftsDelete, at: 1)
+            let ftsDeleted = sqlite3_step(ftsDelete) == SQLITE_DONE
+            sqlite3_finalize(ftsDelete)
+            guard ftsDeleted else { return false }
             guard let statement = prepare("DELETE FROM conversations WHERE id = ?;", in: database) else {
                 return false
             }
@@ -475,19 +470,18 @@ final class ChatHistoryStore {
         guard ensureDatabase(), let database else { return 0 }
         var removed = 0
         let committed = withImmediateTransaction(in: database) {
-            if let ftsPrune = prepare(
+            guard let ftsPrune = prepare(
                 """
                 DELETE FROM messages_fts WHERE conversation_id IN (
                   SELECT id FROM conversations WHERE updated_at < ? AND id NOT IN (\(Self.pinnedIDs))
                 );
                 """,
                 in: database)
-            {
-                sqlite3_bind_double(ftsPrune, 1, cutoff.timeIntervalSince1970)
-                let ok = sqlite3_step(ftsPrune) == SQLITE_DONE
-                sqlite3_finalize(ftsPrune)
-                guard ok else { return false }
-            }
+            else { return false }
+            sqlite3_bind_double(ftsPrune, 1, cutoff.timeIntervalSince1970)
+            let ftsPruned = sqlite3_step(ftsPrune) == SQLITE_DONE
+            sqlite3_finalize(ftsPrune)
+            guard ftsPruned else { return false }
             guard let statement = prepare(
                 "DELETE FROM conversations WHERE updated_at < ? AND id NOT IN (\(Self.pinnedIDs));",
                 in: database)
@@ -560,7 +554,8 @@ final class ChatHistoryStore {
             sqlite3_exec(
                 db,
                 "PRAGMA application_id = \(Self.schemaApplicationID); PRAGMA user_version = \(Self.supportedSchemaVersion);",
-                nil, nil, nil) == SQLITE_OK
+                nil, nil, nil) == SQLITE_OK,
+            backfillFTSIfNeeded(in: db)
         else {
             sqlite3_close_v2(db)
             isAvailable = false
@@ -568,12 +563,11 @@ final class ChatHistoryStore {
         }
         database = db
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: databaseURL.path)
-        backfillFTSIfNeeded(in: db)
         isAvailable = true
         return true
     }
 
-    private func backfillFTSIfNeeded(in database: OpaquePointer) {
+    private func backfillFTSIfNeeded(in database: OpaquePointer) -> Bool {
         guard let check = prepare(
             """
             SELECT
@@ -581,19 +575,19 @@ final class ChatHistoryStore {
               EXISTS(SELECT 1 FROM messages_fts);
             """,
             in: database)
-        else { return }
+        else { return false }
         defer { sqlite3_finalize(check) }
-        guard sqlite3_step(check) == SQLITE_ROW else { return }
+        guard sqlite3_step(check) == SQLITE_ROW else { return false }
         let hasMessages = sqlite3_column_int64(check, 0) != 0
         let hasFTS = sqlite3_column_int64(check, 1) != 0
-        guard hasMessages, !hasFTS else { return }
-        _ = sqlite3_exec(
+        guard hasMessages, !hasFTS else { return true }
+        return sqlite3_exec(
             database,
             """
             INSERT INTO messages_fts(conversation_id, message_id, content)
             SELECT conversation_id, id, text FROM messages WHERE text != '';
             """,
-            nil, nil, nil)
+            nil, nil, nil) == SQLITE_OK
     }
 
     private func saveConversation(_ session: ChatSession, in database: OpaquePointer) -> Bool {
@@ -623,19 +617,20 @@ final class ChatHistoryStore {
         let stored = storedMessageCount(of: session.id, in: database)
         // A store holding more rows than memory is foreign state; rewrite it whole, never splice.
         let rewriteFrom = stored > session.messages.count ? 0 : max(stored - 1, 0)
-        if let ftsDeletion = prepare(
-            """
-            DELETE FROM messages_fts WHERE message_id IN (
-              SELECT id FROM messages WHERE conversation_id = ? AND position >= ?
-            );
-            """,
-            in: database)
-        {
-            bind(session.id.uuidString, to: ftsDeletion, at: 1)
-            sqlite3_bind_int64(ftsDeletion, 2, Int64(rewriteFrom))
-            _ = sqlite3_step(ftsDeletion)
-            sqlite3_finalize(ftsDeletion)
-        }
+        guard
+            let ftsDeletion = prepare(
+                """
+                DELETE FROM messages_fts WHERE message_id IN (
+                  SELECT id FROM messages WHERE conversation_id = ? AND position >= ?
+                );
+                """,
+                in: database)
+        else { return false }
+        bind(session.id.uuidString, to: ftsDeletion, at: 1)
+        sqlite3_bind_int64(ftsDeletion, 2, Int64(rewriteFrom))
+        let ftsDeleted = sqlite3_step(ftsDeletion) == SQLITE_DONE
+        sqlite3_finalize(ftsDeletion)
+        guard ftsDeleted else { return false }
         guard
             let deletion = prepare(
                 "DELETE FROM messages WHERE conversation_id = ? AND position >= ?;", in: database)
@@ -652,10 +647,12 @@ final class ChatHistoryStore {
             """
         guard let statement = prepare(sql, in: database) else { return false }
         defer { sqlite3_finalize(statement) }
-        let ftsStatement = prepare(
-            "INSERT INTO messages_fts(conversation_id, message_id, content) VALUES(?, ?, ?);",
-            in: database)
-        defer { if let ftsStatement { sqlite3_finalize(ftsStatement) } }
+        guard
+            let ftsStatement = prepare(
+                "INSERT INTO messages_fts(conversation_id, message_id, content) VALUES(?, ?, ?);",
+                in: database)
+        else { return false }
+        defer { sqlite3_finalize(ftsStatement) }
         for (position, message) in session.messages.enumerated().dropFirst(rewriteFrom) {
             bind(message.id.uuidString, to: statement, at: 1)
             bind(session.id.uuidString, to: statement, at: 2)
@@ -667,11 +664,11 @@ final class ChatHistoryStore {
             guard sqlite3_step(statement) == SQLITE_DONE else { return false }
             sqlite3_reset(statement)
             sqlite3_clear_bindings(statement)
-            if !message.text.isEmpty, let ftsStatement {
+            if !message.text.isEmpty {
                 bind(session.id.uuidString, to: ftsStatement, at: 1)
                 bind(message.id.uuidString, to: ftsStatement, at: 2)
                 bind(message.text, to: ftsStatement, at: 3)
-                _ = sqlite3_step(ftsStatement)
+                guard sqlite3_step(ftsStatement) == SQLITE_DONE else { return false }
                 sqlite3_reset(ftsStatement)
                 sqlite3_clear_bindings(ftsStatement)
             }

@@ -330,7 +330,20 @@ final class AgenticToolService: Sendable {
             return AIToolResult(callID: call.id, content: "No past chat conversations found matching '\(query)'.", isError: false)
         }
 
-        let formatted = matches.prefix(5).map { conv in
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ranked: [ChatConversation]
+        if trimmed.isEmpty {
+            ranked = matches
+        } else {
+            let titleHits = matches.filter {
+                $0.displayTitle.localizedCaseInsensitiveContains(trimmed)
+                    || $0.preview.localizedCaseInsensitiveContains(trimmed)
+            }
+            let titleIDs = Set(titleHits.map(\.id))
+            ranked = titleHits + matches.filter { !titleIDs.contains($0.id) }
+        }
+
+        let formatted = ranked.prefix(5).map { conv in
             """
             - Title: \(conv.title)
               Date: \(conv.updatedAt.formatted(date: .abbreviated, time: .shortened))

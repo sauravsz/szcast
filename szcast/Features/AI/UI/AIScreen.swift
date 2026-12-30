@@ -214,6 +214,7 @@ private struct AIChatView: View {
                     surface: .palette,
                     onChoose: chat.isStreaming || !settings.choicesEnabled ? nil : onChoose
                 )
+                .id(chat.session.id)
                 .environment(\.chatExpandsReasoning, settings.expandsReasoning)
                 .environment(\.chatTypography, ChatTypography(
                     baseSize: settings.chatFontSize,

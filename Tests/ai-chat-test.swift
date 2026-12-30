@@ -72,6 +72,7 @@ struct AIChatTests {
         toolScopeSwitchesServersPerChat()
         await usageIsKeptWithTheReplyThatReportedIt()
         await selectedTextStagesFollowsUpAndHandsOff()
+        searchPreservesRecencyOrderAcrossBuckets()
         assistantsPromptsAndResetChecks()
         await agentModeWorkspaceToolsChecks()
 
@@ -1970,6 +1971,57 @@ extension AIChatTests {
             "FTS5 searchSnippets extracts assistant message excerpt")
         store.remove(id: surfaces.window.session.id)
         expect(store.searchSnippets("First reply").isEmpty, "deleting a conversation clears its FTS5 index entries")
+    }
+
+    static func searchPreservesRecencyOrderAcrossBuckets() {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("szcast-ai-search-order-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ChatHistoryStore(directory: directory)
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: Date())
+        let startOfYesterday = calendar.date(byAdding: .day, value: -1, to: startOfToday)!
+
+        let todayBody = ChatSession(
+            createdAt: startOfToday.addingTimeInterval(60),
+            updatedAt: startOfToday.addingTimeInterval(60),
+            messages: [
+                ChatMessage(role: .user, text: "morning checklist"),
+                ChatMessage(role: .assistant, text: "mention quasar deep in the body", state: .complete),
+                ChatMessage(role: .user, text: "thanks, done")
+            ])
+        let yesterdayTitle = ChatSession(
+            createdAt: startOfYesterday.addingTimeInterval(7_200),
+            updatedAt: startOfYesterday.addingTimeInterval(7_200),
+            messages: [
+                ChatMessage(role: .user, text: "quasar notes"),
+                ChatMessage(role: .assistant, text: "plain reply", state: .complete)
+            ])
+        let yesterdayBody = ChatSession(
+            createdAt: startOfYesterday.addingTimeInterval(3_600),
+            updatedAt: startOfYesterday.addingTimeInterval(3_600),
+            messages: [
+                ChatMessage(role: .user, text: "evening recap"),
+                ChatMessage(role: .assistant, text: "another quasar reference inside", state: .complete),
+                ChatMessage(role: .user, text: "closing note")
+            ])
+        store.save(yesterdayBody)
+        store.save(yesterdayTitle)
+        store.save(todayBody)
+
+        let matches = store.search("quasar")
+        expect(
+            matches.map(\.id) == [todayBody.id, yesterdayTitle.id, yesterdayBody.id],
+            "store.search keeps monotonic updated_at DESC order across title and body hits")
+        var seenDays: [Date] = []
+        for match in matches {
+            let day = calendar.startOfDay(for: match.updatedAt)
+            if seenDays.last != day { seenDays.append(day) }
+        }
+        expect(
+            seenDays.count == Set(seenDays).count,
+            "store.search never repeats a date bucket transition")
     }
 
     static func assistantsPromptsAndResetChecks() {
