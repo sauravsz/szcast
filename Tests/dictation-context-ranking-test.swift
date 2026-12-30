@@ -63,7 +63,12 @@ struct DictationContextRankingTest {
         guard let tmp = ProcessInfo.processInfo.environment["TMPDIR"], tmp.hasPrefix("/") else {
             throw Failure.assertion("Use an isolated TMPDIR")
         }
-        let dir = URL(filePath: tmp, directoryHint: .isDirectory).appending(path: UUID().uuidString)
+        guard let resolvedTmp = realpath(tmp, nil) else {
+            throw Failure.assertion("Unable to resolve TMPDIR")
+        }
+        let resolvedPath = String(cString: resolvedTmp)
+        free(resolvedTmp)
+        let dir = URL(filePath: resolvedPath, directoryHint: .isDirectory).appending(path: UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: dir) }

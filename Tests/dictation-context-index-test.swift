@@ -61,7 +61,12 @@ struct DictationContextIndexTest {
         guard let temporary = ProcessInfo.processInfo.environment["TMPDIR"], temporary.hasPrefix("/") else {
             throw TestError.assertion("Use an isolated harness TMPDIR")
         }
-        let directory = URL(filePath: temporary, directoryHint: .isDirectory)
+        guard let resolvedTmp = realpath(temporary, nil) else {
+            throw TestError.assertion("Unable to resolve TMPDIR")
+        }
+        let resolvedPath = String(cString: resolvedTmp)
+        free(resolvedTmp)
+        let directory = URL(filePath: resolvedPath, directoryHint: .isDirectory)
             .appending(path: "synthetic-context-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])

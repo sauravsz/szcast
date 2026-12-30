@@ -12,6 +12,10 @@ enum AppPaths {
         try? FileManager.default.createDirectory(
             at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
         )
+        if let ptr = realpath(url.path, nil) {
+            defer { free(ptr) }
+            return URL(filePath: String(cString: ptr), directoryHint: .isDirectory)
+        }
         return url
     }()
 

@@ -39,7 +39,11 @@ struct DictationSourceScannerTest {
     }
 
     static func canonicalURL(_ url: URL) -> URL {
-        url.resolvingSymlinksInPath().standardizedFileURL
+        if let ptr = realpath(url.path, nil) {
+            defer { free(ptr) }
+            return URL(filePath: String(cString: ptr), directoryHint: .isDirectory)
+        }
+        return url.resolvingSymlinksInPath().standardizedFileURL
     }
 
     static func writeUTF8(_ content: String, to url: URL) throws {
