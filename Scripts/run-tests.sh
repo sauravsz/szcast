@@ -813,6 +813,16 @@ run dictation-capture-test Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/Dictation/Service/DictationCapture.swift \
                            Szcast/Features/Dictation/Service/SystemAudioTapCapture.swift
 run dictation-server-identity-test Szcast/Features/Dictation/Service/DictationServerIdentity.swift
+run llama-server-orphan-test \
+                           Szcast/Features/Dictation/Service/DictationServerIdentity.swift \
+                           Szcast/Features/Dictation/Service/DictationLlamaServerManager.swift \
+                           Szcast/Features/Dictation/Service/DictationS1Downloader.swift \
+                           Szcast/Features/Dictation/Service/DictationS1Polisher.swift \
+                           Szcast/Features/Dictation/Model/DictationTextModel.swift \
+                           Szcast/Features/Dictation/Model/DictationIdleRelease.swift \
+                           Szcast/Features/Dictation/Model/DictationS1Settings.swift \
+                           Szcast/Features/Dictation/Model/OffMainModelTeardown.swift \
+                           Szcast/Platform/AppPaths.swift
 run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift \
                            Szcast/Features/Dictation/Model/DictationTextModel.swift \
                            Szcast/Features/Dictation/Model/DictationSupportModel.swift \

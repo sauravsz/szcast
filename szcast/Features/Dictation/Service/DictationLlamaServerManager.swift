@@ -16,7 +16,90 @@ final class DictationLlamaServerManager {
         return URLSession(configuration: config)
     }()
 
-    private var process: Process?
+    struct ServerProcessHandle: @unchecked Sendable {
+        // Process instances are launched on @MainActor and torn down serially on OffMainModelTeardown.
+        let rawObject: AnyObject
+        let pid: @Sendable () -> pid_t
+        let isRunning: @Sendable () -> Bool
+        let terminateWithoutIdentity: @Sendable () -> Void
+
+        init(_ process: Process) {
+            self.rawObject = process
+            self.pid = { process.processIdentifier }
+            self.isRunning = { process.isRunning }
+            self.terminateWithoutIdentity = {
+                if process.isRunning { process.terminate() }
+            }
+        }
+
+        init(
+            identityObject: AnyObject,
+            pid: @escaping @Sendable () -> pid_t,
+            isRunning: @escaping @Sendable () -> Bool,
+            terminateWithoutIdentity: @escaping @Sendable () -> Void
+        ) {
+            self.rawObject = identityObject
+            self.pid = pid
+            self.isRunning = isRunning
+            self.terminateWithoutIdentity = terminateWithoutIdentity
+        }
+    }
+
+    struct Dependencies: Sendable {
+        var resolveModel: @Sendable (DictationTextModel) -> URL?
+        var resolveBinary: @Sendable () -> URL?
+        var isPortListening: @Sendable (Int) -> Bool
+        var retireOrphan: @Sendable (Int) -> DictationServerIdentity.TerminationOutcome
+        var recordChild: @Sendable (pid_t, URL, Int) -> DictationServerIdentity?
+        var terminateChild: @Sendable (
+            pid_t,
+            DictationServerIdentity,
+            @escaping @Sendable () -> Bool
+        ) -> DictationServerIdentity.TerminationOutcome
+        var launchProcess: @Sendable (URL, [String]) throws -> ServerProcessHandle
+        var ownsListener: @Sendable (pid_t, Int) -> Bool
+        var checkHealth: @Sendable (URL) async -> Bool
+        var defaultPort: Int
+        var pollAttempts: Int
+        var initialPollMs: Int
+        var slowPollMs: Int
+
+        static let live = Dependencies(
+            resolveModel: { DictationLlamaServerManager.resolveGGUFModel(for: $0) },
+            resolveBinary: { DictationLlamaServerManager.resolveServerBinary() },
+            isPortListening: { DictationLlamaServerManager.isLocalPortListening($0) },
+            retireOrphan: { DictationServerIdentity.retireOrphan(on: $0) },
+            recordChild: { DictationServerIdentity.recordChildIdentity(pid: $0, binary: $1, port: $2) },
+            terminateChild: { pid, identity, isRunning in
+                DictationServerIdentity.terminateChild(
+                    pid: pid,
+                    expectedIdentity: identity,
+                    isRunning: isRunning
+                )
+            },
+            launchProcess: { binaryURL, args in
+                let p = Process()
+                p.executableURL = binaryURL
+                p.arguments = args
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                try p.run()
+                return ServerProcessHandle(p)
+            },
+            ownsListener: { DictationServerIdentity.ownsListener(pid: $0, port: $1) },
+            checkHealth: { baseURL in
+                await DictationLlamaServerManager.checkHealth(baseURL: baseURL)
+            },
+            defaultPort: DictationLlamaServerManager.defaultPort,
+            pollAttempts: 150,
+            initialPollMs: 25,
+            slowPollMs: 100
+        )
+    }
+
+    private let dependencies: Dependencies
+    private var process: ServerProcessHandle?
+    private var runningIdentity: DictationServerIdentity?
     private var runningPort: Int?
     private var runningModel: DictationTextModel?
     private var prewarmedModel: DictationTextModel?
@@ -28,13 +111,17 @@ final class DictationLlamaServerManager {
     private static var inFlightDownloads: [DictationTextModel: Task<URL?, Never>] = [:]
     private(set) var currentIdleRelease: DictationIdleRelease = .never
 
-    static let defaultPort: Int = 51143
+    init(dependencies: Dependencies = .live) {
+        self.dependencies = dependencies
+    }
+
+    nonisolated static let defaultPort: Int = 51143
     static let primaryGitHubURL = URL(string: "https://github.com/sauravsz/szcast/releases/download/v1.1.2/s1-mini-1.0.gguf")!
     static let directHuggingFaceURL = URL(string: "https://huggingface.co/superwhisper/s1-mini-GGUF/resolve/34add00a48a2e5d24e5a4ee5405a99620a3a240c/s1-mini-q4_k_m.gguf")!
 
     func setIdleRelease(_ idleRelease: DictationIdleRelease) {
         currentIdleRelease = idleRelease
-        if process?.isRunning == true {
+        if process?.isRunning() == true {
             scheduleIdleShutdown(idleRelease: idleRelease)
         }
     }
@@ -46,7 +133,7 @@ final class DictationLlamaServerManager {
         }
         let targetModel = Self.activeTextModel()
         let port = runningPort ?? Self.defaultPort
-        if process?.isRunning == true,
+        if process?.isRunning() == true,
            runningModel == targetModel,
            prewarmedModel == targetModel,
            prewarmedPort == port
@@ -72,8 +159,8 @@ final class DictationLlamaServerManager {
         guard isModelAvailable, isBinaryAvailable else { return }
         let resolvedRelease = idleRelease ?? currentIdleRelease
         let targetModel = Self.activeTextModel()
-        let port = runningPort ?? Self.defaultPort
-        if process?.isRunning == true,
+        let port = runningPort ?? dependencies.defaultPort
+        if process?.isRunning() == true,
            runningModel == targetModel,
            prewarmedModel == targetModel,
            prewarmedPort == port
@@ -142,7 +229,7 @@ final class DictationLlamaServerManager {
     }
 
     var isRunning: Bool {
-        process?.isRunning == true
+        process?.isRunning() == true
     }
 
     nonisolated static func activeTextModel() -> DictationTextModel {
@@ -261,10 +348,10 @@ final class DictationLlamaServerManager {
         }
         try Task.checkCancellation()
 
-        let port = runningPort ?? Self.defaultPort
+        let port = runningPort ?? dependencies.defaultPort
         let baseURL = URL(string: "http://127.0.0.1:\(port)")!
 
-        if !forceRestart, process?.isRunning == true, runningModel == targetModel {
+        if !forceRestart, process?.isRunning() == true, runningModel == targetModel {
             scheduleIdleShutdown(idleRelease: currentIdleRelease)
             return baseURL
         }
@@ -295,25 +382,26 @@ final class DictationLlamaServerManager {
     ) async throws -> URL {
         try Task.checkCancellation()
         stopRunningProcessOnly()
+        let retireOrphan = dependencies.retireOrphan
         // Wait for our previous child to exit before checking for an earlier app's orphan.
         await OffMainModelTeardown.perform {
-            DictationServerIdentity.retireOrphan(on: port)
+            _ = retireOrphan(port)
         }
         try Task.checkCancellation()
-        guard !Self.isLocalPortListening(port) else {
+        guard !dependencies.isPortListening(port) else {
             throw NSError(
                 domain: "DictationLlamaServer", code: 5,
                 userInfo: [NSLocalizedDescriptionKey: "Another process is using the local dictation port."]
             )
         }
 
-        guard let modelURL = Self.resolveGGUFModel(for: targetModel) else {
+        guard let modelURL = dependencies.resolveModel(targetModel) else {
             throw NSError(
                 domain: "DictationLlamaServer", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "\(targetModel.fileName) not found"]
             )
         }
-        guard let binaryURL = Self.resolveServerBinary() else {
+        guard let binaryURL = dependencies.resolveBinary() else {
             throw NSError(
                 domain: "DictationLlamaServer",
                 code: 2,
@@ -324,8 +412,6 @@ final class DictationLlamaServerManager {
         let lowMemoryMac = ProcessInfo.processInfo.physicalMemory <= 9_000_000_000
         let contextSize = lowMemoryMac ? "1024" : "2048"
         let threadCount = String(max(2, min(6, ProcessInfo.processInfo.activeProcessorCount / 2)))
-        let p = Process()
-        p.executableURL = binaryURL
         var args = [
             "-m", modelURL.path,
             "--host", "127.0.0.1",
@@ -347,20 +433,17 @@ final class DictationLlamaServerManager {
         if DictationS1Polisher.isS1Mini(targetModel.rawValue) {
             args.append(contentsOf: ["--spec-type", "ngram-mod"])
         }
-        p.arguments = args
 
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
-
-        try p.run()
-        guard DictationServerIdentity.recordChild(pid: p.processIdentifier, binary: binaryURL, port: port) else {
-            if p.isRunning { p.terminate() }
+        let handle = try dependencies.launchProcess(binaryURL, args)
+        guard let identity = dependencies.recordChild(handle.pid(), binaryURL, port) else {
+            handle.terminateWithoutIdentity()
             throw NSError(
                 domain: "DictationLlamaServer", code: 6,
                 userInfo: [NSLocalizedDescriptionKey: "Could not verify the local dictation server."]
             )
         }
-        self.process = p
+        self.process = handle
+        self.runningIdentity = identity
         self.runningPort = port
         self.runningModel = targetModel
         self.prewarmedModel = nil
@@ -368,41 +451,43 @@ final class DictationLlamaServerManager {
 
         do {
             // Poll at 25ms initially (server is typically ready within ~600ms without spec overhead).
-            for i in 0..<150 {
+            for i in 0..<dependencies.pollAttempts {
                 try Task.checkCancellation()
-                if try await isReady(p, port: port, baseURL: baseURL) {
+                if try await isReady(handle, port: port, baseURL: baseURL) {
                     scheduleIdleShutdown(idleRelease: currentIdleRelease)
                     return baseURL
                 }
-                if !p.isRunning {
+                if !handle.isRunning() {
                     throw NSError(
                         domain: "DictationLlamaServer",
                         code: 3,
                         userInfo: [NSLocalizedDescriptionKey: "llama-server process exited"]
                     )
                 }
-                let sleepMs = i < 40 ? 25 : 100
+                let sleepMs = i < 40 ? dependencies.initialPollMs : dependencies.slowPollMs
                 try await Task.sleep(for: .milliseconds(sleepMs))
             }
 
             try Task.checkCancellation()
-            if try await isReady(p, port: port, baseURL: baseURL) {
+            if try await isReady(handle, port: port, baseURL: baseURL) {
                 scheduleIdleShutdown(idleRelease: currentIdleRelease)
                 return baseURL
             }
         } catch {
-            if p.isRunning { p.terminate() }
-            if self.process === p {
+            terminateHandle(handle, identity: identity)
+            if self.process?.rawObject === handle.rawObject {
                 self.process = nil
+                self.runningIdentity = nil
                 self.runningPort = nil
                 self.runningModel = nil
             }
             throw error
         }
 
-        p.terminate()
-        if self.process === p {
+        terminateHandle(handle, identity: identity)
+        if self.process?.rawObject === handle.rawObject {
             self.process = nil
+            self.runningIdentity = nil
             self.runningPort = nil
             self.runningModel = nil
         }
@@ -413,7 +498,7 @@ final class DictationLlamaServerManager {
         )
     }
 
-    private func checkHealth(baseURL: URL) async -> Bool {
+    private static func checkHealth(baseURL: URL) async -> Bool {
         let healthURL = baseURL.appendingPathComponent("health")
         var request = URLRequest(url: healthURL)
         request.timeoutInterval = 0.5
@@ -424,11 +509,11 @@ final class DictationLlamaServerManager {
         return true
     }
 
-    private func isReady(_ child: Process, port: Int, baseURL: URL) async throws -> Bool {
-        guard child.isRunning, await checkHealth(baseURL: baseURL) else { return false }
-        let ownsPort = DictationServerIdentity.ownsListener(pid: child.processIdentifier, port: port)
+    private func isReady(_ child: ServerProcessHandle, port: Int, baseURL: URL) async throws -> Bool {
+        guard child.isRunning(), await dependencies.checkHealth(baseURL) else { return false }
+        let ownsPort = dependencies.ownsListener(child.pid(), port)
         try Task.checkCancellation()
-        return ownsPort && process === child && child.isRunning
+        return ownsPort && process?.rawObject === child.rawObject && child.isRunning()
     }
 
     nonisolated private static func isLocalPortListening(_ port: Int) -> Bool {
@@ -495,23 +580,27 @@ final class DictationLlamaServerManager {
         idleTask = nil
         prewarmTask?.cancel()
         prewarmTask = nil
-        let p = process
+        let handle = process
+        let identity = runningIdentity
         process = nil
+        runningIdentity = nil
         runningPort = nil
         runningModel = nil
         prewarmedModel = nil
         prewarmedPort = nil
-        if let p {
-            OffMainModelTeardown.run {
-                if p.isRunning {
-                    let pid = p.processIdentifier
-                    p.terminate()
-                    let deadline = Date().addingTimeInterval(0.3)
-                    while p.isRunning && Date() < deadline {
-                        Thread.sleep(forTimeInterval: 0.02)
-                    }
-                    if p.isRunning { kill(pid, SIGKILL) }
-                }
+        if let handle {
+            terminateHandle(handle, identity: identity)
+        }
+    }
+
+    private func terminateHandle(_ handle: ServerProcessHandle, identity: DictationServerIdentity?) {
+        let terminateChild = dependencies.terminateChild
+        OffMainModelTeardown.run {
+            guard handle.isRunning() else { return }
+            if let identity {
+                _ = terminateChild(handle.pid(), identity, handle.isRunning)
+            } else {
+                handle.terminateWithoutIdentity()
             }
         }
     }

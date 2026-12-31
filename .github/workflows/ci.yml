@@ -120,6 +120,7 @@ jobs:
             completion-config-test \
             completion-path-test \
             completion-project-test \
+            llama-server-orphan-test \
             language-test \
             localized-resource-test \
             apple-intelligence-test \
