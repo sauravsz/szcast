@@ -65,17 +65,19 @@ struct QuickActionTests {
         let store = QuickActionSettingsStore(defaults: defaults)
         expect(store.model == nil, "a fresh store names no route until one is resolved")
 
-        // Nothing configured takes the route that needs no account, like chat's own default.
+        // Resolution clears any legacy global Quick Actions model so Quick AI is inherited.
         store.resolveModel(appleIntelligenceAvailable: true, fallback: nil)
-        expect(store.model == .appleIntelligence, "on-device is what an unconfigured Mac resolves to")
+        expect(store.model == nil, "Quick Actions leaves global model unset so it inherits Quick AI")
 
-        // Resolution never overrides a choice, and never re-runs over one.
+        // Legacy explicit selection still persists when set directly.
         let connectionID = UUID()
         store.select(.api(connection: connectionID, model: "m", effort: nil))
-        store.resolveModel(appleIntelligenceAvailable: true, fallback: nil)
         expect(
             store.model == .api(connection: connectionID, model: "m", effort: nil),
-            "resolution leaves a route the reader chose alone")
+            "explicit selection persists")
+        store.resolveModel(appleIntelligenceAvailable: true, fallback: nil)
+        expect(store.model == nil, "resolution clears legacy global Quick Actions model")
+        store.select(.api(connection: connectionID, model: "m", effort: nil))
 
         store.settings.setPreviewsResult(true, for: .fixGrammar)
         store.settings.targetLanguage = "de"
@@ -163,7 +165,7 @@ struct QuickActionTests {
         expect(
             store.model(for: .summarize) == .claude(model: "opus", effort: "high"),
             "an action with its own route uses it")
-        expect(store.model(for: .rewrite) == .appleIntelligence, "an action without one follows")
+        expect(store.model(for: .rewrite) == nil, "an action without one inherits Quick AI")
         expect(store.model(for: custom) == api, "a custom action keeps a route of its own")
         expect(store.modelOverride(for: .translate) == nil, "Translate never takes a model")
 

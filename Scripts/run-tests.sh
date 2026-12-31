@@ -536,7 +536,7 @@ run duckduckgo-email-test  Szcast/Features/DuckDuckGoEmail/Service/*.swift Szcas
 run systems-reader-test    Szcast/Features/SystemsReader/Model/*.swift Szcast/Features/SystemsReader/Service/*.swift Szcast/Platform/AccessibilityText.swift Szcast/Platform/FrontmostApp.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Features/Settings/AppSettingsKey.swift
 run clean-keyboard-test    Szcast/Features/CleanKeyboard/Service/*.swift
 run -O keesz-test          Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/KeeSZ/Service/*.swift Szcast/Features/Autofill/Model/*.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/VaultSessionController.swift Szcast/Platform/ProcessExit.swift
-run -O bitwarden-test      Szcast/Features/Autofill/Model/*.swift Szcast/Features/Bitwarden/Model/*.swift Szcast/Features/Bitwarden/Service/*.swift Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/TOTP/Model/TOTPCrypto.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/Backup/Service/Scrypt.swift Szcast/Features/Learning/Model/LearningModels.swift Szcast/Features/Learning/Model/SuffixQueryMatcher.swift Szcast/Features/Launcher/Model/SearchRelevance.swift Szcast/Features/AI/Model/AgentWorkspaceContext.swift Szcast/Features/AI/Model/ChatPrompt.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/AppPaths.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/VaultSessionController.swift Szcast/Platform/ProcessExit.swift Szcast/Platform/URLSanitizer.swift
+run -O bitwarden-test      Szcast/Features/Autofill/Model/*.swift Szcast/Features/Bitwarden/Model/*.swift Szcast/Features/Bitwarden/Service/*.swift Szcast/Features/KeeSZ/Model/*.swift Szcast/Features/TOTP/Model/TOTPCrypto.swift Szcast/Features/TOTP/Model/TOTPEngine.swift Szcast/Features/TOTP/Model/TOTPAccount.swift Szcast/Features/Backup/Service/Scrypt.swift Szcast/Features/Learning/Model/LearningModels.swift Szcast/Features/Learning/Model/SuffixQueryMatcher.swift Szcast/Features/Launcher/Model/SearchRelevance.swift Szcast/Platform/Compression/Zlib.swift Szcast/Platform/AppPaths.swift Szcast/Platform/KeychainSecretStore.swift Szcast/Platform/NotificationToken.swift Szcast/Platform/VaultSessionController.swift Szcast/Platform/ProcessExit.swift Szcast/Platform/URLSanitizer.swift
 run bitwarden-auth-test    Szcast/Features/Bitwarden/Model/BitwardenModels.swift Szcast/Features/Bitwarden/Service/BitwardenAPIClient.swift
 run stats-feature-test     Szcast/Features/Stats/Model/*.swift Szcast/Features/Stats/Service/*.swift \
                            Szcast/Features/Stats/UI/StatsMenuBarRenderer.swift Szcast/Platform/ProcessExit.swift \
@@ -892,7 +892,6 @@ run dictation-field-test   Szcast/Features/Dictation/Model/DictationModel.swift 
                            Szcast/Features/AI/Model/AppleIntelligence.swift \
                            Szcast/Platform/KeychainSecretStore.swift \
                            Szcast/DesignSystem/ChatTypography.swift \
-                           Szcast/Features/AI/UI/ChatComposerTextView.swift \
                            $L/SearchRelevance.swift \
                            Szcast/Features/TextInjection/Model/*.swift \
                            Szcast/Features/TextInjection/Service/*.swift \
@@ -1594,85 +1593,6 @@ run ai-provider-test       Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Features/AI/Service/InstalledAIProbe.swift \
                            Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Platform/ExecutableLocator.swift Szcast/Platform/ProcessExit.swift
-run opencode-mcp-test      Szcast/Features/AI/Model/*.swift \
-                           Szcast/Platform/ExecutableLocator.swift Szcast/Platform/ProcessExit.swift \
-                           Szcast/Features/AI/Service/AIProvider.swift \
-                           Szcast/Features/AI/Service/AIToolLoopProvider.swift \
-                           Szcast/Features/AI/Service/InstalledCLIProvider.swift \
-                           Szcast/Platform/EphemeralHTTP.swift \
-                           Szcast/Features/AI/Service/OpenCodeMCPBridge.swift
-run ai-chat-test           Szcast/Features/AI/Model/AIRequest.swift \
-                           Szcast/Features/AI/Model/AIConnection.swift \
-                           Szcast/Features/AI/Model/AIConversationOpenPolicy.swift \
-                           Szcast/Features/AI/Model/AppleIntelligence.swift \
-                           Szcast/Features/AI/Model/AIAttachmentPolicy.swift \
-                           Szcast/Features/AI/Model/AIRetention.swift \
-                           Szcast/Features/AI/Model/AITool.swift \
-                           Szcast/Features/AI/Model/JSONValue.swift \
-                           Szcast/Features/AI/Model/ChatMessage.swift \
-                           Szcast/Features/AI/Model/ChatSession.swift \
-                           Szcast/Features/AI/Model/ChatPreset.swift \
-                           Szcast/Features/AI/Model/ChatPresetStore.swift \
-                           Szcast/Features/AI/Model/ChatPrompt.swift \
-                           Szcast/Platform/EphemeralHTTP.swift \
-                           Szcast/Features/AI/Model/ChatPromptStore.swift \
-                           Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
-                           Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
-                           Szcast/Features/AI/Service/BashProcessSession.swift \
-                           Szcast/Features/AI/Service/AgentWorkspaceToolService.swift \
-                           Szcast/Features/AI/Model/ChatChoices.swift \
-                           Szcast/Features/AI/Model/ChatReferences.swift \
-                           Szcast/Features/AI/Model/ChatTitle.swift \
-                           Szcast/Features/AI/Model/ChatFind.swift \
-                           Szcast/Features/AI/Model/ChatCitations.swift \
-                           Szcast/Features/AI/Model/ChatToolScope.swift \
-                           Szcast/Features/AI/Model/MarkdownBlock.swift \
-                           Szcast/Features/AI/Model/MarkdownMath.swift \
-                           Szcast/Features/AI/Model/MathFormula.swift \
-                           Szcast/Features/AI/Model/MathNode.swift \
-                           Szcast/Features/AI/Model/MathSymbolCatalog.swift \
-                           Szcast/Features/AI/Service/AIProvider.swift \
-                           Szcast/Features/AI/Service/ChatHistoryStore.swift \
-                           Szcast/Features/AI/Service/AIToolLoopProvider.swift \
-                           Szcast/Features/AI/UI/AIChatState.swift \
-                           Szcast/Features/AI/UI/AIChatSurfacesState.swift \
-                           Szcast/Features/AI/UI/ChatFindState.swift
-run chat-route-observation-test \
-                           Szcast/Features/AI/Model/AIRequest.swift \
-                           Szcast/Features/AI/Model/AIConnection.swift \
-                           Szcast/Features/AI/Model/AIConversationOpenPolicy.swift \
-                           Szcast/Features/AI/Model/AppleIntelligence.swift \
-                           Szcast/Features/AI/Model/AIAttachmentPolicy.swift \
-                           Szcast/Features/AI/Model/AIRetention.swift \
-                           Szcast/Features/AI/Model/AITool.swift \
-                           Szcast/Features/AI/Model/JSONValue.swift \
-                           Szcast/Features/AI/Model/ChatMessage.swift \
-                           Szcast/Features/AI/Model/ChatSession.swift \
-                           Szcast/Features/AI/Model/ChatPreset.swift \
-                           Szcast/Features/AI/Model/ChatPresetStore.swift \
-                           Szcast/Features/AI/Model/ChatPrompt.swift \
-                           Szcast/Platform/EphemeralHTTP.swift \
-                           Szcast/Features/AI/Model/ChatPromptStore.swift \
-                           Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
-                           Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
-                           Szcast/Features/AI/Service/BashProcessSession.swift \
-                           Szcast/Features/AI/Service/AgentWorkspaceToolService.swift \
-                           Szcast/Features/AI/Model/ChatChoices.swift \
-                           Szcast/Features/AI/Model/ChatReferences.swift \
-                           Szcast/Features/AI/Model/ChatTitle.swift \
-                           Szcast/Features/AI/Model/ChatFind.swift \
-                           Szcast/Features/AI/Model/ChatCitations.swift \
-                           Szcast/Features/AI/Model/ChatToolScope.swift \
-                           Szcast/Features/AI/Model/MarkdownBlock.swift \
-                           Szcast/Features/AI/Model/MarkdownMath.swift \
-                           Szcast/Features/AI/Model/MathFormula.swift \
-                           Szcast/Features/AI/Model/MathNode.swift \
-                           Szcast/Features/AI/Model/MathSymbolCatalog.swift \
-                           Szcast/Features/AI/Service/AIProvider.swift \
-                           Szcast/Features/AI/Service/ChatHistoryStore.swift \
-                           Szcast/Features/AI/Service/AIToolLoopProvider.swift \
-                           Szcast/Features/AI/UI/AIChatState.swift \
-                           Szcast/Features/AI/UI/AIChatSurfacesState.swift
 run ai-responses-test      Szcast/Features/AI/Model/AIConnection.swift \
                            Szcast/Features/AI/Model/AppleIntelligence.swift \
                            Szcast/Features/AI/Model/AIModelDiscovery.swift \
@@ -1695,10 +1615,8 @@ run chat-markdown-test     Szcast/Platform/Appearance.swift \
                            Szcast/Features/AI/Model/AITool.swift \
                            Szcast/Features/AI/Model/JSONValue.swift \
                            Szcast/Features/AI/Model/ChatMessage.swift \
-                           Szcast/Features/AI/Model/ChatChoices.swift \
                            Szcast/Features/AI/Model/ChatReferences.swift \
                            Szcast/Features/AI/Model/ChatCitations.swift \
-                           Szcast/Features/AI/Model/ChatFind.swift \
                            Szcast/Features/AI/Model/MarkdownBlock.swift \
                            Szcast/Features/AI/Model/MarkdownMath.swift \
                            Szcast/Features/AI/Model/MathFormula.swift \
@@ -1716,14 +1634,6 @@ run chat-markdown-test     Szcast/Platform/Appearance.swift \
 run syntax-highlight-test  Szcast/Features/AI/Model/SyntaxGrammar.swift \
                            Szcast/Features/AI/Model/SyntaxHighlighter.swift \
                            Szcast/Features/AI/Model/SyntaxStructuredLexers.swift
-run mcp-test               Szcast/Features/Settings/AppSettingsKey.swift \
-                           Szcast/Features/AI/Model/AIConnection.swift \
-                           Szcast/Features/AI/Model/AppleIntelligence.swift \
-                           Szcast/Features/AI/Model/AITool.swift \
-                           Szcast/Features/AI/Model/AIToolServer.swift \
-                           Szcast/Features/AI/Model/JSONValue.swift \
-                           Szcast/Features/MCP/Model/*.swift \
-                           Szcast/Features/MCP/Settings/MCPSettingsStore.swift
 run -O text-diff-test      Szcast/Features/QuickActions/Model/TextDiffEngine.swift
 run index text-diff-performance Szcast/Features/QuickActions/Model/TextDiffEngine.swift
 run quick-action-test      Szcast/Features/Settings/AppSettingsKey.swift \
@@ -1746,38 +1656,6 @@ run apple-intelligence-test Szcast/Features/Settings/AppSettingsKey.swift \
                            Szcast/Features/AI/Service/AIProvider.swift \
                            Szcast/Platform/EphemeralHTTP.swift \
                            Szcast/Features/AI/Service/AppleIntelligenceProvider.swift
-run mcp-oauth-test         Szcast/Platform/ExecutableLocator.swift \
-                           Szcast/Platform/ProcessExit.swift \
-                           Szcast/Platform/KeychainSecretStore.swift \
-                           Szcast/Features/Settings/AppSettingsKey.swift \
-                           Szcast/Features/AI/Model/AIConnection.swift \
-                           Szcast/Features/AI/Model/AppleIntelligence.swift \
-                           Szcast/Features/AI/Model/AITool.swift \
-                           Szcast/Features/AI/Model/AIToolServer.swift \
-                           Szcast/Features/AI/Model/AIStreamDecoder.swift \
-                           Szcast/Features/AI/Model/AIResponsesDecoder.swift \
-                           Szcast/Features/AI/Model/AIProviderFailure.swift \
-                           Szcast/Features/AI/Model/AIThinkTagDecoder.swift \
-                           Szcast/Features/AI/Model/AIRequest.swift \
-                           Szcast/Features/AI/Model/JSONValue.swift \
-                           Szcast/Features/MCP/Model/*.swift \
-                           Szcast/Features/MCP/Service/*.swift
-run slow mcp-stdio-test    Szcast/Platform/ExecutableLocator.swift \
-                           Szcast/Platform/ProcessExit.swift \
-                           Szcast/Platform/KeychainSecretStore.swift \
-                           Szcast/Features/Settings/AppSettingsKey.swift \
-                           Szcast/Features/AI/Model/AIConnection.swift \
-                           Szcast/Features/AI/Model/AppleIntelligence.swift \
-                           Szcast/Features/AI/Model/AITool.swift \
-                           Szcast/Features/AI/Model/AIToolServer.swift \
-                           Szcast/Features/AI/Model/AIStreamDecoder.swift \
-                           Szcast/Features/AI/Model/AIResponsesDecoder.swift \
-                           Szcast/Features/AI/Model/AIProviderFailure.swift \
-                           Szcast/Features/AI/Model/AIThinkTagDecoder.swift \
-                           Szcast/Features/AI/Model/AIRequest.swift \
-                           Szcast/Features/AI/Model/JSONValue.swift \
-                           Szcast/Features/MCP/Model/*.swift \
-                           Szcast/Features/MCP/Service/*.swift
 run autofill-policy-test   szcast/Features/Autofill/Model/*.swift
 run autofill-clipboard-test szcast/Features/Autofill/Service/AutofillClipboard.swift
 run browser-link-test      Packages/SzcastBrowserLinkCore/Sources/SzcastBrowserLinkCore/BrowserLinkProtocol.swift \
@@ -1841,8 +1719,6 @@ run completion-settings-test szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionTOMLParser.swift \
                            szcast/Features/Completion/Model/CompletionConfig.swift \
                            szcast/Features/Completion/Model/CompletionConfigEditor.swift
-run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \
-                           szcast/Features/AI/Service/WebSearchService.swift
 run resource-demand-test   $L/SearchRelevance.swift $L/ScriptRomanization.swift \
                            $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
                            $L/LauncherSuggestions.swift $L/SearchScopes.swift \
@@ -1879,40 +1755,23 @@ run resource-demand-test   $L/SearchRelevance.swift $L/ScriptRomanization.swift 
                            Szcast/Features/Dictation/Service/DictationModelDownloader.swift \
                            Szcast/Features/AI/Model/AIRequest.swift \
                            Szcast/Features/AI/Model/AIConnection.swift \
-                           Szcast/Features/AI/Model/AIConversationOpenPolicy.swift \
                            Szcast/Features/AI/Model/AppleIntelligence.swift \
                            Szcast/Features/AI/Model/AIAttachmentPolicy.swift \
-                           Szcast/Features/AI/Model/AIRetention.swift \
                            Szcast/Features/AI/Model/AITool.swift \
                            Szcast/Features/AI/Model/JSONValue.swift \
                            Szcast/Features/AI/Model/ChatMessage.swift \
                            Szcast/Features/AI/Model/ChatSession.swift \
-                           Szcast/Features/AI/Model/ChatPreset.swift \
-                           Szcast/Features/AI/Model/ChatPresetStore.swift \
-                           Szcast/Features/AI/Model/ChatPrompt.swift \
                            Szcast/Platform/EphemeralHTTP.swift \
-                           Szcast/Features/AI/Model/ChatPromptStore.swift \
-                           Szcast/Features/AI/Model/ChatAgentConfiguration.swift \
-                           Szcast/Features/AI/Model/AgentWorkspaceContext.swift \
-                           Szcast/Features/AI/Service/BashProcessSession.swift \
-                           Szcast/Features/AI/Service/AgentWorkspaceToolService.swift \
-                           Szcast/Features/AI/Model/ChatChoices.swift \
                            Szcast/Features/AI/Model/ChatReferences.swift \
-                           Szcast/Features/AI/Model/ChatTitle.swift \
-                           Szcast/Features/AI/Model/ChatFind.swift \
                            Szcast/Features/AI/Model/ChatCitations.swift \
-                           Szcast/Features/AI/Model/ChatToolScope.swift \
                            Szcast/Features/AI/Model/MarkdownBlock.swift \
                            Szcast/Features/AI/Model/MarkdownMath.swift \
                            Szcast/Features/AI/Model/MathFormula.swift \
                            Szcast/Features/AI/Model/MathNode.swift \
                            Szcast/Features/AI/Model/MathSymbolCatalog.swift \
                            Szcast/Features/AI/Service/AIProvider.swift \
-                           Szcast/Features/AI/Service/ChatHistoryStore.swift \
-                           Szcast/Features/AI/Service/AIToolLoopProvider.swift \
-                           Szcast/Features/AI/UI/AIChatState.swift \
-                           Szcast/Features/AI/UI/AIChatSurfacesState.swift \
-                           Szcast/Features/AI/UI/ChatFindState.swift
+                           Szcast/Features/AI/UI/QuickAIState.swift \
+                           Szcast/Features/AI/Service/AIToolLoopProvider.swift
 
 
 if [ "$emit_db" -eq 1 ]; then

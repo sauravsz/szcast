@@ -377,11 +377,9 @@ struct ResourceDemandTest {
         widgetCounter.recordPublish()
         samples.append(widgetCounter.sample(tick: 61, residentBytes: Signposts.residentFootprintBytes()))
 
-        // Streamed AIChatState (1,000 synthetic deltas across >40ms flush intervals + cancel/restart)
-        let chatDir = root.appendingPathComponent("chat-history", isDirectory: true)
+        // Streamed QuickAIState (1,000 synthetic deltas across >40ms flush intervals + cancel/restart)
         let chatCounter = ResourceDemandCounter(sourceKind: .aiChatStream)
-        let history = ChatHistoryStore(directory: chatDir)
-        let chat = AIChatState(history: history)
+        let chat = QuickAIState()
         let events: [AIStreamEvent] = (0..<1_000).map { .text("w\($0 % 10) ") } + [.finished]
         let provider = PacedStreamProvider(events: events, pauseEvery: 200, pauseDuration: .milliseconds(15))
         chatCounter.recordStart()
@@ -406,7 +404,7 @@ struct ResourceDemandTest {
         expect(firstSample.publishes >= 2, "paced 1,000-delta stream triggers multiple 40ms flush publishes")
 
         let stalled = StalledStreamProvider()
-        chat.startNewChat()
+        chat.reset()
         chatCounter.recordStart()
         chat.send("cancelled prompt", using: stalled)
         for _ in 0..<50 where !stalled.hasWaitingContinuation {
@@ -553,10 +551,12 @@ final class HotKeyManager {
     func binding(for action: HotKeyAction) -> Int? { nil }
 }
 
-enum SettingsTab: Sendable { case ai }
+enum SettingsTab: Sendable { case dictationAndAI }
 
 enum CommandID: String, Sendable {
     case fixture
+    case quickAI = "command:ai-chat"
+    case askAIAboutScreenArea = "command:ask-ai-about-screen-area"
     var sfSymbol: String { "" }
     var hotKeyAction: HotKeyAction? { nil }
     var isQueryDriven: Bool { false }

@@ -44,12 +44,10 @@ struct ChatMarkdownTests {
         """
 
     static func main() {
-        everyMatchLandsOnItsWord()
         failedRepliesColourOnlyTheirNote()
         textReadsAsTheReplyDoes()
         onlyWebAndMailLinksOpen()
         formulasAreOneCharacterEach()
-        findSkipsFormulasButLandsAroundThem()
         formulasTypesetByTheirStructure()
         wideFormulasShrinkToTheLine()
         equationsStillArrivingHoldTheirPlace()
@@ -59,13 +57,12 @@ struct ChatMarkdownTests {
     }
 
     static func render(
-        _ message: ChatMessage, current: ChatFindOccurrence?, citations: [String: Int] = [:]
+        _ message: ChatMessage, citations: [String: Int] = [:]
     ) -> ChatRenderedText {
         guard case .text(let text)? = message.segments.first else { fatalError("a text segment") }
         return ChatMarkdownRenderer(
             ChatMarkdownSource(
                 blocks: MarkdownBlock.parse(text, midStream: message.isArriving(segmentAt: 0, of: 1)),
-                highlight: ChatTextHighlight(query: "apple", current: current),
                 citations: citations, prefix: [0], failedFrom: nil, metrics: .standard)
         ).render()
     }
@@ -75,7 +72,7 @@ struct ChatMarkdownTests {
         func rendered(failedFrom: Int?) -> NSAttributedString {
             ChatMarkdownRenderer(
                 ChatMarkdownSource(
-                    blocks: blocks, highlight: nil, citations: [:], prefix: [0],
+                    blocks: blocks, citations: [:], prefix: [0],
                     failedFrom: failedFrom, metrics: .standard)
             ).render().string
         }
@@ -92,38 +89,9 @@ struct ChatMarkdownTests {
         expect(plain.string == note.string, "the colouring never changes the text")
     }
 
-    static func everyMatchLandsOnItsWord() {
-        let message = ChatMessage(role: .assistant, text: reply)
-        let found = ChatFindIndex.occurrences(of: "apple", in: [message])
-        expect(found.count == 11, "every apple in the reply is a stop of its own, got \(found.count)")
-        let citations = ["https://example.com/guide": 1]
-        for occurrence in found {
-            let rendered = render(message, current: occurrence, citations: citations)
-            guard let range = rendered.current else {
-                expect(false, "the match at \(occurrence.leaf) #\(occurrence.index) is drawn as current")
-                continue
-            }
-            let word = (rendered.string.string as NSString).substring(with: range)
-            expect(
-                word.lowercased() == "apple",
-                "the current mark at \(occurrence.leaf) #\(occurrence.index) sits on its word, got \(word)")
-        }
-        let marks = render(message, current: nil)
-        var tinted = 0
-        marks.string.enumerateAttribute(
-            .backgroundColor, in: NSRange(location: 0, length: marks.string.length)
-        ) { value, range, _ in
-            let word = (marks.string.string as NSString).substring(with: range)
-            if value != nil, word.lowercased() == "apple" {
-                tinted += 1
-            }
-        }
-        expect(tinted == found.count, "every match takes the find tint, got \(tinted) of \(found.count)")
-    }
-
     static func textReadsAsTheReplyDoes() {
         let rendered = render(
-            ChatMessage(role: .assistant, text: reply), current: nil,
+            ChatMessage(role: .assistant, text: reply),
             citations: ["https://example.com/guide": 1])
         let text = rendered.string.string
         expect(text.hasPrefix("Apple notes\n"), "a heading is its own line")
@@ -155,7 +123,7 @@ struct ChatMarkdownTests {
 
     static func formulasAreOneCharacterEach() {
         let text = "Roots \\(x^2\\) and $y$.\n\n$$\\frac{a}{b}$$\n\nAt $5 or $10, $\\foo$."
-        let rendered = render(ChatMessage(role: .assistant, text: text), current: nil).string
+        let rendered = render(ChatMessage(role: .assistant, text: text)).string
         let found = attachments(in: rendered)
         expect(found.count == 3, "two inline formulas and one display formula, got \(found.count)")
         expect(
@@ -178,23 +146,6 @@ struct ChatMarkdownTests {
         let display = found[2].range.location
         let style = rendered.attribute(.paragraphStyle, at: display, effectiveRange: nil) as? NSParagraphStyle
         expect(style?.alignment == .center, "a display formula is centred on its own line")
-    }
-
-    static func findSkipsFormulasButLandsAroundThem() {
-        let message = ChatMessage(
-            role: .assistant, text: "An apple $\\alpha_{apple}$ then apple \\(x\\) apple.")
-        let found = ChatFindIndex.occurrences(of: "apple", in: [message])
-        expect(found.count == 3, "the formula's source is not searched, got \(found.count)")
-        for occurrence in found {
-            guard let range = render(message, current: occurrence).current else {
-                expect(false, "match \(occurrence.index) is drawn")
-                continue
-            }
-            let rendered = render(message, current: occurrence).string.string as NSString
-            expect(
-                rendered.substring(with: range).lowercased() == "apple",
-                "match \(occurrence.index) lands on its word past the formulas")
-        }
     }
 
     static func formulasTypesetByTheirStructure() {
@@ -252,7 +203,7 @@ struct ChatMarkdownTests {
     static func equationsStillArrivingHoldTheirPlace() {
         let text = "An apple \\(y\\) then apple.\n\n$$\n\\frac{apple}{b"
         let streaming = ChatMessage(role: .assistant, text: text, state: .streaming)
-        let rendered = render(streaming, current: nil).string
+        let rendered = render(streaming).string
         expect(
             rendered.string.hasSuffix("then apple.\n…") && !rendered.string.contains("frac"),
             "the unfinished equation draws as a placeholder, got \(rendered.string.debugDescription)")
@@ -260,21 +211,8 @@ struct ChatMarkdownTests {
         let style =
             rendered.attribute(.paragraphStyle, at: dots.location, effectiveRange: nil) as? NSParagraphStyle
         expect(style?.alignment == .center, "the placeholder sits where the equation will, centred")
-        let found = ChatFindIndex.occurrences(of: "apple", in: [streaming])
-        expect(found.count == 2, "find sees what is drawn mid-stream, got \(found.count)")
-        for occurrence in found {
-            let drawn = render(streaming, current: occurrence)
-            guard let range = drawn.current else {
-                expect(false, "match \(occurrence.index) is drawn mid-stream")
-                continue
-            }
-            expect(
-                (drawn.string.string as NSString).substring(with: range).lowercased() == "apple",
-                "match \(occurrence.index) lands on its word mid-stream")
-        }
         let inline = render(
-            ChatMessage(role: .assistant, text: "Roots are \\(x = \\frac{1}{", state: .streaming),
-            current: nil)
+            ChatMessage(role: .assistant, text: "Roots are \\(x = \\frac{1}{", state: .streaming))
         expect(inline.string.string == "Roots are ", "an inline equation still arriving is withheld")
     }
 
@@ -284,7 +222,7 @@ struct ChatMarkdownTests {
             [web](https://example.com) [mail](mailto:a@example.com) \
             [file](file:///Applications/Calculator.app) [app](x-apple.systempreferences:security)
             """
-        let rendered = render(ChatMessage(role: .assistant, text: text), current: nil).string
+        let rendered = render(ChatMessage(role: .assistant, text: text)).string
         var links: [String] = []
         rendered.enumerateAttribute(.link, in: NSRange(location: 0, length: rendered.length)) { value, _, _ in
             if let url = value as? URL { links.append(url.absoluteString) }
@@ -321,10 +259,5 @@ struct ChatMarkdownTests {
         expect(
             snippets.count == 1 && snippets[0].language == "mermaid",
             "extracts nested mermaid snippet for preview switcher")
-        let message = ChatMessage(role: .assistant, text: md)
-        let matches = ChatFindIndex.occurrences(of: "apple", in: [message])
-        expect(matches.count == 2, "ChatFind finds matches inside collapsible and after it")
-        let rendered = render(message, current: matches[1])
-        expect(rendered.current != nil, "find highlight after collapsible keeps valid leaf offset")
     }
 }

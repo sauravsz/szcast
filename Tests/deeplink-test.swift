@@ -51,7 +51,6 @@ struct DeepLinkTests {
         routeInputChecks()
         windowSizeChecks()
         consentKeyChecks()
-        newChatChecks()
         print("\(passes) passed, \(failures) failed")
         if failures > 0 { exit(1) }
     }
@@ -255,7 +254,11 @@ struct DeepLinkTests {
         expect(SettingsTab(slug: "fallbacks") == .general, "legacy fallbacks slug redirects to General")
         expect(SettingsTab(slug: "navigation") == .general, "legacy navigation slug redirects to General")
         expect(SettingsTab(slug: "permissions") == .general, "legacy permissions slug redirects to General")
-        expect(SettingsTab(slug: "notetaker") == .dictation, "legacy notetaker slug redirects to Dictation")
+        expect(SettingsTab(slug: "ai") == .dictationAndAI, "legacy ai slug redirects to Dictation & AI")
+        expect(SettingsTab(slug: "dictation") == .dictationAndAI, "legacy dictation slug redirects to Dictation & AI")
+        expect(SettingsTab(slug: "model-library") == .dictationAndAI, "legacy model-library slug redirects to Dictation & AI")
+        expect(SettingsTab(slug: "quick-actions") == .dictationAndAI, "legacy quick-actions slug redirects to Dictation & AI")
+        expect(SettingsTab(slug: "notetaker") == .dictationAndAI, "legacy notetaker slug redirects to Dictation & AI")
         expect(SettingsTab(slug: "nope") == nil, "an unknown tab opens nothing")
     }
 
@@ -295,21 +298,16 @@ struct DeepLinkTests {
         for name in [".", "..", "%2E%2E"] {
             expect(parse("szcast://note/\(name)") == nil, "\(name) is never a note")
         }
-        let chat = UUID()
-        expect(
-            DeepLink.url(forChat: chat, scheme: scheme).flatMap { DeepLink(url: $0, scheme: scheme) }
-                == .chat(id: chat),
-            "a chat's link reads back as its ID")
-        expect(parse("szcast://chat/nope") == nil, "a chat link needs a UUID")
         expect(
             parse("szcast://system-action/set-volume?fallbackText=40")
                 == .entry(
                     .systemAction(id: .setVolume),
                     DeepLinkInput(fallbackText: "40")),
             "set-volume carries its level as input")
+        let quicklink = UUID()
         expect(
-            DeepLinkSource.outside.mayRun(.quicklink(id: chat)), "a link from outside may open a quicklink")
-        expect(!DeepLinkSource.szcast.mayRun(.quicklink(id: chat)), "a quicklink may not open a quicklink")
+            DeepLinkSource.outside.mayRun(.quicklink(id: quicklink)), "a link from outside may open a quicklink")
+        expect(!DeepLinkSource.szcast.mayRun(.quicklink(id: quicklink)), "a quicklink may not open a quicklink")
         expect(
             DeepLinkSource.szcast.mayRun(.command(.searchFiles)),
             "a quicklink may open anything else")
@@ -392,32 +390,4 @@ struct DeepLinkTests {
             "running a script asks first")
     }
 
-    static func newChatChecks() {
-        expect(
-            parse("szcast://chat") == .newChat(DeepLinkChatInput()),
-            "bare szcast://chat opens a new chat with no consent payload")
-        let filesJSON = #"["/tmp/a.swift","/tmp/b.md"]"#
-            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? ""
-        let url =
-            "szcast://chat?input=Explain&prompt=explain&assistant=coder&model=gpt-4o"
-            + "&files=\(filesJSON)&workdir=%2Ftmp%2Frepo"
-        guard case .newChat(let chat)? = parse(url) else {
-            return expect(false, "parameterized szcast://chat link parses")
-        }
-        expect(chat.input == "Explain", "chat input query parses")
-        expect(chat.prompt == "explain", "chat prompt query parses")
-        expect(chat.assistant == "coder", "chat assistant query parses")
-        expect(chat.model == "gpt-4o", "chat model query parses")
-        expect(chat.files == ["/tmp/a.swift", "/tmp/b.md"], "chat files JSON array parses")
-        expect(chat.workDirectory == "/tmp/repo", "chat workdir query parses")
-        expect(!chat.isEmpty && chat.consentKey.hasPrefix("chat?"), "non-empty chat payload carries consent key")
-        let csv = parse("szcast://chat?files=%2Ftmp%2Fx.txt,%2Ftmp%2Fy.txt")
-        if case .newChat(let csvChat)? = csv {
-            expect(csvChat.files == ["/tmp/x.txt", "/tmp/y.txt"], "comma-separated files fallback parses")
-        } else {
-            expect(false, "comma-separated files chat link parses")
-        }
-        let oversized = String(repeating: "x", count: DeepLinkInput.maximumParameterBytes + 1)
-        expect(parse("szcast://chat?input=" + oversized) == nil, "oversized chat parameter is refused")
-    }
 }

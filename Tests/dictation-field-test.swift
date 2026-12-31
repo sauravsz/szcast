@@ -3420,3 +3420,93 @@ enum Paster {
 }
 
 enum DialogTone { case neutral, success, danger }
+
+final class ComposerTextView: NSTextView, InjectableTextView {
+    var onInvalidate: ((ComposerTextView) -> Void)?
+    var onSubmit: (() -> Void)?
+    var onDropFiles: (([URL]) -> Void)?
+
+    init() {
+        super.init(frame: .zero)
+        isEditable = true
+        isSelectable = true
+        isRichText = false
+        string = ""
+    }
+
+    override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
+        super.init(frame: frameRect, textContainer: container)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+}
+
+final class ComposerTextViewHandle {
+    weak var textView: ComposerTextView?
+}
+
+struct ChatComposerTextView: NSViewRepresentable {
+    @Binding var text: String
+    let focusKey: UUID
+    let maximumTextHeight: CGFloat
+    let handle: ComposerTextViewHandle
+    @Binding var isFileDragTargeted: Bool
+    let onDropFiles: ([URL]) -> Void
+    let onInvalidate: (ComposerTextView) -> Void
+    let onSubmit: () -> Void
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var focusedKey: UUID
+        var onInvalidate: (ComposerTextView) -> Void
+        var onSubmit: () -> Void
+
+        init(
+            focusedKey: UUID,
+            onInvalidate: @escaping (ComposerTextView) -> Void,
+            onSubmit: @escaping () -> Void
+        ) {
+            self.focusedKey = focusedKey
+            self.onInvalidate = onInvalidate
+            self.onSubmit = onSubmit
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(focusedKey: focusKey, onInvalidate: onInvalidate, onSubmit: onSubmit)
+    }
+
+    func makeNSView(context: Context) -> ComposerTextView {
+        let view = ComposerTextView()
+        view.string = text
+        view.delegate = context.coordinator
+        view.onDropFiles = onDropFiles
+        view.onInvalidate = onInvalidate
+        view.onSubmit = onSubmit
+        handle.textView = view
+        return view
+    }
+
+    func updateNSView(_ view: ComposerTextView, context: Context) {
+        if context.coordinator.focusedKey != focusKey {
+            onInvalidate(view)
+            context.coordinator.focusedKey = focusKey
+        }
+        context.coordinator.onInvalidate = onInvalidate
+        context.coordinator.onSubmit = onSubmit
+        if view.string != text { view.string = text }
+        view.onDropFiles = onDropFiles
+        view.onInvalidate = onInvalidate
+        view.onSubmit = onSubmit
+        handle.textView = view
+    }
+
+    static func dismantleNSView(_ view: ComposerTextView, coordinator: Coordinator) {
+        coordinator.onInvalidate(view)
+        view.isEditable = false
+        view.delegate = nil
+        view.onDropFiles = nil
+        view.onInvalidate = nil
+        view.onSubmit = nil
+    }
+}

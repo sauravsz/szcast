@@ -415,7 +415,7 @@ struct PaletteNavigationTests {
         let nested = searchingLauncher()
         nested.push(mode: .ai)
         nested.query = "why is the sky blue"
-        nested.push(mode: .aiHistory)
+        nested.push(mode: .emoji)
         expect(
             nested.pop() && nested.mode == .ai && nested.query == "why is the sky blue",
             "history returns to the chat draft it was opened over")
@@ -597,7 +597,7 @@ struct PaletteNavigationTests {
         let nestedBack = searchingLauncher()
         nestedBack.push(mode: .ai)
         nestedBack.query = "draft"
-        nestedBack.push(mode: .aiHistory)
+        nestedBack.push(mode: .emoji)
         expect(
             nestedBack.goBackOrReturnToRoot() && nestedBack.mode == .ai
                 && nestedBack.query == "draft",

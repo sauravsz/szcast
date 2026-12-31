@@ -8,33 +8,11 @@ struct NotetakerTest {
         defer { try? FileManager.default.removeItem(at: root) }
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
 
-        // 1. Template store built-ins + custom persistence.
-        let templateURL = root.appendingPathComponent("templates.json")
-        let store = MeetingTemplateStore(storageURL: templateURL)
-        guard store.allTemplates.count >= 7,
-              store.template(id: "one-on-one").name == "1-on-1 Check-in",
-              store.template(id: "missing-id").id == "default"
+        // 1. Hardcoded Executive Brief template.
+        guard MeetingNoteTemplate.defaultTemplate.id == "default",
+              MeetingNoteTemplate.defaultTemplate.name == "Executive Brief"
         else {
-            fatalError("Built-in template lookup failed")
-        }
-
-        let custom = MeetingNoteTemplate(
-            id: "custom-sync",
-            name: "Weekly Architecture",
-            icon: "hammer",
-            summary: "Systems decisions",
-            sections: ["Context", "Trade-offs", "Decisions"],
-            guidance: "Capture benchmarks.",
-            isBuiltIn: false
-        )
-        store.saveCustom(custom)
-        let reloadedTemplates = MeetingTemplateStore(storageURL: templateURL)
-        guard reloadedTemplates.template(id: "custom-sync").name == "Weekly Architecture" else {
-            fatalError("Custom template failed to persist across reload")
-        }
-        reloadedTemplates.deleteCustom(id: "custom-sync")
-        guard reloadedTemplates.template(id: "custom-sync").id == "default" else {
-            fatalError("Custom template deletion failed")
+            fatalError("Default Executive Brief template mismatch")
         }
 
         // 2. TranscriptRecord new fields + SQLite storage + FTS5 across My Thoughts.

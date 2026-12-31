@@ -162,9 +162,9 @@ struct SettingsHistoryTests {
             ("paste history", .clipboard),
             ("window manage", .windowManagement),
             ("skin tone", .emoji),
-            ("mcp", .ai),
-            ("shortcut", .dictation),
-            ("shortcuts", .dictation),
+            ("quick ai", .dictationAndAI),
+            ("shortcut", .dictationAndAI),
+            ("shortcuts", .dictationAndAI),
             ("apple shortcuts", .appleShortcuts)
         ]
         for (query, tab) in cases {
@@ -173,13 +173,13 @@ struct SettingsHistoryTests {
         }
         let shortcutFirst = SettingsSearchCatalog.results(for: "shortcut").first
         expect(
-            shortcutFirst?.tab == .dictation && shortcutFirst?.title == "Shortcut",
-            "“shortcut” ranks Dictation › Shortcut first")
+            shortcutFirst?.tab == .dictationAndAI && shortcutFirst?.title == "Shortcut",
+            "“shortcut” ranks Dictation & AI › Shortcut first")
         let shortcutsResults = SettingsSearchCatalog.results(for: "shortcuts")
         expect(
-            shortcutsResults.first?.tab == .dictation && shortcutsResults.first?.title == "Shortcut"
+            shortcutsResults.first?.tab == .dictationAndAI && shortcutsResults.first?.title == "Shortcut"
                 && shortcutsResults.contains(where: { $0.tab == .appleShortcuts && $0.anchor == nil }),
-            "“shortcuts” ranks Dictation › Shortcut first while keeping Apple Shortcuts")
+            "“shortcuts” ranks Dictation & AI › Shortcut first while keeping Apple Shortcuts")
         let popupResults = SettingsSearchCatalog.results(for: "popup")
         expect(
             popupResults.contains(where: {
@@ -251,24 +251,24 @@ struct SettingsHistoryTests {
     }
 
     static func adjacentTabClampsAndSteps() {
-        let tabs: [SettingsTab] = [.ai, .dictation, .modelLibrary, .quickActions]
+        let tabs: [SettingsTab] = [.dictationAndAI, .general, .appearance, .about]
         expect(
-            SettingsNavigationState.adjacentTab(from: .modelLibrary, delta: -1, in: tabs) == .dictation,
+            SettingsNavigationState.adjacentTab(from: .appearance, delta: -1, in: tabs) == .general,
             "Cmd+1 moves upward from the third tab to the second")
         expect(
-            SettingsNavigationState.adjacentTab(from: .modelLibrary, delta: 1, in: tabs) == .quickActions,
+            SettingsNavigationState.adjacentTab(from: .appearance, delta: 1, in: tabs) == .about,
             "Cmd+2 moves downward from the third tab to the fourth")
         expect(
-            SettingsNavigationState.adjacentTab(from: .ai, delta: -1, in: tabs) == nil,
+            SettingsNavigationState.adjacentTab(from: .dictationAndAI, delta: -1, in: tabs) == nil,
             "Cmd+1 clamps at the top tab")
         expect(
-            SettingsNavigationState.adjacentTab(from: .quickActions, delta: 1, in: tabs) == nil,
+            SettingsNavigationState.adjacentTab(from: .about, delta: 1, in: tabs) == nil,
             "Cmd+2 clamps at the bottom tab")
         expect(
-            SettingsNavigationState.adjacentTab(from: .about, delta: 1, in: tabs) == .ai,
+            SettingsNavigationState.adjacentTab(from: .backup, delta: 1, in: tabs) == .dictationAndAI,
             "stepping from an unlisted tab lands on the first visible tab")
         expect(
-            SettingsNavigationState.adjacentTab(from: .ai, delta: 1, in: []) == nil,
+            SettingsNavigationState.adjacentTab(from: .dictationAndAI, delta: 1, in: []) == nil,
             "empty visible tab list returns nil")
     }
 }
