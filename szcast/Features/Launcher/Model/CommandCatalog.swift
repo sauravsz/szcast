@@ -80,9 +80,7 @@ extension SettingsTab {
         case .calendar:
             [.joinNextMeeting, .mySchedule, .createEvent, .copyMeetingLink, .openInCalendar]
         case .dictation: [
-            .dictationInsights, .switchTranscriptionModel
-        ]
-        case .notetaker: [
+            .dictationInsights, .switchTranscriptionModel,
             .transcriptStudio, .recordMeeting, .transcribeMediaURL
         ]
         case .cleanKeyboard: [.cleanKeyboard]

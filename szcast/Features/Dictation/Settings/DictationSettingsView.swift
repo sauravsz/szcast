@@ -8,6 +8,7 @@ enum DictationSettingsSection: String, CaseIterable, Identifiable {
     case general = "General"
     case vocabulary = "Vocabulary"
     case history = "History"
+    case notetaker = "Notetaker"
 
     var id: Self { self }
 
@@ -16,6 +17,7 @@ enum DictationSettingsSection: String, CaseIterable, Identifiable {
 
 struct DictationSettingsView: View {
     @Environment(DictationCoordinator.self) var coordinator
+    @Environment(TranscriptStudioCoordinator.self) private var transcriptStudio
     @Environment(AppSettings.self) var settings
     @Environment(HotKeyManager.self) var hotKeys
     @Environment(SettingsNavigationState.self) var navigation
@@ -98,10 +100,13 @@ struct DictationSettingsView: View {
             if selectedSection == .insights {
                 DictationInsightsDashboardView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            } else if selectedSection == .notetaker {
+                NotetakerSettingsView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 DashboardSettingsPage(tab: .dictation) {
                     switch selectedSection {
-                    case .insights:
+                    case .insights, .notetaker:
                         EmptyView()
                     case .general:
                         generalSection(settings: settings)
@@ -131,6 +136,9 @@ struct DictationSettingsView: View {
         }
         .onChange(of: coordinator.insightsRevealToken) { _, _ in
             selectedSection = .insights
+        }
+        .onChange(of: transcriptStudio.notetakerRevealToken) { _, _ in
+            selectedSection = .notetaker
         }
         .onChange(of: settings.dictationEnabled) { _, enabled in
             if enabled { microphones = DictationCapture.microphones }
@@ -209,6 +217,9 @@ struct DictationSettingsView: View {
         switch anchor {
         case .dictationDictation, .dictationCommands:
             selectedSection = .general
+        case .notetakerNotetaker, .notetakerDetection, .notetakerRecording,
+            .notetakerAI, .notetakerImport, .notetakerCommands:
+            selectedSection = .notetaker
         case .dictationOutput:
             if case .row(_, let title) = request?.target {
                 switch title {

@@ -255,6 +255,7 @@ struct DeepLinkTests {
         expect(SettingsTab(slug: "fallbacks") == .general, "legacy fallbacks slug redirects to General")
         expect(SettingsTab(slug: "navigation") == .general, "legacy navigation slug redirects to General")
         expect(SettingsTab(slug: "permissions") == .general, "legacy permissions slug redirects to General")
+        expect(SettingsTab(slug: "notetaker") == .dictation, "legacy notetaker slug redirects to Dictation")
         expect(SettingsTab(slug: "nope") == nil, "an unknown tab opens nothing")
     }
 

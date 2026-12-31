@@ -77,12 +77,12 @@ extension SettingsAnchor {
     static let modelLibraryTextModels = Self(tab: .modelLibrary, title: "Text Models")
     static let modelLibraryAIModels = Self(tab: .modelLibrary, title: "BYOK & Routing")
 
-    static let notetakerNotetaker = Self(tab: .notetaker, title: "Notetaker")
-    static let notetakerDetection = Self(tab: .notetaker, title: "Meeting Detection")
-    static let notetakerRecording = Self(tab: .notetaker, title: "Recording & Audio")
-    static let notetakerAI = Self(tab: .notetaker, title: "AI & Templates")
-    static let notetakerImport = Self(tab: .notetaker, title: "Import & CLI")
-    static let notetakerCommands = Self(tab: .notetaker, title: "Commands")
+    static let notetakerNotetaker = Self(tab: .dictation, title: "Notetaker")
+    static let notetakerDetection = Self(tab: .dictation, title: "Meeting Detection")
+    static let notetakerRecording = Self(tab: .dictation, title: "Recording & Audio")
+    static let notetakerAI = Self(tab: .dictation, title: "AI & Templates")
+    static let notetakerImport = Self(tab: .dictation, title: "Import & CLI")
+    static let notetakerCommands = Self(tab: .dictation, title: "Commands")
 
     static let fileSearchFileSearch = Self(tab: .fileSearch, title: "File Search")
     static let fileSearchFullDiskAccess = Self(tab: .fileSearch, title: "Full Disk Access")

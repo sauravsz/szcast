@@ -65,6 +65,7 @@ final class TranscriptStudioCoordinator {
     let undoManager = UndoManager()
 
     var activeSection: NotetakerSection = .pastNotes
+    private(set) var notetakerRevealToken = 0
     var selectedRecordID: UUID?
     var isShowingLiveWorkspace = false
     var isSearchExpanded = false
@@ -176,9 +177,10 @@ final class TranscriptStudioCoordinator {
         )
     }
 
-    /// Routes all Notetaker & Studio entrypoints directly into Settings -> Notetaker (same window).
+    /// Routes all Notetaker & Studio entrypoints directly into Settings -> Dictation -> Notetaker.
     func showWindow(selecting id: UUID? = nil, openURLSheet: Bool = false) {
         prepareForDisplay(selecting: id, openURLSheet: openURLSheet)
+        notetakerRevealToken &+= 1
         openNotetakerSettings()
     }
 

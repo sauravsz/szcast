@@ -415,7 +415,7 @@ struct NotetakerPreferencesForm: View {
         @Bindable var bSettings = settings
         let providers = coordinator.availableAIProviderLabels
 
-        DashboardSettingsPage(tab: .notetaker) {
+        DashboardSettingsPage(tab: .dictation) {
             DashboardFeatureSwitchCard(
                 anchor: .notetakerNotetaker,
                 enableTitle: "Enable Notetaker",
@@ -622,7 +622,10 @@ struct NotetakerPreferencesForm: View {
                 }
             }
 
-            FeatureCommandsCard(owner: .notetaker, anchor: .notetakerCommands)
+            FeatureCommandsCard(
+                owner: .dictation,
+                anchor: .notetakerCommands,
+                excluding: [.dictationInsights, .switchTranscriptionModel])
         }
         .releasesFocusOnOutsideClick()
     }

@@ -131,7 +131,7 @@ enum SettingsSearchCatalog {
     static let entries: [SettingsSearchEntry] =
         general + appearance + applications + systemSettings + systemActions + commands + quicklinks
         + appleShortcuts + clipboard + snippets + completion + fileSearch + widgets + windowManagement
-        + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation + notetaker
+        + cleanKeyboard + notes + calendar + emoji + ai + quickActions + dictation
         + modelLibrary + extensions + backup + displayTweaks + totp + duckDuckGoEmail
         + systemsReader + autofill + keesz + bitwarden + stats + extendedFeatures + changelog + about
 
@@ -468,7 +468,10 @@ enum SettingsSearchCatalog {
                 "speech", "voice", "transcription", "microphone",
                 "models", "model library", "download", "parakeet",
                 "s1-mini", "groq", "providers", "llm",
-                "vocabulary", "word atlas", "dictionary", "snippets", "auto-learned", "learned words"
+                "vocabulary", "word atlas", "dictionary", "snippets", "auto-learned", "learned words",
+                "meeting", "meetings", "notes", "notetaker", "transcript", "transcript studio",
+                "summary", "action items", "decisions", "my thoughts", "ask ai", "otter", "granola",
+                "zoom", "meet", "teams", "call detection", "wispr"
             ]),
         .init(.dictationDictation, "Enable Dictation"),
         .init(.dictationCommands, "Recording mode"),
@@ -544,13 +547,6 @@ enum SettingsSearchCatalog {
     ]
 
     private static let notetaker: [SettingsSearchEntry] = [
-        .init(
-            pane: .notetaker,
-            keywords: [
-                "meeting", "meetings", "notes", "notetaker", "transcript", "transcript studio",
-                "summary", "action items", "decisions", "my thoughts", "ask ai", "otter", "granola",
-                "zoom", "meet", "teams", "call detection", "wispr"
-            ]),
         .init(.notetakerNotetaker, "Enable Notetaker", keywords: ["meeting", "notes", "recording"]),
         .init(.notetakerDetection, "Automatically detect calls", keywords: ["zoom", "meet", "teams", "slack", "facetime"]),
         .init(.notetakerDetection, "Start Notetaker automatically", keywords: ["auto start", "call"]),

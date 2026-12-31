@@ -53,8 +53,7 @@ struct NotetakerSettingsView: View {
             contentArea
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(DashboardPalette.surfaceCard.opacity(0.25))
-        .settingsScrollTarget(.notetaker)
+        .background(DashboardPalette.canvas)
         .settingsEditorPanel(isPresented: $providersPresented) {
             AIProvidersPanel(onDone: { providersPresented = false })
         }
@@ -115,8 +114,8 @@ struct NotetakerSettingsView: View {
         return VStack(alignment: .leading, spacing: 0) {
             flowHeaderBar
                 .padding(.horizontal, 24)
-                .padding(.top, 20)
-                .padding(.bottom, Theme.Spacing.lg)
+                .padding(.top, 12)
+                .padding(.bottom, Theme.Spacing.md)
 
             FlowUpcomingCard(
                 meetingNotetaker: meetingNotetaker,
@@ -144,11 +143,6 @@ struct NotetakerSettingsView: View {
 
     private var flowHeaderBar: some View {
         HStack(spacing: Theme.Spacing.md) {
-            Text("Notetaker")
-                .dashboardFont(size: 22, weight: .medium)
-                .tracking(-0.44)
-                .foregroundStyle(DashboardPalette.ink)
-
             Spacer(minLength: Theme.Spacing.sm)
 
             Button {
@@ -335,9 +329,15 @@ struct NotetakerSettingsView: View {
     }
 
     private func syncSectionForScrollRequest(_ request: SettingsScrollRequest?) {
-        guard let anchor = request?.target.anchor, anchor.tab == .notetaker else { return }
-        coordinator.closeDetail()
-        coordinator.activeSection = .settings
+        guard let anchor = request?.target.anchor else { return }
+        switch anchor {
+        case .notetakerNotetaker, .notetakerDetection, .notetakerRecording,
+            .notetakerAI, .notetakerImport, .notetakerCommands:
+            coordinator.closeDetail()
+            coordinator.activeSection = .settings
+        default:
+            break
+        }
     }
 }
 

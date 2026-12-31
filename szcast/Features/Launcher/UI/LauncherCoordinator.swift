@@ -733,8 +733,13 @@ final class LauncherCoordinator {
         case .clipboard: return rowTarget(.clipboardCommands, for: app)
         case .emoji: return rowTarget(.emojiCommands, for: app)
         case .calendar: return rowTarget(.calendarCommands, for: app)
-        case .dictation: return .section(.dictationCommands)
-        case .notetaker: return rowTarget(.notetakerCommands, for: app)
+        case .dictation:
+            switch CommandCatalog.command(for: app) {
+            case .transcriptStudio, .recordMeeting, .transcribeMediaURL:
+                return rowTarget(.notetakerCommands, for: app)
+            default:
+                return .section(.dictationCommands)
+            }
         case .cleanKeyboard: return rowTarget(.cleanKeyboardCommands, for: app)
         case .totp: return .section(.totpCommands)
         case .duckDuckGoEmail: return rowTarget(.duckDuckGoEmailCommands, for: app)

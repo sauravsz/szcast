@@ -2,7 +2,7 @@ enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
         clipboard, snippets, completion, fileSearch, widgets, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
         notes, calendar, emoji,
-        dictation, notetaker, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp,
+        dictation, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp,
         duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
     /// The case, never an index: a selectable `List` flattens section and row IDs together.
     var id: Self { self }
@@ -15,6 +15,8 @@ enum SettingsTab: CaseIterable, Identifiable {
         switch slug {
         case "fallbacks", "navigation", "permissions":
             self = .general
+        case "notetaker":
+            self = .dictation
         default:
             return nil
         }
@@ -43,7 +45,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .calendar: "calendar"
         case .emoji: "emoji"
         case .dictation: "dictation"
-        case .notetaker: "notetaker"
         case .modelLibrary: "model-library"
         case .ai: "ai"
         case .quickActions: "quick-actions"
@@ -76,7 +77,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .ai: return String(localized: "AI")
         case .quickActions: return String(localized: "Quick Actions")
         case .dictation: return String(localized: "Dictation")
-        case .notetaker: return String(localized: "Notetaker")
         case .modelLibrary: return String(localized: "Model Library")
         case .fileSearch: return String(localized: "File Search")
         case .widgets: return String(localized: "Widgets")
@@ -118,7 +118,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .ai: return "sparkles"
         case .quickActions: return "wand.and.sparkles"
         case .dictation: return "waveform"
-        case .notetaker: return "captions.bubble"
         case .modelLibrary: return "square.stack.3d.down.right"
         case .fileSearch: return "doc.text.magnifyingglass"
         case .widgets: return "rectangle.3.group"
@@ -166,7 +165,7 @@ enum SettingsSection: CaseIterable, Identifiable {
     var tabs: [SettingsTab] {
         switch self {
         case .ai:
-            return [.ai, .dictation, .modelLibrary, .notetaker, .quickActions]
+            return [.ai, .dictation, .modelLibrary, .quickActions]
         case .coreFeatures:
             return [
                 .appearance,

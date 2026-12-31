@@ -251,18 +251,18 @@ struct SettingsHistoryTests {
     }
 
     static func adjacentTabClampsAndSteps() {
-        let tabs: [SettingsTab] = [.ai, .dictation, .modelLibrary, .notetaker]
+        let tabs: [SettingsTab] = [.ai, .dictation, .modelLibrary, .quickActions]
         expect(
             SettingsNavigationState.adjacentTab(from: .modelLibrary, delta: -1, in: tabs) == .dictation,
             "Cmd+1 moves upward from the third tab to the second")
         expect(
-            SettingsNavigationState.adjacentTab(from: .modelLibrary, delta: 1, in: tabs) == .notetaker,
+            SettingsNavigationState.adjacentTab(from: .modelLibrary, delta: 1, in: tabs) == .quickActions,
             "Cmd+2 moves downward from the third tab to the fourth")
         expect(
             SettingsNavigationState.adjacentTab(from: .ai, delta: -1, in: tabs) == nil,
             "Cmd+1 clamps at the top tab")
         expect(
-            SettingsNavigationState.adjacentTab(from: .notetaker, delta: 1, in: tabs) == nil,
+            SettingsNavigationState.adjacentTab(from: .quickActions, delta: 1, in: tabs) == nil,
             "Cmd+2 clamps at the bottom tab")
         expect(
             SettingsNavigationState.adjacentTab(from: .about, delta: 1, in: tabs) == .ai,
