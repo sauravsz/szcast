@@ -1,7 +1,17 @@
 #!/bin/bash
 # Capture Light/Dark WebP documentation screenshots for szcast docs-site.
 # Defaults to an isolated fictional demo profile (~/.config/szcast-docs-demo)
-# and never reads or modifies ~/.config/szcast or any user vault/session.
+# and launches a new instance with `open -n -g -F -a <app> --env SZCAST_CONFIG_DIR=<dir> -u <url>`.
+#
+# Isolation caveats (NOT yet fully isolated in szcast):
+#   - SZCAST_CONFIG_DIR redirects AppPaths (settings.json, Application Support, Caches,
+#     and default content folders), but UserDefaults.standard is NOT yet isolated:
+#     AppSettings.swift and several stores still read/write the bundle's real plist domain.
+#   - szcast has no single-instance lock yet; `open -n` spawns a second process sharing the
+#     same bundle ID, so global hotkeys, Hyper Key HID remap, menu bar items, clipboard
+#     monitors, and LaunchServices URL routing can collide with a running instance.
+#   - macOS TCC permissions and Keychain scopes are keyed by bundle ID, not SZCAST_CONFIG_DIR.
+#   - demo-fixtures.json is staged in the demo directory but is not yet auto-loaded by szcast.
 #
 # Usage:
 #   ./Scripts/capture-docs-shots.sh --canary --dry-run
@@ -16,7 +26,7 @@
 #   --output-dir <dir>    Destination directory (default: docs-site/public/images)
 #   --demo-config <dir>   Isolated demo profile directory (default: ~/.config/szcast-docs-demo)
 #   --app <path>          App bundle path to inspect/launch in live mode (default: /Applications/szcast.app)
-#   --allow-running-app   Explicitly allow live capture while /Applications/szcast.app is running
+#   --allow-running-app   Explicitly allow live capture while szcast is already running
 #   --dry-run             Print the capture plan and tool checks without launching apps or writing files
 #   -h, --help            Show this help message
 set -euo pipefail
@@ -44,7 +54,7 @@ CANARY_SHOTS=(
 )
 
 usage() {
-  sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+  awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
 }
 
 die() {
@@ -167,8 +177,27 @@ for tool in "${REQUIRED_TOOLS[@]}"; do
   fi
 done
 
+list_app_pids() {
+  local target_prefix="$1"
+  ps -axo pid=,command= | awk -v prefix="${target_prefix}" '
+    {
+      pid = $1
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")
+      if (index($0, prefix) == 1) print pid
+    }
+  '
+}
+
 app_is_running() {
-  pgrep -f '/Applications/szcast\.app/Contents/MacOS/' >/dev/null 2>&1
+  local default_bin="/Applications/szcast.app/Contents/MacOS/"
+  local selected_bin="${APP_PATH}/Contents/MacOS/"
+  if [[ -n "$(list_app_pids "${default_bin}")" ]]; then
+    return 0
+  fi
+  if [[ "${selected_bin}" != "${default_bin}" && -n "$(list_app_pids "${selected_bin}")" ]]; then
+    return 0
+  fi
+  return 1
 }
 
 if [[ "${DRY_RUN}" -eq 1 ]]; then
@@ -180,8 +209,14 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   printf 'Themes:             %s\n' "${THEMES[*]}"
   printf 'Max width / quality:%dpx @2x, WebP q=%d\n' "${MAX_WIDTH_PX}" "${WEBP_QUALITY}"
   printf 'App path:           %s\n' "${APP_PATH}"
+  printf 'Launch command:     open -n -g -F -a %q --env %q -u <deep_link>\n' \
+    "${APP_PATH}" "SZCAST_CONFIG_DIR=${DEMO_CONFIG_REAL}"
   if app_is_running; then
-    printf 'Live app status:    RUNNING (live capture will refuse unless --allow-running-app is passed)\n'
+    if [[ "${ALLOW_RUNNING_APP}" -eq 1 ]]; then
+      printf 'Live app status:    RUNNING (--allow-running-app set; live mode spawns a separate PID)\n'
+    else
+      printf 'Live app status:    RUNNING (live capture will refuse unless --allow-running-app is passed)\n'
+    fi
   else
     printf 'Live app status:    not running\n'
   fi
@@ -190,6 +225,11 @@ if [[ "${DRY_RUN}" -eq 1 ]]; then
   else
     printf 'Required tools:     MISSING (%s)\n' "${MISSING_TOOLS[*]}"
   fi
+  printf '\nIsolation caveats:\n'
+  printf '  - UserDefaults.standard is NOT yet isolated by SZCAST_CONFIG_DIR (AppSettings.swift and some stores).\n'
+  printf '  - No single-instance lock exists in szcast; open -n shares bundle ID, TCC grants, and Keychain scopes.\n'
+  printf '  - Global hotkeys, Hyper Key HID remap, clipboard watchers, and URL routing may collide if another copy runs.\n'
+  printf '  - demo-fixtures.json is staged only and is not yet auto-loaded by szcast.\n'
   printf '\nPlanned captures (%d files):\n' "$(( ${#SHOTS[@]} * ${#THEMES[@]} ))"
   for slug in "${SHOTS[@]}"; do
     IFS='|' read -r deep_link alt_text caption <<< "$(shot_meta "${slug}")"
@@ -208,13 +248,20 @@ if [[ "${#MISSING_TOOLS[@]}" -gt 0 ]]; then
 fi
 
 if app_is_running && [[ "${ALLOW_RUNNING_APP}" -ne 1 ]]; then
-  die "/Applications/szcast.app is currently running. Quit it first or pass --allow-running-app to opt in."
+  die "szcast is currently running (/Applications/szcast.app or ${APP_PATH}). Quit it first or pass --allow-running-app to opt in."
 fi
 
 [[ -d "${APP_PATH}" ]] || die "app bundle not found at ${APP_PATH}"
 
+printf 'warning: SZCAST_CONFIG_DIR redirects AppPaths only; UserDefaults.standard, TCC, Keychain scopes, and global hooks are not yet isolated.\n' >&2
+if app_is_running; then
+  printf 'warning: --allow-running-app is active; launching an additional copy via open -n may collide with the running instance.\n' >&2
+fi
+
 # Seed isolated fictional demo fixtures (never touching ~/.config/szcast).
-mkdir -p "${DEMO_CONFIG_REAL}" "${OUTPUT_DIR}"
+mkdir -m 700 -p "${DEMO_CONFIG_REAL}"
+chmod 700 "${DEMO_CONFIG_REAL}"
+mkdir -p "${OUTPUT_DIR}"
 cat > "${DEMO_CONFIG_REAL}/demo-fixtures.json" <<'JSON'
 {
   "profile": "szcast-docs-demo",
@@ -249,28 +296,62 @@ set_appearance() {
 }
 
 find_front_szcast_window_id() {
-  python3 - <<'PY'
-import ctypes, sys
+  local target_pid="$1"
+  python3 - "${target_pid}" <<'PY'
+import sys
 try:
     import Quartz
 except ImportError:
     sys.exit(2)
 
+target_pid = int(sys.argv[1])
 windows = Quartz.CGWindowListCopyWindowInfo(
     Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements,
     Quartz.kCGNullWindowID,
 )
 for w in windows:
-    owner = str(w.get("kCGWindowOwnerName", "")).lower()
+    owner_pid = int(w.get("kCGWindowOwnerPID", -1))
     layer = int(w.get("kCGWindowLayer", 0))
     bounds = w.get("kCGWindowBounds", {})
     width = float(bounds.get("Width", 0))
     height = float(bounds.get("Height", 0))
-    if "szcast" in owner and layer == 0 and width >= 200 and height >= 120:
+    if owner_pid == target_pid and layer == 0 and width >= 200 and height >= 120:
         print(int(w["kCGWindowNumber"]))
         sys.exit(0)
 sys.exit(1)
 PY
+}
+
+wait_for_new_app_pid() {
+  local target_prefix="$1"
+  local before_pids="$2"
+  local attempts=25
+  local i pid
+  for (( i = 0; i < attempts; i++ )); do
+    while IFS= read -r pid; do
+      [[ -n "${pid}" ]] || continue
+      if ! printf '%s\n' "${before_pids}" | grep -Fxq "${pid}"; then
+        printf '%s\n' "${pid}"
+        return 0
+      fi
+    done < <(list_app_pids "${target_prefix}")
+    sleep 0.2
+  done
+  return 1
+}
+
+stop_demo_pid() {
+  local pid="${1:-}"
+  [[ -n "${pid}" ]] || return 0
+  if kill -0 "${pid}" 2>/dev/null; then
+    kill -TERM "${pid}" 2>/dev/null || true
+    local i
+    for (( i = 0; i < 15; i++ )); do
+      kill -0 "${pid}" 2>/dev/null || return 0
+      sleep 0.1
+    done
+    kill -KILL "${pid}" 2>/dev/null || true
+  fi
 }
 
 MANIFEST_TMP="$(mktemp)"
@@ -301,22 +382,32 @@ PY
 }
 
 WORK_TMP="$(mktemp -d)"
+ACTIVE_DEMO_PID=""
 cleanup() {
+  stop_demo_pid "${ACTIVE_DEMO_PID}"
+  ACTIVE_DEMO_PID=""
   rm -rf "${WORK_TMP}" "${MANIFEST_TMP}"
   restore_appearance
 }
-trap cleanup EXIT
+trap cleanup EXIT INT TERM
+
+APP_EXEC_PREFIX="${APP_PATH}/Contents/MacOS/"
 
 for theme in "${THEMES[@]}"; do
   set_appearance "${theme}"
   for slug in "${SHOTS[@]}"; do
     IFS='|' read -r deep_link alt_text caption <<< "$(shot_meta "${slug}")"
     printf '▸ Capturing %s (%s) via %s\n' "${slug}" "${theme}" "${deep_link}"
-    SZCAST_CONFIG_DIR="${DEMO_CONFIG_REAL}" open -g "${deep_link}"
+    BEFORE_PIDS="$(list_app_pids "${APP_EXEC_PREFIX}")"
+    open -n -g -F -a "${APP_PATH}" --env "SZCAST_CONFIG_DIR=${DEMO_CONFIG_REAL}" -u "${deep_link}"
+
+    if ! ACTIVE_DEMO_PID="$(wait_for_new_app_pid "${APP_EXEC_PREFIX}" "${BEFORE_PIDS}")"; then
+      die "failed to detect newly launched isolated szcast PID for '${slug}'"
+    fi
     sleep 1.2
 
-    if ! WINDOW_ID="$(find_front_szcast_window_id)"; then
-      die "could not locate on-screen szcast window ID for '${slug}' (PyObjC Quartz required for window ID lookup)"
+    if ! WINDOW_ID="$(find_front_szcast_window_id "${ACTIVE_DEMO_PID}")"; then
+      die "could not locate on-screen window for isolated PID ${ACTIVE_DEMO_PID} ('${slug}'; PyObjC Quartz required)"
     fi
 
     RAW_PNG="${WORK_TMP}/${slug}-${theme}.png"
@@ -338,6 +429,8 @@ for theme in "${THEMES[@]}"; do
       OUT_H="$(sips -g pixelHeight "${RAW_PNG}" | awk '/pixelHeight/{print $2}')"
     fi
     append_manifest "${slug}" "${theme}" "${OUT_NAME}" "${OUT_W}" "${OUT_H}" "${alt_text}" "${caption}"
+    stop_demo_pid "${ACTIVE_DEMO_PID}"
+    ACTIVE_DEMO_PID=""
   done
 done
 
