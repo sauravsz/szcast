@@ -285,15 +285,6 @@ final class LauncherCoordinator {
         case .searchNotes:
             dismissPalette()
             notesCoordinator.searchNotes()
-        case .manageWidgets:
-            dismissPalette()
-            settingsCoordinator.showManageWidgets()
-        case .hideWidgets:
-            core.rootWidgetStore.setWidgetsEnabled(false)
-        case .showWidgets:
-            core.rootWidgetStore.setWidgetsEnabled(true)
-        case .toggleWidgetVisibility:
-            core.rootWidgetStore.toggleVisibility()
         case .searchQuicklinks:
             paletteCoordinator.togglePalette(mode: .quicklinks, seeding: searchQuery)
         case .searchSnippets:
@@ -721,13 +712,6 @@ final class LauncherCoordinator {
         case .quickActions: return rowTarget(.quickActionsActions, for: app)
         case .fileSearch: return rowTarget(.fileSearchCommands, for: app)
         case .notes: return rowTarget(.notesCommands, for: app)
-        case .widgets:
-            switch CommandCatalog.command(for: app) {
-            case .hideWidgets, .showWidgets:
-                return .section(.widgetsCommands)
-            default:
-                return rowTarget(.widgetsCommands, for: app)
-            }
         case .snippets: return rowTarget(.snippetsCommands, for: app)
         case .windowManagement: return rowTarget(.windowManagementLayoutCommands, for: app)
         case .clipboard: return rowTarget(.clipboardCommands, for: app)

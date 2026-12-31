@@ -255,40 +255,6 @@ extension AppCore {
             { _ = $0.flightTrackerEnabled },
             reproject: {
                 FlightTrackerService.shared.isEnabled = $0.settings.flightTrackerEnabled
-                $0.rootWidgetStore.syncCommandVisibility()
-            })
-        track(
-            {
-                _ = $0.widgetsEnabled
-                _ = $0.rootWidgetSlotsJSON
-            },
-            reproject: {
-                $0.rootWidgetStore.reloadFromSettings()
-                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
-            })
-        track(
-            {
-                _ = $0.calendarEnabled
-                _ = $0.aiEnabled
-                _ = $0.notesEnabled
-                _ = $0.extensionsEnabled
-            },
-            reproject: {
-                $0.rootWidgetStore.syncCommandVisibility()
-                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
-            })
-        track(
-            rootWidgetStore,
-            { _ = $0.focusFilterHiddenOverride },
-            reproject: {
-                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
-            })
-        track(
-            extensions,
-            { _ = $0.installed },
-            reproject: {
-                $0.rootWidgetStore.syncCommandVisibility()
-                $0.extensionWidgetManager.reconcile(slots: $0.rootWidgetStore.visibleSlots())
             })
         track({ _ = $0.snippetsFolder }, reproject: { $0.applySnippetsFolder() })
         track({ _ = $0.notesFolder }, reproject: { $0.applyNotesFolder() })

@@ -46,7 +46,6 @@ struct SettingsBackup: Codable {
         var calcNumberStyle: String?
         var interfaceSize: String?
         var compactMode: Bool?
-        var showWidgetsInCompactMode: Bool?
         var compactBarCommands: [String]?
         var searchScopes: [String]?
         var launcherShowsSuggestions: Bool?
@@ -107,7 +106,6 @@ struct SettingsBackup: Codable {
         var menuBarLinkedEventsOnly: Bool?
         var calendarMenuBarHidesWhenEmpty: Bool?
         var hideCurrentEvent: Int?
-        var widgetsEnabled: Bool?
         var flightTrackerEnabled: Bool?
         var weatherUseFahrenheit: Bool?
         var weatherDefaultCity: String?
@@ -174,7 +172,6 @@ extension SettingsBackup {
             calcNumberStyle: s.calcNumberStyle.rawValue,
             interfaceSize: s.interfaceSize.rawValue,
             compactMode: s.compactMode,
-            showWidgetsInCompactMode: s.showWidgetsInCompactMode,
             compactBarCommands: s.compactBarCommands.map(\.rawValue),
             searchScopes: s.searchScopes,
             launcherShowsSuggestions: s.launcherShowsSuggestions,
@@ -227,7 +224,6 @@ extension SettingsBackup {
             menuBarLinkedEventsOnly: s.menuBarLinkedEventsOnly,
             calendarMenuBarHidesWhenEmpty: s.calendarMenuBarHidesWhenEmpty,
             hideCurrentEvent: s.hideCurrentEvent.rawValue,
-            widgetsEnabled: s.widgetsEnabled,
             flightTrackerEnabled: s.flightTrackerEnabled,
             weatherUseFahrenheit: s.weatherUseFahrenheit,
             weatherDefaultCity: s.weatherDefaultCity)
@@ -500,10 +496,6 @@ extension SettingsBackup {
             settings.compactMode = flag
             count += 1
         }
-        if let flag = s.showWidgetsInCompactMode {
-            settings.showWidgetsInCompactMode = flag
-            count += 1
-        }
         if let identifiers = s.compactBarCommands,
             let commands = CommandID.compactBarCommands(from: identifiers)
         {
@@ -715,10 +707,6 @@ extension SettingsBackup {
         }
         if let raw = s.hideCurrentEvent, let hide = HideCurrentEvent(rawValue: raw) {
             settings.hideCurrentEvent = hide
-            count += 1
-        }
-        if let flag = s.widgetsEnabled {
-            settings.widgetsEnabled = flag
             count += 1
         }
         if let flag = s.flightTrackerEnabled {

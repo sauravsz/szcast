@@ -62,7 +62,6 @@ enum SettingsFileSchema {
         case .iconStyle: return bind(settings, \.iconStyle)
         case .interfaceSize: return bind(settings, \.interfaceSize)
         case .compactMode: return bind(settings, \.compactMode)
-        case .showWidgetsInCompactMode: return bind(settings, \.showWidgetsInCompactMode)
         case .compactBarCommands:
             return bind(settings, \.compactBarCommands) {
                 CommandID.validCompactBarCommands($0) ? $0 : nil
@@ -192,7 +191,6 @@ enum SettingsFileSchema {
         case .hideCurrentEvent: return bind(settings, \.hideCurrentEvent)
         case .calendarCommands: return launcher.commandsBinding(for: key, owner: .calendar)
         case .extensionsShowInLauncher: return bind(settings, \.extensionsShowInLauncher)
-        case .widgetsEnabled: return bind(settings, \.widgetsEnabled)
         case .flightTrackerEnabled: return bind(settings, \.flightTrackerEnabled)
         case .weatherUseFahrenheit: return bind(settings, \.weatherUseFahrenheit)
         case .weatherDefaultCity: return bind(settings, \.weatherDefaultCity)

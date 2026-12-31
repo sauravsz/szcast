@@ -121,7 +121,7 @@ extension RootPaletteView {
         } else {
             isStampedOpenWith = false
         }
-        let shouldCloseMenu = (openMenu == .actions && selectedWidgetSlot == nil) || isStampedOpenWith
+        let shouldCloseMenu = openMenu == .actions || isStampedOpenWith
         if shouldCloseMenu, previousMenuGen != resolution.snapshot.generation {
             closeMenus()
         }
@@ -140,11 +140,6 @@ extension RootPaletteView {
 
     private func handleQueryChange() {
         resetCompactSelection()
-        if !vm.query.trimmingCharacters(in: .whitespaces).isEmpty,
-            vm.selectedWidgetIndex != nil
-        {
-            vm.selectedWidgetIndex = nil
-        }
         if vm.collapseQueryLineBreaks() { return }
         // Alfred's quick search: a leading space opens the file search screen.
         if vm.mode == .launcher,
@@ -244,11 +239,6 @@ extension RootPaletteView {
                     }
                 }
             }
-            .onChange(of: vm.widgetCommandToken) {
-                widgetActions.handleCommand(
-                    landingSelection: screen.landingSelection, menuOpen: menuOpen, openActions: openActions
-                )
-            }
             // One optional makes "exactly one menu" structural; this only presents it.
             .onChange(of: openMenu) {
                 guard menuOpen else { return }
@@ -315,7 +305,6 @@ extension RootPaletteView {
     }
 
     private func handlePresentationChange() {
-        if openMenu == .actions, selectedWidgetSlot != nil { closeMenus() }
         resetCompactSelection()
         vm.disarmHoverHighlight(pointerAt: NSEvent.mouseLocation)
         core.paletteCoordinator.syncPaletteSize()

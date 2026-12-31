@@ -151,8 +151,6 @@ final class PalettePanel: NSPanel, AnimatedPanel {
             }
         case .flagsChanged:
             paletteState?.noteCommandHeld(event.modifierFlags.contains(.command))
-            paletteState?.noteWidgetModifiers(
-                optionCommand: event.modifierFlags.contains([.command, .option]))
         default: break
         }
         if event.type == .keyDown, onToggleShortcut?(event) == true {
@@ -258,7 +256,6 @@ final class PalettePanel: NSPanel, AnimatedPanel {
     override func resignKey() {
         super.resignKey()
         paletteState?.noteCommandHeld(false)
-        paletteState?.noteWidgetModifiers(optionCommand: false)
     }
 
     /// A child hidden with its parent skips its next open animation.

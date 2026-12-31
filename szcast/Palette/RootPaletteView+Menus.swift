@@ -332,11 +332,6 @@ extension RootPaletteView {
     var menuCorner: MenuPanelCorner? {
         switch openMenu {
         case .app: .bottomLeading
-        case .actions where presentation == .compactWidgets:
-            .belowControl(
-                CGRect(
-                    x: 0, y: 0, width: metrics.size.panelWidth - metrics.spacing.md,
-                    height: presentation.height(in: metrics)))
         case .actions, .openWith: .bottomTrailing
         case .argumentOptions: .belowHeaderTrailing
         case .inputOptions(let corner): corner

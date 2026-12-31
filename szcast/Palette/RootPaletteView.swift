@@ -24,8 +24,6 @@ struct RootPaletteView: View {
     @Environment(QuicklinkStore.self) private var quicklinks
     @Environment(SnippetsStore.self) var snippets
     @Environment(ExtensionManager.self) var extensions
-    @Environment(RootWidgetStore.self) var widgetStore
-    @Environment(ExtensionWidgetManager.self) var widgetManager
     @Environment(AppSettings.self) var settings
     @Environment(\.metrics) var metrics
     @Environment(\.openURL) var openURL
@@ -60,19 +58,8 @@ struct RootPaletteView: View {
         switch presentation {
         case .expanded: true
         case .compactBar: false
-        case .compactWidgets: selectedWidgetSlot != nil
         }
     }
-
-    var widgetActions: PaletteWidgetActions {
-        PaletteWidgetActions(
-            core: core, vm: vm, widgetStore: widgetStore, widgetManager: widgetManager,
-            settings: settings, presentation: presentation
-        )
-    }
-
-    var visibleWidgetSlots: [WidgetSlot] { widgetActions.visibleWidgetSlots }
-    var selectedWidgetSlot: (index: Int, slot: WidgetSlot)? { widgetActions.selectedWidgetSlot }
 
     private var renderingOutset: CGFloat { presentation.renderingOutset }
 
@@ -207,11 +194,9 @@ struct RootPaletteView: View {
         let sel = preview.selectedIndex
         let resolvedHeaderAccessory =
             isCollapsed ? nil : screen.headerAccessory(at: sel, focus: $argumentFocused)
-        let widgetSelected = selectedWidgetSlot != nil
         // An extension's Form has no rows to count, but ↵ still acts.
         let showActionGroup =
-            widgetSelected
-            || ((count > 0 || screen.actsWithoutRows) && screen.hasPrimaryAction(at: sel))
+            (count > 0 || screen.actsWithoutRows) && screen.hasPrimaryAction(at: sel)
 
         // One header position, so focus survives the swap. See docs/features/palette.md.
         return keyHandlers(
@@ -219,8 +204,6 @@ struct RootPaletteView: View {
                 Group {
                     if bareWindow {
                         Color.clear
-                    } else if presentation == .compactWidgets {
-                        compactWidgetsBody
                     } else {
                         screen.body(selection: sel, scroll: scroll)
                     }
@@ -229,14 +212,11 @@ struct RootPaletteView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if !isCollapsed {
                         bottomBar(
-                            pillLabel: widgetSelected
-                                ? String(localized: "Open") : screen.primaryActionTitle,
+                            pillLabel: screen.primaryActionTitle,
                             showActionGroup: showActionGroup,
-                            formPrimaryShortcut: !widgetSelected
-                                && screen.hidesSearchField && screen.actsWithoutRows,
-                            primaryActionEnabled: widgetSelected
-                                || screen.isPrimaryActionEnabled(at: sel),
-                            showActions: widgetSelected || screen.hasActions(at: sel))
+                            formPrimaryShortcut: screen.hidesSearchField && screen.actsWithoutRows,
+                            primaryActionEnabled: screen.isPrimaryActionEnabled(at: sel),
+                            showActions: screen.hasActions(at: sel))
                     }
                 }
                 // No title bar, so this thin top margin is the only place left to grab the panel.

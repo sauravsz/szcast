@@ -919,46 +919,6 @@ private struct ExtensionIconRow: View {
     }
 }
 
-/// Opaque preferences editor for an extension widget, owned by Extensions settings.
-struct ExtensionWidgetPreferencesView: View {
-    let extensionName: String
-    let widgetName: String
-    let onSave: () -> Void
-    @Environment(ExtensionManager.self) private var extensions
-
-    var body: some View {
-        if let owner = extensions.extensionNamed(extensionName),
-            let widget = owner.widget(named: widgetName)
-        {
-            let schemas = widget.mergedPreferences(extensionPreferences: owner.manifest.preferences)
-            if schemas.isEmpty {
-                Text(String(localized: "This widget has no configurable preferences."))
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.Colors.textSecondary)
-            } else {
-                DashboardSettingsCard {
-                    Grid(alignment: .leading, verticalSpacing: Theme.Spacing.md) {
-                        ForEach(Array(schemas.enumerated()), id: \.element.name) { idx, schema in
-                            if idx > 0 {
-                                DashboardDivider()
-                                    .gridCellUnsizedAxes(.horizontal)
-                            }
-                            ExtensionPreferenceRow(
-                                extensionName: owner.manifest.name,
-                                schema: schema,
-                                onSave: onSave)
-                        }
-                    }
-                }
-            }
-        } else {
-            Text(String(localized: "Extension is not currently installed."))
-                .font(.subheadline)
-                .foregroundStyle(Theme.Colors.textSecondary)
-        }
-    }
-}
-
 /// One preference control, stored so a command reads it through `getPreferenceValues()`.
 private struct ExtensionPreferenceRow: View {
     let extensionName: String

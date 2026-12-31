@@ -104,8 +104,6 @@ final class ExtensionManager: ExtensionRuntimeDelegate, ExtensionHostContext {
 
     /// The entry ids an uninstall invalidated, so another feature can drop what it keyed to them.
     @ObservationIgnored var onDidUninstall: (([String]) -> Void)?
-    /// The uninstalled extension name (covers widget-only extensions with zero commands).
-    @ObservationIgnored var onDidUninstallExtension: ((String) -> Void)?
     /// Asked once per schedulable command, on the first manual run. Nil consents to nothing.
     @ObservationIgnored var onBackgroundConsent: ((String, String, TimeInterval) async -> Bool)?
 

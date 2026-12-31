@@ -168,20 +168,6 @@ extension AppCore {
             context: currentLearningContext())
     }
 
-    func updateLauncherPlayback(visible: Bool) {
-        if visible {
-            if isLauncherObservingNowPlaying {
-                nowPlayingService.refreshNow()
-            } else {
-                isLauncherObservingNowPlaying = true
-                nowPlayingService.beginObserving()
-            }
-        } else if isLauncherObservingNowPlaying {
-            isLauncherObservingNowPlaying = false
-            nowPlayingService.endObserving()
-        }
-    }
-
     func configureSnippetFolder(
         isCreating: Bool,
         parentPath: String? = nil,

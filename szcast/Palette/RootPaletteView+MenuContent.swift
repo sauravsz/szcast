@@ -84,38 +84,6 @@ extension RootPaletteView {
     var menuContent: PaletteMenuContent? {
         switch openMenu {
         case .actions:
-            if let (widgetIndex, slot) = selectedWidgetSlot {
-                let page = vm.widgetPageByID[slot.id] ?? 0
-                let rawMenu = WidgetActionPanelBuilder.menuContent(
-                    for: slot,
-                    index: widgetIndex,
-                    page: page,
-                    core: core,
-                    widgetStore: widgetStore,
-                    extensions: extensions,
-                    widgetManager: widgetManager,
-                    onConfigure: { widgetActions.configureWidgetSlot(slot) },
-                    onShowError: { message in
-                        Task {
-                            _ = await core.reportFailure(
-                                title: String(localized: "Widget Error"),
-                                message: message,
-                                symbol: "exclamationmark.triangle",
-                                recovery: nil)
-                        }
-                    })
-                let filtered = rawMenu.matching(
-                    ActionMenuSearchQuery(vm.menuQuery),
-                    rawQuery: vm.menuQuery,
-                    learningSnapshot: core.learningStore.snapshot(for: .actionMenu),
-                    learningContext: core.currentLearningContext())
-                return PaletteMenuContent(
-                    popover: filtered.content, selection: $menuHighlight.row,
-                    visibleRows: Theme.Size.appMenuVisibleRows,
-                    search: PopoverMenu.Search(
-                        placeholder: String(localized: "Search actions…"), placement: .bottom),
-                    onActivate: activateMenuItem, preferredSelection: filtered.bestMatch)
-            }
             let (resolved, preview) = resolvedScreenWithPreview()
             guard snapshotCoordinator.menuSnapshotGeneration == preview.snapshot.generation else {
                 return nil

@@ -21,23 +21,8 @@ final class PaletteState {
     }
     @ObservationIgnored private var restoredRowID: String?
     @ObservationIgnored var navigationRowID: ((PaletteMode, String, Int) -> String?)?
-    enum WidgetCommandAction: Equatable {
-        case selectSlot(Int)
-        case activateItem(Int)
-        case resize(Int)
-        case reorder(Int)
-        case configure
-        case refresh
-        case remove
-        case openActions
-    }
 
     var selection: Int = 0
-    var selectedWidgetIndex: Int?
-    var widgetPageByID: [String: Int] = [:]
-    private(set) var widgetCommandAction: WidgetCommandAction?
-    private(set) var widgetCommandToken = UUID()
-    private(set) var optionCommandHeld = false
     /// True while an IME holds marked text, which leaves `query` empty. The panel publishes it.
     var isComposing = false
     var clipboardFilter: ClipboardFilter = .all {
@@ -142,8 +127,6 @@ final class PaletteState {
             pendingArgumentEntryID = nil
             menuOpen = false
             menuQuery = ""
-            selectedWidgetIndex = nil
-            optionCommandHeld = false
         }
     }
 
@@ -251,7 +234,6 @@ final class PaletteState {
     /// Swap the screen in place, leaving whatever it was opened over still behind it.
     func replace(mode: PaletteMode) {
         openScreen(mode)
-        selectedWidgetIndex = nil
         resetToken = UUID()
     }
 
@@ -483,16 +465,6 @@ final class PaletteState {
     func noteFavoriteSlot(_ index: Int) {
         favoriteSlotIndex = index
         favoriteSlotToken = UUID()
-    }
-
-    func noteWidgetAction(_ action: WidgetCommandAction) {
-        widgetCommandAction = action
-        widgetCommandToken = UUID()
-    }
-
-    func noteWidgetModifiers(optionCommand: Bool) {
-        guard optionCommand != optionCommandHeld else { return }
-        optionCommandHeld = optionCommand
     }
 
     func noteEmojiGridZoom(_ zoom: EmojiGridZoom) {

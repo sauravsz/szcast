@@ -116,9 +116,6 @@ extension SettingsAnchor {
     static let windowManagementCustomSizes = Self(tab: .windowManagement, title: "Custom Sizes")
     static let windowManagementCommands = Self(tab: .windowManagement, title: "Commands")
 
-    static let widgetsWidgets = Self(tab: .widgets, title: "Widgets")
-    static let widgetsCommands = Self(tab: .widgets, title: "Commands")
-
     static let clipboardClipboard = Self(tab: .clipboard, title: "Clipboard")
     static let clipboardCommands = Self(tab: .clipboard, title: "Commands")
     static let clipboardHistory = Self(tab: .clipboard, title: "History")

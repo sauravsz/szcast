@@ -84,7 +84,7 @@ extension RootPaletteView {
     }
 
     func activateMenuItem(_ index: Int) {
-        if openMenu == .actions, selectedWidgetSlot == nil {
+        if openMenu == .actions {
             guard validatedMenuTarget() != nil else { return }
         } else if case .openWith = openMenu, snapshotCoordinator.menuActionStamp != nil {
             guard validatedMenuTarget() != nil else { return }
@@ -281,10 +281,6 @@ extension RootPaletteView {
     }
 
     func activateSelection() {
-        if let (_, slot) = selectedWidgetSlot {
-            widgetActions.activateWidgetSlot(slot)
-            return
-        }
         guard !isCollapsed else { return }
         // An unfilled field blocks the launch; focus it instead of acting on a half-typed row.
         if let incomplete = headerAccessory?.firstIncompleteField {
@@ -322,7 +318,7 @@ extension RootPaletteView {
     }
 
     func validatedMenuTarget() -> (screen: any PaletteScreen, index: Int)? {
-        if openMenu == .actions, selectedWidgetSlot == nil {
+        if openMenu == .actions {
             let (currentScreen, resolution) = resolvedScreenWithReconcile()
             guard snapshotCoordinator.menuSnapshotGeneration == resolution.snapshot.generation else {
                 closeMenus()
@@ -372,7 +368,7 @@ extension RootPaletteView {
     }
 
     func refreshMenuActionStampIfNeeded(previousRowID: String?) {
-        guard openMenu == .actions, selectedWidgetSlot == nil else { return }
+        guard openMenu == .actions else { return }
         let (_, resolution) = resolvedScreenWithReconcile()
         guard let previousRowID,
               let nextIndex = resolution.snapshot.index(ofRowID: previousRowID)

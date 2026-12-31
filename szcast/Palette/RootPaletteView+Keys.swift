@@ -20,16 +20,9 @@ extension RootPaletteView {
                         activateCompactSelection()
                         return .handled
                     }
-                    vm.selectedWidgetIndex = nil
                     vm.selection = bareWindow ? 0 : screen.landingSelection
                     scroll = ScrollIntent(kind: .top)
                     core.paletteCoordinator.expandFromCompact()
-                    return .handled
-                }
-                if selectedWidgetSlot != nil {
-                    vm.selectedWidgetIndex = nil
-                    vm.selection = screen.landingSelection
-                    scroll = ScrollIntent(kind: .top)
                     return .handled
                 }
                 return moveVertically(1)
@@ -42,32 +35,7 @@ extension RootPaletteView {
                     return .handled
                 }
                 if hasMarkedText { return .ignored }
-                if presentation == .compactWidgets {
-                    let slots = visibleWidgetSlots
-                    guard !slots.isEmpty else { return .ignored }
-                    vm.selectedWidgetIndex = min(vm.selectedWidgetIndex ?? 0, slots.count - 1)
-                    return .handled
-                }
-                let mods = press.modifiers.intersection([.command, .control, .option, .shift])
-                if isCollapsed {
-                    if mods == [.command, .shift],
-                        !widgetStore.visibleSlots().isEmpty
-                    {
-                        vm.query = ""
-                        vm.selectedWidgetIndex = 0
-                        core.paletteCoordinator.expandFromCompact()
-                        return .handled
-                    }
-                    return .ignored
-                }
-                if !visibleWidgetSlots.isEmpty,
-                    mods == [.command, .shift] || vm.selectedWidgetIndex != nil
-                        || sel <= 0
-                {
-                    let slots = visibleWidgetSlots
-                    vm.selectedWidgetIndex = min(vm.selectedWidgetIndex ?? 0, slots.count - 1)
-                    return .handled
-                }
+                if isCollapsed { return .ignored }
                 return moveVertically(-1)
             }
             .onKeyPress(keys: [.leftArrow], phases: [.down, .repeat]) { press in
@@ -75,17 +43,6 @@ extension RootPaletteView {
                 if menuOpen { return .handled }
                 if hasMarkedText { return .ignored }
                 if moveCompactSelection(-1, modifiers: press.modifiers) { return .handled }
-                if let (idx, slot) = selectedWidgetSlot {
-                    let mods = press.modifiers.intersection([.command, .control, .option, .shift])
-                    if mods == [.command, .option] {
-                        widgetActions.reorderSelectedWidget(slot: slot, index: idx, delta: -1)
-                        return .handled
-                    }
-                    if mods.isEmpty {
-                        widgetActions.stepWidgetHorizontal(index: idx, slot: slot, delta: -1)
-                        return .handled
-                    }
-                }
                 return moveHorizontally(-1, modifiers: press.modifiers) ? .handled : .ignored
             }
             .onKeyPress(keys: [.rightArrow], phases: [.down, .repeat]) { press in
@@ -93,26 +50,7 @@ extension RootPaletteView {
                 if menuOpen { return .handled }
                 if hasMarkedText { return .ignored }
                 if moveCompactSelection(1, modifiers: press.modifiers) { return .handled }
-                if let (idx, slot) = selectedWidgetSlot {
-                    let mods = press.modifiers.intersection([.command, .control, .option, .shift])
-                    if mods == [.command, .option] {
-                        widgetActions.reorderSelectedWidget(slot: slot, index: idx, delta: 1)
-                        return .handled
-                    }
-                    if mods.isEmpty {
-                        widgetActions.stepWidgetHorizontal(index: idx, slot: slot, delta: 1)
-                        return .handled
-                    }
-                }
                 return moveHorizontally(1, modifiers: press.modifiers) ? .handled : .ignored
-            }
-            .onKeyPress(keys: [.space], phases: .down) { press in
-                guard !bareWindow, !menuOpen, !hasMarkedText, !vm.isControlListOpen,
-                    press.modifiers.isDisjoint(with: [.command, .control, .option, .shift]),
-                    let (_, slot) = selectedWidgetSlot
-                else { return .ignored }
-                widgetActions.activateWidgetSlot(slot)
-                return .handled
             }
             // Plain ↵ runs an open menu's row or non-form selection; ⌘↵ submits forms.
             .onKeyPress(keys: [.return, KeyEquivalent("\u{3}")], phases: .down) { press in
@@ -128,9 +66,6 @@ extension RootPaletteView {
                 if bareWindow, !command, !option {
                     activateCompactSelection()
                     return .handled
-                }
-                if presentation == .compactWidgets, !canActOnSelection {
-                    return hasMarkedText ? .ignored : .handled
                 }
                 if vm.mode.isNativeEditor { return .ignored }
                 if isExtensionForm { return handleFormReturn(press) }
@@ -202,29 +137,18 @@ extension RootPaletteView {
                 guard !vm.isControlListOpen else { return .handled }
                 guard canActOnSelection else { return .handled }
                 let (currentScreen, resolution) = resolvedScreenWithReconcile()
-                if selectedWidgetSlot == nil {
-                    guard !resolution.snapshot.rowIDs.isEmpty || currentScreen.actsWithoutRows else {
-                        return .handled
-                    }
-                    // An error calc card has no actions, so don't open an empty panel.
-                    guard currentScreen.hasPrimaryAction(at: resolution.selectedIndex) else {
-                        return .handled
-                    }
-                    // ⌘K opens exactly what the footer advertises, never a menu it doesn't offer.
-                    guard currentScreen.hasActions(at: resolution.selectedIndex) else {
-                        return .handled
-                    }
+                guard !resolution.snapshot.rowIDs.isEmpty || currentScreen.actsWithoutRows else {
+                    return .handled
+                }
+                // An error calc card has no actions, so don't open an empty panel.
+                guard currentScreen.hasPrimaryAction(at: resolution.selectedIndex) else {
+                    return .handled
+                }
+                // ⌘K opens exactly what the footer advertises, never a menu it doesn't offer.
+                guard currentScreen.hasActions(at: resolution.selectedIndex) else {
+                    return .handled
                 }
                 toggleActions()
-                return .handled
-            }
-            .onKeyPress(phases: .down) { press in
-                guard !bareWindow, !menuOpen, !hasMarkedText,
-                    press.modifiers.intersection([.command, .control, .option, .shift]) == .control,
-                    ASCIIKeyboardLayout.matches(press.key, character: "x"),
-                    selectedWidgetSlot != nil
-                else { return .ignored }
-                widgetActions.removeSelectedWidget()
                 return .handled
             }
             // The screen answers row chords; a bare backspace is intercepted in `sendEvent`.

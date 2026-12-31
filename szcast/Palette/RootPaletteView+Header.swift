@@ -54,47 +54,8 @@ extension RootPaletteView {
         settings.compactBarCommands.filter(appIndex.isCommandEnabled)
     }
 
-    var compactWidgetsBody: some View {
-        let slots = visibleWidgetSlots
-        return WidgetRowView(
-            slots: slots,
-            compact: true,
-            selectedIndex: selectedWidgetSlot?.index,
-            pagesByID: vm.widgetPageByID,
-            showSlotBadges: vm.optionCommandHeld && selectedWidgetSlot == nil,
-            showItemBadgesForSelected: vm.commandHeld || vm.optionCommandHeld,
-            onSelectSlot: { idx in
-                vm.selectedWidgetIndex = idx
-            },
-            onSetPage: { widgetID, page in
-                vm.widgetPageByID[widgetID] = page
-            },
-            onConfigureSlot: { slot in
-                widgetActions.configureWidgetSlot(slot)
-            },
-            onShowError: { title, message in
-                Task {
-                    _ = await core.reportFailure(
-                        title: title, message: message,
-                        symbol: "exclamationmark.triangle",
-                        recovery: nil)
-                }
-            },
-            onRightClickSlot: { idx in
-                vm.selectedWidgetIndex = idx
-                vm.noteWidgetAction(.openActions)
-            }
-        )
-        .padding(.horizontal, metrics.spacing.md)
-        .padding(.top, metrics.size.compactHeight + metrics.spacing.md)
-        .padding(.bottom, metrics.spacing.md)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .ignoresSafeArea(.container, edges: .top)
-    }
-
     func resetCompactSelection() {
         compactSelection.command = nil
-        if isCollapsed { vm.selectedWidgetIndex = nil }
     }
 
     func moveCompactSelection(_ step: Int, modifiers: EventModifiers = []) -> Bool {

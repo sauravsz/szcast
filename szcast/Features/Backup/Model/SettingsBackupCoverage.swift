@@ -28,7 +28,6 @@ enum SettingsBackupCoverage {
         "calcNumberStyle": .calcNumberStyle,
         "interfaceSize": .interfaceSize,
         "compactMode": .compactMode,
-        "showWidgetsInCompactMode": .showWidgetsInCompactMode,
         "compactBarCommands": .compactBarCommands,
         "searchScopes": .searchScopes,
         "launcherShowsSuggestions": .launcherShowsSuggestions,
@@ -81,7 +80,6 @@ enum SettingsBackupCoverage {
         "menuBarLinkedEventsOnly": .menuBarLinkedEventsOnly,
         "calendarMenuBarHidesWhenEmpty": .calendarMenuBarHidesWhenEmpty,
         "hideCurrentEvent": .hideCurrentEvent,
-        "widgetsEnabled": .widgetsEnabled,
         "flightTrackerEnabled": .flightTrackerEnabled,
         "weatherUseFahrenheit": .weatherUseFahrenheit,
         "weatherDefaultCity": .weatherDefaultCity
@@ -473,8 +471,6 @@ enum SettingsBackupCoverage {
             "Active visual theme preset for launcher and windows.",
         AppSettingsKey.extendedFeaturesV1Migrated.rawValue:
             "One-time migration marker for extended feature defaults.",
-        AppSettingsKey.rootWidgetSlotsJSON.rawValue:
-            "Widget layout may reference installed extensions local to this Mac.",
         AppSettingsKey.notesPinnedIDs.rawValue:
             "Pinned note identifiers reference local note files in this Mac's Notes folder.",
         AppSettingsKey.displayTweaksV1Migrated.rawValue:

@@ -16,36 +16,28 @@ enum FocusFilterTimerAction: String, AppEnum, Sendable {
     ]
 }
 
-/// System Focus Filter allowing macOS Focus modes to hide Root Search widgets and steer the Focus timer.
+/// System Focus Filter allowing macOS Focus modes to steer the Focus timer.
 struct SzcastFocusFilter: SetFocusFilterIntent {
     static let title: LocalizedStringResource = "Configure szcast"
     static let description: LocalizedStringResource? =
-        "Hide Root Search widgets or control the Focus Timer while this macOS Focus is active."
-
-    @Parameter(title: "Hide Root Search Widgets", default: false)
-    var hideWidgets: Bool
+        "Control the Focus Timer while this macOS Focus is active."
 
     @Parameter(title: "Focus Timer", default: .unchanged)
     var timerAction: FocusFilterTimerAction
 
     var displayRepresentation: DisplayRepresentation {
-        var parts: [String] = []
-        if hideWidgets { parts.append(String(localized: "Hide Widgets")) }
+        let subtitle: String
         switch timerAction {
-        case .unchanged: break
-        case .startWork: parts.append(String(localized: "Start Focus"))
-        case .pause: parts.append(String(localized: "Pause Focus"))
+        case .unchanged: subtitle = String(localized: "Default Focus Timer behavior")
+        case .startWork: subtitle = String(localized: "Start Focus")
+        case .pause: subtitle = String(localized: "Pause Focus")
         }
-        let subtitle = parts.isEmpty
-            ? String(localized: "Default Root Search behavior")
-            : parts.joined(separator: " • ")
         return DisplayRepresentation(title: "Configure szcast", subtitle: "\(subtitle)")
     }
 
     @MainActor
     func perform() async throws -> some IntentResult {
         let core = AppCore.shared
-        core.rootWidgetStore.focusFilterHiddenOverride = hideWidgets ? true : nil
         switch timerAction {
         case .unchanged:
             break

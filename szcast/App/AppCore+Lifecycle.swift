@@ -69,8 +69,6 @@ extension AppCore {
             }
 
             appIndex.start(settings: settings)
-            rootWidgetStore.attach(appIndex: appIndex)
-            configureWidgetManager()
             WeatherService.shared.useFahrenheit = settings.weatherUseFahrenheit
             FlightTrackerService.shared.isEnabled = settings.flightTrackerEnabled
             clipboardCoordinator.applyEnabled()
@@ -124,7 +122,6 @@ extension AppCore {
                 self.appleShortcutCoordinator.refresh()
                 self.aiChatCoordinator.prepareSelectionForLauncher(
                     from: self.paletteCoordinator.targetApp)
-                self.onLauncherShownForWidgets()
             }
             paletteCoordinator.onScreenOpening = { [weak self] mode in
                 StatsMonitor.shared.isDashboardActive = (mode == .systemStats)
@@ -249,15 +246,6 @@ extension AppCore {
             }
             extensions.onDidUninstall = { [weak self] entryIDs in
                 self?.extensionCoordinator.removeExtensionReferences(entryIDs: entryIDs)
-                let names = Set(entryIDs.compactMap { ExtensionCommandRef(entryID: $0)?.extensionName })
-                for name in names {
-                    self?.rootWidgetStore.purgeRemovedExtensionWidgets(extensionName: name)
-                    self?.extensionWidgetManager.purgeRemovedExtension(name: name)
-                }
-            }
-            extensions.onDidUninstallExtension = { [weak self] name in
-                self?.rootWidgetStore.purgeRemovedExtensionWidgets(extensionName: name)
-                self?.extensionWidgetManager.purgeRemovedExtension(name: name)
             }
             // A schedule runs with nobody watching, so it is asked for rather than assumed.
             extensions.onBackgroundConsent = { [weak self] extensionName, commandTitle, interval
@@ -637,9 +625,6 @@ extension AppCore {
         browserLinkBridge?.stop()
         browserLinkBridge = nil
         extensions.prepareForTermination()
-        extensionWidgetManager.shutdown()
-        isLauncherObservingNowPlaying = false
-        nowPlayingService.stopObserving()
         StatsMonitor.shared.stop()
         StatsMenuBarManager.shared.removeAll()
         installedAI.stop()

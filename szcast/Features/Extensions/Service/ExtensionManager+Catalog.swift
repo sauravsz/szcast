@@ -282,7 +282,6 @@ extension ExtensionManager {
         untrack(name)
         appearances.set(nil, for: name)
         onDidUninstall?(entryIDs)
-        onDidUninstallExtension?(name)
         await refresh()
     }
 

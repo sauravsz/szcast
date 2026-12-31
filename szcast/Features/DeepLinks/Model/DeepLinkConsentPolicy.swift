@@ -65,7 +65,7 @@ enum DeepLinkConsentPolicy {
             .exportSettings, .importSettings, .importFromRaycast, .checkForUpdates, .settings, .about,
             .focusTimer, .eyeBreaks, .cleanClipboardURL, .dictationInsights, .switchTranscriptionModel,
             .transcriptStudio, .transcribeMediaURL, .changelog, .systemStats, .wrapped2026,
-            .createDailyNote, .manageWidgets, .hideWidgets, .showWidgets, .toggleWidgetVisibility:
+            .createDailyNote:
             false
         }
     }

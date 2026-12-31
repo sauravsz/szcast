@@ -19,7 +19,6 @@ final class PaletteState {
     }
     func noteCommandHeld(_ held: Bool) {}
     func noteCommandChord() {}
-    func noteWidgetModifiers(optionCommand: Bool) {}
 }
 
 enum PaletteMode {

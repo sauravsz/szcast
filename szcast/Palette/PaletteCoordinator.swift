@@ -5,7 +5,6 @@ import AppKit
 final class PaletteCoordinator {
     private let palette: PaletteState
     private let settings: AppSettings
-    private let widgetStore: RootWidgetStore?
     private let appIndex: AppIndex
     private let fileSearch: FileSearchSession
     private let menuSearch: MenuSearchSession
@@ -19,7 +18,6 @@ final class PaletteCoordinator {
     init(
         palette: PaletteState,
         settings: AppSettings,
-        widgetStore: RootWidgetStore? = nil,
         appIndex: AppIndex,
         fileSearch: FileSearchSession,
         menuSearch: MenuSearchSession,
@@ -28,7 +26,6 @@ final class PaletteCoordinator {
     ) {
         self.palette = palette
         self.settings = settings
-        self.widgetStore = widgetStore
         self.appIndex = appIndex
         self.fileSearch = fileSearch
         self.menuSearch = menuSearch
@@ -152,9 +149,7 @@ final class PaletteCoordinator {
             compactMode: settings.compactMode,
             mode: palette.mode,
             forceExpanded: palette.forceExpanded,
-            query: palette.query,
-            showCompactWidgets: settings.showWidgetsInCompactMode
-                && !(widgetStore?.visibleSlots().isEmpty ?? true))
+            query: palette.query)
     }
 
     var paletteIsCollapsed: Bool { presentation != .expanded }

@@ -1843,35 +1843,6 @@ run completion-settings-test szcast/Features/Snippets/Model/Snippet.swift \
                            szcast/Features/Completion/Model/CompletionConfigEditor.swift
 run web-search-test        szcast/Features/AI/Model/WebSearchModel.swift \
                            szcast/Features/AI/Service/WebSearchService.swift
-run widgets-test           Szcast/Features/Widgets/Model/RootWidgetModels.swift
-run ext-widget-test        Szcast/Platform/Appearance.swift \
-                           Szcast/Platform/AppDisplayName.swift \
-                           Szcast/Platform/Compression/Zlib.swift \
-                           Szcast/Platform/ProcessExit.swift \
-                           Szcast/Platform/KeychainSecretStore.swift \
-                           Szcast/Features/Extensions/Model/ExtensionBootConfig.swift \
-                           Szcast/Features/Extensions/Model/ExtensionDeepLink.swift \
-                           Szcast/Features/Extensions/Model/ExtensionLaunchError.swift \
-                           Szcast/Features/Extensions/Model/ExtensionLaunchType.swift \
-                           Szcast/Features/Extensions/Model/ExtensionManifest.swift \
-                           Szcast/Features/Extensions/Model/ExtensionPickerItem.swift \
-                           Szcast/Features/Extensions/Model/ExtensionRefreshPolicy.swift \
-                           Szcast/Features/Extensions/Model/ExtensionRefreshState.swift \
-                           Szcast/Features/Extensions/Model/ExtensionSearchAccessory.swift \
-                           Szcast/Features/Extensions/Model/RenderNode.swift \
-                           Szcast/Features/Extensions/Service/ExtensionCatalog.swift \
-                           Szcast/Features/Extensions/Service/ExtensionFetcher.swift \
-                           Szcast/Features/Extensions/Service/ExtensionHostBridge.swift \
-                           Szcast/Features/Extensions/Service/ExtensionNameResolver.swift \
-                           Szcast/Features/Extensions/Service/ExtensionNodeShims.swift \
-                           Szcast/Features/Extensions/Service/ExtensionRuntime.swift \
-                           Szcast/Features/Extensions/Service/ExtensionSignInSession.swift \
-                           Szcast/Features/Extensions/Service/ExtensionStorage.swift \
-                           Szcast/Features/Extensions/Service/ExtensionWebSocketBridge.swift \
-                           Szcast/Features/Widgets/Model/RootWidgetModels.swift \
-                           Szcast/Features/Widgets/Model/ExtensionWidgetModels.swift \
-                           Szcast/Features/Widgets/Service/ExtensionWidgetManager.swift
-run now-playing-test       Szcast/Features/Widgets/Service/NowPlayingService.swift
 run resource-demand-test   $L/SearchRelevance.swift $L/ScriptRomanization.swift \
                            $L/LauncherMatch.swift $L/EntryNaming.swift $L/LauncherOrder.swift \
                            $L/LauncherSuggestions.swift $L/SearchScopes.swift \

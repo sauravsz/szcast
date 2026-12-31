@@ -102,24 +102,4 @@ enum PaletteShortcutRouter {
         default: return nil
         }
     }
-
-    static func canHandleLauncherWidgetShortcut(
-        surface: Surface,
-        query: String,
-        isCompactBar: Bool,
-        isRepeat: Bool,
-        hasMarkedText: Bool,
-        menuOpen: Bool,
-        isControlListOpen: Bool,
-        hasWidgets: Bool
-    ) -> Bool {
-        surface == .launcher
-            && !isCompactBar
-            && hasWidgets
-            && !isRepeat
-            && !hasMarkedText
-            && !menuOpen
-            && !isControlListOpen
-            && query.trimmingCharacters(in: .whitespaces).isEmpty
-    }
 }

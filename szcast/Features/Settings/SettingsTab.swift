@@ -1,6 +1,6 @@
 enum SettingsTab: CaseIterable, Identifiable {
     case general, appearance, applications, systemSettings, systemActions, commands, quicklinks, appleShortcuts,
-        clipboard, snippets, completion, fileSearch, widgets, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
+        clipboard, snippets, completion, fileSearch, windowManagement, displayTweaks, eyeBreaks, cleanKeyboard,
         notes, calendar, emoji,
         dictation, modelLibrary, ai, quickActions, extensions, backup, changelog, about, totp,
         duckDuckGoEmail, autofill, keesz, bitwarden, stats, systemsReader, extendedFeatures
@@ -37,7 +37,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .snippets: "snippets"
         case .completion: "completion"
         case .fileSearch: "file-search"
-        case .widgets: "widgets"
         case .windowManagement: "window-management"
         case .displayTweaks: "display-tweaks"
         case .eyeBreaks: "eye-breaks"
@@ -79,7 +78,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .dictation: return String(localized: "Dictation")
         case .modelLibrary: return String(localized: "Model Library")
         case .fileSearch: return String(localized: "File Search")
-        case .widgets: return String(localized: "Widgets")
         case .notes: return String(localized: "Notes")
         case .snippets: return String(localized: "Snippets")
         case .completion: return String(localized: "Completion")
@@ -120,7 +118,6 @@ enum SettingsTab: CaseIterable, Identifiable {
         case .dictation: return "waveform"
         case .modelLibrary: return "square.stack.3d.down.right"
         case .fileSearch: return "doc.text.magnifyingglass"
-        case .widgets: return "rectangle.3.group"
         case .notes: return "text.page"
         case .snippets: return "curlybraces"
         case .completion: return "text.append"
@@ -179,7 +176,6 @@ enum SettingsSection: CaseIterable, Identifiable {
                 .quicklinks,
                 .snippets,
                 .completion,
-                .widgets,
                 .windowManagement
             ]
         case .extendedFeatures:

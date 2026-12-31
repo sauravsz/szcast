@@ -266,26 +266,5 @@ struct PaletteShortcutTests {
                 isFormActive: false, isPickingLogin: true, hasSelectedText: false, hasTarget: true)
                 == nil,
             "login picker blocks non-autofill vault shortcuts")
-
-        expect(
-            PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
-                surface: .launcher, query: "   ", isCompactBar: false, isRepeat: false,
-                hasMarkedText: false, menuOpen: false, isControlListOpen: false, hasWidgets: true),
-            "widget shortcuts work on empty expanded launcher with widgets")
-        expect(
-            !PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
-                surface: .launcher, query: "", isCompactBar: false, isRepeat: false,
-                hasMarkedText: true, menuOpen: false, isControlListOpen: false, hasWidgets: true),
-            "IME composition blocks widget shortcuts")
-        expect(
-            !PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
-                surface: .launcher, query: "", isCompactBar: false, isRepeat: false,
-                hasMarkedText: false, menuOpen: true, isControlListOpen: false, hasWidgets: true),
-            "open menu blocks widget shortcuts")
-        expect(
-            !PaletteShortcutRouter.canHandleLauncherWidgetShortcut(
-                surface: .launcher, query: "", isCompactBar: false, isRepeat: false,
-                hasMarkedText: false, menuOpen: false, isControlListOpen: true, hasWidgets: true),
-            "open control list blocks widget shortcuts")
     }
 }

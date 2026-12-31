@@ -83,9 +83,6 @@ final class AppCore {
     let uninstall = UninstallSession()
     let notesStore: NotesStore
     let extensions: ExtensionManager
-    let nowPlayingService = NowPlayingService()
-    let rootWidgetStore: RootWidgetStore
-    let extensionWidgetManager: ExtensionWidgetManager
     let chatHistory: ChatHistoryStore
     let aiChats: AIChatSurfacesState
     let aiSettings = AISettingsStore(
@@ -105,8 +102,6 @@ final class AppCore {
     /// Set when a layout editor should open with Settings; the pane consumes it.
     var pendingWindowLayoutEdit: WindowLayoutEditRequest?
     var pendingExtensionStoreInstall: ExtensionDeepLink.StoreInstall?
-    var pendingManageWidgets = false
-    var pendingConfigureWidgetID: String?
 
     @ObservationIgnored private(set) lazy var snippetCoordinator = SnippetCoordinator(
         store: snippetsStore, listener: snippetListener, injector: textInjector,
@@ -345,7 +340,7 @@ final class AppCore {
         core: self)
 
     @ObservationIgnored private(set) lazy var paletteCoordinator = PaletteCoordinator(
-        palette: palette, settings: settings, widgetStore: rootWidgetStore, appIndex: appIndex,
+        palette: palette, settings: settings, appIndex: appIndex,
         fileSearch: fileSearch, menuSearch: menuSearch, windowSwitch: windowSwitch,
         windowController: windowController)
     /// Its own window and lifecycle: neither coordinator shows or closes the other's surface.
@@ -610,7 +605,6 @@ final class AppCore {
     /// Resolved once by AppKit, so it is what this process shows until it relaunches.
     let launchLocalization = Bundle.main.preferredLocalizations.first
     var relaunchRequested = false
-    var isLauncherObservingNowPlaying = false
     @ObservationIgnored var observationStops: [() -> Void] = []
     @ObservationIgnored var memoryPressureMonitor: SystemMemoryPressureMonitor?
 
@@ -631,19 +625,6 @@ final class AppCore {
         }
         self.clipboardManager = clipboardManager
         extensions = ExtensionManager()
-        rootWidgetStore = RootWidgetStore(settings: settings, extensions: extensions)
-        extensionWidgetManager = ExtensionWidgetManager(
-            extensions: extensions,
-            isExtensionsEnabled: { settings.extensionsEnabled },
-            isDarkAppearance: {
-                ThemeAppearancePolicy.isDarkSurface(
-                    preset: settings.appThemePreset,
-                    appEffectiveIsDark: NSApp?.effectiveAppearance.isDark ?? false)
-            },
-            makeBridge: { ExtensionHostBridge() },
-            snapshotDirectory: AppPaths.applicationSupport()
-                .appendingPathComponent("ExtensionWidgetSnapshots", isDirectory: true),
-            supportDirectory: ExtensionCatalog.supportRoot())
         snippetsStore = SnippetsStore(repository: Self.snippetsRepository(for: settings))
         textInjector = TextInjector(
             clipboardManager: clipboardManager,
@@ -657,5 +638,3 @@ final class AppCore {
             saveSelection: { UserDefaults.standard.set($0?.rawValue, forKey: noteSelectionKey) })
     }
 }
-
-extension ExtensionManager: ExtensionWidgetHostProvider {}
