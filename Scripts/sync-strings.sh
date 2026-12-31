@@ -28,7 +28,49 @@ if [ "$per_file_count" -eq 0 ]; then
     exit 1
 fi
 
+MIN_STRINGS_FILES="${SYNC_STRINGS_MIN_FILES:-50}"
+if [ "$per_file_count" -lt "$MIN_STRINGS_FILES" ]; then
+    echo "sync-strings: only $per_file_count per-file .stringsdata files found (minimum $MIN_STRINGS_FILES); aborting to avoid partial extraction wiping Localizable.xcstrings." >&2
+    exit 1
+fi
+
+CATALOG="szcast/Resources/Localizable.xcstrings"
+TMP_CATALOG="$(mktemp -t szcast-localizable.XXXXXX.xcstrings)"
+trap 'rm -f "$TMP_CATALOG"' EXIT
+cp "$CATALOG" "$TMP_CATALOG"
+
+# Count stale keys before sync so we catch Xcode regressions that mark the whole catalog stale.
+STALE_BEFORE="$(node -e '
+const fs = require("fs");
+const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const entries = Object.values(c.strings || {});
+const stale = entries.filter(e => e.extractionState === "stale").length;
+console.log(`${entries.length} ${stale}`);
+' "$CATALOG")"
+TOTAL_BEFORE="${STALE_BEFORE% *}"
+COUNT_STALE_BEFORE="${STALE_BEFORE#* }"
+
 # The catalog's file name is its table, so only `Localizable` strings land in it.
-xcrun xcstringstool sync szcast/Resources/Localizable.xcstrings "${args[@]}"
+xcrun xcstringstool sync "$TMP_CATALOG" "${args[@]}"
+
+STALE_AFTER="$(node -e '
+const fs = require("fs");
+const c = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const entries = Object.values(c.strings || {});
+const stale = entries.filter(e => e.extractionState === "stale").length;
+console.log(`${entries.length} ${stale}`);
+' "$TMP_CATALOG")"
+TOTAL_AFTER="${STALE_AFTER% *}"
+COUNT_STALE_AFTER="${STALE_AFTER#* }"
+STALE_JUMP=$((COUNT_STALE_AFTER - COUNT_STALE_BEFORE))
+MAX_STALE_JUMP="${SYNC_STRINGS_MAX_STALE_JUMP:-250}"
+
+if [ "$TOTAL_AFTER" -eq 0 ] || { [ "${SYNC_STRINGS_ALLOW_LARGE_PRUNE:-0}" != "1" ] && [ "$STALE_JUMP" -gt "$MAX_STALE_JUMP" ]; }; then
+    echo "sync-strings: aborting — extraction looks incomplete (keys $TOTAL_BEFORE -> $TOTAL_AFTER, stale $COUNT_STALE_BEFORE -> $COUNT_STALE_AFTER, jump +$STALE_JUMP > $MAX_STALE_JUMP). Set SYNC_STRINGS_ALLOW_LARGE_PRUNE=1 if intentional." >&2
+    exit 1
+fi
+
+mv "$TMP_CATALOG" "$CATALOG"
+trap - EXIT
 
 node Scripts/check-localizations.js
