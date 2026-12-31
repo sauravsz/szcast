@@ -7,6 +7,12 @@ options:
   developmentLanguage: en
   groupSortPosition: top
 
+packages:
+  SzcastBrowserLinkCore:
+    path: Packages/SzcastBrowserLinkCore
+  SzcastNotesCore:
+    path: Packages/SzcastNotesCore
+
 settings:
   base:
     MARKETING_VERSION: "2.0.5"
@@ -72,6 +78,10 @@ targets:
     dependencies:
       - target: TextDeliveryCore
         embed: false
+      - package: SzcastBrowserLinkCore
+        product: SzcastBrowserLinkCore
+      - package: SzcastNotesCore
+        product: SzcastNotesCore
       - target: DictationHelper
         link: false
         embed: false
@@ -141,8 +151,9 @@ targets:
     platform: macOS
     sources:
       - BrowserLink/Host/BrowserLinkHost.swift
-      - Szcast/Features/BrowserLink/Model/BrowserSite.swift
-      - Szcast/Features/BrowserLink/Model/BrowserLinkProtocol.swift
+    dependencies:
+      - package: SzcastBrowserLinkCore
+        product: SzcastBrowserLinkCore
     settings:
       base:
         EXECUTABLE_NAME: BrowserLinkHost

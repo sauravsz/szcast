@@ -1,8 +1,11 @@
 included:
   - szcast
   - Tests
+  - Packages
 
 excluded:
+  - Packages/SzcastBrowserLinkCore/.build
+  - Packages/SzcastNotesCore/.build
   - szcast/DesignSystem/Scrolling/EdgeDissolve.swift
   - szcast/DesignSystem/Scrolling/ThinScrollbar.swift
   - szcast/Features/Emoji/Model/EmojiData.generated.swift

@@ -36,7 +36,7 @@ jobs:
         run: |
           # Pre-existing exceptions tracked for later cleanup:
           # DefaultHotKeys.swift, SnippetTemplateEngine.swift
-          hits="$(grep -rlnE 'import (AppKit|SwiftUI|Cocoa)' szcast/Features/*/Model/ \
+          hits="$(grep -rlnE 'import (AppKit|SwiftUI|Cocoa)' szcast/Features/*/Model/ Packages/*/Sources/ \
             | grep -vE 'szcast/Features/(HotKeys/Model/DefaultHotKeys|Snippets/Model/SnippetTemplateEngine)\.swift$' || true)"
           if [ -n "$hits" ]; then
             echo "New pure Model file imports AppKit/SwiftUI/Cocoa:" >&2
@@ -74,6 +74,10 @@ jobs:
         run: ./Scripts/lint.sh
       - name: Run quality budgets
         run: ./Scripts/check-quality-budgets.sh
+      - name: Run local Swift Package tests
+        run: |
+          swift test --package-path Packages/SzcastBrowserLinkCore
+          swift test --package-path Packages/SzcastNotesCore
       - name: Run core non-redacted Swift test harnesses
         run: |
           for test in \

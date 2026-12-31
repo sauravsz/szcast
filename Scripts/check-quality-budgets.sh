@@ -107,17 +107,25 @@ def is_redacted(path: str) -> bool:
     return "keesz" in low or "totp" in low
 
 swift_files = []
-for root, dirs, names in os.walk("szcast"):
-    dirs[:] = [d for d in dirs if not is_redacted(d)]
-    for name in names:
-        if not name.endswith(".swift") or name.endswith(".generated.swift"):
-            continue
-        rel = os.path.join(root, name)
-        if is_redacted(rel):
-            continue
-        with open(rel, "r", encoding="utf-8", errors="replace") as fh:
-            lines = sum(1 for _ in fh)
-        swift_files.append((lines, rel))
+scan_roots = ["szcast"]
+if os.path.isdir("Packages"):
+    for pkg in sorted(os.listdir("Packages")):
+        src_dir = os.path.join("Packages", pkg, "Sources")
+        if os.path.isdir(src_dir):
+            scan_roots.append(src_dir)
+
+for scan_root in scan_roots:
+    for root, dirs, names in os.walk(scan_root):
+        dirs[:] = [d for d in dirs if d != ".build" and not is_redacted(d)]
+        for name in names:
+            if not name.endswith(".swift") or name.endswith(".generated.swift"):
+                continue
+            rel = os.path.join(root, name)
+            if is_redacted(rel):
+                continue
+            with open(rel, "r", encoding="utf-8", errors="replace") as fh:
+                lines = sum(1 for _ in fh)
+            swift_files.append((lines, rel))
 
 swift_files.sort(reverse=True)
 over_1500 = [(lc, p) for lc, p in swift_files if lc > 1500]

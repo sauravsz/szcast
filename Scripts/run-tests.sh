@@ -1214,7 +1214,8 @@ run slow snippets-test     $L/SearchRelevance.swift \
                            Szcast/Features/TextInjection/Service/*.swift
 run notes-test             Szcast/Platform/Signposts.swift \
                            $L/SearchRelevance.swift \
-                           Szcast/Features/Notes/Model/*.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/*.swift \
+                           Szcast/Features/Notes/Model/NoteSearch.swift \
                            Szcast/Features/Notes/Service/*.swift
 run notes-editor-test      Szcast/Platform/Signposts.swift \
                            Szcast/Platform/Appearance.swift \
@@ -1228,18 +1229,18 @@ run notes-editor-test      Szcast/Platform/Signposts.swift \
                            Szcast/Features/AI/Model/SyntaxGrammar.swift \
                            Szcast/Features/AI/Model/SyntaxStructuredLexers.swift \
                            Szcast/Features/AI/Model/SyntaxHighlighter.swift \
-                           Szcast/Features/Notes/Model/NoteDocument.swift \
-                           Szcast/Features/Notes/Model/NoteTitle.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdown.swift \
-                           Szcast/Features/Notes/Model/NoteObsidianSyntax.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdownParser.swift \
-                           Szcast/Features/Notes/Model/NoteInlineScanner.swift \
-                           Szcast/Features/Notes/Model/NoteEditPlan.swift \
-                           Szcast/Features/Notes/Model/NoteEditAction.swift \
-                           Szcast/Features/Notes/Model/NoteFormatting.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdownEditing.swift \
-                           Szcast/Features/Notes/Model/NoteRevealPolicy.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdownExport.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteDocument.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteTitle.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdown.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteObsidianSyntax.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdownParser.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteInlineScanner.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteEditPlan.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteEditAction.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteFormatting.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdownEditing.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteRevealPolicy.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdownExport.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownTypography.swift \
                            Szcast/Features/Notes/UI/NoteBlockDecoration.swift \
                            Szcast/Features/Notes/UI/NoteBlockDrawingHelpers.swift \
@@ -1281,18 +1282,18 @@ run -O index notes-editor-performance \
                            Szcast/Features/AI/Model/SyntaxGrammar.swift \
                            Szcast/Features/AI/Model/SyntaxStructuredLexers.swift \
                            Szcast/Features/AI/Model/SyntaxHighlighter.swift \
-                           Szcast/Features/Notes/Model/NoteDocument.swift \
-                           Szcast/Features/Notes/Model/NoteTitle.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdown.swift \
-                           Szcast/Features/Notes/Model/NoteObsidianSyntax.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdownParser.swift \
-                           Szcast/Features/Notes/Model/NoteInlineScanner.swift \
-                           Szcast/Features/Notes/Model/NoteEditPlan.swift \
-                           Szcast/Features/Notes/Model/NoteEditAction.swift \
-                           Szcast/Features/Notes/Model/NoteFormatting.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdownEditing.swift \
-                           Szcast/Features/Notes/Model/NoteRevealPolicy.swift \
-                           Szcast/Features/Notes/Model/NoteMarkdownExport.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteDocument.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteTitle.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdown.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteObsidianSyntax.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdownParser.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteInlineScanner.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteEditPlan.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteEditAction.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteFormatting.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdownEditing.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteRevealPolicy.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/NoteMarkdownExport.swift \
                            Szcast/Features/Notes/UI/NoteMarkdownTypography.swift \
                            Szcast/Features/Notes/UI/NoteBlockDecoration.swift \
                            Szcast/Features/Notes/UI/NoteBlockDrawingHelpers.swift \
@@ -1502,7 +1503,8 @@ run slow lifecycle-stress-test \
                            $FS/Model/*.swift \
                            $FS/Service/FileSearchSession.swift \
                            $FILE_INDEX \
-                           Szcast/Features/Notes/Model/*.swift \
+                           Packages/SzcastNotesCore/Sources/SzcastNotesCore/*.swift \
+                           Szcast/Features/Notes/Model/NoteSearch.swift \
                            Szcast/Features/Notes/Service/*.swift \
                            Szcast/Features/Dictation/Model/DictationVocabularyExtractor.swift \
                            Szcast/Features/Dictation/Model/DictationSourcePolicy.swift \
@@ -1764,8 +1766,8 @@ run slow mcp-stdio-test    Szcast/Platform/ExecutableLocator.swift \
                            Szcast/Features/MCP/Service/*.swift
 run autofill-policy-test   szcast/Features/Autofill/Model/*.swift
 run autofill-clipboard-test szcast/Features/Autofill/Service/AutofillClipboard.swift
-run browser-link-test      szcast/Features/BrowserLink/Model/BrowserLinkProtocol.swift \
-                           szcast/Features/BrowserLink/Model/BrowserSite.swift
+run browser-link-test      Packages/SzcastBrowserLinkCore/Sources/SzcastBrowserLinkCore/BrowserLinkProtocol.swift \
+                           Packages/SzcastBrowserLinkCore/Sources/SzcastBrowserLinkCore/BrowserSite.swift
 run usage-day-test         szcast/Features/UsageCount/Model/*.swift
 run eye-break-test         szcast/Features/EyeBreaks/Model/*.swift
 run focus-timer-test       szcast/Features/FocusTimer/Model/*.swift \
