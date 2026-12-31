@@ -43,56 +43,61 @@ enum ChangelogData {
         ChangelogRelease(
             id: "2.0.5",
             version: "2.0.5",
-            date: "December 23, 2026",
+            date: "December 31, 2026",
             isLatest: true,
             bannerImageName: nil,
             summary:
-                "Import snippets from macOS and Alfred, see suggested shortcuts for commands you use often, "
-                + "and turn your 2026 recap into a wallpaper.",
+                "Branching workflows, scheduled encrypted backups, Browser Link 1.5.2 and native autofill, "
+                + "rules-first dictation cleanup, expanded vocabulary packs, and settings polish.",
             categories: [
                 ChangelogCategory(
                     name: "New Features",
                     icon: "sparkles",
                     items: [
+                        "Added branching multi-step Workflows in Commands (text, command, app, web, shortcut, "
+                            + "delay, and nested If/Otherwise/End If) with Apple Shortcuts Run Workflow support.",
+                        "Scheduled encrypted backups (daily or weekly, 1-30 retained) protect your config "
+                            + "and snippets with HPKE encryption.",
+                        "Added Browser Link 1.5.2 and native macOS Autofill (Command+Shift+L) for Bitwarden "
+                            + "and KeeSZ, plus literal Snippet Auto-Type and Eye Breaks.",
                         "szcast Wrapped 2026 summarizes your year on this Mac and exports "
                             + "2880x1800 Dark or Light wallpapers you can set directly on your desktop.",
                         "Import macOS Text Replacements and Alfred snippets straight into Snippets, "
                             + "skipping duplicates before you confirm.",
                         "Suggested Hotkeys in Settings highlights your most-used unbound apps "
                             + "and commands based on real local usage.",
-                        "Cmd+click a parent task in Notes to toggle all nested subtasks in one undoable step.",
-                        "Added an optional compact-mode Widgets view, 32 new Quicklink/Command icons, "
-                            + "and fractional custom window sizes."
+                        "Cmd+click a parent task in Notes to toggle all nested subtasks in one undoable step."
                     ]
                 ),
                 ChangelogCategory(
-                    name: "Design, Settings & Shortcuts",
-                    icon: "slider.horizontal.3",
-                    items: [
-                        "Added a full Light theme for the fun us preset and refreshed Model Library "
-                            + "into clean grouped voice, text, and API key lists.",
-                        "Trimmed redundant helper text across Settings for faster scanning.",
-                        "Push-to-talk on Fn starts immediately on press while keeping Fn chords "
-                            + "and double-tap-to-lock safe.",
-                        "Pressing Escape in File Search, Snippet Search, or other top-level screens "
-                            + "clears search first and returns cleanly to the blank Command+Space bar.",
-                        "Expanded VoiceOver labels across 19 Dictation and Notetaker text fields."
-                    ]
-                ),
-                ChangelogCategory(
-                    name: "Dictation, Reliability & AI",
+                    name: "Dictation, Cleanup & Vocabulary",
                     icon: "waveform.and.mic",
                     items: [
+                        "Replaced Accuracy/Instant toggles with rules-first Cleanup mode (Fast (Rules Only), "
+                            + "Smart, and Polish Every Time), instant self-repair across sentence boundaries, "
+                            + "and lower peak RAM with faster S1-mini warm passes.",
+                        "Expanded bundled Vocabulary Packs to 10 packs and 1,810 curated terms, including "
+                            + "default-on Everyday English (505 fixes) plus new Work & Productivity and "
+                            + "Science & Academic packs.",
+                        "Added optional read-only Obsidian vault indexing in Word Atlas and renamed "
+                            + "Add to Dictionary with a new default Hyper+X hotkey.",
+                        "Kept mid-sentence pauses unsplit, rescued cancelled dictations into History, "
+                            + "and sped up paste delivery into focused apps.",
                         "Removed SraVaani 1.0, Hinglish Apex, Banglish Apex, and Indic Romanization; "
-                            + "8 GB Macs default to Parakeet Redux while keeping existing selections.",
-                        "Shared AI Response length (Concise, Balanced, Detailed) across Quick AI "
-                            + "and AI Chat, defaulting to Concise.",
-                        "Redesigned the Dictation Dashboard around Total Words Spoken with earlier "
-                            + "Voice Profile milestones and steadier archetype switching.",
-                        "Kept dictated word lists intact across updates, preserved case after dash "
-                            + "list markers, kept case-twin CSV aliases, and guarded warm-ups during model removal.",
-                        "Waited briefly for held Shift/Cmd/Option/Control keys before pasting dictated text "
-                            + "and moved running-app matching off the main thread."
+                            + "8 GB Macs default to Parakeet Redux while keeping existing selections."
+                    ]
+                ),
+                ChangelogCategory(
+                    name: "Design, Settings & Privacy",
+                    icon: "slider.horizontal.3",
+                    items: [
+                        "Added an opt-out toggle for Share daily usage count in Settings > General.",
+                        "Step through Settings sidebar sections with Cmd+1 and Cmd+2, route Configure Command "
+                            + "straight to the matching row, and restore foreground activation when opening Settings.",
+                        "Added a full Light theme for the fun us preset, refreshed Model Library, "
+                            + "trimmed redundant helper text, and expanded VoiceOver labels.",
+                        "Push-to-talk on Fn starts immediately on press, and Escape clears search before "
+                            + "returning cleanly to the blank Command+Space bar."
                     ]
                 )
             ]

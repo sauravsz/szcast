@@ -1,4 +1,8 @@
 {
+  "1Password": [
+    "1 password",
+    "one password"
+  ],
   "adidas": [
     "addides",
     "additors",
@@ -27,6 +31,14 @@
   "Affirm": [
     "offerm"
   ],
+  "AirPods": [
+    "air pods",
+    "air-pods"
+  ],
+  "Airtable": [
+    "air table",
+    "air-table"
+  ],
   "Ameritrade": [
     "amaretraday",
     "amaritrade",
@@ -54,6 +66,9 @@
     "eperol",
     "operol"
   ],
+  "Apple Pay": [
+    "applepay"
+  ],
   "Applebee's": [
     "applewis",
     "opelbees",
@@ -66,8 +81,19 @@
     "irvies",
     "arbys"
   ],
+  "Ardia": [
+    "ardea",
+    "ardyia"
+  ],
+  "Asana": [
+    "asanna"
+  ],
   "ASUS": [
     "asush"
+  ],
+  "Atlassian": [
+    "atlasian",
+    "atlassion"
   ],
   "Babybel": [
     "bobibul"
@@ -79,6 +105,10 @@
     "baelash",
     "bailice",
     "baylash"
+  ],
+  "Bitwarden": [
+    "bit warden",
+    "bit-warden"
   ],
   "Bluesky": [
     "belusco",
@@ -98,6 +128,10 @@
     "braish",
     "brayesh"
   ],
+  "Calendly": [
+    "calandly",
+    "calendarly"
+  ],
   "Campari": [
     "campair",
     "campara",
@@ -116,6 +150,9 @@
     "cumpels",
     "campbells"
   ],
+  "Canva": [
+    "canvaa"
+  ],
   "CareerBuilder": [
     "careerbuildeer",
     "garabildor"
@@ -133,11 +170,19 @@
     "sitroon",
     "citroen"
   ],
+  "Cloudflare": [
+    "cloud flare",
+    "cloud-flare"
+  ],
   "Conagra": [
     "canader",
     "canagra",
     "canagri",
     "canagro"
+  ],
+  "Confluence": [
+    "confluance",
+    "conflunce"
   ],
   "Danaher": [
     "anaha",
@@ -156,6 +201,9 @@
     "dipand",
     "dipond"
   ],
+  "Discord": [
+    "discor"
+  ],
   "Domino's": [
     "dawmines",
     "dominoche"
@@ -163,6 +211,14 @@
   "Downy": [
     "delwi",
     "dolme"
+  ],
+  "Dropbox": [
+    "drop box",
+    "drop-box"
+  ],
+  "DuckDuckGo": [
+    "duck duck go",
+    "duck-duck-go"
   ],
   "easyJet": [
     "easejot",
@@ -186,6 +242,14 @@
     "itrado",
     "itrata"
   ],
+  "Excalidraw": [
+    "excali draw",
+    "excallidraw"
+  ],
+  "FaceTime": [
+    "face time",
+    "face-time"
+  ],
   "Fage": [
     "fargi",
     "fargoo",
@@ -195,11 +259,25 @@
   "Favor": [
     "favar"
   ],
+  "Figma": [
+    "figmma"
+  ],
+  "Firefox": [
+    "fire fox",
+    "fire-fox"
+  ],
+  "Flipkart": [
+    "flip kart",
+    "flip-kart"
+  ],
   "Folgers": [
     "falgers",
     "felges",
     "folgish",
     "volgish"
+  ],
+  "Framer": [
+    "framr"
   ],
   "French's": [
     "fronch",
@@ -228,6 +306,13 @@
     "glossire",
     "glycider"
   ],
+  "Goodreads": [
+    "good reads",
+    "good-reads"
+  ],
+  "Google Drive": [
+    "googledrive"
+  ],
   "GoToMeeting": [
     "getomitting",
     "gettermitting",
@@ -237,9 +322,21 @@
     "gottometting",
     "utomitting"
   ],
+  "Grammarly": [
+    "grammerly",
+    "gramarly"
+  ],
+  "HubSpot": [
+    "hub spot",
+    "hub-spot"
+  ],
   "IMDb": [
     "amdib",
     "armdb"
+  ],
+  "iMessage": [
+    "i message",
+    "i-message"
   ],
   "InDesign": [
     "inderson",
@@ -263,9 +360,19 @@
     "unstacart",
     "unstackart"
   ],
+  "Instagram": [
+    "instagrm",
+    "instgram"
+  ],
+  "Intercom": [
+    "inter com"
+  ],
   "InVision": [
     "anvision",
     "infison"
+  ],
+  "Jira": [
+    "ji ra"
   ],
   "Kahlúa": [
     "caluo",
@@ -276,6 +383,11 @@
     "koolua",
     "kulua",
     "kahlua"
+  ],
+  "KeePass": [
+    "kee pass",
+    "key pass",
+    "kee-pass"
   ],
   "Kellogg": [
     "kellag",
@@ -324,6 +436,13 @@
   "Kraft": [
     "crift"
   ],
+  "L'Oréal": [
+    "lyrial",
+    "lyrol",
+    "lyural",
+    "loreal",
+    "l'oreal"
+  ],
   "Letterboxd": [
     "latbux",
     "lutterboxed"
@@ -338,12 +457,12 @@
   "Lindt": [
     "linth"
   ],
-  "L'Oréal": [
-    "lyrial",
-    "lyrol",
-    "lyural",
-    "loreal",
-    "l'oreal"
+  "LinkedIn": [
+    "linked in",
+    "linked-in"
+  ],
+  "Loom": [
+    "loom video"
   ],
   "Lowe's": [
     "loish",
@@ -353,10 +472,18 @@
   "Lysol": [
     "lyself"
   ],
+  "MacBook": [
+    "mac book",
+    "mac-book"
+  ],
   "Macy's": [
     "masish",
     "massish",
     "macys"
+  ],
+  "Mailchimp": [
+    "mail chimp",
+    "mail-chimp"
   ],
   "Marlboro": [
     "malbori",
@@ -403,6 +530,10 @@
     "muralax",
     "murelax",
     "murilox"
+  ],
+  "Mixpanel": [
+    "mix panel",
+    "mix-panel"
   ],
   "Moderna": [
     "miderna",
@@ -476,9 +607,25 @@
     "niveye",
     "nyvory"
   ],
+  "Notion": [
+    "noshun"
+  ],
   "Nucor": [
     "nokka",
     "nucer"
+  ],
+  "NVIDIA": [
+    "n vidia",
+    "envidia",
+    "n-vidia"
+  ],
+  "Obsidian": [
+    "obsidien",
+    "obsedian"
+  ],
+  "OneNote": [
+    "one note",
+    "one-note"
   ],
   "OpenAI": [
     "apernye",
@@ -486,6 +633,9 @@
     "epini",
     "openo",
     "openr"
+  ],
+  "Overcast": [
+    "over cast"
   ],
   "Pantene": [
     "pantanay",
@@ -510,15 +660,43 @@
     "poichux",
     "poitch"
   ],
+  "PayPal": [
+    "pay pal",
+    "pay-pal"
+  ],
+  "Paytm": [
+    "pay tm",
+    "pay-tm"
+  ],
+  "Photoshop": [
+    "photo shop",
+    "photo-shop"
+  ],
+  "Pinterest": [
+    "pintrest",
+    "pinterst"
+  ],
+  "PostHog": [
+    "post hog",
+    "post-hog"
+  ],
   "Powerade": [
     "pewaraid",
     "pivraid",
     "powerad",
     "powerado"
   ],
+  "Proton Mail": [
+    "protonmail",
+    "proton-mail"
+  ],
   "Purell": [
     "purel",
     "puril"
+  ],
+  "Raycast": [
+    "ray cast",
+    "ray-cast"
   ],
   "Rayovac": [
     "railvik",
@@ -529,9 +707,16 @@
     "rayvoc",
     "reavac"
   ],
+  "Razorpay": [
+    "razor pay",
+    "razor-pay"
+  ],
   "Reckitt": [
     "recat",
     "recith"
+  ],
+  "Reddit": [
+    "redit"
   ],
   "Reese's": [
     "reisos",
@@ -549,6 +734,14 @@
     "rojnarn",
     "rojnarun"
   ],
+  "Replit": [
+    "rep lit",
+    "repleet"
+  ],
+  "Retool": [
+    "re tool",
+    "re-tool"
+  ],
   "Revlon": [
     "revelan",
     "rivlan",
@@ -565,9 +758,17 @@
     "rachu",
     "rochai"
   ],
+  "Salesforce": [
+    "sales force",
+    "sales-force"
+  ],
   "Shipt": [
     "shapt",
     "shept"
+  ],
+  "Shopify": [
+    "shopi fy",
+    "shoppify"
   ],
   "Skechers": [
     "scachers",
@@ -583,6 +784,10 @@
     "smyrniff",
     "smyrnoff"
   ],
+  "Snapchat": [
+    "snap chat",
+    "snap-chat"
+  ],
   "Softsoap": [
     "safsip",
     "saftuk",
@@ -591,8 +796,20 @@
     "softu",
     "suftop"
   ],
+  "SoundCloud": [
+    "sound cloud",
+    "sound-cloud"
+  ],
+  "Spotify": [
+    "spoti fy",
+    "spotiffy"
+  ],
   "Stryker": [
     "stricar"
+  ],
+  "Substack": [
+    "sub stack",
+    "sub-stack"
   ],
   "Swarovski": [
     "rorovsky",
@@ -604,14 +821,42 @@
     "swarz",
     "swirovsky"
   ],
+  "Swiggy": [
+    "swigi",
+    "swiggi"
+  ],
+  "szcast": [
+    "s z cast",
+    "sz cast",
+    "scast",
+    "ess zee cast"
+  ],
+  "Tailscale": [
+    "tail scale",
+    "tail-scale"
+  ],
+  "Telegram": [
+    "tele gram"
+  ],
+  "Things 3": [
+    "things three"
+  ],
   "Tidal": [
     "tetal",
     "todol",
     "tudle"
   ],
+  "TikTok": [
+    "tik tok",
+    "tik-tok"
+  ],
   "Tito's": [
     "tartos",
     "titos"
+  ],
+  "Todoist": [
+    "to do ist",
+    "todo ist"
   ],
   "Tripadvisor": [
     "trepadvisor",
@@ -620,6 +865,10 @@
     "tripervisor",
     "tropadvisor",
     "tropivisor"
+  ],
+  "Twilio": [
+    "twillio",
+    "tweelio"
   ],
   "Twizzlers": [
     "tooslers",
@@ -640,6 +889,10 @@
     "yubikita",
     "yubikiti"
   ],
+  "Vaultwarden": [
+    "vault warden",
+    "vault-warden"
+  ],
   "Velveeta": [
     "velbitu",
     "velvete",
@@ -648,6 +901,9 @@
     "vilbita",
     "vilvita",
     "volvedo"
+  ],
+  "Venmo": [
+    "ven mo"
   ],
   "WeChat": [
     "watchat",
@@ -659,11 +915,40 @@
     "wondis",
     "wendys"
   ],
+  "WhatsApp": [
+    "whats app",
+    "what's app",
+    "watsapp"
+  ],
+  "WireGuard": [
+    "wire guard",
+    "wire-guard"
+  ],
+  "YouTube": [
+    "you tube",
+    "you-tube"
+  ],
+  "Zapier": [
+    "zappier",
+    "zapeer"
+  ],
+  "Zendesk": [
+    "zen desk",
+    "zen-desk"
+  ],
   "Zeplin": [
     "sipplin",
     "suprin",
     "ziplin",
     "zipplin",
     "zuplin"
+  ],
+  "Zerodha": [
+    "zeroda",
+    "zero da"
+  ],
+  "Zomato": [
+    "zomatoo",
+    "zommato"
   ]
 }

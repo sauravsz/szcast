@@ -4,10 +4,10 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>szcast 2.0.5 — Fast Mac Launcher, Private Voice Dictation &amp; Everyday Tools</title>
-<meta name="description" content="Fast macOS launcher with Home Widgets, Focus Filters, Accurate and Instant offline voice dictation, Bitwarden and KeeSZ Touch ID password vaults, two-factor codes, live Markdown notes, and lower idle power use." />
+<meta name="description" content="Fast macOS launcher with Home Widgets, branching Workflows, rules-first offline voice dictation with 10 vocabulary packs, Browser Link 1.5.2 and native autofill, Bitwarden and KeeSZ vaults, scheduled encrypted backups, and live Markdown notes." />
 <meta name="theme-color" content="#141416" />
 <meta property="og:title" content="szcast 2.0.5 — Fast Mac Launcher, Home Widgets &amp; Offline Voice" />
-<meta property="og:description" content="Home Widgets, Bitwarden &amp; KeeSZ Touch ID vaults, Accurate &amp; Instant voice dictation, automatic meeting notes, live Markdown notes, and lower idle power use on macOS." />
+<meta property="og:description" content="Branching Workflows, Browser Link 1.5.2 and native autofill, rules-first offline voice dictation with 10 vocabulary packs, scheduled encrypted backups, and live Markdown notes on macOS." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://szcast.vercel.app/" />
 <meta property="og:site_name" content="szcast" />
@@ -17,7 +17,7 @@
 <meta property="og:image:height" content="630" />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content="szcast 2.0.5 — Fast Mac Launcher" />
-<meta name="twitter:description" content="Home Widgets, Bitwarden &amp; KeeSZ vaults, Accurate &amp; Instant offline dictation, meeting notes, live Markdown notes, and lower idle power use." />
+<meta name="twitter:description" content="Branching Workflows, Browser Link 1.5.2 autofill, rules-first offline voice dictation with 10 vocabulary packs, scheduled encrypted backups, and live Markdown notes." />
 <meta name="twitter:image" content="https://szcast.vercel.app/assets/og-card.jpg" />
 <link rel="icon" type="image/png" href="favicon.png" />
 <link rel="shortcut icon" href="favicon.ico" />
@@ -2053,7 +2053,7 @@
   }
   .reveal.is-in { opacity: 1; transform: translateY(0) scale(1); }
 
-  /* ── v2.0.3 Highlights Showcase & Controls ───────────────── */
+  /* ── Release Highlights Showcase & Controls ───────────────── */
   #features, .feature-directory { scroll-margin-top: 96px; }
   .wn-banner img { width: 100%; height: auto; }
   .wn-grid {
@@ -2251,8 +2251,8 @@
     </div>
     <div class="nav-ticker" aria-hidden="true">
       <div class="nav-track mono">
-        <span>Home Widgets · Bitwarden &amp; Vaultwarden · Accurate &amp; Instant voice · Focus Filters · Crypto &amp; Currency · Lower idle power use · Live Preview Notes · Offline 2FA ·&nbsp;</span>
-        <span>Home Widgets · Bitwarden &amp; Vaultwarden · Accurate &amp; Instant voice · Focus Filters · Crypto &amp; Currency · Lower idle power use · Live Preview Notes · Offline 2FA ·&nbsp;</span>
+        <span>Home Widgets · Branching Workflows · Rules-first voice cleanup · 10 Vocabulary Packs · Browser Link 1.5.2 · Encrypted Backups · Live Preview Notes · Offline 2FA ·&nbsp;</span>
+        <span>Home Widgets · Branching Workflows · Rules-first voice cleanup · 10 Vocabulary Packs · Browser Link 1.5.2 · Encrypted Backups · Live Preview Notes · Offline 2FA ·&nbsp;</span>
       </div>
     </div>
   </div>
@@ -2296,7 +2296,7 @@
       </svg>
     </div>
 
-    <p class="hero-sub hero-top-anim hero-delay-2">Pin Home Widgets, dictate offline in Accurate or Instant mode, unlock Bitwarden and KeeSZ vaults with Touch ID, write in live Markdown notes, and catch up on calls without bots.</p>
+    <p class="hero-sub hero-top-anim hero-delay-2">Run branching Workflows, dictate offline with rules-first cleanup and 10 vocabulary packs, autofill logins with Browser Link 1.5.2 or ⌘⇧L, schedule encrypted backups, and write in live Markdown notes.</p>
     <div class="hero-ctas hero-top-anim hero-delay-3">
       <a class="cta" href="https://github.com/sauravsz/szcast/releases/tag/v2.0.5">
         <span>Download DMG</span>
@@ -2334,8 +2334,7 @@
             <button class="q-pill" data-q="clipboard">Clipboard Queue</button>
           </div>
           <div class="query-pills is-hidden" id="shot-pills" style="display:none">
-            <button class="q-pill is-active" data-shot="release-203">2.0.3 Highlights</button>
-            <button class="q-pill" data-shot="hero">Launcher</button>
+            <button class="q-pill is-active" data-shot="hero">Launcher</button>
             <button class="q-pill" data-shot="dictation">Voice Profile</button>
             <button class="q-pill" data-shot="word-atlas">Word Atlas</button>
             <button class="q-pill" data-shot="notes">Live Notes</button>
@@ -2367,8 +2366,7 @@
 
         <div class="stage-shots" id="stage-shots">
           <div class="shot-view">
-            <img class="is-active" data-shot-img="release-203" src="assets/release-2.0.3.webp" width="1600" height="900" alt="szcast 2.0.3 Release Highlights" />
-            <img data-shot-img="hero" src="assets/hero.webp" width="1650" height="1046" alt="szcast launcher" />
+            <img class="is-active" data-shot-img="hero" src="assets/hero.webp" width="1650" height="1046" alt="szcast launcher" />
             <img data-shot-img="dictation" src="assets/dictation.webp" width="1920" height="1590" alt="Dictation Insights and Voice Profile card" />
             <img data-shot-img="word-atlas" src="assets/word-atlas.webp" width="1920" height="1720" alt="Word Atlas Mac vocabulary repository" />
             <img data-shot-img="notes" src="assets/notes.webp" width="1360" height="996" alt="Obsidian-style Live Preview Notes" />
@@ -2387,7 +2385,7 @@
     <div class="marquee-track">
       <div class="marquee-group">
         <div class="m-tile" data-c="accent"><span class="m-chip">Home Widgets</span><span class="m-cap">Now Playing · Notes · Weather · Flights</span></div>
-        <div class="m-tile" data-c="sky"><span class="m-chip">Accurate / Instant</span><span class="m-cap">Private offline voice dictation modes</span></div>
+        <div class="m-tile" data-c="sky"><span class="m-chip">Fast / Smart / Polish</span><span class="m-cap">Rules-first offline dictation cleanup</span></div>
         <div class="m-tile" data-c="mint"><span class="m-chip">Bitwarden + KeeSZ</span><span class="m-cap">Unlock with Touch ID</span></div>
         <div class="m-tile" data-c="sun"><span class="m-chip">Crypto &amp; Currency</span><span class="m-cap">150+ currencies &amp; BTC in calculator</span></div>
         <div class="m-tile" data-c="lilac"><span class="m-chip">Focus Filters</span><span class="m-cap">Switch setups by macOS Focus</span></div>
@@ -2397,7 +2395,7 @@
       </div>
       <div class="marquee-group" aria-hidden="true">
         <div class="m-tile" data-c="accent"><span class="m-chip">Home Widgets</span><span class="m-cap">Now Playing · Notes · Weather · Flights</span></div>
-        <div class="m-tile" data-c="sky"><span class="m-chip">Accurate / Instant</span><span class="m-cap">Private offline voice dictation modes</span></div>
+        <div class="m-tile" data-c="sky"><span class="m-chip">Fast / Smart / Polish</span><span class="m-cap">Rules-first offline dictation cleanup</span></div>
         <div class="m-tile" data-c="mint"><span class="m-chip">Bitwarden + KeeSZ</span><span class="m-cap">Unlock with Touch ID</span></div>
         <div class="m-tile" data-c="sun"><span class="m-chip">Crypto &amp; Currency</span><span class="m-cap">150+ currencies &amp; BTC in calculator</span></div>
         <div class="m-tile" data-c="lilac"><span class="m-chip">Focus Filters</span><span class="m-cap">Switch setups by macOS Focus</span></div>
@@ -2488,7 +2486,7 @@
 
                 <p class="tax-group" data-group><span>08:30</span><span>Morning</span></p>
                 <ul class="tax-rows">
-                  <li class="tax-row" data-row data-n="4" data-time="08:30"><span>Dictate Slack update (Accurate mode)</span><span class="tax-dots"></span><span>4m</span></li>
+                  <li class="tax-row" data-row data-n="4" data-time="08:30"><span>Dictate Slack update (Smart cleanup)</span><span class="tax-dots"></span><span>4m</span></li>
                   <li class="tax-row" data-row data-n="3" data-time="09:40"><span>Check Home Widgets &amp; 100 USD to BTC</span><span class="tax-dots"></span><span>3m</span></li>
                 </ul>
 
@@ -2550,13 +2548,13 @@
               <div class="lab-top">
                 <div class="lab-title">
                   <h3>Offline Voice Dictation &amp; Voice Profile</h3>
-                  <p>Switch between Accurate and Instant modes, keep multilingual phrases and numbers intact, and build a private Voice Profile.</p>
+                  <p>Switch between Fast, Smart, and Polish cleanup, keep mid-sentence pauses intact, and fix 1,810 terms across 10 vocabulary packs.</p>
                 </div>
                 <div class="dict-top-controls">
-                  <div class="seg-bar" id="dict-mode-bar" role="group" aria-label="Dictation speed mode">
+                  <div class="seg-bar" id="dict-mode-bar" role="group" aria-label="Dictation cleanup mode">
                     <div class="seg-slider" aria-hidden="true"></div>
-                    <button class="seg-btn is-active" data-dmode="accurate" aria-pressed="true">Accurate</button>
-                    <button class="seg-btn" data-dmode="instant" aria-pressed="false">Instant</button>
+                    <button class="seg-btn is-active" data-dmode="accurate" aria-pressed="true">Smart</button>
+                    <button class="seg-btn" data-dmode="instant" aria-pressed="false">Fast</button>
                   </div>
                   <div class="seg-bar" id="dict-bar">
                     <div class="seg-slider" aria-hidden="true"></div>
@@ -2574,7 +2572,7 @@
                 <div class="dict-capsule-row">
                   <div class="liquid-pill" id="liquid-pill">
                     <div class="wave-bars" id="wave-bars"><i></i><i></i><i></i><i></i><i></i></div>
-                    <span class="pill-caption" id="pill-caption">Accurate · Local spelling check</span>
+                    <span class="pill-caption" id="pill-caption">Smart · Rules-first cleanup</span>
                   </div>
                   <button type="button" class="vp-chip" id="vp-cycle">
                     <span class="vp-dot">VP</span>
@@ -2583,9 +2581,9 @@
                 </div>
                 <div class="heatmap-strip">
                   <div class="kpi-inline">
-                    <span><b>7</b> built-in voices</span>
-                    <span><b>Accurate / Instant</b> modes</span>
-                    <span><b>S1-mini 1.0</b> + Word Atlas</span>
+                    <span><b>4</b> speech models</span>
+                    <span><b>Fast / Smart / Polish</b></span>
+                    <span><b>10</b> vocabulary packs</span>
                   </div>
                   <div class="heat-cells" aria-label="14-day dictation activity heatmap">
                     <span data-l="1"></span><span data-l="2"></span><span data-l="1"></span><span data-l="3"></span>
@@ -2914,7 +2912,7 @@
               </div>
               <div class="card-stack" id="card-stack" role="button" tabindex="0" aria-label="Cycle capability card">
                 <div class="stack-item" data-pos="0">
-                  <div class="stack-tag">Home Widgets · New in 2.0.3</div>
+                  <div class="stack-tag">Home Widgets</div>
                   <h4>Widgets &amp; Focus Filters</h4>
                   <ul class="stack-pts">
                     <li>Pin Now Playing, Notes, Weather &amp; Flights</li>
@@ -3028,11 +3026,11 @@
         <article class="stack-story" style="--k:0;--tone:var(--accent);--dir:-1">
           <div>
             <div class="story-num mono">Step 01</div>
-            <h3>Speak in Accurate or Instant mode</h3>
-            <p>Hold Fn anywhere to dictate across 65+ languages. Choose Accurate mode for local spelling checks or Instant mode for a faster paste — keeping multilingual phrases, numbers, and negation words intact.</p>
+            <h3>Speak with rules-first cleanup</h3>
+            <p>Hold Fn anywhere to dictate offline. Fast repairs typos and self-corrections immediately, Smart invokes S1-mini only when needed, and Polish cleans every take — keeping pauses and numbers intact.</p>
           </div>
           <div class="story-visual">
-            <div class="story-mini-row"><b>Voice Engine</b><span class="story-badge">Accurate · Instant</span></div>
+            <div class="story-mini-row"><b>Cleanup Mode</b><span class="story-badge">Fast · Smart · Polish</span></div>
             <div class="story-mini-row"><b>Word Atlas Hint</b><span style="color:var(--muted)">SwiftUI · PostgreSQL · S1-mini</span></div>
             <div class="story-mini-row"><b>Voice Profile</b><span style="color:var(--sec-mint);font-weight:700">154 WPM · Speed Demon</span></div>
           </div>
@@ -3189,26 +3187,24 @@
         <h2 class="k-reveal">
           <span class="k-line"><span style="--d:0ms">What’s new in 2.0.5</span></span>
         </h2>
-        <p>Import snippets from macOS and Alfred, see suggested shortcuts for commands you use often, and turn your 2026 recap into a wallpaper.</p>
+        <p>Branching workflows, scheduled encrypted backups, Browser Link 1.5.2 and native autofill, rules-first dictation cleanup, and 10 expanded vocabulary packs.</p>
       </div>
 
       <div class="wn-grid reveal">
         <article>
           <div class="release-stage" aria-hidden="true">
             <div class="widget-pair">
-              <svg width="36" height="36" viewBox="0 0 36 36" fill="none">
-                <circle cx="21" cy="14" r="9" fill="#ffcb69"/>
-                <path d="M8 29a6 6 0 1 1 0-12 9 9 0 0 1 17 2 5 5 0 0 1 0 10Z" fill="#e6f1ff"/>
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="4" width="9" height="9" rx="2.5"/>
+                <rect x="19" y="4" width="9" height="9" rx="2.5"/>
+                <rect x="11.5" y="19" width="9" height="9" rx="2.5"/>
+                <path d="M8.5 13v3a3 3 0 0 0 3 3h9a3 3 0 0 0 3-3v-3"/>
               </svg>
-              <strong>22°</strong>
-              <span class="mini-song"><small>Now playing</small>Blue Hour</span>
-              <svg class="eq-bars" width="18" height="20" viewBox="0 0 18 20" stroke="currentColor" stroke-width="3" stroke-linecap="round">
-                <path d="M3 7v6"/><path d="M9 4v12"/><path d="M15 6v8"/>
-              </svg>
+              <span class="mini-song"><small>Automation &amp; Backups</small>Workflows + HPKE</span>
             </div>
           </div>
-          <h3>Your favorite widgets</h3>
-          <p>Pin music, notes or weather. Switch widgets with your Mac’s Focus mode.</p>
+          <h3>Workflows &amp; encrypted backups</h3>
+          <p>Chain branching steps and Apple Shortcuts, auto-type literal snippets, and schedule daily or weekly HPKE backups.</p>
         </article>
         <article>
           <div class="release-stage" aria-hidden="true">
@@ -3216,26 +3212,24 @@
               <svg width="150" height="32" viewBox="0 0 150 32" stroke="currentColor" stroke-width="3.5" stroke-linecap="round">
                 <path d="M3 13.5v5M9 11.5v9M15 8.5v15M21 12.5v7M27 6.5v19M33 3.5v25M39 9.5v13M45 13v6M51 11v10M57 5.5v21M63 1.5v29M69 7.5v17M75 10.5v11M81 5v22M87 11.5v9M93 13v6M99 10v12M105 6v20M111 12v8M117 9v14M123 12.5v7M129 14v4M135 12v8M141 13.5v5M147 14.5v3"/>
               </svg>
-              <span><b>Accurate</b><i>Instant</i></span>
+              <span><b>Smart</b><i>Fast · Polish</i></span>
             </div>
           </div>
-          <h3>Two ways to dictate</h3>
-          <p>Choose Accurate to check spelling on your Mac, or Instant to paste sooner.</p>
+          <h3>Rules-first dictation &amp; 10 packs</h3>
+          <p>Repair self-corrections instantly, choose Fast, Smart, or Polish cleanup, and fix 1,810 terms across 10 vocabulary packs.</p>
         </article>
         <article>
           <div class="release-stage" aria-hidden="true">
             <div class="idle-preview">
-              <svg width="54" height="28" viewBox="0 0 54 28" fill="none">
-                <rect x="1" y="1" width="48" height="26" rx="7" stroke="currentColor" stroke-opacity=".55" stroke-width="2"/>
-                <path d="M52 10q4 4 0 8Z" fill="currentColor" opacity=".55"/>
-                <rect x="4" y="4" width="38" height="20" rx="4" fill="#74dd9b"/>
-                <path d="M21 9v10m5-10v10" stroke="#17412a" stroke-width="3"/>
+              <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#74dd9b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2 3.8 5.5V11c0 5 3.7 8.7 8.2 11 4.5-2.3 8.2-6 8.2-11V5.5Z"/>
+                <path d="m8.5 12 2.4 2.4 4.8-5"/>
               </svg>
-              <span>Widgets paused<small>Hidden from view</small></span>
+              <span>Browser Link 1.5.2<small>Inline &amp; ⌘⇧L autofill</small></span>
             </div>
           </div>
-          <h3>Less battery use</h3>
-          <p>Widgets, music and system stats stop checking for updates when hidden.</p>
+          <h3>Autofill &amp; privacy controls</h3>
+          <p>Fill logins via Browser Link or native ⌘⇧L autofill, and opt out of the daily usage count in Settings &gt; General.</p>
         </article>
       </div>
 
@@ -3281,10 +3275,10 @@
             </ui-accordion-header>
             <ui-accordion-panel hidden>
               <dl>
-                <div><dt>Voice typing</dt><dd>Dictate in 65+ languages. Choose Accurate for spelling checks or Instant for faster pasting.</dd></div>
-                <div><dt>Offline dictation</dt><dd>Choose from seven speech models, with support for English, Hindi, Hinglish, Bengali and more.</dd></div>
-                <div><dt>Mixed languages</dt><dd>Switch languages, pause or correct yourself. Dictation keeps repeated numbers and numbered lists intact.</dd></div>
-                <div><dt>Word Atlas</dt><dd>Help szcast recognize names and terms from your edits, screen, chosen folders and Markdown notes.</dd></div>
+                <div><dt>Voice typing</dt><dd>Dictate offline with Fast (Rules Only), Smart, or Polish Every Time cleanup. Pauses stay unsplit and cancelled takes land in History.</dd></div>
+                <div><dt>Offline dictation</dt><dd>Choose from four offline speech models (Parakeet Ultra, Redux, CTC 110M, and Qwen3-ASR 0.6B), plus S1-mini 1.0 for optional cleanup.</dd></div>
+                <div><dt>Vocabulary packs</dt><dd>10 curated packs (1,810 terms) including default-on Everyday English, Tech, AI &amp; ML, Work &amp; Productivity, MBA &amp; Finance, Science &amp; Academic, Medical, Legal, Brands, and Names.</dd></div>
+                <div><dt>Word Atlas</dt><dd>Add terms with Hyper+X, auto-learn edits, or index chosen folders and a read-only Obsidian vault.</dd></div>
                 <div><dt>Meeting notes</dt><dd>Record both sides of a call, see who said what, catch up live and save action items.</dd></div>
                 <div><dt>Transcription</dt><dd>Turn audio, video, podcasts or links into text. You can also connect Groq or Deepgram.</dd></div>
                 <div><dt>Voice insights</dt><dd>See when you dictate most and share a summary of your speaking habits.</dd></div>
@@ -3307,7 +3301,8 @@
               <dl>
                 <div><dt>Notes</dt><dd>Preview Markdown as you write, with tables, callouts, highlights, math and links between notes. Drafts save automatically.</dd></div>
                 <div><dt>Clipboard history</dt><dd>Press ⌘⇧V to search what you copied, pin favorites or paste several items in order.</dd></div>
-                <div><dt>Text snippets</dt><dd>Save replies and other text you reuse. Group templates into folders.</dd></div>
+                <div><dt>Text snippets</dt><dd>Save replies in folders, import from macOS or Alfred, or trigger literal Auto-Type.</dd></div>
+                <div><dt>Workflows &amp; Shortcuts</dt><dd>Build branching multi-step workflows (If/Otherwise/End If) and run them from the launcher, hotkeys, or Apple Shortcuts.</dd></div>
                 <div><dt>Read later</dt><dd>Save browser tabs, links and YouTube transcripts to your reading list.</dd></div>
               </dl>
             </ui-accordion-panel>
@@ -3351,7 +3346,9 @@
                 <div><dt>Bitwarden</dt><dd>Connect Bitwarden or your Vaultwarden server to edit logins, view identity details and copy sign-in codes.</dd></div>
                 <div><dt>KeeSZ</dt><dd>Open KeePass files, organize logins in folders, generate passwords and unlock with Touch ID.</dd></div>
                 <div><dt>Authenticator</dt><dd>Get two-factor codes offline with Hyper+T. Scan QR codes, import backups and see when a code expires.</dd></div>
+                <div><dt>Autofill &amp; Browser Link</dt><dd>Fill logins inline with Browser Link 1.5.2 (Chromium, Firefox, Zen) or natively with ⌘⇧L across supported browsers.</dd></div>
                 <div><dt>Private email</dt><dd>Create disposable @duck.com addresses to keep your personal email private.</dd></div>
+                <div><dt>Usage count control</dt><dd>Daily active count can be turned off anytime in Settings &gt; General.</dd></div>
               </dl>
             </ui-accordion-panel>
           </ui-accordion-item>
@@ -3375,7 +3372,7 @@
                 <div><dt>Screen capture</dt><dd>Press ⌥⇧2 to copy text or scan a QR code on screen.</dd></div>
                 <div><dt>Clean Keyboard</dt><dd>Temporarily lock the keys while you clean your keyboard.</dd></div>
                 <div><dt>Extensions</dt><dd>Run extensions from the Raycast Store inside szcast.</dd></div>
-                <div><dt>Appearance</dt><dd>Choose from six adaptive themes, change fonts or back up your settings.</dd></div>
+                <div><dt>Appearance &amp; backups</dt><dd>Six adaptive themes, Cmd+1 / Cmd+2 Settings navigation, Eye Breaks, and scheduled daily or weekly HPKE encrypted backups.</dd></div>
               </dl>
             </ui-accordion-panel>
           </ui-accordion-item>
@@ -3740,7 +3737,7 @@ cd szcast
   <div class="wrap foot-cols">
     <div>
       <p class="foot-k mono">szcast 2.0.5</p>
-      <p class="foot-blurb">Fast native launcher with Home Widgets, Accurate and Instant offline voice dictation, automatic meeting notes, live Markdown notes, and Bitwarden &amp; KeeSZ vaults built for macOS.</p>
+      <p class="foot-blurb">Fast native launcher with Home Widgets, branching Workflows, rules-first offline voice dictation, Browser Link 1.5.2 autofill, live Markdown notes, and Bitwarden &amp; KeeSZ vaults built for macOS.</p>
     </div>
     <nav class="foot-col" aria-label="Page sections">
       <p class="foot-k mono">Explore</p>
@@ -4643,12 +4640,12 @@ cd szcast
     var instant = document.querySelector('#dict-mode-bar .is-active').dataset.dmode === 'instant';
     var step = document.querySelector('#dict-bar .is-active').dataset.dict;
     var state = dictStates[step];
-    var mode = instant ? 'Instant' : 'Accurate';
+    var mode = instant ? 'Fast' : 'Smart';
     liquidPill.classList.add('morphing');
     setTimeout(function () { liquidPill.classList.remove('morphing'); }, 260);
     waveBars.classList.toggle('is-paused', state.paused);
     if (step === 'listening') {
-      pillCap.textContent = instant ? 'Instant · Paste right away' : 'Accurate · Local spelling check';
+      pillCap.textContent = instant ? 'Fast · Rules-only cleanup' : 'Smart · Rules-first cleanup';
     } else {
       pillCap.textContent = mode + (step === 'done' ? ' · Pasted' : ' · Correcting the time');
     }

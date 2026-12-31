@@ -156,7 +156,7 @@ final class DictationDictionaryStore {
     @ObservationIgnored private var cachedPackRules: CompiledRuleSet?
     @ObservationIgnored private var cachedSnippetRules: CompiledRuleSet?
     @ObservationIgnored private var cachedPhoneticTargets: [PhoneticTarget]?
-    @ObservationIgnored private var cachedKnownCanonicalTerms: Set<String>?
+    @ObservationIgnored private var cachedKnownCanonicalTerms: (all: Set<String>, multiWordBlock: Set<String>)?
     @ObservationIgnored private var cachedProtectedNormalizedKeys: Set<String>?
     @ObservationIgnored private var cachedBlocks: [String: Set<String>]?
     @ObservationIgnored private var cachedContextualRecovery: (
@@ -934,7 +934,9 @@ final class DictationDictionaryStore {
                         rules.append(ReplacementRule(phrase: clean, canonical: canon))
                     }
                 }
-                rules.append(ReplacementRule(phrase: canon, canonical: canon))
+                if pack == .brands || canon != canon.lowercased() {
+                    rules.append(ReplacementRule(phrase: canon, canonical: canon))
+                }
             }
         }
         let compiled = Self.compileRules(rules, normalizeApostrophes: true, allowPossessiveStem: true)
@@ -1105,17 +1107,24 @@ final class DictationDictionaryStore {
         return targets
     }
 
-    private func knownCanonicalTerms() -> Set<String> {
+    private func knownCanonicalTerms() -> (all: Set<String>, multiWordBlock: Set<String>) {
         if let cachedKnownCanonicalTerms { return cachedKnownCanonicalTerms }
-        var known = Set(words.map { $0.canonical.lowercased() })
+        var all = Set(words.map { $0.canonical.lowercased() })
+        var multiWordBlock = all
         for pack in enabledPacks {
             guard let dict = packTerms[pack] else { continue }
             for canonical in dict.keys {
-                known.insert(canonical.lowercased())
+                let lower = canonical.lowercased()
+                all.insert(lower)
+                // Ordinary Everyday English words should not block multi-word custom phrases like "Point of Sale".
+                if pack != .common {
+                    multiWordBlock.insert(lower)
+                }
             }
         }
-        cachedKnownCanonicalTerms = known
-        return known
+        let result = (all: all, multiWordBlock: multiWordBlock)
+        cachedKnownCanonicalTerms = result
+        return result
     }
 
     private func protectedNormalizedKeys() -> Set<String> {
@@ -1163,16 +1172,16 @@ final class DictationDictionaryStore {
 
                 let normalizedLower = lowerSurface.replacingOccurrences(of: "’", with: "'")
                 if span == 1 && (
-                    isProtectedEnglishWord(lowerSurface, knownKeys: known)
-                        || known.contains(lowerSurface)
-                        || Self.possessiveStemKey(normalizedLower).map(known.contains) == true
+                    isProtectedEnglishWord(lowerSurface, knownKeys: known.all)
+                        || known.all.contains(lowerSurface)
+                        || Self.possessiveStemKey(normalizedLower).map(known.all.contains) == true
                 ) {
                     continue
                 }
                 if span > 1 {
                     let lowerTokens = slice.map { $0.surface.lowercased() }
                     let allCommon = lowerTokens.allSatisfy { Self.commonWords.contains($0) }
-                    if allCommon || slice.contains(where: { known.contains($0.surface.lowercased()) }) {
+                    if allCommon || slice.contains(where: { known.multiWordBlock.contains($0.surface.lowercased()) }) {
                         continue
                     }
                     // Preserve legitimate ordinary phrases like "the house" while allowing phrases such as "Point of Sale".

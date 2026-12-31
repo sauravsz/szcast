@@ -1,4 +1,9 @@
 {
+  "Abhishek": [
+    "abhisheck",
+    "abishek",
+    "abhishekh"
+  ],
   "Acosta": [
     "acosto",
     "acusti",
@@ -10,6 +15,10 @@
     "edline",
     "odline"
   ],
+  "Aditya": [
+    "adithya",
+    "aditaya"
+  ],
   "Aguirre": [
     "aguary",
     "agwara",
@@ -18,6 +27,24 @@
     "aquari",
     "uguara",
     "ugwar"
+  ],
+  "Aishwarya": [
+    "aishwaria",
+    "aishwrya"
+  ],
+  "Akshay": [
+    "akshai",
+    "akshy"
+  ],
+  "Alvarez": [
+    "alvaraz"
+  ],
+  "Anirudh": [
+    "anirud",
+    "aniruddh"
+  ],
+  "Arjun": [
+    "arjoon"
   ],
   "Barnett": [
     "barnath",
@@ -55,6 +82,14 @@
     "carilo",
     "corillo"
   ],
+  "Chaitanya": [
+    "chaitnya",
+    "chaythanya"
+  ],
+  "Chatterjee": [
+    "chaterjee",
+    "chatterji"
+  ],
   "Clarke": [
     "clarka",
     "clarker",
@@ -72,6 +107,12 @@
   ],
   "Debra": [
     "dubra"
+  ],
+  "Deshmukh": [
+    "deshmuk"
+  ],
+  "Devansh": [
+    "devans"
   ],
   "Dominguez": [
     "aemings",
@@ -148,6 +189,13 @@
     "jurza",
     "scarzu"
   ],
+  "Gaurav": [
+    "gaurabh",
+    "gorav"
+  ],
+  "Gonzalez": [
+    "gonzales"
+  ],
   "Gray": [
     "grifa"
   ],
@@ -158,6 +206,12 @@
     "hansun",
     "hintson",
     "hunson"
+  ],
+  "Harshit": [
+    "harshith"
+  ],
+  "Hernandez": [
+    "hernandes"
   ],
   "Hines": [
     "heinesch",
@@ -187,6 +241,9 @@
     "usarc",
     "uzuck"
   ],
+  "Ishan": [
+    "ishaan"
+  ],
   "Juarez": [
     "jewersh",
     "jewesh",
@@ -194,6 +251,10 @@
   ],
   "Kane": [
     "kanyu"
+  ],
+  "Karthik": [
+    "karthick",
+    "kartik"
   ],
   "Katherine": [
     "cafarina",
@@ -219,6 +280,12 @@
     "khlife",
     "khloo"
   ],
+  "Kulkarni": [
+    "kulkarnii"
+  ],
+  "Kunal": [
+    "kunaal"
+  ],
   "Leach": [
     "luach",
     "lyach"
@@ -236,6 +303,19 @@
   "Lindsey": [
     "lindsyfe",
     "linsoy"
+  ],
+  "Malhotra": [
+    "malothra"
+  ],
+  "Manish": [
+    "maneish",
+    "maneesh"
+  ],
+  "Martinez": [
+    "martines"
+  ],
+  "Mayank": [
+    "maynk"
   ],
   "McGuire": [
     "maguaru",
@@ -277,6 +357,9 @@
     "noidu",
     "noilu"
   ],
+  "Naman": [
+    "namaan"
+  ],
   "Nevaeh": [
     "novare",
     "novay"
@@ -286,6 +369,13 @@
   ],
   "Nichols": [
     "nishosh"
+  ],
+  "Nikhil": [
+    "nikil",
+    "nickhil"
+  ],
+  "Patel": [
+    "patell"
   ],
   "Peters": [
     "petish"
@@ -297,6 +387,22 @@
     "phalettes",
     "philipsh"
   ],
+  "Piyush": [
+    "peyush",
+    "piyoush"
+  ],
+  "Pranav": [
+    "pranabh",
+    "prnav"
+  ],
+  "Prashant": [
+    "prashanth",
+    "prashnt"
+  ],
+  "Priyanka": [
+    "priyanca",
+    "preeyanka"
+  ],
   "Qureshi": [
     "goreshi",
     "koreshi",
@@ -306,11 +412,22 @@
     "quaresho",
     "quareshu"
   ],
+  "Raghav": [
+    "raghabh",
+    "ragav"
+  ],
   "Rahman": [
     "rihman"
   ],
+  "Rahul": [
+    "raahul"
+  ],
   "Reid": [
     "roude"
+  ],
+  "Rishabh": [
+    "rishab",
+    "rshabh"
   ],
   "Rivas": [
     "reavas",
@@ -323,6 +440,12 @@
     "reggers",
     "rogish"
   ],
+  "Rodriguez": [
+    "rodriges"
+  ],
+  "Rohit": [
+    "rohith"
+  ],
   "Ruben": [
     "reben"
   ],
@@ -331,11 +454,22 @@
     "rikar",
     "rikear"
   ],
+  "Sachin": [
+    "sachn"
+  ],
   "Saini": [
     "sahini",
     "seinu",
     "sieni",
     "suini"
+  ],
+  "Sanket": [
+    "sanketh"
+  ],
+  "Saurav": [
+    "sorav",
+    "saurabhv",
+    "saorav"
   ],
   "Scarlett": [
     "scarlop",
@@ -352,6 +486,23 @@
   "Shaikh": [
     "schoyk",
     "schroik"
+  ],
+  "Shravan": [
+    "shrawan",
+    "sravan"
+  ],
+  "Shruti": [
+    "shruthi"
+  ],
+  "Shubham": [
+    "subham",
+    "shubahm",
+    "shubam"
+  ],
+  "Siddharth": [
+    "sidharth",
+    "siddarth",
+    "siddhartha"
   ],
   "Silva": [
     "silvu"
@@ -380,6 +531,17 @@
     "seweros",
     "suaris"
   ],
+  "Subramanian": [
+    "subramanyan",
+    "subramanium"
+  ],
+  "Takahashi": [
+    "takashi"
+  ],
+  "Tanmay": [
+    "tanmai",
+    "tanmoy"
+  ],
   "Theresa": [
     "thessie",
     "thesso",
@@ -388,6 +550,19 @@
   "Torres": [
     "torresh",
     "torush"
+  ],
+  "Tushar": [
+    "tushaar"
+  ],
+  "Utkarsh": [
+    "utkrsh"
+  ],
+  "Vaibhav": [
+    "vaibhabh",
+    "vebhav"
+  ],
+  "Varun": [
+    "varoon"
   ],
   "Vazquez": [
     "falskwis",
@@ -408,6 +583,12 @@
     "velasis",
     "velasquiz",
     "vellusquish"
+  ],
+  "Vivek": [
+    "viveek"
+  ],
+  "Watanabe": [
+    "watanabi"
   ],
   "Waylon": [
     "wailn"

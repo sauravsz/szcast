@@ -30,6 +30,8 @@ env:
 
 jobs:
   build:
+    # Use macos-26 (Xcode 26.6) while xcode-27 hits actions/runner-images#15616
+    # (jobs unacquired for 15m). macOS 27.3 SDK APIs are guarded by #if compiler(>=6.4.4).
     runs-on: macos-26
     environment: release
     # Consumed by the `universal` job, so the channel identity is derived in exactly one place.
@@ -47,17 +49,17 @@ jobs:
       - name: Check migrations
         run: ./Scripts/check-migrations.sh
 
-      - name: Select Xcode 27
+      - name: Select latest released Xcode
         run: |
-          # Real folders only: an image's Xcode_27.N.app symlink can point at a release candidate.
-          XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_27(\.[0-9]+)*\.app' | sort -V | tail -n1)"
-          if [ -z "$XCODE_PATH" ]; then
-            echo "::error::No released Xcode 27.x found on this runner. Installed Xcodes:"
-            ls /Applications | grep -i xcode || true
-            exit 1
+          XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_(27|26)(\.[0-9]+)*\.app' | sort -V | tail -n1)"
+          if [ -n "$XCODE_PATH" ]; then
+            echo "Using $XCODE_PATH"
+            echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+            "$XCODE_PATH/Contents/Developer/usr/bin/xcodebuild" -version
+          else
+            echo "Using default Xcode: $(xcode-select -p)"
+            xcodebuild -version
           fi
-          echo "Using $XCODE_PATH"
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Compute release metadata
         id: meta
@@ -236,6 +238,8 @@ jobs:
   universal:
     needs: build
     if: github.event.inputs.channel == 'stable'
+    # Use macos-26 (Xcode 26.6) while xcode-27 hits actions/runner-images#15616
+    # (jobs unacquired for 15m). macOS 27.3 SDK APIs are guarded by #if compiler(>=6.4.4).
     runs-on: macos-26
     environment: release
     env:
@@ -246,17 +250,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Select Xcode 27
+      - name: Select latest released Xcode
         run: |
-          # Real folders only: an image's Xcode_27.N.app symlink can point at a release candidate.
-          XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_27(\.[0-9]+)*\.app' | sort -V | tail -n1)"
-          if [ -z "$XCODE_PATH" ]; then
-            echo "::error::No released Xcode 27.x found on this runner. Installed Xcodes:"
-            ls /Applications | grep -i xcode || true
-            exit 1
+          XCODE_PATH="$(find -E /Applications -maxdepth 1 -type d -regex '.*/Xcode_(27|26)(\.[0-9]+)*\.app' | sort -V | tail -n1)"
+          if [ -n "$XCODE_PATH" ]; then
+            echo "Using $XCODE_PATH"
+            echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
+            "$XCODE_PATH/Contents/Developer/usr/bin/xcodebuild" -version
+          else
+            echo "Using default Xcode: $(xcode-select -p)"
+            xcodebuild -version
           fi
-          echo "Using $XCODE_PATH"
-          echo "DEVELOPER_DIR=$XCODE_PATH/Contents/Developer" >> "$GITHUB_ENV"
 
       - name: Import signing certificate
         env:

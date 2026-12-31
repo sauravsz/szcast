@@ -9,6 +9,21 @@
     "ingiolarts",
     "inkyolarge"
   ],
+  "API": [
+    "a p i"
+  ],
+  "AppKit": [
+    "app kit",
+    "app-kit"
+  ],
+  "AppleScript": [
+    "apple script",
+    "apple-script"
+  ],
+  "Astro": [
+    "astro js",
+    "astrojs"
+  ],
   "async": [
     "esync",
     "isinc",
@@ -21,6 +36,13 @@
     "autoskalong",
     "etroskilling"
   ],
+  "AWS": [
+    "a w s"
+  ],
+  "Azure": [
+    "ajure",
+    "azur"
+  ],
   "backpressure": [
     "backbrushery",
     "backbushery",
@@ -30,10 +52,21 @@
     "backpapagine",
     "backpropagatine"
   ],
+  "Bash": [
+    "bsh"
+  ],
   "Bazel": [
     "bazool",
     "beazel",
     "buesil"
+  ],
+  "BigQuery": [
+    "big query",
+    "big-query"
+  ],
+  "Bitbucket": [
+    "bit bucket",
+    "bit-bucket"
   ],
   "Blazor": [
     "blizzr",
@@ -43,8 +76,32 @@
     "bleagreen",
     "bluegroon"
   ],
+  "Bluetooth": [
+    "blue tooth"
+  ],
+  "Brotli": [
+    "brotlee",
+    "brotly"
+  ],
+  "Bun.js": [
+    "bun js",
+    "bunjs"
+  ],
+  "C#": [
+    "c sharp"
+  ],
+  "C++": [
+    "c plus plus",
+    "cpp"
+  ],
   "cache": [
     "catca"
+  ],
+  "Caddy": [
+    "caddy server"
+  ],
+  "CDN": [
+    "c d n"
   ],
   "cherrypick": [
     "cherapak",
@@ -56,8 +113,28 @@
     "chorpit",
     "churapik"
   ],
+  "CI/CD": [
+    "c i c d",
+    "ci cd"
+  ],
   "CLI": [
     "clarf"
+  ],
+  "ClickHouse": [
+    "click house",
+    "click-house"
+  ],
+  "CloudKit": [
+    "cloud kit",
+    "cloud-kit"
+  ],
+  "CMake": [
+    "c make",
+    "c-make"
+  ],
+  "CocoaPods": [
+    "cocoa pods",
+    "cocoa-pods"
   ],
   "codec": [
     "cadoak",
@@ -66,6 +143,10 @@
     "kodok",
     "sedec"
   ],
+  "CodeQL": [
+    "code ql",
+    "code q l"
+  ],
   "computervision": [
     "simputervision"
   ],
@@ -73,19 +154,67 @@
     "consal",
     "sinsil"
   ],
+  "CoreData": [
+    "core data",
+    "core-data"
+  ],
   "Couchbase": [
     "corchbase"
   ],
   "csharp": [
     "seashaw"
   ],
+  "CSRF": [
+    "c s r f"
+  ],
+  "CSS": [
+    "c s s"
+  ],
+  "CSV": [
+    "c s v"
+  ],
+  "cURL": [
+    "see url"
+  ],
   "Cypress": [
     "cypras",
     "cypresh"
   ],
+  "Databricks": [
+    "data bricks",
+    "data-bricks"
+  ],
+  "Datadog": [
+    "data dog",
+    "data-dog"
+  ],
+  "DDoS": [
+    "d dos",
+    "d d o s",
+    "dedos"
+  ],
   "deadletter": [
     "detteldeer",
     "dettelder"
+  ],
+  "DevOps": [
+    "dev ops",
+    "dev-ops"
+  ],
+  "DevSecOps": [
+    "dev sec ops",
+    "dev-sec-ops"
+  ],
+  "Django": [
+    "jengo",
+    "d jango"
+  ],
+  "DNS": [
+    "d n s"
+  ],
+  "Docker": [
+    "dockr",
+    "dokcer"
   ],
   "Dockerfile": [
     "decaphile",
@@ -103,8 +232,46 @@
     "datnet",
     "dotnath"
   ],
+  "DuckDB": [
+    "duck db",
+    "duck d b",
+    "duck-db"
+  ],
+  "DynamoDB": [
+    "dynamo db",
+    "dynamo d b"
+  ],
+  "EC2": [
+    "e c 2",
+    "e c two"
+  ],
   "ECDSA": [
     "actsa"
+  ],
+  "Elasticsearch": [
+    "elastic search",
+    "elastic-search"
+  ],
+  "Electron": [
+    "electorn"
+  ],
+  "Elixir": [
+    "elixer"
+  ],
+  "ESLint": [
+    "e s lint",
+    "es lint",
+    "es-lint"
+  ],
+  "FastAPI": [
+    "fast api",
+    "fast a p i",
+    "fast-api"
+  ],
+  "FFmpeg": [
+    "f f mpeg",
+    "f f m p e g",
+    "eff mpeg"
   ],
   "finetuning": [
     "fanatuning",
@@ -113,6 +280,20 @@
     "finetunung",
     "fintenang",
     "fituning"
+  ],
+  "Firebase": [
+    "fire base",
+    "fire-base"
+  ],
+  "Firestore": [
+    "fire store",
+    "fire-store"
+  ],
+  "Flutter": [
+    "fluttr"
+  ],
+  "GCP": [
+    "g c p"
   ],
   "GenAI": [
     "genow"
@@ -125,9 +306,77 @@
     "jeriff",
     "jerrith"
   ],
+  "Git": [
+    "gitt"
+  ],
+  "GitHub": [
+    "git hub",
+    "git-hub"
+  ],
+  "GitLab": [
+    "git lab",
+    "git-lab"
+  ],
+  "Golang": [
+    "go lang",
+    "go-lang"
+  ],
+  "Gradle": [
+    "gradel",
+    "gradl"
+  ],
+  "Grafana": [
+    "graffana",
+    "grafanna"
+  ],
+  "GraphQL": [
+    "graph ql",
+    "graph q l",
+    "graph-ql",
+    "graf ql"
+  ],
+  "gRPC": [
+    "g r p c"
+  ],
+  "Gunicorn": [
+    "g unicorn",
+    "goo unicorn"
+  ],
+  "HAProxy": [
+    "h a proxy",
+    "ha proxy"
+  ],
+  "Haskell": [
+    "haskel",
+    "haskl"
+  ],
+  "Homebrew": [
+    "home brew",
+    "home-brew"
+  ],
+  "HomeKit": [
+    "home kit",
+    "home-kit"
+  ],
   "HSTS": [
     "hsdesh",
     "hsdsh"
+  ],
+  "HTML": [
+    "h t m l"
+  ],
+  "HTTP": [
+    "h t t p"
+  ],
+  "HTTPS": [
+    "h t t p s"
+  ],
+  "iCloud": [
+    "i cloud",
+    "i-cloud"
+  ],
+  "IDE": [
+    "i d e"
   ],
   "ImageMagick": [
     "amagemagic",
@@ -137,6 +386,50 @@
     "anvision",
     "infison"
   ],
+  "iOS": [
+    "i o s"
+  ],
+  "iPadOS": [
+    "i pad os",
+    "ipad os",
+    "ipad o s"
+  ],
+  "IPv4": [
+    "i p v 4",
+    "ip v4"
+  ],
+  "IPv6": [
+    "i p v 6",
+    "ip v6"
+  ],
+  "Istio": [
+    "isteo",
+    "istiyo"
+  ],
+  "JavaScript": [
+    "java script",
+    "java-script"
+  ],
+  "Jenkins": [
+    "jenkns",
+    "jenkens"
+  ],
+  "JSON": [
+    "j s o n",
+    "jay son"
+  ],
+  "JSONL": [
+    "j s o n l",
+    "json l",
+    "json-l"
+  ],
+  "JWT": [
+    "j w t"
+  ],
+  "Kafka": [
+    "kafkha",
+    "kaffka"
+  ],
   "Kerberos": [
     "corberos",
     "kaberos",
@@ -144,8 +437,30 @@
     "kberus",
     "kerberas"
   ],
+  "Kotlin": [
+    "kotlyn",
+    "kottlin"
+  ],
+  "kubectl": [
+    "kube ctl",
+    "kube control",
+    "kube c t l"
+  ],
+  "Kubernetes": [
+    "cubernetees",
+    "kuber netes",
+    "kubernetis",
+    "kubernets"
+  ],
   "lakehouse": [
     "likaosu"
+  ],
+  "Laravel": [
+    "laravell"
+  ],
+  "launchd": [
+    "launch d",
+    "launch-d"
   ],
   "lexer": [
     "lexir",
@@ -155,6 +470,13 @@
     "lenkidlist",
     "lunkedlist"
   ],
+  "Linux": [
+    "linx",
+    "linuks"
+  ],
+  "LLVM": [
+    "l l v m"
+  ],
   "localStorage": [
     "licklestorage",
     "locustoragi"
@@ -162,8 +484,38 @@
   "LSTM": [
     "lsdmh"
   ],
+  "macOS": [
+    "mac os",
+    "mac o s",
+    "mac-os"
+  ],
+  "MariaDB": [
+    "maria db",
+    "maria d b"
+  ],
+  "Markdown": [
+    "mark down",
+    "mark-down"
+  ],
+  "Memcached": [
+    "mem cached",
+    "mem-cached"
+  ],
   "metaprogramming": [
     "metaprogrammong"
+  ],
+  "MongoDB": [
+    "mongo db",
+    "mongo d b",
+    "mongo-db"
+  ],
+  "mTLS": [
+    "m t l s"
+  ],
+  "MySQL": [
+    "my sql",
+    "my s q l",
+    "my-sql"
   ],
   "nanoid": [
     "nanoad",
@@ -177,12 +529,29 @@
     "nonoid",
     "nunlate"
   ],
+  "Neovim": [
+    "neo vim",
+    "neo-vim"
+  ],
+  "Netlify": [
+    "netli fy",
+    "netlifi",
+    "netlifly"
+  ],
+  "Next.js": [
+    "next js",
+    "nextjs"
+  ],
   "nginx": [
     "mbunks",
     "nganks",
     "ngunks",
     "njenx",
     "unjinx"
+  ],
+  "Node.js": [
+    "node js",
+    "nodejs"
   ],
   "nonblocking": [
     "nonbuking",
@@ -195,6 +564,14 @@
     "nuncar",
     "nunts"
   ],
+  "NoSQL": [
+    "no sql",
+    "no s q l",
+    "no-sql"
+  ],
+  "npm": [
+    "n p m"
+  ],
   "NuGet": [
     "nagit",
     "negit",
@@ -202,6 +579,22 @@
     "newgap",
     "newgat",
     "nujet"
+  ],
+  "Nuxt.js": [
+    "nuxt js",
+    "nuxtjs"
+  ],
+  "OAuth": [
+    "o auth",
+    "oh auth",
+    "o-auth"
+  ],
+  "Objective-C": [
+    "objective c",
+    "obj c"
+  ],
+  "OIDC": [
+    "o i d c"
   ],
   "OpenAI": [
     "apernye",
@@ -217,6 +610,10 @@
     "opinc",
     "opunk"
   ],
+  "OpenTelemetry": [
+    "open telemetry",
+    "open-telemetry"
+  ],
   "OpenVPN": [
     "appendman",
     "ipinpen",
@@ -228,6 +625,9 @@
     "ophonfm",
     "oppenfmann"
   ],
+  "ORM": [
+    "o r m"
+  ],
   "OTel": [
     "othil",
     "ottil"
@@ -236,24 +636,97 @@
     "pacmin",
     "pecman"
   ],
+  "Passkey": [
+    "pass key",
+    "pass-key"
+  ],
   "pentest": [
     "pantice",
     "pantist",
     "pentist",
     "pentust"
   ],
+  "PHP": [
+    "p h p"
+  ],
   "PHPUnit": [
     "pghbunith"
+  ],
+  "Playwright": [
+    "play wright",
+    "play-wright"
+  ],
+  "pnpm": [
+    "p n p m"
+  ],
+  "POSIX": [
+    "p o s i x"
   ],
   "Postgres": [
     "pestvers",
     "piscus",
     "postgrish"
   ],
+  "PostgreSQL": [
+    "postgre sql",
+    "postgres sql",
+    "post gres ql",
+    "postgressql"
+  ],
+  "Postman": [
+    "post man",
+    "post-man"
+  ],
+  "PowerShell": [
+    "power shell",
+    "power-shell"
+  ],
+  "Prettier": [
+    "pretti er"
+  ],
+  "Prisma": [
+    "prizma"
+  ],
+  "Prometheus": [
+    "prometheous",
+    "promethius"
+  ],
+  "Protobuf": [
+    "proto buf",
+    "proto-buf",
+    "proto buff"
+  ],
+  "Pulumi": [
+    "paloomi",
+    "puloomi"
+  ],
+  "Puppeteer": [
+    "pupeteer",
+    "puppetter"
+  ],
+  "PyPI": [
+    "p y p i",
+    "pie p i"
+  ],
+  "pytest": [
+    "py test",
+    "pie test",
+    "py-test"
+  ],
+  "Python": [
+    "pyhton",
+    "pithon"
+  ],
   "RabbitMQ": [
     "rabbitk",
     "rabek",
     "rabok"
+  ],
+  "RBAC": [
+    "r b a c"
+  ],
+  "React": [
+    "reakt"
   ],
   "ReactJS": [
     "roxchs",
@@ -272,6 +745,10 @@
     "rodhat",
     "rudhat"
   ],
+  "Redis": [
+    "reddiss",
+    "redis db"
+  ],
   "referer": [
     "rafera",
     "referra",
@@ -286,7 +763,9 @@
     "rigox",
     "rogerx",
     "rogiks",
-    "rugex"
+    "rugex",
+    "reg ex",
+    "reg-ex"
   ],
   "regexp": [
     "regext",
@@ -295,6 +774,13 @@
     "rugexp",
     "rygex",
     "rygixp"
+  ],
+  "Remix.js": [
+    "remix js",
+    "remixjs"
+  ],
+  "REST API": [
+    "rest a p i"
   ],
   "Rider": [
     "ridier"
@@ -307,12 +793,44 @@
     "aspuk",
     "rspoc"
   ],
+  "SAML": [
+    "s a m l"
+  ],
   "SciPy": [
     "scapey",
     "scuppy"
   ],
+  "SCSS": [
+    "s c s s"
+  ],
+  "SDK": [
+    "s d k"
+  ],
+  "semver": [
+    "sem ver",
+    "sem-ver"
+  ],
+  "Sentry": [
+    "sentri"
+  ],
   "SFTP": [
     "sfdph"
+  ],
+  "SHA-256": [
+    "sha 256",
+    "sha two fifty six"
+  ],
+  "SIMD": [
+    "s i m d"
+  ],
+  "Snowflake": [
+    "snow flake",
+    "snow-flake"
+  ],
+  "SOC 2": [
+    "soc two",
+    "sock 2",
+    "sock two"
   ],
   "spaCy": [
     "spasi",
@@ -328,12 +846,72 @@
     "spinnacker",
     "spinnager"
   ],
+  "SQL": [
+    "s q l",
+    "es cue el"
+  ],
+  "SQLite": [
+    "sql lite",
+    "s q l lite",
+    "sq lite",
+    "sql-lite"
+  ],
+  "SRE": [
+    "s r e"
+  ],
+  "SSH": [
+    "s s h"
+  ],
+  "SSL": [
+    "s s l"
+  ],
+  "SSO": [
+    "s s o"
+  ],
   "stresstest": [
     "strawst",
     "stristies",
     "stristist",
     "strostist",
     "strustist"
+  ],
+  "Supabase": [
+    "supa base",
+    "soopabase",
+    "supa-base"
+  ],
+  "Svelte": [
+    "svellte",
+    "svelt"
+  ],
+  "SvelteKit": [
+    "svelte kit",
+    "svelt kit"
+  ],
+  "SVG": [
+    "s v g"
+  ],
+  "SwiftData": [
+    "swift data",
+    "swift-data"
+  ],
+  "SwiftLint": [
+    "swift lint",
+    "swift-lint"
+  ],
+  "SwiftUI": [
+    "swift ui",
+    "swift u i",
+    "swift-ui"
+  ],
+  "systemd": [
+    "system d",
+    "system-d"
+  ],
+  "Tailwind CSS": [
+    "tail wind",
+    "tailwind c s s",
+    "tail wind css"
   ],
   "Tauri": [
     "tiyuri"
@@ -349,14 +927,58 @@
     "tiktin",
     "tocton"
   ],
+  "Terraform": [
+    "terra form",
+    "terra-form"
+  ],
   "timezone": [
     "tanzono",
     "temizone",
     "tumazone"
   ],
+  "TLS": [
+    "t l s"
+  ],
+  "tmux": [
+    "t mux",
+    "t-mux"
+  ],
+  "TOML": [
+    "t o m l"
+  ],
+  "TOTP": [
+    "t o t p"
+  ],
   "trie": [
     "triwo",
     "tryou"
+  ],
+  "tvOS": [
+    "tv os",
+    "t v o s"
+  ],
+  "TypeScript": [
+    "type script",
+    "type-script"
+  ],
+  "Ubuntu": [
+    "ubunto",
+    "ubuntoo",
+    "ubantu"
+  ],
+  "UIKit": [
+    "ui kit",
+    "u i kit",
+    "ui-kit"
+  ],
+  "UTF-8": [
+    "u t f 8",
+    "utf 8",
+    "utf eight"
+  ],
+  "Uvicorn": [
+    "u v unicorn",
+    "yuvi corn"
   ],
   "Veracode": [
     "ferricode",
@@ -365,8 +987,35 @@
     "vertode",
     "vurecode"
   ],
+  "Vercel": [
+    "versel",
+    "ver cell",
+    "vercell"
+  ],
+  "visionOS": [
+    "vision os",
+    "vision o s"
+  ],
+  "Vite": [
+    "veet js",
+    "vite js"
+  ],
+  "Vitest": [
+    "vi test",
+    "vee test"
+  ],
   "VLAN": [
     "velun"
+  ],
+  "VPC": [
+    "v p c"
+  ],
+  "VPN": [
+    "v p n"
+  ],
+  "VS Code": [
+    "v s code",
+    "vs-code"
   ],
   "VueJS": [
     "viewges",
@@ -377,6 +1026,20 @@
     "warmapp",
     "wormup"
   ],
+  "Wasm": [
+    "web asm"
+  ],
+  "watchOS": [
+    "watch os",
+    "watch o s"
+  ],
+  "WebAuthn": [
+    "web auth n"
+  ],
+  "WebGPU": [
+    "web gpu",
+    "web g p u"
+  ],
   "WebM": [
     "wabam",
     "wabum",
@@ -384,6 +1047,22 @@
     "webum",
     "wobben",
     "wubam"
+  ],
+  "Webpack": [
+    "web pack",
+    "web-pack"
+  ],
+  "WebRTC": [
+    "web rtc",
+    "web r t c"
+  ],
+  "WebSocket": [
+    "web socket",
+    "web-socket"
+  ],
+  "WebSockets": [
+    "web sockets",
+    "web-sockets"
   ],
   "winget": [
     "wengit",
@@ -393,10 +1072,40 @@
     "wingut",
     "winkit"
   ],
+  "Wireshark": [
+    "wire shark",
+    "wire-shark"
+  ],
+  "Xcode": [
+    "x code",
+    "x-code"
+  ],
+  "xcodebuild": [
+    "x code build",
+    "xcode build"
+  ],
+  "XML": [
+    "x m l"
+  ],
+  "XSS": [
+    "x s s"
+  ],
+  "YAML": [
+    "y a m l",
+    "yamml"
+  ],
   "Zeplin": [
     "sipplin",
     "suprin",
     "zipplin",
     "zuplin"
+  ],
+  "Zsh": [
+    "z shell",
+    "z s h"
+  ],
+  "Zustand": [
+    "zu stand",
+    "zoo stand"
   ]
 }

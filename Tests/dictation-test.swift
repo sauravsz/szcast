@@ -126,15 +126,23 @@ struct DictationTest {
 
         // Vocabulary Packs
         check(VocabularyPackType.common.displayName, "Everyday English")
-        guard VocabularyPackType.common.fixesCount == 154 else {
-            fatalError("Everyday English vocabulary pack should have 154 fixes")
+        guard VocabularyPackType.common.fixesCount == 505 else {
+            fatalError("Everyday English vocabulary pack should have 505 fixes")
         }
         check(VocabularyPackType.tech.displayName, "Tech")
-        guard VocabularyPackType.tech.fixesCount == 76 else {
-            fatalError("Tech vocabulary pack should have 76 fixes")
+        guard VocabularyPackType.tech.fixesCount == 259 else {
+            fatalError("Tech vocabulary pack should have 259 fixes")
         }
-        guard VocabularyPackType.medical.fixesCount == 87 else {
-            fatalError("Medical vocabulary pack should have 87 fixes")
+        guard VocabularyPackType.medical.fixesCount == 147 else {
+            fatalError("Medical vocabulary pack should have 147 fixes")
+        }
+        check(VocabularyPackType.business.displayName, "Work & Productivity")
+        guard VocabularyPackType.business.fixesCount == 111 else {
+            fatalError("Work & Productivity vocabulary pack should have 111 fixes")
+        }
+        check(VocabularyPackType.academic.displayName, "Science & Academic")
+        guard VocabularyPackType.academic.fixesCount == 109 else {
+            fatalError("Science & Academic vocabulary pack should have 109 fixes")
         }
 
         let tempWordsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-words.json")
@@ -145,9 +153,11 @@ struct DictationTest {
         }
 
         let store = DictationDictionaryStore(fileURL: tempWordsURL, snippetsFileURL: tempSnippetsURL)
-        check(String(store.loadedTermsCount(for: .common)), "154")
-        check(String(store.loadedTermsCount(for: .tech)), "76")
-        check(String(store.loadedTermsCount(for: .medical)), "87")
+        check(String(store.loadedTermsCount(for: .common)), "505")
+        check(String(store.loadedTermsCount(for: .tech)), "259")
+        check(String(store.loadedTermsCount(for: .medical)), "147")
+        check(String(store.loadedTermsCount(for: .business)), "111")
+        check(String(store.loadedTermsCount(for: .academic)), "109")
         check(
             store.applyDictionaryAndPacks("Meet on Twesday, I dont recieve alot of definatly good shedule updates."),
             "Meet on Tuesday, I don't receive a lot of definitely good schedule updates."
@@ -179,9 +189,9 @@ struct DictationTest {
             !reopenedStore.enabledPacks.contains(.common),
             "Disabling Everyday English persists and is not re-enabled"
         )
-        check(String(store.loadedTermsCount(for: .legal)), "32")
-        check(String(store.loadedTermsCount(for: .brands)), "106")
-        check(String(store.loadedTermsCount(for: .names)), "90")
+        check(String(store.loadedTermsCount(for: .legal)), "114")
+        check(String(store.loadedTermsCount(for: .brands)), "180")
+        check(String(store.loadedTermsCount(for: .names)), "141")
 
         // Enable all packs for comprehensive testing
         store.enabledPacks = Set(VocabularyPackType.allCases)
@@ -452,13 +462,23 @@ struct DictationTest {
         let hints = dictStore.promptVocabularyHint(for: "Ask Subham about PostgreSQL", maxTerms: 10)
         assertTrue(hints.contains("Shubham") && hints.contains("PostgreSQL"), "Vocabulary prompt hint prioritizes matching terms")
 
-        // New AI/ML + Finance packs, CSV import, plain-text export & window context vocabulary extraction
+        // New AI/ML + Finance + Business + Academic packs, CSV import, plain-text export & window context vocabulary extraction
         store.enabledPacks = Set(VocabularyPackType.allCases)
-        check(String(store.loadedTermsCount(for: .aiMl)), "16")
-        check(String(store.loadedTermsCount(for: .finance)), "16")
+        check(String(store.loadedTermsCount(for: .aiMl)), "122")
+        check(String(store.loadedTermsCount(for: .finance)), "122")
         check(
             store.applyDictionaryAndPacks("Train with pie torch and check ebita plus wacc"),
             "Train with PyTorch and check EBITDA plus WACC")
+        check(
+            store.applyDictionaryAndPacks("Review cubernetees and postgre sql with o k r and ark ive"),
+            "Review Kubernetes and PostgreSQL with OKR and arXiv")
+        check(
+            store.applyDictionaryAndPacks("Check the buget and revenu for a diabetis diagnossis"),
+            "Check the budget and revenue for a diabetes diagnosis")
+        // Verify removed overly-broad phrase/name aliases stay untouched
+        check(
+            store.applyDictionaryAndPacks("Deploy cloud code with a large language model for Quinn"),
+            "Deploy cloud code with a large language model for Quinn")
         let csvCount = dictStore.importFromText("Supabase, supa base, soopabase\nFastAPI, fast api")
         assertTrue(csvCount == 2, "CSV hotword import parses canonical and aliases")
         check(dictStore.applyDictionaryAndPacks("Deploy fast api on supa base"), "Deploy FastAPI on Supabase")
@@ -2137,7 +2157,7 @@ struct DictationTest {
         )
         check(
             cacheStore.applyContextualPhoneticRecovery(
-                to: "using kuzugrafdb with sdk and mcp",
+                to: cacheStore.applyDictionaryAndPacks("using kuzugrafdb with sdk and mcp"),
                 candidates: atlasRecovery + [("Liquid AI", [])]
             ),
             "using KuzuGraphDB with SDK and MCP"

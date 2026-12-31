@@ -4,7 +4,9 @@ enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
     case common
     case tech
     case aiMl
+    case business
     case finance
+    case academic
     case medical
     case legal
     case brands
@@ -17,7 +19,9 @@ enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
         case .common: return "Everyday English"
         case .tech: return "Tech"
         case .aiMl: return "AI & ML"
+        case .business: return "Work & Productivity"
         case .finance: return "MBA & Finance"
+        case .academic: return "Science & Academic"
         case .medical: return "Medical"
         case .legal: return "Legal"
         case .brands: return "Brands"
@@ -28,39 +32,45 @@ enum VocabularyPackType: String, CaseIterable, Identifiable, Codable, Sendable {
     var blurb: String {
         switch self {
         case .common: return "Common words, weekdays, typos, and safe contractions."
-        case .tech: return "Programming, cloud, and developer tools."
-        case .aiMl: return "AI models, CoreML, PyTorch, vectors, and tooling."
-        case .finance: return "Accounting, valuation, strategy, and financial ratios."
-        case .medical: return "Medications, conditions, and clinical terms."
-        case .legal: return "Litigation, contract, and court terminology."
-        case .brands: return "Company, product, and app names."
+        case .tech: return "Programming, cloud, security, and developer tools."
+        case .aiMl: return "AI models, quantization, CoreML, PyTorch, and tooling."
+        case .business: return "Meetings, project workflows, SaaS, and workplace terms."
+        case .finance: return "Accounting, valuation, ratios, and capital markets."
+        case .academic: return "Math, statistics, physics, biology, and research terms."
+        case .medical: return "Medications, conditions, specialties, and clinical terms."
+        case .legal: return "Litigation, contracts, IP, compliance, and court terms."
+        case .brands: return "Company, product, SaaS, and app names."
         case .names: return "Common first names and surnames."
         }
     }
 
     var fixesCount: Int {
         switch self {
-        case .common: return 154
-        case .tech: return 76
-        case .aiMl: return 16
-        case .finance: return 16
-        case .medical: return 87
-        case .legal: return 32
-        case .brands: return 106
-        case .names: return 90
+        case .common: return 505
+        case .tech: return 259
+        case .aiMl: return 122
+        case .business: return 111
+        case .finance: return 122
+        case .academic: return 109
+        case .medical: return 147
+        case .legal: return 114
+        case .brands: return 180
+        case .names: return 141
         }
     }
 
     var examples: String {
         switch self {
         case .common: return "Tuesday, Wednesday, definitely, schedule..."
-        case .tech: return "AngularJS, Bazel, Blazor, async..."
-        case .aiMl: return "PyTorch, CoreML, Claude, Parakeet..."
+        case .tech: return "Kubernetes, PostgreSQL, SwiftUI, GraphQL..."
+        case .aiMl: return "PyTorch, CoreML, Anthropic, Hugging Face..."
+        case .business: return "OKR, KPI, stakeholder, deliverable..."
         case .finance: return "EBITDA, WACC, CAGR, DCF..."
-        case .medical: return "Celexa, Fosamax, Humira..."
-        case .legal: return "FERPA, NLRB, accord..."
-        case .brands: return "ASUS, Adyen, Aetna..."
-        case .names: return "Acosta, Adeline, Aguirre..."
+        case .academic: return "Bayesian, LaTeX, arXiv, CRISPR..."
+        case .medical: return "ibuprofen, arrhythmia, MRI, diagnosis..."
+        case .legal: return "affidavit, HIPAA, indemnification, subpoena..."
+        case .brands: return "Bitwarden, Figma, Notion, Cloudflare..."
+        case .names: return "Shubham, Siddharth, Acosta, Aguirre..."
         }
     }
 }

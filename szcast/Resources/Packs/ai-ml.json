@@ -1,29 +1,249 @@
 {
+  "A2A": [
+    "a 2 a",
+    "a two a"
+  ],
+  "AGI": [
+    "a g i"
+  ],
+  "Anthropic": [
+    "anthro pic",
+    "anthrpic",
+    "antropic"
+  ],
   "Antigravity": [
     "anti gravity",
     "anti-gravity"
   ],
+  "AutoGen": [
+    "auto gen",
+    "auto-gen"
+  ],
+  "AWQ": [
+    "a w q"
+  ],
+  "BERT": [
+    "b e r t"
+  ],
+  "BF16": [
+    "b f 16",
+    "bf 16",
+    "b float 16"
+  ],
+  "BGE": [
+    "b g e"
+  ],
+  "Chain-of-Thought": [
+    "chain of thought"
+  ],
+  "ChatGPT": [
+    "chat gpt",
+    "chat g p t",
+    "chat-gpt"
+  ],
+  "ChromaDB": [
+    "chroma db",
+    "chroma d b"
+  ],
   "Claude": [
     "clod",
-    "claud",
-    "cloud code"
+    "claud"
+  ],
+  "Codex": [
+    "code x"
+  ],
+  "ComfyUI": [
+    "comfy ui",
+    "comfy u i"
+  ],
+  "Conformer": [
+    "con former"
+  ],
+  "Context Window": [
+    "context windwo"
+  ],
+  "ControlNet": [
+    "control net",
+    "control-net"
   ],
   "CoreML": [
     "core ml",
     "core m l",
     "core mail"
   ],
+  "Cosine Similarity": [
+    "cosine simlarity"
+  ],
+  "CrewAI": [
+    "crew ai",
+    "crew a i"
+  ],
+  "Cross-Encoder": [
+    "cross encoder"
+  ],
+  "CUDA": [
+    "c u d a"
+  ],
+  "Deepgram": [
+    "deep gram",
+    "deep-gram"
+  ],
+  "DeepSeek": [
+    "deep seek",
+    "deep-seek"
+  ],
+  "Diffusion": [
+    "difusion",
+    "diffussion"
+  ],
+  "DPO": [
+    "d p o"
+  ],
+  "ElevenLabs": [
+    "eleven labs",
+    "11 labs",
+    "11labs"
+  ],
+  "Embeddings": [
+    "embedings",
+    "embbedings"
+  ],
+  "evals": [
+    "e vals"
+  ],
+  "FAISS": [
+    "f a i s s"
+  ],
+  "Few-Shot": [
+    "few shot"
+  ],
+  "Fine-Tuning": [
+    "fine tunning",
+    "finetunning"
+  ],
+  "FlashAttention": [
+    "flash attention",
+    "flash-attention"
+  ],
+  "FP16": [
+    "f p 16",
+    "fp 16"
+  ],
+  "FP8": [
+    "f p 8",
+    "fp 8"
+  ],
+  "FTS5": [
+    "f t s 5",
+    "fts 5"
+  ],
+  "Function Calling": [
+    "function caling"
+  ],
+  "Gemini": [
+    "gemeni",
+    "gemmini"
+  ],
   "GGUF": [
     "g g u f",
     "g guf"
+  ],
+  "GPT-4": [
+    "gpt 4",
+    "g p t 4",
+    "gpt four"
+  ],
+  "GPT-4o": [
+    "gpt 4 o",
+    "gpt four o",
+    "g p t 4 o"
+  ],
+  "GPT-5": [
+    "gpt 5",
+    "g p t 5",
+    "gpt five"
+  ],
+  "GPTQ": [
+    "g p t q"
+  ],
+  "Gradio": [
+    "gradi o",
+    "grade io"
+  ],
+  "GraphRAG": [
+    "graph rag",
+    "graph r a g"
+  ],
+  "Groq": [
+    "grok cloud"
+  ],
+  "GRPO": [
+    "g r p o"
+  ],
+  "Guardrails": [
+    "guard rails",
+    "guard-rails"
+  ],
+  "Hallucination": [
+    "halucination",
+    "hallucintion"
+  ],
+  "Hugging Face": [
+    "huging face",
+    "huggin face",
+    "hugging-face"
+  ],
+  "Inference": [
+    "inferance",
+    "inferrence"
+  ],
+  "INT4": [
+    "i n t 4",
+    "int 4"
+  ],
+  "INT8": [
+    "i n t 8",
+    "int 8"
+  ],
+  "JSON Mode": [
+    "json moed"
+  ],
+  "KV Cache": [
+    "k v cache",
+    "kv-cache"
   ],
   "LangChain": [
     "lang chain",
     "long chain"
   ],
+  "LangGraph": [
+    "lang graph",
+    "lang-graph"
+  ],
+  "LangSmith": [
+    "lang smith",
+    "lang-smith"
+  ],
+  "llama-server": [
+    "llama server",
+    "lama server"
+  ],
+  "llama.cpp": [
+    "llama cpp",
+    "lama cpp",
+    "llama c p p"
+  ],
+  "LlamaIndex": [
+    "llama index",
+    "lama index",
+    "llama-index"
+  ],
   "LLM": [
-    "l l m",
-    "large language model"
+    "l l m"
+  ],
+  "LM Studio": [
+    "l m studio",
+    "lm-studio"
   ],
   "LoRA": [
     "lora",
@@ -33,38 +253,208 @@
     "m c p",
     "mcp server"
   ],
+  "Milvus": [
+    "milvuss"
+  ],
+  "Mistral": [
+    "mistrel",
+    "mistal"
+  ],
+  "Mixtral": [
+    "mix trel",
+    "mixtrel"
+  ],
+  "MLOps": [
+    "m l ops",
+    "ml ops",
+    "ml-ops"
+  ],
+  "MLX": [
+    "m l x"
+  ],
+  "MoE": [
+    "m o e"
+  ],
+  "Multimodal": [
+    "multi modal",
+    "multi-modal"
+  ],
+  "NeMo": [
+    "ne mo"
+  ],
   "Nemotron": [
     "nemo tron",
     "nimotron"
+  ],
+  "Neural Engine": [
+    "neural engin"
+  ],
+  "NPU": [
+    "n p u"
+  ],
+  "Ollama": [
+    "o llama",
+    "oh lama",
+    "olama"
+  ],
+  "ONNX": [
+    "o n n x"
+  ],
+  "OpenRouter": [
+    "open router",
+    "open-router"
+  ],
+  "OpenWeights": [
+    "open weights"
   ],
   "Parakeet": [
     "para keet",
     "para kit"
   ],
+  "Perplexity": [
+    "perplextiy",
+    "perpleixty"
+  ],
+  "Pinecone": [
+    "pine cone",
+    "pine-cone"
+  ],
+  "PPO": [
+    "p p o"
+  ],
+  "Prompt Injection": [
+    "prompt injecton"
+  ],
   "PyTorch": [
     "pie torch",
     "py torch",
-    "pi torch"
+    "pi torch",
+    "p torch",
+    "pytorche"
+  ],
+  "Q4_K_M": [
+    "q 4 k m",
+    "q4 k m"
+  ],
+  "Qdrant": [
+    "q drant",
+    "cue drant"
+  ],
+  "QLoRA": [
+    "q lora",
+    "q-lora",
+    "cue lora"
+  ],
+  "Quantization": [
+    "quantizaton"
   ],
   "Qwen": [
     "kwin",
-    "qwen 3",
-    "quinn"
+    "qwen 3"
   ],
   "RAG": [
     "r a g",
     "rag pipeline"
   ],
+  "Reranker": [
+    "re ranker",
+    "re-ranker"
+  ],
+  "RLHF": [
+    "r l h f"
+  ],
+  "ROCm": [
+    "r o c m",
+    "rock m"
+  ],
+  "S1-mini": [
+    "s 1 mini",
+    "s1 mini",
+    "s one mini"
+  ],
+  "Safetensors": [
+    "safe tensors",
+    "safe-tensors"
+  ],
+  "SFT": [
+    "s f t"
+  ],
+  "SGLang": [
+    "s g lang",
+    "sg lang"
+  ],
   "Silero": [
     "salero",
     "silero vad"
+  ],
+  "Sonnet": [
+    "sonet"
+  ],
+  "Speculative Decoding": [
+    "speculativ decoding"
+  ],
+  "Stable Diffusion": [
+    "stable difusion"
+  ],
+  "System Prompt": [
+    "systm prompt"
+  ],
+  "TensorFlow": [
+    "tensor flow",
+    "tensor-flow"
+  ],
+  "Tokenizer": [
+    "tokenizr"
+  ],
+  "Tool Calling": [
+    "tool caling"
+  ],
+  "TPU": [
+    "t p u"
+  ],
+  "Transformers": [
+    "transformrs"
+  ],
+  "Triton": [
+    "try ton"
+  ],
+  "TTS": [
+    "t t s"
+  ],
+  "VAD": [
+    "v a d"
   ],
   "vDSP": [
     "v dsp",
     "v d s p"
   ],
+  "Vector DB": [
+    "vector d b"
+  ],
+  "vLLM": [
+    "v l l m",
+    "v llm"
+  ],
+  "VRAM": [
+    "v ram",
+    "v-ram"
+  ],
+  "WebMCP": [
+    "web mcp",
+    "web m c p"
+  ],
+  "WER": [
+    "w e r"
+  ],
   "Whisper": [
     "wisper",
     "whispr"
+  ],
+  "whisper.cpp": [
+    "whisper cpp",
+    "wisper cpp"
+  ],
+  "Zero-Shot": [
+    "zero shot"
   ]
 }

@@ -1,156 +1,1917 @@
 {
-  "a lot": ["alot"],
-  "accommodate": ["accomodate", "acommodate"],
-  "achieve": ["acheive"],
-  "actually": ["actully", "actualy"],
-  "address": ["adress", "addres"],
-  "appreciate": ["apreciate", "appreicate"],
-  "apparently": ["apparantly", "aparently"],
-  "argument": ["arguement"],
-  "attendance": ["attendence"],
-  "available": ["availible", "avaliable"],
-  "awful": ["awfull"],
-  "basically": ["basicaly"],
-  "because": ["becuase", "becasue"],
-  "beginning": ["begining"],
-  "believe": ["beleive"],
-  "business": ["buisness", "bussiness"],
-  "calendar": ["calender"],
-  "category": ["catagory"],
-  "changeable": ["changable"],
-  "committed": ["commited"],
-  "committee": ["commitee"],
-  "completely": ["completly"],
-  "conscious": ["concious"],
-  "convenient": ["convinient"],
-  "criticize": ["critisize"],
-  "December": ["decemeber"],
-  "decision": ["desicion", "decison"],
-  "definitely": ["definatly", "definately", "definetly"],
-  "develop": ["devlop", "develp"],
-  "different": ["diffrent", "diferent"],
-  "disappear": ["disapear"],
-  "disappoint": ["disapoint"],
-  "didn't": ["didnt"],
-  "doesn't": ["doesnt"],
-  "don't": ["dont"],
-  "embarrass": ["embarass"],
-  "environment": ["enviroment", "enviornment"],
-  "exactly": ["excatly", "exacly"],
-  "excellent": ["exellent"],
-  "existence": ["existance"],
-  "explanation": ["explaination"],
-  "familiar": ["familar"],
-  "February": ["febuary"],
-  "financial": ["finacial"],
-  "foreign": ["foriegn"],
-  "Friday": ["fridy"],
-  "friend": ["freind"],
-  "generally": ["generaly"],
-  "government": ["goverment", "govornment"],
-  "guarantee": ["gaurantee", "garentee"],
-  "guidance": ["guidence"],
-  "happened": ["happend"],
-  "hasn't": ["hasnt"],
-  "haven't": ["havent"],
-  "hadn't": ["hadnt"],
-  "height": ["hieght"],
-  "ignorance": ["ignorence"],
-  "immediately": ["immediatly", "imediately"],
-  "implement": ["impliment"],
-  "important": ["importent", "imporant"],
-  "in case": ["incase"],
-  "independent": ["independant"],
-  "information": ["infomation", "infromation"],
-  "integration": ["integation"],
-  "interesting": ["intresting", "intersting"],
-  "isn't": ["isnt"],
-  "aren't": ["arent"],
-  "knowledge": ["knowlege"],
-  "language": ["langauge"],
-  "liaison": ["liason"],
-  "literally": ["litrally"],
-  "maintenance": ["maintainance", "maintenence"],
-  "management": ["managment"],
-  "message": ["mesage"],
-  "millennium": ["millenium"],
-  "misspelled": ["mispelled"],
-  "moment": ["momment"],
-  "Monday": ["mondy"],
-  "morning": ["mornig"],
-  "necessary": ["neccessary", "necesary", "neccesary"],
-  "noticeable": ["noticable"],
-  "occasion": ["occassion"],
-  "occurred": ["occured"],
-  "official": ["offical"],
-  "opportunity": ["oppurtunity"],
-  "original": ["orignal"],
-  "performance": ["perfomance"],
-  "persistent": ["persistant"],
-  "planning": ["planing"],
-  "possession": ["posession"],
-  "possible": ["posible"],
-  "preferred": ["prefered"],
-  "preparation": ["preperation"],
-  "previous": ["previos"],
-  "privilege": ["privelege"],
-  "probably": ["probly", "prolly"],
-  "process": ["proccess"],
-  "professor": ["profesor"],
-  "programming": ["programing"],
-  "progress": ["progres"],
-  "promise": ["promiss"],
-  "question": ["queston"],
-  "really": ["realy"],
-  "receive": ["recieve"],
-  "received": ["recieved"],
-  "receiving": ["recieveing"],
-  "recommend": ["recomend"],
-  "referred": ["refered"],
-  "relevant": ["relavant"],
-  "remember": ["rember"],
-  "request": ["reqest"],
-  "requirement": ["requirment"],
-  "responsibility": ["responsability"],
-  "rhythm": ["rythm"],
-  "Saturday": ["saturdy"],
-  "schedule": ["scedule", "shedule", "schedual"],
-  "security": ["secuity"],
-  "sentence": ["sentance"],
-  "separate": ["seperate"],
-  "shouldn't": ["shouldnt"],
-  "similar": ["similiar"],
-  "something": ["somthing", "someting"],
-  "specifically": ["specificaly"],
-  "speech": ["speach"],
-  "stopped": ["stoped"],
-  "strength": ["strenght"],
-  "successful": ["succesful"],
-  "summary": ["sumary"],
-  "surprise": ["suprise"],
-  "system": ["systm"],
-  "their": ["thier"],
-  "they're": ["theyre"],
-  "through": ["throught"],
-  "threshold": ["treshold"],
-  "Thursday": ["thrusday", "thursdy"],
-  "together": ["togther", "togehter"],
-  "tomorrow": ["tommorow", "tomorow", "tommorw"],
-  "transferred": ["transfered"],
-  "truly": ["truely"],
-  "Tuesday": ["twesday", "tuseday"],
-  "understand": ["understad"],
-  "unfortunately": ["unfortunatly"],
-  "until": ["untill"],
-  "usable": ["useable"],
-  "usually": ["usualy"],
-  "version": ["verison"],
-  "wasn't": ["wasnt"],
-  "Wednesday": ["wensday", "wendesday"],
-  "weren't": ["werent"],
-  "which": ["wich"],
-  "wouldn't": ["wouldnt"],
-  "couldn't": ["couldnt"],
-  "writing": ["writting"],
-  "you're": ["youre"]
+  "a lot": [
+    "alot"
+  ],
+  "a.m.": [
+    "a. m."
+  ],
+  "accommodate": [
+    "accomodate",
+    "acommodate"
+  ],
+  "achieve": [
+    "acheive"
+  ],
+  "actually": [
+    "actully",
+    "actualy"
+  ],
+  "address": [
+    "adress",
+    "addres"
+  ],
+  "afternoon": [
+    "afternon",
+    "afternooon",
+    "aftrenoon"
+  ],
+  "almost": [
+    "allmost",
+    "almst"
+  ],
+  "already": [
+    "alredy",
+    "allready",
+    "alraedy"
+  ],
+  "always": [
+    "allways",
+    "alwasy"
+  ],
+  "another": [
+    "anothr",
+    "antother"
+  ],
+  "anyone": [
+    "anyoen",
+    "ayone"
+  ],
+  "anything": [
+    "anythng",
+    "anyting"
+  ],
+  "apparently": [
+    "apparantly",
+    "aparently"
+  ],
+  "appreciate": [
+    "apreciate",
+    "appreicate"
+  ],
+  "April": [
+    "apirl",
+    "aprl"
+  ],
+  "aren't": [
+    "arent",
+    "are'nt"
+  ],
+  "argument": [
+    "arguement"
+  ],
+  "around": [
+    "arround",
+    "arund"
+  ],
+  "attendance": [
+    "attendence"
+  ],
+  "August": [
+    "augst"
+  ],
+  "available": [
+    "availible",
+    "avaliable"
+  ],
+  "awful": [
+    "awfull"
+  ],
+  "basically": [
+    "basicaly"
+  ],
+  "because": [
+    "becuase",
+    "becasue",
+    "beacuse"
+  ],
+  "before": [
+    "befor",
+    "befre"
+  ],
+  "beginning": [
+    "begining"
+  ],
+  "believe": [
+    "beleive"
+  ],
+  "between": [
+    "betwen",
+    "betweeen",
+    "bewteen"
+  ],
+  "both": [
+    "boht"
+  ],
+  "business": [
+    "buisness",
+    "bussiness"
+  ],
+  "calendar": [
+    "calender"
+  ],
+  "called": [
+    "caleld",
+    "calle"
+  ],
+  "can't": [
+    "canot",
+    "ca'nt"
+  ],
+  "category": [
+    "catagory"
+  ],
+  "change": [
+    "chnage",
+    "chagne"
+  ],
+  "changeable": [
+    "changable"
+  ],
+  "changed": [
+    "chnaged",
+    "chagned"
+  ],
+  "check": [
+    "chekc",
+    "chek"
+  ],
+  "choose": [
+    "choos",
+    "chooose"
+  ],
+  "clearly": [
+    "clearley",
+    "cleraly"
+  ],
+  "close": [
+    "clsoe"
+  ],
+  "column": [
+    "colunm",
+    "columm"
+  ],
+  "coming": [
+    "comming",
+    "comng"
+  ],
+  "comment": [
+    "commet",
+    "commnet"
+  ],
+  "committed": [
+    "commited"
+  ],
+  "committee": [
+    "commitee"
+  ],
+  "common": [
+    "comon",
+    "commen"
+  ],
+  "company": [
+    "comapny",
+    "compnay"
+  ],
+  "compare": [
+    "comapre",
+    "compair"
+  ],
+  "complete": [
+    "compleet",
+    "compelte"
+  ],
+  "completely": [
+    "completly"
+  ],
+  "confirm": [
+    "comfirm",
+    "confrim"
+  ],
+  "confirmed": [
+    "comfirmed",
+    "confrimed"
+  ],
+  "connection": [
+    "conection",
+    "connetion",
+    "connnection"
+  ],
+  "conscious": [
+    "concious"
+  ],
+  "consider": [
+    "considr",
+    "considder"
+  ],
+  "continue": [
+    "contine",
+    "contnue",
+    "continoue"
+  ],
+  "convenient": [
+    "convinient"
+  ],
+  "correct": [
+    "corect",
+    "corret"
+  ],
+  "could": [
+    "coudl",
+    "cuold"
+  ],
+  "couldn't": [
+    "couldnt",
+    "could'nt"
+  ],
+  "couple": [
+    "coupl",
+    "cuople"
+  ],
+  "create": [
+    "cretae",
+    "craete"
+  ],
+  "created": [
+    "cretaed",
+    "craeted"
+  ],
+  "criticize": [
+    "critisize"
+  ],
+  "current": [
+    "currnet",
+    "curent"
+  ],
+  "currently": [
+    "currnetly",
+    "curently",
+    "currentley"
+  ],
+  "customer": [
+    "customr",
+    "custmer"
+  ],
+  "December": [
+    "decemeber"
+  ],
+  "decision": [
+    "desicion",
+    "decison"
+  ],
+  "definitely": [
+    "definatly",
+    "definately",
+    "definetly"
+  ],
+  "delete": [
+    "delte",
+    "deleet"
+  ],
+  "description": [
+    "descripton",
+    "discription",
+    "descripion"
+  ],
+  "detail": [
+    "detial",
+    "detil"
+  ],
+  "details": [
+    "detials",
+    "detils"
+  ],
+  "develop": [
+    "devlop",
+    "develp"
+  ],
+  "device": [
+    "deviec",
+    "devcie"
+  ],
+  "didn't": [
+    "didnt",
+    "did'nt"
+  ],
+  "difference": [
+    "diference",
+    "diffrence",
+    "differance"
+  ],
+  "different": [
+    "diffrent",
+    "diferent"
+  ],
+  "difficult": [
+    "dificult",
+    "diffcult",
+    "diffucult"
+  ],
+  "direction": [
+    "directon",
+    "direciton"
+  ],
+  "disappear": [
+    "disapear"
+  ],
+  "disappoint": [
+    "disapoint"
+  ],
+  "discuss": [
+    "disucss"
+  ],
+  "discussion": [
+    "discusion",
+    "disscussion"
+  ],
+  "document": [
+    "documnet",
+    "docuement"
+  ],
+  "doesn't": [
+    "doesnt",
+    "dosen't"
+  ],
+  "don't": [
+    "dont",
+    "dnot"
+  ],
+  "during": [
+    "durring",
+    "duirng"
+  ],
+  "e.g.": [
+    "e. g."
+  ],
+  "earlier": [
+    "eariler",
+    "ealier"
+  ],
+  "either": [
+    "eiter",
+    "eihter"
+  ],
+  "email": [
+    "emial",
+    "e-mal"
+  ],
+  "embarrass": [
+    "embarass"
+  ],
+  "enable": [
+    "enabel",
+    "enble"
+  ],
+  "enabled": [
+    "enabeld",
+    "enbled"
+  ],
+  "enough": [
+    "enogh",
+    "enugh",
+    "enuff"
+  ],
+  "environment": [
+    "enviroment",
+    "enviornment"
+  ],
+  "especially": [
+    "especialy",
+    "especaily",
+    "expecially"
+  ],
+  "essential": [
+    "esential",
+    "essental"
+  ],
+  "etc.": [
+    "ect."
+  ],
+  "evening": [
+    "evning",
+    "eveing"
+  ],
+  "everyone": [
+    "everyon",
+    "evryone",
+    "everyoe"
+  ],
+  "everything": [
+    "evrything",
+    "everythng",
+    "everyting"
+  ],
+  "exactly": [
+    "excatly",
+    "exacly"
+  ],
+  "example": [
+    "exmaple",
+    "exapmle",
+    "exmple"
+  ],
+  "excellent": [
+    "exellent"
+  ],
+  "existence": [
+    "existance"
+  ],
+  "expected": [
+    "expeted",
+    "expectd"
+  ],
+  "experience": [
+    "experiance",
+    "expirience",
+    "experince"
+  ],
+  "explain": [
+    "explan",
+    "explian"
+  ],
+  "explanation": [
+    "explaination"
+  ],
+  "familiar": [
+    "familar"
+  ],
+  "feature": [
+    "feautre",
+    "featuer"
+  ],
+  "February": [
+    "febuary",
+    "feburary"
+  ],
+  "feedback": [
+    "feedbak",
+    "feeback"
+  ],
+  "fewer": [
+    "fewr"
+  ],
+  "field": [
+    "feild"
+  ],
+  "figure": [
+    "figuer",
+    "figre"
+  ],
+  "finally": [
+    "finaly",
+    "fianlly",
+    "finallly"
+  ],
+  "financial": [
+    "finacial"
+  ],
+  "finish": [
+    "finsh",
+    "finnish"
+  ],
+  "finished": [
+    "finshed",
+    "finised"
+  ],
+  "first": [
+    "fisrt"
+  ],
+  "follow": [
+    "folow",
+    "follwo"
+  ],
+  "following": [
+    "folowing",
+    "follwing"
+  ],
+  "foreign": [
+    "foriegn"
+  ],
+  "forgot": [
+    "forogt",
+    "forgott"
+  ],
+  "format": [
+    "formt",
+    "foramt"
+  ],
+  "forward": [
+    "forword",
+    "foward",
+    "forwrad"
+  ],
+  "frequently": [
+    "freqently",
+    "frequentley"
+  ],
+  "Friday": [
+    "fridy"
+  ],
+  "friend": [
+    "freind"
+  ],
+  "future": [
+    "futuer",
+    "futre"
+  ],
+  "generally": [
+    "generaly"
+  ],
+  "getting": [
+    "geting",
+    "gettin"
+  ],
+  "given": [
+    "givne"
+  ],
+  "going": [
+    "goign",
+    "giong"
+  ],
+  "government": [
+    "goverment",
+    "govornment",
+    "governement"
+  ],
+  "great": [
+    "graet",
+    "gerat"
+  ],
+  "group": [
+    "gorup",
+    "gruop"
+  ],
+  "guarantee": [
+    "gaurantee",
+    "garentee"
+  ],
+  "guidance": [
+    "guidence"
+  ],
+  "hadn't": [
+    "hadnt",
+    "had'nt"
+  ],
+  "handle": [
+    "haneld",
+    "handl"
+  ],
+  "happened": [
+    "happend"
+  ],
+  "happening": [
+    "hapening",
+    "happenng"
+  ],
+  "hasn't": [
+    "hasnt",
+    "has'nt"
+  ],
+  "haven't": [
+    "havent",
+    "have'nt"
+  ],
+  "height": [
+    "hieght"
+  ],
+  "helpful": [
+    "helpfull",
+    "helful"
+  ],
+  "here's": [
+    "heres"
+  ],
+  "history": [
+    "histroy",
+    "histry"
+  ],
+  "hours": [
+    "houres",
+    "huors"
+  ],
+  "however": [
+    "howver",
+    "howevr"
+  ],
+  "hundred": [
+    "hunderd",
+    "hundrd"
+  ],
+  "I'd": [],
+  "I'll": [],
+  "I'm": [
+    "im'"
+  ],
+  "I've": [],
+  "i.e.": [
+    "i. e."
+  ],
+  "ignorance": [
+    "ignorence"
+  ],
+  "ignore": [
+    "ignor",
+    "ignroe"
+  ],
+  "immediately": [
+    "immediatly",
+    "imediately"
+  ],
+  "implement": [
+    "impliment"
+  ],
+  "important": [
+    "importent",
+    "imporant"
+  ],
+  "improve": [
+    "improv",
+    "impove"
+  ],
+  "improved": [
+    "imporved",
+    "impoved"
+  ],
+  "in case": [
+    "incase"
+  ],
+  "include": [
+    "includ",
+    "inclue",
+    "inlcude"
+  ],
+  "including": [
+    "includng",
+    "inlcuding",
+    "includeing"
+  ],
+  "increase": [
+    "increse",
+    "increas"
+  ],
+  "independent": [
+    "independant"
+  ],
+  "information": [
+    "infomation",
+    "infromation"
+  ],
+  "instead": [
+    "insted",
+    "instaed"
+  ],
+  "integration": [
+    "integation"
+  ],
+  "interesting": [
+    "intresting",
+    "intersting"
+  ],
+  "isn't": [
+    "isnt",
+    "is'nt"
+  ],
+  "issue": [
+    "isue",
+    "issu"
+  ],
+  "issues": [
+    "isues",
+    "issuses"
+  ],
+  "it's": [
+    "its'"
+  ],
+  "itself": [
+    "itslef",
+    "itslf"
+  ],
+  "January": [
+    "janurary",
+    "janury",
+    "januray"
+  ],
+  "joined": [
+    "joind"
+  ],
+  "just": [
+    "jsut",
+    "juts"
+  ],
+  "keeping": [
+    "keepng",
+    "keping"
+  ],
+  "knowledge": [
+    "knowlege"
+  ],
+  "known": [
+    "knwon"
+  ],
+  "language": [
+    "langauge"
+  ],
+  "large": [
+    "alrge",
+    "lareg"
+  ],
+  "latest": [
+    "laetst",
+    "latsest"
+  ],
+  "layout": [
+    "laoyut",
+    "layotu"
+  ],
+  "leaving": [
+    "leaveing",
+    "leavng"
+  ],
+  "length": [
+    "lenght",
+    "lengh"
+  ],
+  "level": [
+    "levl",
+    "lvel"
+  ],
+  "liaison": [
+    "liason"
+  ],
+  "library": [
+    "libary",
+    "librery"
+  ],
+  "likely": [
+    "likley",
+    "likly"
+  ],
+  "limited": [
+    "limitd",
+    "limted"
+  ],
+  "listen": [
+    "lisen",
+    "listn"
+  ],
+  "literally": [
+    "litrally"
+  ],
+  "little": [
+    "litle",
+    "litlle"
+  ],
+  "loading": [
+    "loadng",
+    "laoding"
+  ],
+  "local": [
+    "locla",
+    "loacl"
+  ],
+  "looking": [
+    "lookng",
+    "loooking"
+  ],
+  "machine": [
+    "machien",
+    "machne"
+  ],
+  "maintenance": [
+    "maintainance",
+    "maintenence"
+  ],
+  "management": [
+    "managment"
+  ],
+  "March": [
+    "marhc"
+  ],
+  "maybe": [
+    "maby",
+    "mayeb"
+  ],
+  "meaning": [
+    "meanng",
+    "meaining"
+  ],
+  "meeting": [
+    "meetng",
+    "metting"
+  ],
+  "mention": [
+    "menton",
+    "metion"
+  ],
+  "mentioned": [
+    "mentoned",
+    "metioned"
+  ],
+  "message": [
+    "mesage"
+  ],
+  "millennium": [
+    "millenium"
+  ],
+  "minute": [
+    "mintue"
+  ],
+  "minutes": [
+    "minuts",
+    "mintues",
+    "miutes"
+  ],
+  "missing": [
+    "mising",
+    "missng"
+  ],
+  "misspelled": [
+    "mispelled"
+  ],
+  "model": [
+    "modle",
+    "mdoel"
+  ],
+  "module": [
+    "moduel"
+  ],
+  "moment": [
+    "momment"
+  ],
+  "Monday": [
+    "mondy"
+  ],
+  "months": [
+    "monthes",
+    "moths"
+  ],
+  "morning": [
+    "mornig"
+  ],
+  "mostly": [
+    "mostley",
+    "mosly"
+  ],
+  "multiple": [
+    "multple",
+    "multipl"
+  ],
+  "natural": [
+    "natrual",
+    "natral"
+  ],
+  "nearly": [
+    "nearley",
+    "neraly"
+  ],
+  "necessary": [
+    "neccessary",
+    "necesary",
+    "neccesary"
+  ],
+  "needed": [
+    "needd",
+    "neded"
+  ],
+  "neither": [
+    "neiter",
+    "niether"
+  ],
+  "network": [
+    "netwrok",
+    "netowrk"
+  ],
+  "normal": [
+    "normla",
+    "nomral"
+  ],
+  "nothing": [
+    "nothng",
+    "notihng"
+  ],
+  "notice": [
+    "notcie",
+    "notic"
+  ],
+  "noticeable": [
+    "noticable"
+  ],
+  "November": [
+    "novemeber",
+    "novmber",
+    "novembr"
+  ],
+  "number": [
+    "numbr",
+    "nubmer"
+  ],
+  "numbers": [
+    "numbrs",
+    "nubmers"
+  ],
+  "obvious": [
+    "obvius",
+    "obvous"
+  ],
+  "obviously": [
+    "obviusly",
+    "obviosuly",
+    "obviousley"
+  ],
+  "occasion": [
+    "occassion"
+  ],
+  "occurred": [
+    "occured"
+  ],
+  "October": [
+    "octobor",
+    "octber",
+    "octobr"
+  ],
+  "official": [
+    "offical"
+  ],
+  "offline": [
+    "offlien",
+    "ofline"
+  ],
+  "online": [
+    "onlien",
+    "onlne"
+  ],
+  "opening": [
+    "openng",
+    "openeing"
+  ],
+  "opportunity": [
+    "oppurtunity"
+  ],
+  "option": [
+    "optino",
+    "optoin"
+  ],
+  "options": [
+    "optinos",
+    "optoins"
+  ],
+  "organization": [
+    "organzation",
+    "orginization",
+    "organisaton"
+  ],
+  "original": [
+    "orignal"
+  ],
+  "otherwise": [
+    "otherwsie",
+    "otherwize"
+  ],
+  "outside": [
+    "outisde",
+    "outsde"
+  ],
+  "overall": [
+    "overal",
+    "ovreall"
+  ],
+  "p.m.": [
+    "p. m."
+  ],
+  "package": [
+    "pakage",
+    "packge"
+  ],
+  "parallel": [
+    "paralel",
+    "parralel",
+    "parallell"
+  ],
+  "partial": [
+    "partail",
+    "partal"
+  ],
+  "particular": [
+    "particuler",
+    "particluar",
+    "paticular"
+  ],
+  "pattern": [
+    "patern",
+    "pattrn"
+  ],
+  "people": [
+    "peopel",
+    "poeple",
+    "peeple"
+  ],
+  "percent": [
+    "percnt"
+  ],
+  "perfect": [
+    "perfet"
+  ],
+  "performance": [
+    "perfomance"
+  ],
+  "period": [
+    "peroid",
+    "peirod"
+  ],
+  "permission": [
+    "permision",
+    "premission",
+    "permisson"
+  ],
+  "permissions": [
+    "permisions",
+    "premissions"
+  ],
+  "persistent": [
+    "persistant"
+  ],
+  "person": [
+    "pesron",
+    "perosn"
+  ],
+  "personal": [
+    "pesronal",
+    "persoanl"
+  ],
+  "phrase": [
+    "pharse",
+    "prhase"
+  ],
+  "picture": [
+    "pictuer",
+    "picutre"
+  ],
+  "planning": [
+    "planing"
+  ],
+  "please": [
+    "plase",
+    "pleas",
+    "pleaes"
+  ],
+  "point": [
+    "poitn",
+    "ponit"
+  ],
+  "policy": [
+    "polciy",
+    "poilcy"
+  ],
+  "position": [
+    "positon",
+    "postion"
+  ],
+  "possession": [
+    "posession"
+  ],
+  "possible": [
+    "posible"
+  ],
+  "possibly": [
+    "possbly",
+    "posibly"
+  ],
+  "practice": [
+    "pratice"
+  ],
+  "preferred": [
+    "prefered"
+  ],
+  "preparation": [
+    "preperation"
+  ],
+  "prepare": [
+    "prepair",
+    "preapre"
+  ],
+  "present": [
+    "presnt",
+    "preent"
+  ],
+  "pretty": [
+    "prtty",
+    "prety"
+  ],
+  "previous": [
+    "previos"
+  ],
+  "primary": [
+    "primry",
+    "primay"
+  ],
+  "priority": [
+    "priorty",
+    "prioroty",
+    "prority"
+  ],
+  "private": [
+    "privte",
+    "prviate"
+  ],
+  "privilege": [
+    "privelege"
+  ],
+  "probably": [
+    "probly",
+    "prolly"
+  ],
+  "problem": [
+    "probelm",
+    "problm"
+  ],
+  "problems": [
+    "probelms",
+    "problms"
+  ],
+  "process": [
+    "proccess"
+  ],
+  "product": [
+    "prodcut",
+    "pruduct"
+  ],
+  "professor": [
+    "profesor"
+  ],
+  "profile": [
+    "profiel",
+    "proifle"
+  ],
+  "programming": [
+    "programing"
+  ],
+  "progress": [
+    "progres"
+  ],
+  "project": [
+    "porject",
+    "projct"
+  ],
+  "projects": [
+    "porjects",
+    "projcts"
+  ],
+  "promise": [
+    "promiss"
+  ],
+  "proper": [
+    "proepr",
+    "prpoer"
+  ],
+  "properly": [
+    "proeprly",
+    "prpoerly",
+    "properley"
+  ],
+  "provide": [
+    "provde",
+    "provdie"
+  ],
+  "provided": [
+    "provded",
+    "provdied"
+  ],
+  "public": [
+    "publc",
+    "pubilc"
+  ],
+  "purpose": [
+    "purpsoe",
+    "porpose"
+  ],
+  "quality": [
+    "qaulity",
+    "qualtiy"
+  ],
+  "question": [
+    "queston"
+  ],
+  "quick": [
+    "qucik",
+    "qiuck"
+  ],
+  "quickly": [
+    "qucikly",
+    "quikly",
+    "quickley"
+  ],
+  "quiet": [
+    "queit"
+  ],
+  "quite": [
+    "qiuet"
+  ],
+  "rather": [
+    "rathr",
+    "rahter"
+  ],
+  "really": [
+    "realy"
+  ],
+  "reason": [
+    "reson",
+    "raeson"
+  ],
+  "receive": [
+    "recieve",
+    "recevie"
+  ],
+  "received": [
+    "recieved"
+  ],
+  "receiving": [
+    "recieveing"
+  ],
+  "recent": [
+    "recnt",
+    "recnet"
+  ],
+  "recently": [
+    "recntly",
+    "recnetly",
+    "recentley"
+  ],
+  "recognize": [
+    "recgonize",
+    "recoginze"
+  ],
+  "recommend": [
+    "recomend"
+  ],
+  "record": [
+    "recrod",
+    "reocrd"
+  ],
+  "records": [
+    "recrods",
+    "reocrds"
+  ],
+  "reduce": [
+    "redcue",
+    "reduse"
+  ],
+  "reference": [
+    "refrence",
+    "referance",
+    "refference"
+  ],
+  "referred": [
+    "refered"
+  ],
+  "region": [
+    "regino",
+    "reigon"
+  ],
+  "regular": [
+    "regulr",
+    "regluar"
+  ],
+  "release": [
+    "relese",
+    "relaese",
+    "relase"
+  ],
+  "released": [
+    "relesed",
+    "relaesed",
+    "relased"
+  ],
+  "relevant": [
+    "relavant"
+  ],
+  "remaining": [
+    "remaing",
+    "remainng"
+  ],
+  "remember": [
+    "rember"
+  ],
+  "remove": [
+    "rmove",
+    "remvoe"
+  ],
+  "removed": [
+    "rmoved",
+    "remvoed"
+  ],
+  "repeat": [
+    "repaet",
+    "repet"
+  ],
+  "replace": [
+    "repalce",
+    "replce"
+  ],
+  "replacement": [
+    "repalcement",
+    "replcement"
+  ],
+  "report": [
+    "reprt",
+    "reprot"
+  ],
+  "request": [
+    "reqest"
+  ],
+  "required": [
+    "requierd",
+    "requried",
+    "requird"
+  ],
+  "requirement": [
+    "requirment"
+  ],
+  "research": [
+    "reserach",
+    "reasearch"
+  ],
+  "resolve": [
+    "reslove",
+    "resolbe"
+  ],
+  "resolved": [
+    "resloved",
+    "resolbed"
+  ],
+  "resource": [
+    "resouce",
+    "resourse"
+  ],
+  "response": [
+    "repsonse",
+    "respnse"
+  ],
+  "responsibility": [
+    "responsability"
+  ],
+  "restart": [
+    "restat",
+    "restrat"
+  ],
+  "result": [
+    "reslut",
+    "reuslt"
+  ],
+  "results": [
+    "resluts",
+    "reuslts"
+  ],
+  "return": [
+    "retun",
+    "retrun"
+  ],
+  "review": [
+    "reivew",
+    "reveiw"
+  ],
+  "reviewed": [
+    "reivewed",
+    "reveiwed"
+  ],
+  "rhythm": [
+    "rythm"
+  ],
+  "running": [
+    "runing",
+    "runnng"
+  ],
+  "Saturday": [
+    "saturdy"
+  ],
+  "schedule": [
+    "scedule",
+    "shedule",
+    "schedual",
+    "scedual"
+  ],
+  "screen": [
+    "scren",
+    "scrren"
+  ],
+  "search": [
+    "serach",
+    "seach"
+  ],
+  "second": [
+    "secnd",
+    "seocnd"
+  ],
+  "seconds": [
+    "secnds",
+    "seonds"
+  ],
+  "section": [
+    "secton",
+    "seciton"
+  ],
+  "security": [
+    "secuity"
+  ],
+  "select": [
+    "selct",
+    "slect"
+  ],
+  "selected": [
+    "selcted",
+    "slected"
+  ],
+  "sending": [
+    "sendng",
+    "seding"
+  ],
+  "sentence": [
+    "sentance"
+  ],
+  "separate": [
+    "seperate"
+  ],
+  "September": [
+    "septmeber",
+    "septmber",
+    "septembr"
+  ],
+  "series": [
+    "sereis",
+    "seris"
+  ],
+  "serious": [
+    "serios"
+  ],
+  "server": [
+    "servr",
+    "sevrer"
+  ],
+  "service": [
+    "servcie",
+    "serivce"
+  ],
+  "session": [
+    "sesion",
+    "sesson"
+  ],
+  "setting": [
+    "seting",
+    "settng"
+  ],
+  "settings": [
+    "setings",
+    "settngs"
+  ],
+  "several": [
+    "sevral",
+    "severl"
+  ],
+  "should": [
+    "shoudl",
+    "shuold"
+  ],
+  "shouldn't": [
+    "shouldnt",
+    "should'nt"
+  ],
+  "showing": [
+    "showng",
+    "shwoing"
+  ],
+  "similar": [
+    "similiar"
+  ],
+  "simple": [
+    "smiple",
+    "simpel"
+  ],
+  "simply": [
+    "smiply",
+    "simpley"
+  ],
+  "since": [
+    "snice",
+    "sicne"
+  ],
+  "single": [
+    "singel",
+    "sgnle"
+  ],
+  "slightly": [
+    "slighly",
+    "slightley"
+  ],
+  "smaller": [
+    "smaler",
+    "smallr"
+  ],
+  "someone": [
+    "somone",
+    "soemone"
+  ],
+  "something": [
+    "somthing",
+    "someting"
+  ],
+  "sometimes": [
+    "sometmes",
+    "somtimes"
+  ],
+  "source": [
+    "soruce",
+    "souce"
+  ],
+  "special": [
+    "speical",
+    "specail"
+  ],
+  "specific": [
+    "specifc",
+    "speicfic"
+  ],
+  "specifically": [
+    "specificaly"
+  ],
+  "speech": [
+    "speach"
+  ],
+  "standard": [
+    "standrd",
+    "standerd"
+  ],
+  "started": [
+    "statred",
+    "stared"
+  ],
+  "starting": [
+    "startng",
+    "statring"
+  ],
+  "status": [
+    "stauts",
+    "statu"
+  ],
+  "still": [
+    "stil"
+  ],
+  "stopped": [
+    "stoped"
+  ],
+  "storage": [
+    "storag"
+  ],
+  "straight": [
+    "straigth"
+  ],
+  "strength": [
+    "strenght"
+  ],
+  "string": [
+    "stirng",
+    "strng"
+  ],
+  "structure": [
+    "structue",
+    "strucutre"
+  ],
+  "submit": [
+    "submt",
+    "sumbit"
+  ],
+  "successful": [
+    "succesful"
+  ],
+  "summary": [
+    "sumary"
+  ],
+  "Sunday": [
+    "sundey",
+    "sunnday"
+  ],
+  "support": [
+    "suport",
+    "supprot"
+  ],
+  "supported": [
+    "suported",
+    "supproted"
+  ],
+  "suppose": [
+    "supose",
+    "suppoes"
+  ],
+  "surprise": [
+    "suprise"
+  ],
+  "switching": [
+    "swtiching",
+    "switchng"
+  ],
+  "system": [
+    "systm"
+  ],
+  "target": [
+    "targt",
+    "taregt"
+  ],
+  "temporary": [
+    "temporay",
+    "tempory",
+    "temperary"
+  ],
+  "testing": [
+    "testng",
+    "tetsing"
+  ],
+  "thanks": [
+    "thnaks",
+    "thansk",
+    "thanx"
+  ],
+  "that's": [
+    "thats"
+  ],
+  "their": [
+    "thier"
+  ],
+  "there's": [
+    "theres"
+  ],
+  "they're": [
+    "theyre",
+    "they'r"
+  ],
+  "they've": [
+    "theyve"
+  ],
+  "thing": [
+    "thign",
+    "thnig"
+  ],
+  "things": [
+    "thigns",
+    "thnigs"
+  ],
+  "think": [
+    "thnik",
+    "htink"
+  ],
+  "thinking": [
+    "thniking",
+    "thinkng"
+  ],
+  "though": [
+    "thogh",
+    "thouhg"
+  ],
+  "thought": [
+    "thoght",
+    "thouhgt"
+  ],
+  "thousand": [
+    "thousnd",
+    "thosand"
+  ],
+  "threshold": [
+    "treshold"
+  ],
+  "through": [
+    "throught"
+  ],
+  "Thursday": [
+    "thrusday",
+    "thursdy",
+    "thursady"
+  ],
+  "today": [
+    "todya",
+    "tdoay"
+  ],
+  "together": [
+    "togther",
+    "togehter"
+  ],
+  "tomorrow": [
+    "tommorow",
+    "tomorow",
+    "tommorw"
+  ],
+  "tonight": [
+    "tonihgt",
+    "tonigth"
+  ],
+  "totally": [
+    "totaly",
+    "tottaly"
+  ],
+  "toward": [
+    "towrd",
+    "towrad"
+  ],
+  "tracking": [
+    "trackng",
+    "traking"
+  ],
+  "transferred": [
+    "transfered"
+  ],
+  "truly": [
+    "truely"
+  ],
+  "trying": [
+    "tryng",
+    "tyring"
+  ],
+  "Tuesday": [
+    "twesday",
+    "tuseday"
+  ],
+  "unable": [
+    "unabel",
+    "unble"
+  ],
+  "understand": [
+    "understad"
+  ],
+  "unfortunately": [
+    "unfortunatly"
+  ],
+  "until": [
+    "untill"
+  ],
+  "update": [
+    "updtae",
+    "upate"
+  ],
+  "updated": [
+    "updtaed",
+    "upated"
+  ],
+  "updates": [
+    "updtaes",
+    "upates"
+  ],
+  "upload": [
+    "upoad",
+    "uplod"
+  ],
+  "usable": [
+    "useable"
+  ],
+  "useful": [
+    "usefull",
+    "usful"
+  ],
+  "using": [
+    "usign",
+    "usng"
+  ],
+  "usually": [
+    "usualy"
+  ],
+  "value": [
+    "vaule",
+    "valeu"
+  ],
+  "various": [
+    "varius",
+    "varous"
+  ],
+  "verify": [
+    "verfy",
+    "verfiy"
+  ],
+  "version": [
+    "verison"
+  ],
+  "video": [
+    "veido",
+    "vidoe"
+  ],
+  "volume": [
+    "voluem",
+    "volum"
+  ],
+  "waiting": [
+    "waitng",
+    "wating"
+  ],
+  "wanted": [
+    "wantd",
+    "wnated"
+  ],
+  "wasn't": [
+    "wasnt",
+    "was'nt"
+  ],
+  "we've": [
+    "weve"
+  ],
+  "weather": [
+    "wheather",
+    "waether"
+  ],
+  "website": [
+    "websiet",
+    "webstie"
+  ],
+  "Wednesday": [
+    "wensday",
+    "wendesday",
+    "wednsday"
+  ],
+  "weekly": [
+    "weekley",
+    "wekly"
+  ],
+  "weeks": [
+    "weaks",
+    "weks"
+  ],
+  "weren't": [
+    "werent",
+    "were'nt"
+  ],
+  "what's": [
+    "whats"
+  ],
+  "where's": [
+    "wheres"
+  ],
+  "whether": [
+    "wheter"
+  ],
+  "which": [
+    "wich"
+  ],
+  "while": [
+    "whiel",
+    "whlie"
+  ],
+  "who's": [
+    "whos"
+  ],
+  "window": [
+    "widnow",
+    "wndow"
+  ],
+  "windows": [
+    "widnows",
+    "wndows"
+  ],
+  "within": [
+    "withn",
+    "wihtin"
+  ],
+  "without": [
+    "witout",
+    "withot",
+    "wihtout"
+  ],
+  "won't": [
+    "wo'nt"
+  ],
+  "working": [
+    "workng",
+    "wokring"
+  ],
+  "would": [
+    "woudl",
+    "wuold"
+  ],
+  "wouldn't": [
+    "wouldnt",
+    "would'nt"
+  ],
+  "writing": [
+    "writting"
+  ],
+  "wrong": [
+    "worng",
+    "wrnog"
+  ],
+  "yesterday": [
+    "yesteray",
+    "yesterdy",
+    "yestarday"
+  ],
+  "you'll": [
+    "youll"
+  ],
+  "you're": [
+    "youre",
+    "you'r"
+  ],
+  "you've": [
+    "youve"
+  ]
 }

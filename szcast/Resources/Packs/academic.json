@@ -1,0 +1,389 @@
+{
+  "algorithm": [
+    "algorythm",
+    "algorithim",
+    "algoritm"
+  ],
+  "amplitude": [
+    "amplitud"
+  ],
+  "ANOVA": [
+    "a n o v a",
+    "anover"
+  ],
+  "appendix": [
+    "apendix",
+    "appendex"
+  ],
+  "arXiv": [
+    "ar xiv",
+    "ark ive"
+  ],
+  "asymptotic": [
+    "asymtotic",
+    "asympotic"
+  ],
+  "ATP": [
+    "a t p"
+  ],
+  "Bayesian": [
+    "bayseian",
+    "baysian",
+    "bazian"
+  ],
+  "bibliography": [
+    "biblography",
+    "bibliograpy"
+  ],
+  "BibTeX": [
+    "bib tex",
+    "bib-tex"
+  ],
+  "bioinformatics": [
+    "bio informatics",
+    "bio-informatics"
+  ],
+  "catalyst": [
+    "catalist"
+  ],
+  "Chi-Square": [
+    "chi square",
+    "kye square"
+  ],
+  "chromatography": [
+    "chromatografy",
+    "chromatogaphy"
+  ],
+  "chromosome": [
+    "chromozome",
+    "chromosone"
+  ],
+  "citation": [
+    "citaton"
+  ],
+  "coefficient": [
+    "coeficient",
+    "coeffecient"
+  ],
+  "colloquium": [
+    "coloquium",
+    "colloqium"
+  ],
+  "correlation": [
+    "corelation",
+    "correlaton"
+  ],
+  "covariance": [
+    "co variance",
+    "covarience"
+  ],
+  "CRISPR": [
+    "krispr",
+    "c r i s p r"
+  ],
+  "curriculum": [
+    "curiculum",
+    "curriculim"
+  ],
+  "derivative": [
+    "derivitive",
+    "derivatve"
+  ],
+  "determinant": [
+    "determinent"
+  ],
+  "differential": [
+    "diferential",
+    "differental"
+  ],
+  "dissertation": [
+    "disertation",
+    "disseration"
+  ],
+  "DNA": [
+    "d n a"
+  ],
+  "DOI": [
+    "d o i"
+  ],
+  "eigenvalue": [
+    "eigen value",
+    "eigen-value"
+  ],
+  "eigenvector": [
+    "eigen vector",
+    "eigen-vector"
+  ],
+  "electromagnetic": [
+    "electro magnetic"
+  ],
+  "empirical": [
+    "emprical",
+    "emperical"
+  ],
+  "entropy": [
+    "entrophy"
+  ],
+  "enzyme": [
+    "enzime"
+  ],
+  "equilibrium": [
+    "equilibruim",
+    "equlibrium"
+  ],
+  "Euclidean": [
+    "euclidian"
+  ],
+  "experiment": [
+    "experimnt",
+    "expreiment"
+  ],
+  "exponential": [
+    "exponetial",
+    "expontial"
+  ],
+  "factorial": [
+    "factoral"
+  ],
+  "Fourier": [
+    "forier"
+  ],
+  "frequency": [
+    "frequncy",
+    "frequancy"
+  ],
+  "Gaussian": [
+    "gausian",
+    "gowshian"
+  ],
+  "genomics": [
+    "genomcs"
+  ],
+  "gradient": [
+    "gradent"
+  ],
+  "Hamiltonian": [
+    "hamil tonian"
+  ],
+  "heuristic": [
+    "hueristic",
+    "huristic"
+  ],
+  "histogram": [
+    "histo gram",
+    "histgram"
+  ],
+  "hypothesis": [
+    "hypotheis",
+    "hipothesis"
+  ],
+  "integral": [
+    "intgral"
+  ],
+  "isotope": [
+    "isotop"
+  ],
+  "Jacobian": [
+    "jacobean"
+  ],
+  "journal": [
+    "journel"
+  ],
+  "Lagrangian": [
+    "lagrangien"
+  ],
+  "Laplacian": [
+    "laplasian"
+  ],
+  "LaTeX": [
+    "la tex",
+    "lay tech"
+  ],
+  "logarithm": [
+    "logaritm",
+    "logrithm"
+  ],
+  "logarithmic": [
+    "logaritmic"
+  ],
+  "longitude": [
+    "longtitude"
+  ],
+  "magnitude": [
+    "magnitud"
+  ],
+  "Markov": [
+    "markoff"
+  ],
+  "MCMC": [
+    "m c m c"
+  ],
+  "meta-analysis": [
+    "meta analysis",
+    "metaanalysis"
+  ],
+  "methodology": [
+    "methodolgy",
+    "methadology"
+  ],
+  "mitochondria": [
+    "mitocondria",
+    "mitochondrea"
+  ],
+  "molecule": [
+    "molecul"
+  ],
+  "momentum": [
+    "momentm"
+  ],
+  "mRNA": [
+    "m r n a"
+  ],
+  "multivariate": [
+    "multi variate",
+    "multi-variate"
+  ],
+  "neuroscience": [
+    "neuro science",
+    "neuro-science"
+  ],
+  "normality": [
+    "normalty"
+  ],
+  "nucleus": [
+    "nuclues",
+    "nucleous"
+  ],
+  "null hypothesis": [
+    "null hypotheis"
+  ],
+  "observation": [
+    "observaton"
+  ],
+  "orthogonal": [
+    "orthoganal",
+    "orthognal"
+  ],
+  "oscillation": [
+    "oscilaton",
+    "ossilation"
+  ],
+  "p-value": [
+    "p value",
+    "p-val"
+  ],
+  "parameter": [
+    "paramater",
+    "parametr"
+  ],
+  "peer-reviewed": [
+    "peer reviewed"
+  ],
+  "photosynthesis": [
+    "photosynthesys",
+    "photosythesis"
+  ],
+  "phylogenetic": [
+    "phylo genetic"
+  ],
+  "Poisson": [
+    "poason",
+    "poission"
+  ],
+  "polynomial": [
+    "polynomal",
+    "polinomial"
+  ],
+  "probability": [
+    "probablity",
+    "probabilty"
+  ],
+  "proof": [
+    "proff"
+  ],
+  "PubMed": [
+    "pub med",
+    "pub-med"
+  ],
+  "qualitative": [
+    "qualatative",
+    "qualitativ"
+  ],
+  "quantitative": [
+    "quantatative",
+    "quantitativ"
+  ],
+  "quantum": [
+    "quntum"
+  ],
+  "regression": [
+    "regresion",
+    "regresson"
+  ],
+  "relativity": [
+    "relativty"
+  ],
+  "replication": [
+    "replicaton"
+  ],
+  "ribosome": [
+    "ribosom"
+  ],
+  "RNA": [
+    "r n a"
+  ],
+  "sample size": [
+    "samplesize"
+  ],
+  "significance": [
+    "significanse",
+    "signifigance"
+  ],
+  "simulation": [
+    "simulaton"
+  ],
+  "spectroscopy": [
+    "spectroscpy",
+    "spectrosopy"
+  ],
+  "standard deviation": [
+    "standard deviaton"
+  ],
+  "stochastic": [
+    "stocastic",
+    "stochastc"
+  ],
+  "stoichiometry": [
+    "stoichiometery",
+    "stoichometry"
+  ],
+  "symposium": [
+    "symposum"
+  ],
+  "synthesis": [
+    "synthesys"
+  ],
+  "theorem": [
+    "theorm"
+  ],
+  "thermodynamics": [
+    "thermo dynamics",
+    "thermodinamics"
+  ],
+  "thesis": [
+    "theiss"
+  ],
+  "topology": [
+    "topolgy"
+  ],
+  "variance": [
+    "varience"
+  ],
+  "velocity": [
+    "velocety"
+  ],
+  "wavelength": [
+    "wave length",
+    "wave-length"
+  ]
+}

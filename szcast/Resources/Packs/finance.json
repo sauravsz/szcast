@@ -1,40 +1,256 @@
 {
+  "ACV": [
+    "a c v"
+  ],
+  "Adjusted EBITDA": [
+    "adjusted ebita"
+  ],
+  "amortization": [
+    "amortizaton"
+  ],
   "ARR": [
     "a r r"
   ],
+  "AUM": [
+    "a u m"
+  ],
+  "balance sheet": [
+    "ballance sheet"
+  ],
+  "basis points": [
+    "bassis points"
+  ],
+  "benchmark": [
+    "bench mark",
+    "benchmrk"
+  ],
+  "beta": [
+    "bata"
+  ],
+  "BPS": [
+    "b p s"
+  ],
+  "break-even": [
+    "breakeven",
+    "break even"
+  ],
+  "burn rate": [
+    "burnrate"
+  ],
   "CAC": [
-    "c a c",
-    "customer acquisition cost"
+    "c a c"
   ],
   "CAGR": [
     "kager",
     "cager",
     "c a g r"
   ],
+  "cap table": [
+    "captable",
+    "cap-table"
+  ],
   "CAPEX": [
     "cap ex",
     "cap-ex"
   ],
+  "cash flow": [
+    "cashflow"
+  ],
+  "CFO": [
+    "c f o"
+  ],
+  "churn rate": [
+    "churnrate"
+  ],
+  "COGS": [
+    "c o g s"
+  ],
+  "compound interest": [
+    "compund interest"
+  ],
+  "convertible note": [
+    "convertable note"
+  ],
+  "cost of capital": [
+    "cost of captial"
+  ],
+  "credit spread": [
+    "credit spred"
+  ],
   "DCF": [
-    "d c f",
-    "discounted cash flow"
+    "d c f"
+  ],
+  "debt-to-equity": [
+    "debt to equity"
+  ],
+  "depreciation": [
+    "depreciaton",
+    "deprecition"
+  ],
+  "dilution": [
+    "diluton",
+    "dillution"
+  ],
+  "dividend": [
+    "divident",
+    "divdend"
+  ],
+  "dividends": [
+    "dividents",
+    "divdends"
+  ],
+  "DPI": [
+    "d p i"
+  ],
+  "due diligence": [
+    "due dilligence",
+    "due deligence"
+  ],
+  "EBIT": [
+    "e b i t"
   ],
   "EBITDA": [
     "ebita",
     "ebit da",
     "e bit da"
   ],
+  "EPS": [
+    "e p s"
+  ],
+  "equity": [
+    "equtiy",
+    "equitty"
+  ],
+  "ESOP": [
+    "e s o p"
+  ],
+  "EV/EBITDA": [
+    "e v ebita",
+    "ev to ebitda",
+    "ev ebita"
+  ],
+  "EV/Revenue": [
+    "ev to revenue"
+  ],
+  "expense ratio": [
+    "expence ratio"
+  ],
+  "FCF": [
+    "f c f"
+  ],
+  "fiduciary": [
+    "fiducairy",
+    "feduciary"
+  ],
+  "FINRA": [
+    "fin ra",
+    "f i n r a"
+  ],
+  "fiscal year": [
+    "fisical year"
+  ],
+  "forecast": [
+    "forcast",
+    "forecst"
+  ],
+  "forecasting": [
+    "forcasting",
+    "forecsting"
+  ],
+  "FX": [
+    "f x"
+  ],
+  "GAAP": [
+    "g a a p"
+  ],
+  "GMV": [
+    "g m v"
+  ],
+  "gross margin": [
+    "gros margin"
+  ],
+  "GRR": [
+    "g r r"
+  ],
+  "hedge fund": [
+    "hedgefund"
+  ],
+  "IFRS": [
+    "i f r s"
+  ],
+  "implied volatility": [
+    "implied volatilty"
+  ],
+  "income statement": [
+    "incom statement"
+  ],
+  "inflation": [
+    "inflaton",
+    "infltion"
+  ],
+  "IPO": [
+    "i p o"
+  ],
   "IRR": [
     "i r r"
+  ],
+  "LIBOR": [
+    "lie bor",
+    "l i b o r"
+  ],
+  "liquidity": [
+    "liquidty",
+    "liqidity"
+  ],
+  "LTM": [
+    "l t m"
   ],
   "LTV": [
     "l t v"
   ],
+  "M&A": [
+    "m and a",
+    "m n a"
+  ],
+  "macroeconomics": [
+    "macro economics",
+    "macro-economics"
+  ],
+  "margin": [
+    "margn"
+  ],
+  "market cap": [
+    "marketcap"
+  ],
+  "MOIC": [
+    "m o i c"
+  ],
+  "MoM": [
+    "m o m"
+  ],
   "MRR": [
     "m r r"
   ],
+  "MTD": [
+    "m t d"
+  ],
+  "NAV": [
+    "n a v"
+  ],
+  "net income": [
+    "net incom"
+  ],
   "NPV": [
     "n p v"
+  ],
+  "NRR": [
+    "n r r"
+  ],
+  "NTM": [
+    "n t m"
+  ],
+  "operating margin": [
+    "operatng margin"
   ],
   "OPEX": [
     "op ex",
@@ -44,20 +260,155 @@
     "p and l",
     "p n l"
   ],
+  "P/E Ratio": [
+    "p e ratio",
+    "p/e"
+  ],
+  "payback period": [
+    "payback peroid"
+  ],
+  "portfolio": [
+    "portfilio",
+    "portfolo"
+  ],
+  "post-money": [
+    "post money",
+    "postmoney"
+  ],
+  "pre-money": [
+    "pre money",
+    "premoney"
+  ],
+  "preferred stock": [
+    "prefered stock"
+  ],
+  "private equity": [
+    "privte equity"
+  ],
+  "pro forma": [
+    "proforma",
+    "pro-forma"
+  ],
+  "prospectus": [
+    "prospectis",
+    "prosectus"
+  ],
   "QoQ": [
-    "q o q",
-    "quarter over quarter"
+    "q o q"
+  ],
+  "QTD": [
+    "q t d"
+  ],
+  "quarterly": [
+    "quartely",
+    "quaterly"
+  ],
+  "receivables": [
+    "recievables",
+    "recevables"
+  ],
+  "reconciliation": [
+    "reconcilation",
+    "reconciliaton"
+  ],
+  "recurring revenue": [
+    "recuring revenue"
+  ],
+  "refinance": [
+    "refinace",
+    "refinnance"
+  ],
+  "revenue": [
+    "revenu",
+    "revnue"
+  ],
+  "ROA": [
+    "r o a"
+  ],
+  "ROE": [
+    "r o e"
+  ],
+  "ROI": [
+    "r o i"
   ],
   "ROIC": [
-    "r o i c",
-    "roic"
+    "r o i c"
+  ],
+  "runway": [
+    "run way"
+  ],
+  "RVPI": [
+    "r v p i"
+  ],
+  "SAFE Note": [
+    "safe ntoe"
+  ],
+  "SG&A": [
+    "s g and a",
+    "sg and a"
+  ],
+  "shareholder": [
+    "share holder",
+    "sharehlder"
+  ],
+  "SOFR": [
+    "s o f r",
+    "so fur"
+  ],
+  "SPAC": [
+    "s p a c"
+  ],
+  "stock option": [
+    "stock opton"
+  ],
+  "TCV": [
+    "t c v"
+  ],
+  "term sheet": [
+    "termsheet"
+  ],
+  "treasury": [
+    "treasuy",
+    "treausry"
+  ],
+  "TTM": [
+    "t t m"
+  ],
+  "TVPI": [
+    "t v p i"
+  ],
+  "underwriting": [
+    "under writing",
+    "underwritting"
+  ],
+  "unit economics": [
+    "unit economcs"
+  ],
+  "valuation": [
+    "valuaton",
+    "valution"
+  ],
+  "venture capital": [
+    "ventrue capital"
+  ],
+  "vesting": [
+    "vestng"
+  ],
+  "volatility": [
+    "volatilty",
+    "volatlity"
   ],
   "WACC": [
     "wack",
     "w a c c"
   ],
+  "working capital": [
+    "workng capital"
+  ],
   "YoY": [
-    "y o y",
-    "year over year"
+    "y o y"
+  ],
+  "YTD": [
+    "y t d"
   ]
 }

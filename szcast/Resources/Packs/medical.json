@@ -7,6 +7,18 @@
   "acne": [
     "achni"
   ],
+  "ADHD": [
+    "a d h d"
+  ],
+  "allergies": [
+    "alergies",
+    "allergys"
+  ],
+  "Alzheimer's": [
+    "alzheimers",
+    "alzeimers",
+    "alzhiemers"
+  ],
   "amoxicillin": [
     "amaxicylin",
     "amaxisillin",
@@ -20,9 +32,20 @@
     "imokasillin",
     "omuxicilian"
   ],
+  "anemia": [
+    "anemea"
+  ],
   "ankle": [
     "anclay",
     "anclo"
+  ],
+  "antibiotic": [
+    "antibotic",
+    "antibiotc"
+  ],
+  "anxiety": [
+    "anxeity",
+    "anxity"
   ],
   "appendectomy": [
     "apendectomy",
@@ -32,10 +55,25 @@
     "opendectomy",
     "upendectomy"
   ],
+  "arrhythmia": [
+    "arythmia",
+    "arrhytmia"
+  ],
+  "arthritis": [
+    "arthritus",
+    "artheritis"
+  ],
   "ascites": [
     "acidos",
     "esites",
     "essites"
+  ],
+  "asthma": [
+    "asma",
+    "asthama"
+  ],
+  "biopsy": [
+    "biopsey"
   ],
   "bisacodyl": [
     "bisacodil",
@@ -47,16 +85,26 @@
   "brainstem": [
     "bryinston"
   ],
+  "bronchitis": [
+    "bronchitus",
+    "bronkitis"
+  ],
   "bruit": [
     "bewatt",
     "brayot",
     "breut"
+  ],
+  "cardiology": [
+    "cardilogy"
   ],
   "cardioversion": [
     "cardiovacin",
     "cardiovasian",
     "cardiovercyan",
     "carduovicine"
+  ],
+  "cataract": [
+    "cateract"
   ],
   "cecum": [
     "kakum",
@@ -84,6 +132,11 @@
     "colcystectomy",
     "colsystectomy"
   ],
+  "cholesterol": [
+    "colesterol",
+    "cholestrol",
+    "chloresterol"
+  ],
   "clonazepam": [
     "clonasbum",
     "clonaspum"
@@ -102,6 +155,21 @@
     "silchacine",
     "silchicine"
   ],
+  "colonoscopies": [
+    "colonoscopys"
+  ],
+  "colonoscopy": [
+    "colonsopy",
+    "colinoscopy"
+  ],
+  "concussion": [
+    "concusssion",
+    "concusion"
+  ],
+  "CT Scan": [
+    "c t scan",
+    "catscan"
+  ],
   "cyclobenzaprine": [
     "cyclobensprini",
     "cyclobenzoprene",
@@ -110,6 +178,24 @@
     "cyclobenzprini",
     "cyclubenzoprene"
   ],
+  "dehydration": [
+    "dehydraton"
+  ],
+  "dermatology": [
+    "dermatolgy"
+  ],
+  "diabetes": [
+    "diabetis",
+    "diabeties"
+  ],
+  "diagnosis": [
+    "diagnossis",
+    "diagnois"
+  ],
+  "diarrhea": [
+    "diarhea",
+    "diarea"
+  ],
   "diphenhydramine": [
     "daphenhydramine",
     "diffinhydramine",
@@ -117,6 +203,9 @@
   ],
   "distension": [
     "darstin"
+  ],
+  "dosage": [
+    "doseage"
   ],
   "dysuria": [
     "dysaria",
@@ -127,11 +216,20 @@
     "dyserio",
     "dysoria"
   ],
+  "ECG": [
+    "e c g"
+  ],
   "echocardiogram": [
     "echardiogram",
     "echicardiogram",
     "icacardiogram",
     "otchacardiogram"
+  ],
+  "EKG": [
+    "e k g"
+  ],
+  "endocrinology": [
+    "endocrinolgy"
   ],
   "erythema": [
     "arithama",
@@ -173,6 +271,9 @@
     "gausterness",
     "gulstonos"
   ],
+  "gastroenterology": [
+    "gastroenterolgy"
+  ],
   "gemfibrozil": [
     "gamphabrazil",
     "gemfabrazal",
@@ -208,6 +309,10 @@
     "homopasis",
     "symoptosis"
   ],
+  "hemorrhage": [
+    "hemorage",
+    "hemmorhage"
+  ],
   "humerus": [
     "hamarus",
     "heimrus",
@@ -233,11 +338,23 @@
     "hydrolazini",
     "hyrolazine"
   ],
+  "hypertension": [
+    "hypertenson",
+    "hipertension"
+  ],
+  "ibuprofen": [
+    "ibuprofin",
+    "ibubrofen",
+    "ibuprophen"
+  ],
   "ileum": [
     "earleem",
     "earlium",
     "elium",
     "ulilam"
+  ],
+  "immunology": [
+    "immunolgy"
   ],
   "incidence": [
     "ansidence",
@@ -247,6 +364,13 @@
     "incidenka",
     "insidence",
     "oncidents"
+  ],
+  "inflammation": [
+    "inflamation",
+    "inflammations"
+  ],
+  "insomnia": [
+    "insomia"
   ],
   "Januvia": [
     "genuvia",
@@ -329,11 +453,19 @@
     "lymphomopathy",
     "lymphoodonophy"
   ],
+  "melatonin": [
+    "melatonine",
+    "melatonen"
+  ],
   "melena": [
     "mailna",
     "mailner",
     "melaner",
     "mielena"
+  ],
+  "metformin": [
+    "metforman",
+    "metformine"
   ],
   "methocarbamol": [
     "mafacabamo",
@@ -352,6 +484,10 @@
     "mitaprol",
     "modapral"
   ],
+  "migraine": [
+    "migrane",
+    "migriane"
+  ],
   "Miralax": [
     "meralax",
     "merlax",
@@ -369,12 +505,19 @@
     "motron",
     "mutrin"
   ],
+  "MRI": [
+    "m r i"
+  ],
   "mycophenolate": [
     "micafenilato",
     "mycofenylata",
     "mycophenylate",
     "mycophnolate",
     "mysophenolate"
+  ],
+  "nausea": [
+    "nasea",
+    "nausia"
   ],
   "nebivolol": [
     "nebival",
@@ -385,6 +528,9 @@
     "nobivol",
     "nubival"
   ],
+  "neurology": [
+    "neurolgy"
+  ],
   "nystatin": [
     "nestaten",
     "nistadin",
@@ -392,6 +538,12 @@
     "nistatun",
     "nisterdon",
     "nistuten"
+  ],
+  "oncology": [
+    "oncolgy"
+  ],
+  "orthopedics": [
+    "orthopedcs"
   ],
   "oxybutynin": [
     "archibutanin",
@@ -413,6 +565,14 @@
     "paracynthesis",
     "poracynthesis"
   ],
+  "paracetamol": [
+    "paracetemol",
+    "paracetmol"
+  ],
+  "Parkinson's": [
+    "parkinsons",
+    "parkinsens"
+  ],
   "patella": [
     "patelli",
     "paytala",
@@ -431,11 +591,18 @@
     "puxel",
     "puxil"
   ],
+  "pediatrics": [
+    "pediatrcs"
+  ],
   "petechiae": [
     "pdakey",
     "ptece",
     "ptekia",
     "pyteki"
+  ],
+  "pharmacy": [
+    "farmacy",
+    "pharmecy"
   ],
   "pharynx": [
     "farinx",
@@ -444,6 +611,9 @@
     "forinks",
     "furinks",
     "varynx"
+  ],
+  "physiotherapy": [
+    "physio therapy"
   ],
   "Plaquenil": [
     "plaquinil",
@@ -457,6 +627,11 @@
   ],
   "pleura": [
     "pluru"
+  ],
+  "pneumonia": [
+    "pnuemonia",
+    "numonia",
+    "pneumona"
   ],
   "Pravachol": [
     "pravachal",
@@ -472,6 +647,13 @@
     "privacle",
     "provacal",
     "provacol"
+  ],
+  "prescription": [
+    "perscription",
+    "prescripton"
+  ],
+  "prognosis": [
+    "prognossis"
   ],
   "prolactin": [
     "preluctin",
@@ -519,11 +701,21 @@
     "soriasos",
     "soriasses"
   ],
+  "psychiatry": [
+    "psyciatry",
+    "psichiatry"
+  ],
   "qid": [
     "wyyewski"
   ],
+  "radiology": [
+    "radiolgy"
+  ],
   "rales": [
     "relez"
+  ],
+  "rheumatology": [
+    "rheumatolgy"
   ],
   "Robaxin": [
     "rebacin",
@@ -534,6 +726,10 @@
     "robuxin",
     "robuxon",
     "robuxun"
+  ],
+  "sciatica": [
+    "siatica",
+    "sciatca"
   ],
   "Singulair": [
     "sangulair",
@@ -553,12 +749,24 @@
     "splenomboli",
     "splinombly"
   ],
+  "stethoscope": [
+    "stethascope",
+    "stethscope"
+  ],
   "sulfasalazine": [
     "sulfasealazin",
     "sulfasealazine",
     "sulfazalazina",
     "sulfazalazini",
     "sulfisalicin"
+  ],
+  "symptoms": [
+    "symtoms",
+    "symptons"
+  ],
+  "tachycardia": [
+    "tachycardea",
+    "tachycardya"
   ],
   "tadalafil": [
     "hodolafill",
@@ -599,11 +807,21 @@
     "tondonitis",
     "tundinitis"
   ],
+  "tendonitis": [
+    "tendonitus"
+  ],
   "testis": [
     "tistis"
   ],
+  "ultrasound": [
+    "ultra sound"
+  ],
   "urinalysis": [
     "erinalysis"
+  ],
+  "vaccination": [
+    "vacination",
+    "vaccinaton"
   ],
   "venous": [
     "fenush",

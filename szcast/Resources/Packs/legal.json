@@ -3,6 +3,19 @@
     "archord",
     "eccord"
   ],
+  "affidavit": [
+    "afidavit",
+    "affadavit",
+    "affidavid"
+  ],
+  "amendment": [
+    "ammendment",
+    "amendent"
+  ],
+  "amicus curiae": [
+    "amicus curie",
+    "amicus curae"
+  ],
   "appellate": [
     "epilati",
     "epilatu",
@@ -16,6 +29,10 @@
     "epilee",
     "ippoli"
   ],
+  "arbitration": [
+    "arbitraton",
+    "aribtration"
+  ],
   "assignee": [
     "ausinee"
   ],
@@ -26,6 +43,21 @@
     "isinuer",
     "issenia"
   ],
+  "attorney": [
+    "atorney",
+    "attorny"
+  ],
+  "beneficiary": [
+    "benificiary",
+    "beneficary"
+  ],
+  "breach of contract": [
+    "breech of contract"
+  ],
+  "bylaws": [
+    "by-laws",
+    "by laws"
+  ],
   "causation": [
     "calcation",
     "calsatian",
@@ -34,6 +66,20 @@
     "corsation",
     "cossation",
     "cusation"
+  ],
+  "CCPA": [
+    "c c p a"
+  ],
+  "cease and desist": [
+    "cease and desit",
+    "seize and desist"
+  ],
+  "certiorari": [
+    "certiorary",
+    "certorari"
+  ],
+  "clause": [
+    "claus"
   ],
   "codicil": [
     "citicel",
@@ -44,10 +90,39 @@
     "codecul",
     "codisle"
   ],
+  "compliance": [
+    "complaince",
+    "complience"
+  ],
+  "confidential": [
+    "confidental",
+    "confidencial"
+  ],
+  "confidentiality": [
+    "confidentialty",
+    "confidentalilty"
+  ],
+  "consent": [
+    "conset"
+  ],
+  "contractual": [
+    "contractul"
+  ],
+  "copyright": [
+    "copywrite",
+    "copywright"
+  ],
   "counsel": [
     "seensel",
     "suncel",
     "suncil"
+  ],
+  "covenant": [
+    "covenent",
+    "covenat"
+  ],
+  "damages": [
+    "damges"
   ],
   "debtor": [
     "dabdger",
@@ -55,6 +130,14 @@
     "detof",
     "dibger",
     "dubger"
+  ],
+  "defendant": [
+    "defendent",
+    "defendat"
+  ],
+  "deposition": [
+    "depositon",
+    "depostion"
   ],
   "devise": [
     "davisi",
@@ -69,8 +152,45 @@
     "dusboment",
     "dusformant"
   ],
+  "disclaimer": [
+    "disclamer",
+    "dislaimer"
+  ],
+  "discovery": [
+    "discovey",
+    "discovry"
+  ],
   "dissolution": [
     "desaludion"
+  ],
+  "DMCA": [
+    "d m c a"
+  ],
+  "docket": [
+    "doket"
+  ],
+  "easement": [
+    "easment",
+    "esement"
+  ],
+  "escrow": [
+    "escro"
+  ],
+  "estoppel": [
+    "estople",
+    "estopol"
+  ],
+  "EULA": [
+    "e u l a",
+    "yoola"
+  ],
+  "evidence": [
+    "evidance",
+    "evidnce"
+  ],
+  "ex parte": [
+    "ex-parte",
+    "expartee"
   ],
   "FERPA": [
     "forpa",
@@ -78,11 +198,42 @@
     "furpo",
     "furpoo"
   ],
+  "force majeure": [
+    "force majure",
+    "force major"
+  ],
   "foreperson": [
     "faperson",
     "furiperson",
     "furipusin",
     "vepsen"
+  ],
+  "GDPR": [
+    "g d p r"
+  ],
+  "governance": [
+    "governence",
+    "goverance"
+  ],
+  "guarantor": [
+    "guaranter",
+    "garantor"
+  ],
+  "habeas corpus": [
+    "habius corpus",
+    "habeus corpus"
+  ],
+  "HIPAA": [
+    "hippa",
+    "h i p a a"
+  ],
+  "indemnification": [
+    "indemnificaton",
+    "indeminification"
+  ],
+  "indemnify": [
+    "indemify",
+    "indemnfy"
   ],
   "indemnitor": [
     "andonita",
@@ -95,6 +246,21 @@
     "indonita",
     "ondemitter",
     "undemeter"
+  ],
+  "infringement": [
+    "infringment",
+    "infringemnt"
+  ],
+  "injunction": [
+    "injuncton",
+    "injuntion"
+  ],
+  "intellectual property": [
+    "intelectual property"
+  ],
+  "jurisdiction": [
+    "jurisdictin",
+    "jursidiction"
   ],
   "laches": [
     "lashish"
@@ -110,8 +276,34 @@
   "lessor": [
     "laucer"
   ],
+  "liability": [
+    "liablity",
+    "liabilty"
+  ],
+  "licensee": [
+    "licenssee",
+    "lisensee"
+  ],
+  "licensor": [
+    "licencer",
+    "lisensor"
+  ],
   "lienholder": [
     "lewinholder"
+  ],
+  "litigation": [
+    "litigaton",
+    "litigatin"
+  ],
+  "mediation": [
+    "mediaton"
+  ],
+  "memorandum": [
+    "memorendum"
+  ],
+  "misdemeanor": [
+    "misdemenor",
+    "misdimeanor"
   ],
   "mortgagee": [
     "morgagia",
@@ -121,8 +313,21 @@
     "murgiji",
     "murgogy"
   ],
+  "negligence": [
+    "negligance",
+    "negligense"
+  ],
   "NLRB": [
     "nlrbh"
+  ],
+  "non-disclosure": [
+    "non disclosure"
+  ],
+  "notary": [
+    "notery"
+  ],
+  "notice period": [
+    "notice peroid"
   ],
   "obligee": [
     "ablegy",
@@ -137,6 +342,9 @@
     "herfensi",
     "uffence"
   ],
+  "ordinance": [
+    "ordinence"
+  ],
   "overruled": [
     "everold",
     "ivorald",
@@ -146,8 +354,26 @@
     "uvruld",
     "uvruled"
   ],
+  "patent": [
+    "patnt"
+  ],
+  "perjury": [
+    "perjery",
+    "purjury"
+  ],
+  "plaintiff": [
+    "plaintif",
+    "plantiff"
+  ],
   "plea": [
     "plivo"
+  ],
+  "power of attorney": [
+    "power of atorney"
+  ],
+  "precedent": [
+    "presedent",
+    "precendent"
   ],
   "pretrial": [
     "petrial",
@@ -159,6 +385,39 @@
     "putril",
     "putriol"
   ],
+  "prima facie": [
+    "prima facia",
+    "prima fashe"
+  ],
+  "pro bono": [
+    "pro-bono",
+    "probono"
+  ],
+  "probate": [
+    "pro bate"
+  ],
+  "promissory note": [
+    "prommisory note",
+    "promisory note"
+  ],
+  "prosecution": [
+    "prosecuton",
+    "proscution"
+  ],
+  "quorum": [
+    "quorom",
+    "qourum"
+  ],
+  "redacted": [
+    "redactd"
+  ],
+  "regulation": [
+    "regulaton",
+    "reglation"
+  ],
+  "remedies": [
+    "remedys"
+  ],
   "rescission": [
     "rasition",
     "recisian",
@@ -166,6 +425,16 @@
     "recissin",
     "resisian",
     "resisun"
+  ],
+  "severability": [
+    "severablity",
+    "severabilty"
+  ],
+  "statute": [
+    "statut"
+  ],
+  "stipulation": [
+    "stipulaton"
   ],
   "subpoena": [
     "sapbona",
@@ -179,6 +448,20 @@
     "subpono",
     "supena"
   ],
+  "subrogation": [
+    "subrogaton"
+  ],
+  "summons": [
+    "sumons"
+  ],
+  "termination": [
+    "terminaton",
+    "termintation"
+  ],
+  "testimony": [
+    "testmony",
+    "testimoney"
+  ],
   "tortfeasor": [
     "hertvser",
     "hortfisa",
@@ -188,9 +471,28 @@
     "turtfisa",
     "turtviser"
   ],
+  "trademark": [
+    "trade mark",
+    "trade-mark"
+  ],
+  "tribunal": [
+    "tribunel"
+  ],
+  "verdict": [
+    "veridct",
+    "verdct"
+  ],
   "versus": [
     "versash",
     "versush"
+  ],
+  "warranty": [
+    "warrenty",
+    "warenty"
+  ],
+  "witness": [
+    "witnes",
+    "witnss"
   ],
   "zoning": [
     "sonang",
