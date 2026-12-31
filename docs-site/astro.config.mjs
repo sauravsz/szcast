@@ -119,7 +119,7 @@ export default defineConfig({
             { label: 'Privacy & Usage Count', slug: 'privacy' },
             { label: 'How szcast Compares', slug: 'compare' },
             { label: 'Deep Links', slug: 'reference/deep-links' },
-            { label: 'Settings Map (34 Tabs)', slug: 'reference/settings-map' },
+            { label: 'Settings Map (35 Tabs)', slug: 'reference/settings-map' },
             { label: 'Changelog & Releases', slug: 'reference/changelog' },
           ],
         },
