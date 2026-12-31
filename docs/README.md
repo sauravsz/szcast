@@ -17,6 +17,7 @@ contradicts the code is a defect, so fix it in the commit that made it wrong.
 | [maintenance.md](maintenance.md)   | Ongoing upkeep: review cadence, oversized-file tracker, upstream radar, perf checks, open live checks    | a cadence, ratchet, or hypothesis changes       |
 | [signing.md](signing.md)           | The local self-signed identity, the release Developer ID and notary secrets                             | the signing setup changes                       |
 | [ui.md](ui.md)                     | The design system: tokens, panel chrome, row grammar, glass, dialogs and HUDs                           | a token or a presentation rule changes          |
+| [launch/demo-clips.md](launch/demo-clips.md) | Shot lists and scripts for the 3 isolated-profile launch proof clips                         | a recorded demo flow or shortcut changes        |
 
 ## Features
 
