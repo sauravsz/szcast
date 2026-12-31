@@ -21,6 +21,8 @@ struct CompletionPopupView: View {
                 trigger: coordinator.activeTrigger,
                 rawQuery: coordinator.rawQuery,
                 activeScopeLabel: activeScopeLabel,
+                isRexBrowserMode: coordinator.isRexBrowserMode,
+                remoteHost: coordinator.activeRemoteHost,
                 statusBanner: coordinator.statusBanner,
                 isSecureInputBanner: coordinator.isSecureInputPaused,
                 isLightSurface: isLightSurface,
@@ -35,6 +37,7 @@ struct CompletionPopupView: View {
             CompletionHairline(isLightSurface: isLightSurface)
             CompletionFooterBar(
                 trigger: coordinator.activeTrigger,
+                isRexBrowserMode: coordinator.isRexBrowserMode,
                 isLightSurface: isLightSurface)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,6 +156,8 @@ private struct CompletionQueryBar: View {
     let trigger: String
     let rawQuery: String
     let activeScopeLabel: String?
+    let isRexBrowserMode: Bool
+    let remoteHost: String?
     let statusBanner: String?
     let isSecureInputBanner: Bool
     let isLightSurface: Bool
@@ -164,14 +169,22 @@ private struct CompletionQueryBar: View {
         let secondaryText = isLightSurface ? Color.black.opacity(0.45) : Color.white.opacity(0.46)
 
         HStack(spacing: 8) {
-            Text(trigger)
-                .font(.system(size: max(11, fontSize - 1), weight: .semibold, design: .monospaced))
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(Color.accentColor.opacity(isLightSurface ? 0.14 : 0.20)))
+            if isRexBrowserMode || remoteHost != nil {
+                CompletionRexBadge(
+                    isRexBrowserMode: isRexBrowserMode,
+                    remoteHost: remoteHost,
+                    fontSize: fontSize,
+                    isLightSurface: isLightSurface)
+            } else {
+                Text(trigger)
+                    .font(.system(size: max(11, fontSize - 1), weight: .semibold, design: .monospaced))
+                    .foregroundStyle(Color.accentColor)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor.opacity(isLightSurface ? 0.14 : 0.20)))
+            }
 
             if let scope = activeScopeLabel {
                 Text(scope)
@@ -565,19 +578,58 @@ private struct CompletionDetailPane: View {
     }
 }
 
+private struct CompletionRexBadge: View {
+    let isRexBrowserMode: Bool
+    let remoteHost: String?
+    let fontSize: CGFloat
+    let isLightSurface: Bool
+
+    var body: some View {
+        let label = badgeText
+        Text(label)
+            .font(.system(size: max(10, fontSize - 2), weight: .semibold, design: .monospaced))
+            .foregroundStyle(Color.accentColor)
+            .lineLimit(1)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(Color.accentColor.opacity(isLightSurface ? 0.14 : 0.20)))
+    }
+
+    private var badgeText: String {
+        switch (isRexBrowserMode, remoteHost) {
+        case (true, let host?): "Rex · \(host)"
+        case (true, nil): "Rex"
+        case (false, let host?): "SSH · \(host)"
+        case (false, nil): "SSH"
+        }
+    }
+}
+
 private struct CompletionFooterBar: View {
     let trigger: String
+    let isRexBrowserMode: Bool
     let isLightSurface: Bool
 
     var body: some View {
         let muted = isLightSurface ? Color.black.opacity(0.50) : Color.white.opacity(0.52)
 
         HStack(spacing: 10) {
-            CompletionHintItem(keys: "Tab / ↵", label: "Insert", isLightSurface: isLightSurface)
-            CompletionHintItem(keys: "↑↓", label: "Move", isLightSurface: isLightSurface)
-            CompletionHintItem(keys: "←→", label: "Panes", isLightSurface: isLightSurface)
+            CompletionHintItem(
+                keys: isRexBrowserMode ? "↵" : "Tab / ↵",
+                label: isRexBrowserMode ? "Expand/Open" : "Insert",
+                isLightSurface: isLightSurface)
+            CompletionHintItem(keys: "←→", label: isRexBrowserMode ? "Scopes" : "Panes", isLightSurface: isLightSurface)
             CompletionHintItem(keys: "Space", label: "Preview", isLightSurface: isLightSurface)
-            CompletionHintItem(keys: "Esc", label: "Close", isLightSurface: isLightSurface)
+            if isRexBrowserMode {
+                CompletionHintItem(keys: "/", label: "Search", isLightSurface: isLightSurface)
+                CompletionHintItem(keys: "⌘C", label: "Raw", isLightSurface: isLightSurface)
+                CompletionHintItem(keys: "Esc", label: "Clear/Close", isLightSurface: isLightSurface)
+            } else {
+                CompletionHintItem(keys: "↑↓", label: "Move", isLightSurface: isLightSurface)
+                CompletionHintItem(keys: "Esc", label: "Close", isLightSurface: isLightSurface)
+            }
             Spacer(minLength: 4)
             CompletionHintItem(keys: "\(trigger)?", label: "Help", isLightSurface: isLightSurface)
         }

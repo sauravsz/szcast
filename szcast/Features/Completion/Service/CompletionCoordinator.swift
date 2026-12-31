@@ -2,6 +2,14 @@ import AppKit
 import Carbon.HIToolbox
 import Foundation
 
+/// Optional callback delivering snippet bodies into Rex / Claude Code prompts as typed text.
+typealias RexTypedInsertHandler = @MainActor (
+    _ text: String,
+    _ target: InjectionTarget?,
+    _ keyword: String,
+    _ deletionCount: Int
+) -> Bool
+
 /// Orchestrates contextual completion triggering, privacy gating, popup UI, and text delivery.
 @MainActor
 @Observable
@@ -31,6 +39,10 @@ final class CompletionCoordinator {
     private(set) var popupPosition: CompletionPopupPosition = .auto
     private(set) var effectiveConfig: CompletionResolvedConfig = .default
     private(set) var configWarnings: [String] = []
+    private(set) var isRexBrowserMode = false
+    private(set) var rexSearchFocused = false
+    private(set) var activeRemoteHost: String?
+    private(set) var rexHosts: [RexHostMapping] = []
 
     var visibleCategories: [CompletionCategory] {
         guard let allowed = allowedSources else { return CompletionCategory.allCases }
@@ -78,6 +90,8 @@ final class CompletionCoordinator {
     @ObservationIgnored private let projectScanner: CompletionProjectScanner
     @ObservationIgnored private let pathService: CompletionPathService
     @ObservationIgnored private let customRunner: CompletionCustomRunner
+    @ObservationIgnored private let remoteSession: CompletionRemoteSession
+    @ObservationIgnored private var onRexTypedInsert: RexTypedInsertHandler?
     @ObservationIgnored private let secureInputMonitor = SecureInputMonitor()
     @ObservationIgnored private var popupController: CompletionPopupController?
     @ObservationIgnored private var observers: [NotificationToken] = []
@@ -91,15 +105,20 @@ final class CompletionCoordinator {
     @ObservationIgnored private var customScopeIDs: [CompletionSourceID] = []
     @ObservationIgnored private var scanStatusBanner: String?
     @ObservationIgnored private var liveStatusBanner: String?
+    @ObservationIgnored private var remoteStatusBanner: String?
     @ObservationIgnored private var activeRepoFiles: [String] = []
     @ObservationIgnored private var activeTerminalCWD: URL?
     @ObservationIgnored private var activeProjectRoot: URL?
+    @ObservationIgnored private var remoteSessionSpec: SSHRemoteSessionSpec?
+    @ObservationIgnored private var activeRemoteResult: CompletionRemoteFetchResult?
     @ObservationIgnored private var contextScanTask: Task<Void, Never>?
     @ObservationIgnored private var pathLookupTask: Task<Void, Never>?
     @ObservationIgnored private var liveProviderTask: Task<Void, Never>?
+    @ObservationIgnored private var remoteFetchTask: Task<Void, Never>?
     @ObservationIgnored private var contextScanGeneration: UInt64 = 0
     @ObservationIgnored private var pathLookupGeneration: UInt64 = 0
     @ObservationIgnored private var liveProviderGeneration: UInt64 = 0
+    @ObservationIgnored private var remoteFetchGeneration: UInt64 = 0
     @ObservationIgnored private var lastScanSignature: ScanSignature?
     @ObservationIgnored private var snippetRecordsByKey: [String: CompletionSnippetRecord] = [:]
     @ObservationIgnored private var snippetRecordsByID: [String: CompletionSnippetRecord] = [:]
@@ -124,7 +143,9 @@ final class CompletionCoordinator {
         terminalContextResolver: any TerminalContextResolving = TerminalContextResolver(),
         projectScanner: CompletionProjectScanner = CompletionProjectScanner(),
         pathService: CompletionPathService = CompletionPathService(),
-        customRunner: CompletionCustomRunner = CompletionCustomRunner()
+        customRunner: CompletionCustomRunner = CompletionCustomRunner(),
+        remoteSession: CompletionRemoteSession = CompletionRemoteSession(),
+        onRexTypedInsert: RexTypedInsertHandler? = nil
     ) {
         self.settings = settings
         self.injector = injector
@@ -141,6 +162,8 @@ final class CompletionCoordinator {
         self.projectScanner = projectScanner
         self.pathService = pathService
         self.customRunner = customRunner
+        self.remoteSession = remoteSession
+        self.onRexTypedInsert = onRexTypedInsert
 
         let listener = CompletionTriggerListener(
             trigger: settings.contextualCompletionTrigger,
@@ -216,8 +239,91 @@ final class CompletionCoordinator {
         isSecureInputPaused = false
         scanStatusBanner = nil
         liveStatusBanner = nil
+        remoteStatusBanner = nil
         emptyListHint = nil
         statusBanner = nil
+    }
+
+    func setRexHosts(_ mappings: [RexHostMapping]) {
+        rexHosts = mappings
+    }
+
+    func setRexTypedInsertHandler(_ handler: RexTypedInsertHandler?) {
+        onRexTypedInsert = handler
+    }
+
+    /// Opens the completion popup in "Browse Snippets in Rex" mode with optional target host.
+    func openRexBrowser(host: String? = nil) {
+        guard settings.contextualCompletionEnabled, accessibilityTrusted() else { return }
+        if secureInputMonitor.isActive || secureEventInputEnabled() {
+            setSecureInputPaused(true)
+            return
+        }
+        setSecureInputPaused(false)
+
+        let target = currentTarget()
+        if let app = target?.externalApp {
+            guard !DictationVocabularyExtractor.isSensitiveApp(
+                bundleID: app.bundleIdentifier,
+                appName: app.localizedName)
+            else { return }
+            let meta = AccessibilityText.focusedWindowMetadata(for: app)
+            guard !DictationVocabularyExtractor.isSensitiveTextOrPath(meta.windowTitle),
+                !DictationVocabularyExtractor.isSensitiveTextOrPath(meta.documentURL)
+            else { return }
+            guard !DictationInsertionContext.isFocusedFieldSecure(in: target) else { return }
+        }
+
+        clearRemoteState()
+        isRexBrowserMode = true
+        rexSearchFocused = false
+        activeTarget = target
+        activeCaretRect = caretRectProvider(target)
+        activeTrigger = effectiveConfig.trigger ?? settings.contextualCompletionTrigger
+        rawQuery = ""
+        parsedQuery = CompletionQuery.parse("")
+        let categories = visibleCategories
+        selectedCategory = categories.contains(.manual) ? .manual : (categories.first ?? .manual)
+        activePane = .list
+        selectedIndex = 0
+        detailFocused = false
+        detailScrollTick = 0
+        detailScrollDirection = 0
+
+        if let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let mapped = RexHostMapping.match(server: trimmed, in: rexHosts) {
+                let tokens = mapped.ssh.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+                if case .accepted(let spec) = CompletionRemoteProtocol.classifySSHSession(args: tokens) {
+                    enterRemoteSession(spec: spec)
+                }
+            } else if case .accepted(let spec) = CompletionRemoteProtocol.classifySSHSession(args: [trimmed]) {
+                enterRemoteSession(spec: spec)
+            }
+        }
+
+        popupPosition = effectiveConfig.popupPosition(
+            forBundleID: target?.externalApp?.bundleIdentifier)
+        appearance = effectiveConfig.appearance
+        rebuildCatalog(forBundleID: target?.externalApp?.bundleIdentifier)
+        refreshMatches()
+
+        let controller = ensurePopupController()
+        controller.show(
+            position: popupPosition,
+            caretRect: activeCaretRect,
+            appearance: appearance,
+            showDetail: showsDetailPane)
+        isVisible = true
+        triggerListener.isPopupActive = true
+        syncActiveTapRouting()
+        activeTap.enable()
+
+        if let spec = remoteSessionSpec {
+            scheduleRemoteFetch(spec: spec, cwd: nil, forceRescan: false)
+        } else {
+            scheduleContextRefresh(for: target?.externalApp)
+        }
     }
 
     func setProjectRoot(_ root: URL?) {
@@ -280,6 +386,9 @@ final class CompletionCoordinator {
         activeTerminalCWD = nil
         liveStatusBanner = nil
         emptyListHint = nil
+        isRexBrowserMode = false
+        rexSearchFocused = false
+        clearRemoteState()
         syncStatusBanner()
     }
 
@@ -367,7 +476,7 @@ final class CompletionCoordinator {
         if isSecureInputPaused {
             statusBanner = Self.secureInputPausedMessage
         } else {
-            statusBanner = liveStatusBanner ?? scanStatusBanner
+            statusBanner = liveStatusBanner ?? remoteStatusBanner ?? scanStatusBanner
         }
     }
 
@@ -398,6 +507,10 @@ final class CompletionCoordinator {
                 detailFocused = false
                 syncActiveTapRouting()
                 updatePopupFrameIfVisible()
+            } else if isRexBrowserMode && !rawQuery.isEmpty {
+                rawQuery = ""
+                rexSearchFocused = false
+                queryDidChange()
             } else {
                 dismiss()
             }
@@ -411,12 +524,20 @@ final class CompletionCoordinator {
             rescan()
         case .deleteBackward:
             if rawQuery.isEmpty {
-                dismiss()
+                if isRexBrowserMode && rexSearchFocused {
+                    rexSearchFocused = false
+                } else {
+                    dismiss()
+                }
             } else {
                 rawQuery.removeLast()
                 queryDidChange()
             }
         case .appendText(let chunk):
+            if isRexBrowserMode && rawQuery.isEmpty && chunk == "/" && !rexSearchFocused {
+                rexSearchFocused = true
+                return
+            }
             rawQuery.append(chunk)
             queryDidChange()
         case .passThroughAndDismiss:
@@ -592,6 +713,10 @@ final class CompletionCoordinator {
         case .cheatSheet:
             dismiss()
         case .text, .url:
+            if isRexBrowserMode && item.isURL {
+                openURL()
+                return
+            }
             let record = snippetRecordsByID[item.id]
             let rawTemplate = record?.rawTemplate ?? item.insertionText
             let needsClipboard = CompletionTemplate.referencesClipboard(
@@ -634,12 +759,19 @@ final class CompletionCoordinator {
                 }
             }
 
-            deliverAcceptedItem(item, text: textToInsert, cursorOffsetFromEnd: cursorOffset)
+            deliverAcceptedItem(
+                item,
+                text: textToInsert,
+                cursorOffsetFromEnd: cursorOffset,
+                rawTemplate: rawTemplate,
+                containsClipboardReference: needsClipboard)
         case .path:
             deliverAcceptedItem(
                 item,
                 text: item.insertionText,
-                cursorOffsetFromEnd: item.cursorOffsetFromEnd)
+                cursorOffsetFromEnd: item.cursorOffsetFromEnd,
+                rawTemplate: item.insertionText,
+                containsClipboardReference: false)
         case .permission:
             if item.id.hasPrefix("path:permission:") {
                 dismiss()
@@ -656,15 +788,20 @@ final class CompletionCoordinator {
     private func deliverAcceptedItem(
         _ item: CompletionItem,
         text: String,
-        cursorOffsetFromEnd: Int?
+        cursorOffsetFromEnd: Int?,
+        rawTemplate: String,
+        containsClipboardReference: Bool
     ) {
         let target = activeTarget
         let trigger = activeTrigger
         let querySnapshot = parsedQuery.searchTerm
-        let deletionCount = CompletionQuery.totalDeletionLength(
-            trigger: trigger,
-            rawQuery: rawQuery,
-            consumeTypedQuery: true)
+        let shouldDeliverViaRex = isRexBrowserMode || Self.isRexApp(target?.externalApp)
+        let deletionCount = isRexBrowserMode
+            ? 0
+            : CompletionQuery.totalDeletionLength(
+                trigger: trigger,
+                rawQuery: rawQuery,
+                consumeTypedQuery: true)
 
         dismiss()
 
@@ -678,6 +815,25 @@ final class CompletionCoordinator {
                 signal: .paste,
                 path: item.filePath,
                 context: context)
+        }
+
+        if shouldDeliverViaRex, item.kind == .text {
+            let isProviderOutput: Bool
+            if case .custom = item.source {
+                isProviderOutput = true
+            } else {
+                isProviderOutput = false
+            }
+            let mode = CompletionRemoteProtocol.classifyRexDeliveryMode(
+                isProviderOutput: isProviderOutput,
+                rawTemplate: rawTemplate,
+                containsClipboardReference: containsClipboardReference)
+            if mode == .typedText,
+                let onRexTypedInsert,
+                onRexTypedInsert(text, target, trigger, deletionCount)
+            {
+                return
+            }
         }
 
         injector.deliver(
@@ -748,7 +904,9 @@ final class CompletionCoordinator {
 
     private func rescan() {
         reloadConfig()
-        if let app = activeTarget?.externalApp {
+        if let spec = remoteSessionSpec {
+            scheduleRemoteFetch(spec: spec, cwd: activeRemoteResult?.cwd, forceRescan: true)
+        } else if let app = activeTarget?.externalApp {
             scheduleContextRefresh(for: app, forceRescan: true)
         } else {
             scheduleProjectScan(projectRoot: activeProjectRoot, bundleID: nil, forceRescan: true)
@@ -784,6 +942,7 @@ final class CompletionCoordinator {
         customScopeIDs = scopeIDs
 
         configWarnings = result.warnings.map(\.formatted) + validation.warnings
+        rexHosts = Self.extractRexHosts(from: result.discoveredFiles)
         allowedSources = effectiveConfig.allowedSourceIDs(customScopes: customScopes)
         let allowedCustomIDs = Set(validation.providers.filter { isSourceAllowed($0.sourceID) }.map(\.id))
         customScanItems = customScanItems.filter { item in
@@ -848,6 +1007,16 @@ final class CompletionCoordinator {
         snippetRecordsByID = Dictionary(uniqueKeysWithValues: catalog.ordered.map { ($0.id, $0) })
 
         var merged = catalog.ordered.map { $0.toCompletionItem() }
+        if remoteSessionSpec != nil {
+            if let remote = activeRemoteResult {
+                catalogItems = CompletionRemoteSession.mergeLocality(
+                    localItems: merged,
+                    remoteResult: remote)
+            } else {
+                catalogItems = merged.filter { CompletionRemoteSession.isLocalUserItem($0) }
+            }
+            return
+        }
         var seenIDs = Set(merged.map(\.id))
         for item in projectItems where seenIDs.insert(item.id).inserted {
             merged.append(item)
@@ -872,8 +1041,79 @@ final class CompletionCoordinator {
         contextScanTask?.cancel()
         contextScanTask = nil
         contextScanGeneration &+= 1
+        cancelRemoteFetch()
         cancelPathLookup()
         cancelLiveProvider()
+    }
+
+    private func cancelRemoteFetch() {
+        remoteFetchTask?.cancel()
+        remoteFetchTask = nil
+        remoteFetchGeneration &+= 1
+    }
+
+    private func clearRemoteState() {
+        cancelRemoteFetch()
+        remoteSessionSpec = nil
+        activeRemoteHost = nil
+        activeRemoteResult = nil
+        remoteStatusBanner = nil
+    }
+
+    private func enterRemoteSession(spec: SSHRemoteSessionSpec) {
+        remoteSessionSpec = spec
+        activeRemoteHost = spec.host
+        activeRemoteResult = nil
+        remoteStatusBanner = nil
+        projectItems = []
+        customScanItems = []
+        activeRepoFiles = []
+        activeProjectRoot = nil
+        lastScanSignature = nil
+        syncStatusBanner()
+    }
+
+    private func scheduleRemoteFetch(
+        spec: SSHRemoteSessionSpec,
+        cwd: String?,
+        forceRescan: Bool
+    ) {
+        cancelRemoteFetch()
+        let generation = remoteFetchGeneration
+        let session = remoteSession
+        let bundleID = activeTarget?.externalApp?.bundleIdentifier
+        let appName = activeTarget?.externalApp?.localizedName
+        let allowed = allowedSources?.map(\.id).sorted()
+        let request = CompletionRemoteRequest(
+            cwd: cwd,
+            query: "",
+            mode: .scan,
+            allowedSources: allowed,
+            maxItems: CompletionRemoteProtocol.maxItemsPerResponse,
+            maxBranchAgeDays: effectiveConfig.maxBranchAgeDays,
+            fileInsertionMode: effectiveConfig.fileInsertionMode?.rawValue,
+            caseSensitive: effectiveConfig.caseSensitive ?? false,
+            appBundleID: bundleID,
+            appName: appName)
+
+        remoteFetchTask = Task { [weak self] in
+            let result = await session.fetch(spec: spec, request: request, forceRescan: forceRescan)
+            guard !Task.isCancelled,
+                let self,
+                self.remoteFetchGeneration == generation,
+                self.remoteSessionSpec?.normalizedHostKey == spec.normalizedHostKey
+            else { return }
+
+            self.activeRemoteResult = result
+            self.activeRepoFiles = result.repoFiles
+            self.remoteStatusBanner = result.statusBanner
+            self.syncStatusBanner()
+            self.rebuildCatalog(forBundleID: bundleID)
+            if self.isVisible {
+                self.refreshMatches()
+                self.updatePopupFrameIfVisible()
+            }
+        }
     }
 
     private func cancelPathLookup() {
@@ -893,11 +1133,38 @@ final class CompletionCoordinator {
         contextScanGeneration &+= 1
         let generation = contextScanGeneration
         let resolver = terminalContextResolver
+        let remote = remoteSession
+        let configuredRexHosts = rexHosts
         let descriptor = app.map(TerminalAppDescriptor.init(app:))
         let bundleID = descriptor?.bundleID
         let explicitRoot = activeProjectRoot
 
         contextScanTask = Task { [weak self] in
+            if Self.isRexApp(descriptor) {
+                let rexContext = await remote.resolveRexPaneContext(rexMappings: configuredRexHosts)
+                guard !Task.isCancelled, let self, self.contextScanGeneration == generation else { return }
+                if let sshSpec = rexContext.sshSpec {
+                    self.enterRemoteSession(spec: sshSpec)
+                    self.rebuildCatalog(forBundleID: bundleID)
+                    if self.isVisible {
+                        self.refreshMatches()
+                        self.updatePopupFrameIfVisible()
+                    }
+                    self.scheduleRemoteFetch(
+                        spec: sshSpec,
+                        cwd: rexContext.pane?.cwd,
+                        forceRescan: forceRescan)
+                    return
+                }
+                if self.remoteSessionSpec != nil {
+                    self.clearRemoteState()
+                    self.syncStatusBanner()
+                }
+            } else if self?.remoteSessionSpec != nil {
+                self?.clearRemoteState()
+                self?.syncStatusBanner()
+            }
+
             let cwdResult = await resolver.resolve(app: descriptor)
             guard !Task.isCancelled, let self, self.contextScanGeneration == generation else { return }
 
@@ -1057,6 +1324,48 @@ final class CompletionCoordinator {
 
     private func refreshPathMatches(rawPath: String, prefix: CompletionPathPrefix) {
         cancelPathLookup()
+        if let spec = remoteSessionSpec {
+            displayedMatches = []
+            selectedIndex = 0
+            let generation = pathLookupGeneration
+            let session = remoteSession
+            let cwd = activeRemoteResult?.cwd
+            let caseSensitive = effectiveConfig.caseSensitive ?? false
+            let allowed = allowedSources?.map(\.id).sorted()
+            let request = CompletionRemoteRequest(
+                cwd: cwd,
+                query: rawPath,
+                mode: .path,
+                allowedSources: allowed,
+                maxItems: CompletionRemoteProtocol.maxItemsPerResponse,
+                caseSensitive: caseSensitive)
+            pathLookupTask = Task { [weak self] in
+                let result = await session.fetch(spec: spec, request: request)
+                guard !Task.isCancelled,
+                    let self,
+                    self.isVisible,
+                    self.pathLookupGeneration == generation,
+                    self.parsedQuery.isTypingPath
+                else { return }
+
+                let rows: [CompletionItem]
+                if result.failed, let errorItem = result.errorItem {
+                    rows = [errorItem]
+                } else {
+                    rows = result.items
+                }
+                self.remoteStatusBanner = result.statusBanner
+                self.syncStatusBanner()
+                self.displayedMatches = rows.map {
+                    CompletionMatch(item: $0, score: 0, labelHighlights: [], matchedField: .none)
+                }
+                if self.selectedIndex >= self.displayedMatches.count {
+                    self.selectedIndex = max(0, self.displayedMatches.count - 1)
+                }
+                self.updatePopupFrameIfVisible()
+            }
+            return
+        }
         if (prefix == .relativeCurrent || prefix == .relativeParent) && activeTerminalCWD == nil {
             displayedMatches = [
                 CompletionMatch(
@@ -1119,6 +1428,52 @@ final class CompletionCoordinator {
             return nil
         }
         return text
+    }
+
+    private static func isRexApp(_ app: NSRunningApplication?) -> Bool {
+        guard let app else { return false }
+        let bundle = app.bundleIdentifier?.lowercased() ?? ""
+        let name = app.localizedName?.lowercased() ?? ""
+        return bundle.contains("superlogical.rex") || name == "rex"
+    }
+
+    private static func isRexApp(_ app: TerminalAppDescriptor?) -> Bool {
+        guard let app else { return false }
+        let bundle = app.bundleID?.lowercased() ?? ""
+        let name = app.localizedName?.lowercased() ?? ""
+        return bundle.contains("superlogical.rex") || name == "rex"
+    }
+
+    private static func extractRexHosts(from files: [CompletionConfigDiscoveredFile]) -> [RexHostMapping] {
+        var rawEntries: [[String: String]] = []
+        for file in files {
+            guard let data = try? Data(contentsOf: file.url) else { continue }
+            switch file.format {
+            case .toml:
+                guard let text = String(data: data, encoding: .utf8),
+                    let table = try? CompletionTOMLParser.parse(text),
+                    let array = table["rex_hosts"]?.arrayValue
+                else { continue }
+                for item in array {
+                    guard let entry = item.tableValue,
+                        let server = entry["server"]?.stringValue,
+                        let ssh = entry["ssh"]?.stringValue
+                    else { continue }
+                    rawEntries.append(["server": server, "ssh": ssh])
+                }
+            case .json:
+                guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                    let array = obj["rex_hosts"] as? [[String: Any]]
+                else { continue }
+                for entry in array {
+                    guard let server = entry["server"] as? String,
+                        let ssh = entry["ssh"] as? String
+                    else { continue }
+                    rawEntries.append(["server": server, "ssh": ssh])
+                }
+            }
+        }
+        return CompletionRemoteProtocol.parseRexHosts(fromRawEntries: rawEntries)
     }
 
     private func ensurePopupController() -> CompletionPopupController {
